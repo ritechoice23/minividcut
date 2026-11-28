@@ -7,6 +7,7 @@
 Describe the clips you want, like “the funniest moments under 30 seconds,” and **Smart Split** finds them in your video’s transcript. Preview each suggestion, add captions and titles, then export vertical or landscape shorts.
 
 [![Download for Windows x64](https://img.shields.io/badge/Download-Windows%20x64-cefa72?style=for-the-badge&labelColor=101010)](https://github.com/ritechoice23/minividcut/releases/latest)
+[![Total downloads](https://img.shields.io/github/downloads/ritechoice23/minividcut/total?style=for-the-badge&label=Downloads&color=cefa72&labelColor=101010)](https://github.com/ritechoice23/minividcut/releases)
 
 Installers are currently unsigned, so Windows SmartScreen may warn on download. Choose **More info → Run anyway**. Installed copies update themselves in the background and ask before restarting.
 

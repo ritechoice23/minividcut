@@ -496,7 +496,6 @@ button.lane-empty:hover:not(:disabled) { color: var(--lime); border-color: #cefa
 .agent-model { width: 220px; max-width: 100%; padding: 6px 10px; border: 1px solid var(--hair); border-radius: 8px; background: transparent; color: var(--ink); font: 12.5px var(--mono); }
 .agent-subhead { margin: 22px 0 0; font-size: 15px; font-weight: 700; }
 .agent-fix { padding: 4px 6px 2px; }
-.find-agent { display: flex; align-items: center; gap: 8px; padding: 2px 6px; color: var(--mute); font-size: 12.5px; }
 .find-reason { display: block; margin-top: 2px; color: var(--mute); font-size: 12px; line-height: 1.4; }
 
 .settings-foot { margin-top: 14px; color: var(--dim); font-size: 13px; }
@@ -1060,7 +1059,6 @@ button.lane-empty:hover:not(:disabled) { color: var(--lime); border-color: #cefa
 .viewer, .workspace.docked .viewer { padding: 6px 14px 2px; }
 .transport { padding: 6px 0 4px; gap: 4px 10px; }
 .icon-button.play { width: 34px; height: 34px; }
-.workspace.docked .sheet, .workspace.docked > .editor-media-panel { margin: 8px 0; border-radius: 16px; }
 .workspace.docked .sheet.left { margin-right: 16px; }
 .workspace.docked .sheet-head, .workspace.docked > .editor-media-panel > .caption-style-heading { padding: 14px 16px 8px; }
 .workspace.docked .sheet-head h2, .workspace.docked > .editor-media-panel > .caption-style-heading h2 { font-size: 20px; }
@@ -1420,7 +1418,6 @@ button.ask kbd { color: var(--mute); }
 .find-row { display: flex; align-items: center; gap: 10px; }
 .find-row > span { width: 46px; flex: none; color: var(--mute); font-size: 12px; }
 .find-row .button { margin-left: auto; }
-.find-agent { padding: 0 2px; }
 .find-status, .find-progress { padding: 0 2px; }
 .find-results { gap: 2px; }
 .find-results li { gap: 10px; padding: 8px 6px; }

@@ -444,15 +444,31 @@ export function App() {
     }
   },[visibleTime.start, visibleTime.maxStart, timelineZoom])
   const inView = (value: number) => value >= visibleTime.start - 0.000001 && value <= visibleTime.end + 0.000001
-  const setPlaybackTime = useCallback((value: number) => {
-    playbackClock.set(value)
-    if (timelinePanned.current) return
+  // Keeps the playhead on screen. While playing, the view re-centres on it just before it
+  // reaches the right edge, so it never runs off the end of the visible timeline.
+  const followPlayhead = useCallback((value: number, playingNow: boolean) => {
+    if (timelinePanned.current || !Number.isFinite(value)) return
     setTimelineStart(start => {
       const visible = timelineWindow(duration, timelineZoom, start)
-      if (value >= visible.start - 0.000001 && value <= visible.end + 0.000001) return start
+      const right = visible.end - (playingNow ? visible.span * 0.08 : 0)
+      if (value >= visible.start - 0.000001 && value <= right + 0.000001) return start
       return zoomTimeline(duration, timelineZoom, value)
     })
   }, [duration, timelineZoom])
+  const setPlaybackTime = useCallback((value: number) => {
+    playbackClock.set(value)
+    followPlayhead(value, Boolean(video.current && !video.current.paused))
+  }, [followPlayhead])
+  // The full-clip preview plays through its own player, so follow its mapped source time too.
+  useEffect(() => {
+    if (!sequencePlaying) return
+    timelinePanned.current = false
+    return useEditor.subscribe((state, previous) => {
+      if (state.previewSourceTime !== previous.previewSourceTime) followPlayhead(state.previewSourceTime, true)
+    })
+  }, [sequencePlaying, followPlayhead])
+  // Pressing play resumes following, even after the timeline was panned by hand.
+  useEffect(() => { if (playing) timelinePanned.current = false }, [playing])
   const zoomTimelineTo = (requested: number) => {
     const zoom = Math.max(1, Math.min(MAX_TIMELINE_ZOOM, requested))
     if (zoom === timelineZoom) return

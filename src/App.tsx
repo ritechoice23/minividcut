@@ -17,7 +17,7 @@ import {
   trimClips, validRange, withSegments,
 } from './clip'
 import type { Clip, ExportUnit, Range } from './clip'
-import { MAX_TIMELINE_ZOOM, panTimeline, timelineFrames, timelineOverlaps, timelineTime, timelineWindow, ZOOM_STEPS, zoomAround, zoomTimeline } from './timeline'
+import { labelRows, MAX_TIMELINE_ZOOM, panTimeline, timelineFrames, timelineOverlaps, timelineTime, timelineWindow, ZOOM_STEPS, zoomAround, zoomTimeline } from './timeline'
 import { CENTER, frameTravel, panPosition } from './framing'
 import type { FramePosition, Framing } from './framing'
 import { groupExportStates, summarizeExport } from './export-progress'
@@ -399,6 +399,9 @@ export function App() {
   const overviewTiles = timelineFrames(duration, 1, 0)
   const tileTimes = filmTiles.map(tile => tile.time).join(',')
   const overlaps = useMemo(() => timelineOverlaps(clips.flatMap(clipSegments)), [clips])
+  // Overlapping clips get their own label row so a short clip inside a long one stays visible and clickable.
+  const labelRowOf = useMemo(() => labelRows(clips.map(clip => ({ id: clip.id, ranges: clipSegments(clip) }))), [clips])
+  const labelRowCount = Math.max(1, ...Array.from(labelRowOf.values(), row => row + 1))
   useEffect(() => {
     // While zoomed playback pans the viewport, defer thumbnail work until the
     // user pauses instead of launching an FFmpeg batch on every time tick.
@@ -3305,7 +3308,7 @@ export function App() {
                 disabled={disabled || timelineZoom === 1} onClick={() => zoomTimelineTo(1)}>Fit</button>
             </div>
           </div>
-          <div className="timeline-grid">
+          <div className="timeline-grid" style={{ '--label-rows': labelRowCount } as CSSProperties}>
             <div className="lane-labels" aria-hidden="true"><span>Time</span><span>Video</span><span>Captions</span><span>Music</span></div>
             <div className="timeline-body" ref={timelineBody}>
               <div className={`ruler ${hasSource ? 'seekable' : ''}`} aria-hidden="true" onPointerDown={seekFromRuler}>{[0, 1, 2, 3, 4, 5].map(step => <span key={step}>{duration
@@ -3319,7 +3322,7 @@ export function App() {
                     const width = pct(Math.min(part!.end, visibleTime.end)) - left
                     return <button key={clip.id} data-clip-id={clip.id} className={`clip-label${clip.id === selectedId ? ' selected' : ''}`}
                       disabled={disabled} aria-pressed={clip.id === selectedId} title={`${clipName(clip)} · ${clipDuration(clip.end - clip.start)} · ${stamp(clip.start, true)} – ${stamp(clip.end, true)}`}
-                      style={{ left: `${left}%`, width: `calc(${Math.max(0, width)}% - 2px)`, '--clip-color': clipColor(clip.id) } as CSSProperties}
+                      style={{ left: `${left}%`, width: `calc(${Math.max(0, width)}% - 2px)`, '--clip-color': clipColor(clip.id), '--label-row': labelRowOf.get(clip.id) ?? 0 } as CSSProperties}
                       onClick={() => selectClip(clip)}><span className="clip-label-text">{String(index + 1).padStart(2, '0')} · {clipName(clip)} · {clipDuration(clip.end - clip.start)}</span></button>
                   })}
                 {moments.filter(moment => moment.end > visibleTime.start && moment.start < visibleTime.end

@@ -1,11 +1,36 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { panTimeline, snapTime, timelineFrames, timelineOverlaps, timelineWindow, zoomAround, zoomTimeline, timelineTime, visibleWords } from '../src/timeline.ts'
+import { labelRows, panTimeline, snapTime, timelineFrames, timelineOverlaps, timelineWindow, zoomAround, zoomTimeline, timelineTime, visibleWords } from '../src/timeline.ts'
 
 test('marks shared coverage without treating adjacent clips as overlapping', () => {
   assert.deepEqual(timelineOverlaps([
     { start: 8, end: 15 }, { start: 0, end: 10 }, { start: 9, end: 12 }, { start: 15, end: 20 },
   ]), [{ start: 8, end: 12 }])
+})
+
+test('stacks a clip nested inside a longer one onto its own label row', () => {
+  const rows = labelRows([
+    { id: 2, ranges: [{ start: 20, end: 30 }] },
+    { id: 1, ranges: [{ start: 0, end: 60 }] },
+    { id: 3, ranges: [{ start: 60, end: 70 }] },
+    { id: 4, ranges: [{ start: 25, end: 28 }] },
+  ])
+  assert.equal(rows.get(1), 0)
+  assert.equal(rows.get(2), 1)
+  assert.equal(rows.get(4), 2)
+  assert.equal(rows.get(3), 0, 'a clip that only touches the long one stays on the bottom row')
+})
+
+test('caps label rows and treats a cut clip as occupying every part', () => {
+  const crowded = labelRows([1, 2, 3, 4, 5].map(id => ({ id, ranges: [{ start: 0, end: 10 }] })), 3)
+  assert.deepEqual([...crowded.values()], [0, 1, 2, 2, 2])
+  const cut = labelRows([
+    { id: 1, ranges: [{ start: 0, end: 5 }, { start: 20, end: 25 }] },
+    { id: 2, ranges: [{ start: 10, end: 15 }] },
+    { id: 3, ranges: [{ start: 22, end: 24 }] },
+  ])
+  assert.equal(cut.get(2), 0, 'fits in the gap of the cut clip')
+  assert.equal(cut.get(3), 1)
 })
 
 test('keeps frame times anchored as the zoomed viewport pans', () => {

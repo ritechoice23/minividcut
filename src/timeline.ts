@@ -43,6 +43,33 @@ export function timelineOverlaps(ranges: { start: number; end: number }[]) {
   return overlaps
 }
 
+/** Most label rows the strip grows to; any further overlapping labels share the top row. */
+export const MAX_LABEL_ROWS = 3
+
+/**
+ * Assigns each item a label row so labels that cover the same time never sit on
+ * top of one another (a short clip inside a long one would otherwise be hidden
+ * and unclickable). Items are placed in start order, longest first, so the
+ * enclosing clip keeps the bottom row and clips nested inside it stack above.
+ * The result depends only on the clips' time ranges — not on selection or zoom —
+ * so the strip doesn't jump around while editing or panning.
+ */
+export function labelRows<T extends { id: number; ranges: readonly { start: number; end: number }[] }>(
+  items: readonly T[], maxRows = MAX_LABEL_ROWS,
+): Map<number, number> {
+  const span = (item: T) => item.ranges.reduce((total, range) => total + range.end - range.start, 0)
+  const first = (item: T) => Math.min(...item.ranges.map(range => range.start))
+  const rows: { start: number; end: number }[][] = []
+  const placement = new Map<number, number>()
+  for (const item of [...items].sort((a, b) => first(a) - first(b) || span(b) - span(a))) {
+    let row = rows.findIndex(taken => !taken.some(range => item.ranges.some(next => next.start < range.end && range.start < next.end)))
+    if (row < 0) row = rows.length < maxRows ? rows.push([]) - 1 : maxRows - 1
+    rows[row].push(...item.ranges)
+    placement.set(item.id, row)
+  }
+  return placement
+}
+
 export function snapTime(value: number, candidates: readonly number[], threshold: number) {
   let nearest = value
   let distance = threshold

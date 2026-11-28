@@ -204,6 +204,8 @@ export function App() {
   framesRef.current = frames
   const framesInFlight = useRef(new Set<string>())
   const timelineScroll = useRef<HTMLDivElement>(null)
+  // The scrollLeft we last wrote ourselves, so the scroll event it causes isn't mistaken for the user dragging the bar.
+  const scrollEcho = useRef<number | null>(null)
   const [loading, setLoading] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [range, setRange] = useState<Range>({ start: 0, end: 0 })
@@ -436,8 +438,11 @@ export function App() {
     const bar = timelineScroll.current
     if (!bar || !visibleTime.maxStart) return
     const left = (bar.scrollWidth - bar.clientWidth) * visibleTime.start / visibleTime.maxStart
-    if (Math.abs(bar.scrollLeft - left) > 1) bar.scrollLeft = left
-  }, [visibleTime.start, visibleTime.maxStart, timelineZoom])
+    if (Math.abs(bar.scrollLeft - left) > 1) {
+      bar.scrollLeft = left
+      scrollEcho.current = bar.scrollLeft
+    }
+  },[visibleTime.start, visibleTime.maxStart, timelineZoom])
   const inView = (value: number) => value >= visibleTime.start - 0.000001 && value <= visibleTime.end + 0.000001
   const setPlaybackTime = useCallback((value: number) => {
     playbackClock.set(value)
@@ -1165,7 +1170,7 @@ export function App() {
       }
       let title: string | undefined
       if (titleAgent) {
-        setTitleProgress(`Asking ${agentMeta(titleAgent).name} for a title…`)
+        setTitleProgress('Writing a title…')
         // An answer in the wrong shape gets one more try.
         for (let attempt = 0; attempt < 2 && !title; attempt++) {
           const raw = await invoke<string>('run_agent_search', {
@@ -1576,7 +1581,7 @@ export function App() {
     let chain: Promise<void> = Promise.resolve()
     const picked: Moment[] = []
     const agentLine = (where: string) =>
-      `${where} · ${Math.min(maxResults, found.length)} of ${maxResults} found${thinking ? ` · ${agentName} is picking` : ''}`
+      `${where} · ${Math.min(maxResults, found.length)} of ${maxResults} found${thinking ? ' · picking the best' : ''}`
     const askChunk = async (id: AgentId, cues: CaptionCue[]) => {
       if (!active() || agentError !== null) return
       thinking = true
@@ -2939,8 +2944,6 @@ export function App() {
                 </button>) : <p className="find-menu-empty">No quick search matches. Press Enter to search for “{presetFilter}” instead.</p>}
               </div>}
             </div>
-            {preferences.aiProvider !== 'local' && <p className="find-agent"><Sparkles size={12} aria-hidden="true" /> Picked by {agentMeta(preferences.aiProvider).name}
-              <button type="button" className="link-button" onClick={openAiSettings}>Change</button></p>}
             {agentIssue && !momentRunning && <div className="agent-fix">
               <AgentSetup only={agentIssue} preferences={preferences} onPreferences={setPreferences}
                 onDone={() => { setAgentIssue(null); setMomentStatus('Signed in. Run your search again.') }} />
@@ -3422,6 +3425,11 @@ export function App() {
           {timelineZoom > 1 && <div ref={timelineScroll} className="timeline-pan" data-scrollbar="always" tabIndex={0} aria-label="Scroll timeline"
             onScroll={event => {
               const bar = event.currentTarget
+              // Our own scrollLeft write echoing back. During a fast swipe it can arrive after newer
+              // wheel pans and would drag the view back to the older position, making it jitter.
+              const echo = scrollEcho.current
+              scrollEcho.current = null
+              if (echo !== null && Math.abs(bar.scrollLeft - echo) < 1.5) return
               const travel = bar.scrollWidth - bar.clientWidth
               if (!travel) return
               const start = bar.scrollLeft / travel * visibleTime.maxStart

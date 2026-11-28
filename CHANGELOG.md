@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.0 — 2026-11-28
+
+- **The timeline follows the playhead.** When you are zoomed in and press play, the timeline keeps the playhead in view and re-centres just before it reaches the edge. It follows again after you have panned by hand, and during the full-clip preview too.
+- **Clips inside clips stay clickable.** A short clip that sits inside a longer one now gets its own row of labels, so selecting the long clip no longer hides it.
+- **Steady timeline when swiping.** Swiping sideways to scroll a zoomed timeline no longer makes it shake back and forth.
+- **Cleaner panels and wording.** The side panels end in a straight line instead of curving at the corners, and the assistant’s name is no longer shown in the Find clips panel or in the title and search progress text.
+
 ## 1.11.1 — 2026-11-28
 
 - **Smoother with many clips.** The clip list no longer redraws every clip on each edit, so trimming, typing captions and panning the timeline stay responsive with dozens of clips (about three times less work per change with 60 clips).

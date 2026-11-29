@@ -40,3 +40,9 @@ The interface font is Open Sans, bundled from the @fontsource/open-sans
 package. Copyright 2020 The Open Sans Project Authors
 (https://github.com/googlefonts/opensans). Licensed under the SIL Open Font
 License, Version 1.1: https://openfontlicense.org
+
+Speech recognition runtime
+Caption generation uses transcribe.cpp 0.4.2 (MIT) and ggml (MIT), bundled as DLLs
+next to the app, including the optional Vulkan graphics-card backend. Their
+licences are in the licenses folder (transcribe-cpp-LICENSE.txt, ggml-LICENSE.txt).
+https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.4.2

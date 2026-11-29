@@ -3,6 +3,7 @@ import test from 'node:test'
 import { exportPlan, folderName } from '../src/export-plan.ts'
 
 const base = { clips: 6, duration: '3m 07s', format: 'portrait', quality: 'compact', folder: 'C:\\Clips\\Moon', upload: null }
+const up = (over = {}) => ({ channel: 'Moon Tours', privacy: 'private', schedule: '', ...over })
 
 test('a plain export says what is made and where it goes', () => {
   assert.deepEqual(exportPlan(base), {
@@ -10,11 +11,27 @@ test('a plain export says what is made and where it goes', () => {
   })
 })
 
-test('uploading is part of the sentence and the button, with who can watch', () => {
-  const plan = exportPlan({ ...base, clips: 1, upload: { channel: 'Moon Tours', privacy: 'private' } })
+test('saving and uploading says both, with who can watch', () => {
+  const plan = exportPlan({ ...base, clips: 1, upload: up() })
   assert.equal(plan.action, 'Export & upload 1 clip')
   assert.equal(plan.detail, '9:16 vertical · Compact · saved to Moon · then uploaded to Moon Tours as private')
-  assert.match(exportPlan({ ...base, upload: { channel: '', privacy: 'public' } }).detail, /uploaded to YouTube as public/)
+  assert.match(exportPlan({ ...base, upload: up({ channel: '', privacy: 'public' }) }).detail, /uploaded to YouTube as public/)
+})
+
+test('upload only is called Publish and says that no copy is kept', () => {
+  const plan = exportPlan({ ...base, folder: null, upload: up({ privacy: 'unlisted' }) })
+  assert.equal(plan.action, 'Publish 6 clips')
+  assert.equal(plan.detail, '9:16 vertical · Compact · uploaded to Moon Tours as unlisted · no copy kept on this PC')
+})
+
+test('a schedule replaces "who can watch" with when they go public, and renames the button', () => {
+  const when = '1 per day from Tue 1 Dec to Sun 20 Dec, at 18:00'
+  const both = exportPlan({ ...base, upload: up({ schedule: when }) })
+  assert.equal(both.action, 'Export & schedule 6 clips')
+  assert.equal(both.detail, `9:16 vertical · Compact · saved to Moon · then uploaded to Moon Tours, ${when}`)
+  const only = exportPlan({ ...base, folder: null, upload: up({ schedule: when }) })
+  assert.equal(only.action, 'Schedule 6 clips')
+  assert.match(only.detail, /uploaded to Moon Tours, 1 per day .* · no copy kept on this PC$/)
 })
 
 test('with no folder set it says you will be asked, and with no clips it asks for a choice', () => {

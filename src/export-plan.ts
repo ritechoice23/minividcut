@@ -1,5 +1,6 @@
-// The one-sentence answer to "what will happen when I press Export?", shown
-// next to the button so nobody has to piece it together from the options.
+// The one-sentence answer to "what will happen when I press the button?", shown
+// next to it so nobody has to piece it together from the options. It also names
+// the button: Export, Export & upload, Publish, or Schedule.
 
 import type { Format, Privacy, Quality } from './preferences'
 
@@ -19,20 +20,31 @@ export type ExportPlanInput = {
   duration: string
   format: Format
   quality: Quality
-  /** Empty when the person is asked where to save each time. */
-  folder: string
-  upload: { channel: string; privacy: Privacy } | null
+  /** Where files are saved: '' when the person is asked each time, null when no copy is kept. */
+  folder: string | null
+  upload: {
+    channel: string
+    privacy: Privacy
+    /** A short description of when videos go public, e.g. "1 per day from Tue 1 Dec …". Empty when not scheduled. */
+    schedule: string
+  } | null
 }
 
 export function exportPlan(input: ExportPlanInput) {
   const { clips, upload } = input
   const noun = clips === 1 ? 'clip' : 'clips'
-  const where = input.folder ? `saved to ${folderName(input.folder)}` : 'you choose where to save'
-  const steps = [FORMAT_LABEL[input.format], QUALITY_LABEL[input.quality], where]
-  if (upload) steps.push(`then uploaded to ${upload.channel || 'YouTube'} as ${PRIVACY_LABEL[upload.privacy]}`)
+  const steps = [FORMAT_LABEL[input.format], QUALITY_LABEL[input.quality]]
+  if (input.folder !== null) steps.push(input.folder ? `saved to ${folderName(input.folder)}` : 'you choose where to save')
+  if (upload) {
+    const channel = upload.channel || 'YouTube'
+    const lead = input.folder === null ? 'uploaded' : 'then uploaded'
+    steps.push(upload.schedule ? `${lead} to ${channel}, ${upload.schedule}` : `${lead} to ${channel} as ${PRIVACY_LABEL[upload.privacy]}`)
+    if (input.folder === null) steps.push('no copy kept on this PC')
+  }
+  const verb = !upload ? 'Export' : input.folder === null ? (upload.schedule ? 'Schedule' : 'Publish') : upload.schedule ? 'Export & schedule' : 'Export & upload'
   return {
     headline: clips ? `${clips} ${noun} · ${input.duration}` : 'No clips chosen',
     detail: steps.join(' · '),
-    action: clips ? `${upload ? 'Export & upload' : 'Export'} ${clips} ${noun}` : 'Choose clips to export',
+    action: clips ? `${verb} ${clips} ${noun}` : 'Choose clips to export',
   }
 }

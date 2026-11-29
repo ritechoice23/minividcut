@@ -39,6 +39,12 @@ export type Preferences = {
   youtubeChannelId: string
   /** Starts private so nothing goes public by accident. */
   youtubePrivacy: Privacy
+  /** Publishing to YouTube was switched on last time, so people who always publish do not tick it again. */
+  youtubeEnabled: boolean
+  /** Keep a copy of published clips on this PC. Off means they are made only to be uploaded. */
+  youtubeKeepCopy: boolean
+  /** The times of day scheduled videos go public (HH:MM), one per video of a day. */
+  youtubeTimes: string[]
 }
 
 export const PREFERENCES_KEY = 'minividcut.preferences'
@@ -57,9 +63,19 @@ export const DEFAULT_PREFERENCES: Preferences = {
   aiModel: '',
   youtubeChannelId: '',
   youtubePrivacy: 'private',
+  youtubeEnabled: false,
+  youtubeKeepCopy: true,
+  youtubeTimes: ['18:00'],
 }
 
 const CHANNEL_ID = /^[A-Za-z0-9_-]{1,64}$/
+const TIME_OF_DAY = /^([01]\d|2[0-3]):[0-5]\d$/
+
+function parseTimes(value: unknown, fallback: string[]): string[] {
+  if (!Array.isArray(value)) return [...fallback]
+  const times = value.filter((time): time is string => typeof time === 'string' && TIME_OF_DAY.test(time)).slice(0, 10)
+  return times.length ? times : [...fallback]
+}
 const FORMATS: readonly Format[] = ['landscape', 'portrait']
 const QUALITIES: readonly Quality[] = ['compact', 'compatible', 'lossless']
 const PROVIDERS: readonly AiProvider[] = ['local', ...AGENT_IDS]
@@ -116,6 +132,9 @@ export function parsePreferences(raw: string | null): Preferences {
     snapDefault: flag(saved.snapDefault, base.snapDefault),
     youtubeChannelId: typeof saved.youtubeChannelId === 'string' && CHANNEL_ID.test(saved.youtubeChannelId) ? saved.youtubeChannelId : base.youtubeChannelId,
     youtubePrivacy: pick(saved.youtubePrivacy, PRIVACIES, base.youtubePrivacy),
+    youtubeEnabled: flag(saved.youtubeEnabled, base.youtubeEnabled),
+    youtubeKeepCopy: flag(saved.youtubeKeepCopy, base.youtubeKeepCopy),
+    youtubeTimes: parseTimes(saved.youtubeTimes, base.youtubeTimes),
   }
 }
 

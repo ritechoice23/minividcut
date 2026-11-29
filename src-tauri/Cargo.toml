@@ -23,7 +23,14 @@ sha2 = "0.10"
 transcribe-cpp = { version = "=0.4.2", default-features = false }
 # The bindings require the same native version at runtime.
 transcribe-cpp-sys = { version = "=0.4.2", default-features = false }
+keyring-core = "1.1.0"
+windows-native-keyring-store = "1.1.0"
+url = "2"
+getrandom = "0.4"
 
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }

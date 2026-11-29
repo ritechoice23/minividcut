@@ -311,7 +311,12 @@ fn encode_with_fallback(
 #[serde(tag = "status", rename_all = "lowercase")]
 pub enum ClipExport {
     Encoding { fraction: f64 },
-    Saved { bytes: u64, encoder: &'static str },
+    /// `path` is where the file was written, so it can be published afterwards.
+    Saved {
+        bytes: u64,
+        encoder: &'static str,
+        path: String,
+    },
     Failed { error: String },
     Canceled,
 }
@@ -1746,7 +1751,7 @@ fn encode_batch(
     export_batch::run(
         clips.len(),
         workers,
-        |index, report| -> Result<(u64, &'static str)> {
+        |index, report| -> Result<(u64, &'static str, String)> {
             check_export(cancel)?;
             let clip = &clips[index];
             let empty = ClipMedia::default();
@@ -1808,12 +1813,12 @@ fn encode_batch(
                 .map_err(|error| error.to_string())?
                 .len();
             check_export(cancel)?;
-            save_clip(
+            let saved = save_clip(
                 output,
                 folder,
                 &export_name(clip.title.as_deref(), &stem, index),
             )?;
-            Ok((bytes, encoder))
+            Ok((bytes, encoder, saved.to_string_lossy().into_owned()))
         },
         |index, event| {
             let state = match event {
@@ -1821,7 +1826,11 @@ fn encode_batch(
                 Update::Encoding(fraction) => ClipExport::Encoding { fraction },
                 Update::Finished(result) => {
                     let state = match result {
-                        Ok((bytes, encoder)) => ClipExport::Saved { bytes, encoder },
+                        Ok((bytes, encoder, path)) => ClipExport::Saved {
+                            bytes,
+                            encoder,
+                            path,
+                        },
                         Err(error) if error == EXPORT_CANCELED => ClipExport::Canceled,
                         Err(error) => ClipExport::Failed { error },
                     };
@@ -2858,7 +2867,12 @@ mod tests {
         .unwrap();
         assert!(saved.into_iter().all(|value| value));
         for (index, result) in results.into_iter().enumerate() {
-            let ClipExport::Saved { bytes, encoder } = result else {
+            let ClipExport::Saved {
+                bytes,
+                encoder,
+                path: reported,
+            } = result
+            else {
                 panic!("clip {} failed", index + 1)
             };
             let filename = if index == 0 {
@@ -2867,6 +2881,7 @@ mod tests {
                 format!("test source - Clip {:02}.mp4", index + 1)
             };
             let path = folder.path().join(filename);
+            assert_eq!(PathBuf::from(&reported), path, "the saved path is reported");
             assert_eq!(std::fs::metadata(&path).unwrap().len(), bytes);
             assert!(bytes > 0);
             eprintln!("Compact clip {} encoder: {encoder}", index + 1);

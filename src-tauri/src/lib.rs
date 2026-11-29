@@ -31,6 +31,7 @@ pub fn run() {
             captions::caption_model,
             captions::generate_captions,
             captions::cancel_captions,
+            captions::set_speech_gpu,
             transcripts::transcript_cache_bytes,
             transcripts::clear_transcript_cache,
             titles::generate_title,

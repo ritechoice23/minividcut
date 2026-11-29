@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { Channel, invoke } from '@tauri-apps/api/core'
+import { buildSchedule, publishAtIso, resizeTimes, scheduleProblem, tomorrow } from './schedule'
+import type { ScheduleSettings } from './schedule'
 import { changeEdit, clipPublishStates, nextUpload, publishBusy, publishCounts, publishReducer, resolveClipText, uploadMetadata } from './publish'
 import type { ClipEdit, Privacy, PublishBatch } from './publish'
 import type { Preferences } from './preferences'
@@ -20,11 +22,16 @@ export function usePublisher({ active, preferences, onPreferences }: {
   onPreferences: (preferences: Preferences) => void
 }) {
   const youtube = useYouTube(active)
-  const [wanted, setEnabled] = useState(false)
   const [description, setDescription] = useState('')
   const [madeForKids, setMadeForKids] = useState(false)
   /** Titles and descriptions the person wrote for single clips, by clip id. */
   const [edits, setEdits] = useState<Record<number, ClipEdit>>({})
+  /** Publish straight away, or on a schedule. Not remembered: a date from last week would be wrong today. */
+  const [when, setWhen] = useState<'now' | 'schedule'>('now')
+  const [firstDate, setFirstDate] = useState(() => tomorrow(new Date()))
+  const [perDay, setPerDay] = useState<number | 'all'>(1)
+  const [shuffle, setShuffle] = useState(false)
+  const [seed, setSeed] = useState(1)
   const [batch, dispatch] = useReducer(publishReducer, null as PublishBatch | null)
   const uploading = useRef(false)
   const job = useRef<string | null>(null)
@@ -34,11 +41,36 @@ export function usePublisher({ active, preferences, onPreferences }: {
     ? preferences.youtubeChannelId : youtube.channels[0]?.id ?? ''
   const privacy = preferences.youtubePrivacy
   // Without Google credentials in this build nothing can upload, whatever was ticked.
-  const enabled = wanted && youtube.configured
+  const enabled = preferences.youtubeEnabled && youtube.configured
   const ready = enabled && Boolean(channelId)
+  /** Clips are made only to be uploaded, and deleted afterwards. */
+  const keepCopy = preferences.youtubeKeepCopy
+  const publishOnly = ready && !keepCopy
+  const scheduling = ready && when === 'schedule'
+  const settings: ScheduleSettings = {
+    firstDate, perDay, shuffle, seed,
+    times: resizeTimes(preferences.youtubeTimes, perDay === 'all' ? 1 : perDay),
+  }
 
   const selectChannel = useCallback((id: string) => onPreferences({ ...preferences, youtubeChannelId: id }), [onPreferences, preferences])
   const selectPrivacy = useCallback((value: Privacy) => onPreferences({ ...preferences, youtubePrivacy: value }), [onPreferences, preferences])
+
+  const setEnabled = useCallback((value: boolean) => onPreferences({ ...preferences, youtubeEnabled: value }), [onPreferences, preferences])
+  const setKeepCopy = useCallback((value: boolean) => onPreferences({ ...preferences, youtubeKeepCopy: value }), [onPreferences, preferences])
+  /** How many go public each day. Their times are resized to match and remembered. */
+  const changePerDay = useCallback((value: number | 'all') => {
+    setPerDay(value)
+    onPreferences({ ...preferences, youtubeTimes: resizeTimes(preferences.youtubeTimes, value === 'all' ? 1 : value) })
+  }, [onPreferences, preferences])
+  const changeTime = useCallback((index: number, time: string) => {
+    const times = resizeTimes(preferences.youtubeTimes, perDay === 'all' ? 1 : perDay)
+    times[index] = time
+    onPreferences({ ...preferences, youtubeTimes: times })
+  }, [onPreferences, perDay, preferences])
+  /** Why the schedule cannot be used for `count` clips, or null when it can. */
+  const scheduleIssue = useCallback((count: number) =>
+    when === 'schedule' ? scheduleProblem(buildSchedule(count, settings), settings, new Date()) : null,
+  [when, firstDate, perDay, shuffle, seed, preferences.youtubeTimes])
 
   // Whenever something is ready and nothing is uploading, send the next file.
   useEffect(() => {
@@ -57,7 +89,12 @@ export function usePublisher({ active, preferences, onPreferences }: {
     void invoke<Published>('youtube_upload', {
       channelId: batch.channelId, path, metadata: uploadMetadata(batch, index), progress, jobId,
     }).then(
-      result => { finish(); dispatch({ type: 'finished', index, videoId: result.videoId, url: result.url }) },
+      result => {
+        finish()
+        dispatch({ type: 'finished', index, videoId: result.videoId, url: result.url })
+        // YouTube has it, so a copy made only for uploading is no longer needed.
+        if (batch.staged) void invoke('youtube_discard_staged', { path }).catch(() => {})
+      },
       error => { finish(); dispatch({ type: 'failed', index, failure: uploadFailure(error) }) },
     )
   }, [batch])
@@ -71,15 +108,18 @@ export function usePublisher({ active, preferences, onPreferences }: {
   const begin = useCallback((plan: { clipTitles: string[]; owners: number[]; clipIds: number[] }): boolean => {
     if (!ready || publishBusy(batch)) return false
     const text = plan.clipIds.map((id, index) => resolveClipText(plan.clipTitles[index] ?? '', description, edits[id]))
+    const dates = scheduling ? buildSchedule(plan.clipIds.length, settings) : []
+    if (scheduling && scheduleProblem(dates, settings, new Date())) return false
     dispatch({
       type: 'begin',
       plan: {
-        channelId, privacy, madeForKids, owners: plan.owners, clipIds: plan.clipIds,
+        channelId, privacy, madeForKids, owners: plan.owners, clipIds: plan.clipIds, staged: publishOnly,
         clipTitles: text.map(item => item.title), clipDescriptions: text.map(item => item.description),
+        clipPublishAt: plan.clipIds.map((_, index) => dates[index] ? publishAtIso(dates[index]) : null),
       },
     })
     return true
-  }, [batch, channelId, description, edits, madeForKids, privacy, ready])
+  }, [batch, channelId, description, edits, madeForKids, privacy, ready, scheduling, publishOnly, firstDate, perDay, shuffle, seed, preferences.youtubeTimes])
 
   const saved = useCallback((index: number, path: string) => dispatch({ type: 'saved', index, path }), [])
   const exportEnded = useCallback(() => dispatch({ type: 'exportEnded' }), [])
@@ -103,8 +143,9 @@ export function usePublisher({ active, preferences, onPreferences }: {
 
   return {
     youtube, channelId, channel, privacy, enabled, ready, description, madeForKids, edits, batch, byClip, counts,
-    busy: publishBusy(batch),
-    setEnabled, selectChannel, selectPrivacy, setDescription, setMadeForKids, editClip,
+    busy: publishBusy(batch), keepCopy, publishOnly, when, settings,
+    setEnabled, setKeepCopy, selectChannel, selectPrivacy, setDescription, setMadeForKids, editClip,
+    setWhen, setFirstDate, changePerDay, changeTime, setShuffle, shuffleAgain: () => setSeed(current => current + 1), scheduleIssue,
     begin, saved, exportEnded, reset, cancel, retry,
   }
 }

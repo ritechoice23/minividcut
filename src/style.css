@@ -470,6 +470,15 @@ button.lane-empty:hover:not(:disabled) { color: var(--lime); border-color: #cefa
 .xd-actions .button { width: auto; min-height: 44px; padding-inline: 18px; }
 .xd-actions .button.large { min-width: 190px; font-size: 15px; }
 .xd-section .choice + .choice { margin-top: 8px; }
+.xd-section .choice ~ .choice, .xd-section .xd-hint + .choice { margin-top: 10px; }
+.xd-when { display: flex; align-items: center; gap: 6px; color: var(--lime); font-size: 12.5px; }
+.xd-schedule { display: grid; gap: 2px; padding: 12px; border: 1px solid var(--hair); border-radius: 10px; background: #12100f; }
+.xd-schedule .xd-field { margin-bottom: 10px; }
+.xd-times { display: flex; flex-wrap: wrap; gap: 8px; }
+.xd-times input { flex: 1 1 96px; width: auto; }
+.xd-shuffle { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.xd-problem { color: var(--danger); font-size: 12.5px; line-height: 1.4; }
+input[type="date"].publish-select, input[type="time"].publish-select { color-scheme: dark; }
 .publish-kids { flex-wrap: wrap; }
 .publish-kids small { flex-basis: 100%; padding-left: 28px; color: var(--mute); font-size: 12px; }
 @media (max-width: 960px) {

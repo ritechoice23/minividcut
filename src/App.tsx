@@ -1542,6 +1542,8 @@ export function App() {
     setMomentRunning(true)
     setMomentProgress(null)
     setMomentStatus('Getting ready to find clips…')
+    // Load the on-device model while the video is being transcribed, so the first picks don't wait for it.
+    if (!agentId) void invoke('prepare_language_model', { progress: new Channel<string>() }).catch(() => {})
     const current = () => sourceRequest.current === revision
     const active = () => current() && !job.canceled
     const videoRange = { start: 0, end: source.duration }
@@ -2067,9 +2069,13 @@ export function App() {
     let started = false
     // True when this export's files are also being uploaded to YouTube.
     let publishing = false
+    // The files exist only to be uploaded (and deleted afterwards), not to be kept.
+    const stagedOnly = publisher.publishOnly
     const overlays: string[] = []
     try {
-      const folder = exportFolder || await open({ directory: true, title: 'Choose where to save your clips' })
+      // Clips made only to be uploaded go to a temporary folder, so nobody is asked where to save them.
+      const folder = publisher.publishOnly ? await invoke<string>('youtube_stage_folder')
+        : exportFolder || await open({ directory: true, title: 'Choose where to save your clips' })
       if (!folder) return
       started = true
       // Each source segment becomes one FFmpeg file, but the UI keeps one
@@ -2095,7 +2101,11 @@ export function App() {
         clipTitles: batch.map(clip => defaultPublishTitle(
           { title: clip.title, whole: clip.id === 0 }, baseName, Math.max(0, clips.findIndex(item => item.id === clip.id)) + 1)),
       })
-      if (!publishing) publisher.reset()
+      if (!publishing) {
+        publisher.reset()
+        // Nothing would upload them and they are not kept, so stop before encoding anything.
+        if (stagedOnly) throw new Error('Could not start publishing, so nothing was exported.')
+      }
       const hasCaptionArtwork = batch.some(clip => clip.captions?.cues.some(cue => cue.text.trim())
         || normalizeTexts(clip.texts ?? clip.text).some(textActive))
       if (hasCaptionArtwork) setNotice('Preparing caption artwork…')
@@ -2172,7 +2182,7 @@ export function App() {
       setExportBatch({ ranges: batch, states, weights, running: false, options })
       const failure = states.find(state => state.status === 'failed')
       if (failure) setNotice(failure.error)
-      if (preferences.openFolderAfterExport && states.some(state => state.status === 'saved')) {
+      if (!stagedOnly && preferences.openFolderAfterExport && states.some(state => state.status === 'saved')) {
         void invoke('open_export_folder').catch(() => {})
       }
     } catch (error) {
@@ -2598,6 +2608,11 @@ export function App() {
     if (!chosen.length) return
     if (publisher.enabled && !publisher.channelId) {
       setNotice('Connect a YouTube channel first, or turn off “Also upload to YouTube”.')
+      return
+    }
+    const scheduleIssue = publisher.ready ? publisher.scheduleIssue(chosen.length) : null
+    if (scheduleIssue) {
+      setNotice(scheduleIssue)
       return
     }
     if (publisher.ready && publisher.busy) {
@@ -3513,6 +3528,11 @@ export function App() {
           onEnabled: publisher.setEnabled, onChannel: publisher.selectChannel, onPrivacy: publisher.selectPrivacy,
           onDescription: publisher.setDescription, onMadeForKids: publisher.setMadeForKids,
           onRetry: publisher.retry, onCancelUploads: publisher.cancel,
+          keepCopy: publisher.keepCopy, onKeepCopy: publisher.setKeepCopy, publishOnly: publisher.publishOnly,
+          schedule: {
+            when: publisher.when, settings: publisher.settings, onWhen: publisher.setWhen, onFirstDate: publisher.setFirstDate,
+            onPerDay: publisher.changePerDay, onTime: publisher.changeTime, onShuffle: publisher.setShuffle, onShuffleAgain: publisher.shuffleAgain,
+          },
           onOpenSettings: () => { setSettingsSection('youtube'); setExportOpen(false); setSettingsOpen(true) },
         }}
         onClose={() => setExportOpen(false)}

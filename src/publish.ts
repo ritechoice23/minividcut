@@ -25,7 +25,12 @@ export type PublishState =
   /** The file was never made (the export failed or was canceled), so nothing was uploaded. */
   | { status: 'skipped' }
 
-export type PublishUnit = { title: string; description: string; path?: string; state: PublishState }
+export type PublishUnit = {
+  title: string; description: string
+  /** When it goes public, as UTC, or null to publish as soon as it is uploaded. */
+  publishAt: string | null
+  path?: string; state: PublishState
+}
 
 export type PublishBatch = {
   channelId: string
@@ -35,6 +40,10 @@ export type PublishBatch = {
   /** The unit uploading now. Uploads never overlap. */
   active: number | null
   exportDone: boolean
+  /** The files are temporary copies made only to be uploaded, and are deleted once YouTube has them. */
+  staged: boolean
+  /** Set when YouTube's daily allowance ran out: nothing more is sent until the person retries. */
+  pause: string | null
   /** Which clip (index into clipIds) each unit belongs to. */
   owners: number[]
   clipIds: number[]
@@ -48,6 +57,9 @@ export type PublishPlan = {
   clipTitles: string[]
   /** One description per clip: its own, or the one shared by all. */
   clipDescriptions: string[]
+  /** When each clip goes public (UTC), or null for as soon as it is uploaded. */
+  clipPublishAt: (string | null)[]
+  staged: boolean
   /** Which clip each exported file belongs to, in export order. */
   owners: number[]
   clipIds: number[]
@@ -131,9 +143,10 @@ export function beginBatch(plan: PublishPlan): PublishBatch {
   return {
     channelId: plan.channelId, privacy: plan.privacy, madeForKids: plan.madeForKids,
     units: titles.map((title, index) => ({
-      title, description: cleanDescription(plan.clipDescriptions[plan.owners[index]] ?? ''), state: { status: 'waiting' },
+      title, description: cleanDescription(plan.clipDescriptions[plan.owners[index]] ?? ''),
+      publishAt: plan.clipPublishAt[plan.owners[index]] ?? null, state: { status: 'waiting' },
     })),
-    active: null, exportDone: false, owners: [...plan.owners], clipIds: [...plan.clipIds],
+    active: null, exportDone: false, staged: plan.staged, pause: null, owners: [...plan.owners], clipIds: [...plan.clipIds],
   }
 }
 
@@ -173,11 +186,14 @@ export function publishReducer(batch: PublishBatch | null, action: PublishAction
       const { failure } = action
       const state: PublishState = failure.kind === 'canceled' ? { status: 'canceled' }
         : { status: 'failed', error: failure.message, reconnect: failure.kind === 'reconnect' }
-      return { ...patch(batch, action.index, { state }), active: batch.active === action.index ? null : batch.active }
+      const next = { ...patch(batch, action.index, { state }), active: batch.active === action.index ? null : batch.active }
+      // Every other upload would hit the same wall, so hold them instead of failing each in turn.
+      return failure.kind === 'quota' ? { ...next, pause: failure.message } : next
     }
     case 'cancel':
       return {
         ...batch,
+        pause: null,
         // Files not yet uploaded stay on disk, so a canceled one can be retried later.
         units: batch.units.map(unit => unit.state.status === 'waiting' ? { ...unit, state: { status: 'canceled' } } : unit),
       }
@@ -185,6 +201,8 @@ export function publishReducer(batch: PublishBatch | null, action: PublishAction
       const retry = new Set(action.indices)
       return {
         ...batch,
+        // Trying again is the person saying the limit has passed.
+        pause: null,
         units: batch.units.map((unit, index) => retry.has(index) && unit.path && (unit.state.status === 'failed' || unit.state.status === 'canceled')
           ? { ...unit, state: { status: 'waiting' } } : unit),
       }
@@ -194,7 +212,7 @@ export function publishReducer(batch: PublishBatch | null, action: PublishAction
 
 /** The next file to upload, or null while one is going up or nothing is ready. */
 export function nextUpload(batch: PublishBatch | null): number | null {
-  if (!batch || batch.active !== null) return null
+  if (!batch || batch.active !== null || batch.pause) return null
   const index = batch.units.findIndex(unit => unit.path && unit.state.status === 'waiting')
   return index < 0 ? null : index
 }
@@ -202,14 +220,16 @@ export function nextUpload(batch: PublishBatch | null): number | null {
 /** True while anything is uploading, or still waiting for a clip to finish encoding. */
 export function publishBusy(batch: PublishBatch | null): boolean {
   if (!batch) return false
-  return batch.active !== null || batch.units.some(unit => unit.state.status === 'waiting' && (unit.path || !batch.exportDone))
+  if (batch.active !== null) return true
+  // On hold at the daily limit: nothing is happening, so the person is free to act.
+  return !batch.pause && batch.units.some(unit => unit.state.status === 'waiting' && (unit.path || !batch.exportDone))
 }
 
 /** What one clip shows: its files' uploads folded into a single status. */
 export type ClipPublish =
   | { status: 'waiting' }
   | { status: 'uploading'; fraction: number; done: number; total: number }
-  | { status: 'published'; url: string; count: number }
+  | { status: 'published'; url: string; count: number; publishAt: string | null }
   | { status: 'failed'; error: string; reconnect: boolean }
   | { status: 'canceled' }
   | { status: 'skipped' }
@@ -229,10 +249,15 @@ export function clipPublishStates(batch: PublishBatch | null): Map<number, ClipP
       const progress = states.reduce((sum, state) => sum + (state.status === 'published' ? 1 : state.status === 'uploading' ? state.fraction : 0), 0)
       return void result.set(clipId, { status: 'uploading', fraction: progress / states.length, done: published.length, total: states.length })
     }
+    // Held at the daily limit: the clip shows why, with a way to try again.
+    if (waiting && batch.pause) return void result.set(clipId, { status: 'failed', error: batch.pause, reconnect: false })
     if (waiting) return void result.set(clipId, { status: 'waiting' })
     if (published.length === states.length) {
       const first = published[0]
-      return void result.set(clipId, { status: 'published', url: first.status === 'published' ? first.url : '', count: published.length })
+      const firstUnit = batch.units.find((_, index) => batch.owners[index] === clip)
+      return void result.set(clipId, {
+        status: 'published', url: first.status === 'published' ? first.url : '', count: published.length, publishAt: firstUnit?.publishAt ?? null,
+      })
     }
     result.set(clipId, states.some(state => state.status === 'canceled') ? { status: 'canceled' } : { status: 'skipped' })
   })
@@ -242,7 +267,9 @@ export function clipPublishStates(batch: PublishBatch | null): Map<number, ClipP
 export function publishCounts(batch: PublishBatch | null) {
   const units = batch?.units ?? []
   const count = (status: PublishState['status']) => units.filter(unit => unit.state.status === status).length
-  return { total: units.length, published: count('published'), failed: count('failed'), uploading: count('uploading'), waiting: count('waiting') }
+  // Files held back at the daily limit count as not done, so they are shown with the failures.
+  const held = batch?.pause ? count('waiting') : 0
+  return { total: units.length, published: count('published'), failed: count('failed') + held, uploading: count('uploading'), waiting: count('waiting') - held }
 }
 
 /** The details sent to YouTube for one file. */
@@ -251,7 +278,9 @@ export function uploadMetadata(batch: PublishBatch, index: number) {
     title: batch.units[index].title,
     description: batch.units[index].description,
     tags: [] as string[],
-    privacy: batch.privacy,
+    // A scheduled video is sent private; YouTube makes it public at its time.
+    privacy: batch.units[index].publishAt ? 'private' as const : batch.privacy,
     madeForKids: batch.madeForKids,
+    publishAt: batch.units[index].publishAt,
   }
 }

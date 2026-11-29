@@ -63,3 +63,27 @@ test('the saved channel and privacy are validated, and publishing starts private
   assert.equal(bad.youtubePrivacy, 'private')
   assert.equal(parsePreferences(JSON.stringify({ youtubeChannelId: 42 })).youtubeChannelId, '')
 })
+
+test('publishing choices are remembered, safely: copies kept and nothing public by default', async () => {
+  const { DEFAULT_PREFERENCES, parsePreferences } = await import('../src/preferences.ts')
+  assert.equal(DEFAULT_PREFERENCES.youtubeEnabled, false)
+  assert.equal(DEFAULT_PREFERENCES.youtubeKeepCopy, true)
+  assert.deepEqual(DEFAULT_PREFERENCES.youtubeTimes, ['18:00'])
+  const saved = parsePreferences(JSON.stringify({ youtubeEnabled: true, youtubeKeepCopy: false, youtubeTimes: ['09:00', '18:30'] }))
+  assert.equal(saved.youtubeEnabled, true)
+  assert.equal(saved.youtubeKeepCopy, false)
+  assert.deepEqual(saved.youtubeTimes, ['09:00', '18:30'])
+  const bad = parsePreferences(JSON.stringify({ youtubeEnabled: 'yes', youtubeKeepCopy: 0, youtubeTimes: ['25:00', 'noon', 7] }))
+  assert.equal(bad.youtubeEnabled, false)
+  assert.equal(bad.youtubeKeepCopy, true)
+  assert.deepEqual(bad.youtubeTimes, ['18:00'])
+  assert.deepEqual(parsePreferences(JSON.stringify({ youtubeTimes: ['08:00', 'x', '9:00'] })).youtubeTimes, ['08:00'])
+  assert.equal(parsePreferences(JSON.stringify({ youtubeTimes: Array(30).fill('10:00') })).youtubeTimes.length, 10)
+})
+
+test('hitting the daily limit is its own kind of failure', async () => {
+  const { uploadFailure, youtubeMessage } = await import('../src/youtube.ts')
+  assert.equal(uploadFailure('quota').kind, 'quota')
+  assert.match(uploadFailure('quota').message, /daily upload limit/)
+  assert.match(youtubeMessage('quota'), /Try again tomorrow/)
+})

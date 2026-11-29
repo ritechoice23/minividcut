@@ -20,6 +20,8 @@ export type YouTubeStatus = {
 /** Sentinel errors sent by the app. */
 export const YOUTUBE_RECONNECT = 'reconnect'
 export const YOUTUBE_CANCELED = 'canceled'
+/** MiniVidCut's daily allowance of YouTube uploads has run out. */
+export const YOUTUBE_QUOTA = 'quota'
 
 export const EMPTY_YOUTUBE: YouTubeStatus = { configured: false, channels: [] }
 
@@ -30,17 +32,20 @@ export function youtubeMessage(error: unknown): string {
   if (typeof error !== 'string') return FALLBACK
   const text = error.trim()
   if (text === YOUTUBE_CANCELED) return ''
+  if (text === YOUTUBE_QUOTA) return 'YouTube’s daily upload limit for MiniVidCut has been reached. Uploads are on hold. Try again tomorrow.'
   if (text === YOUTUBE_RECONNECT) return 'The sign-in for this channel stopped working. Connect it again.'
   return text ? text.slice(0, 300) : FALLBACK
 }
 
 /** How an upload ended badly: stopped by the user, needs a new sign-in, or failed with a reason. */
-export type UploadFailure = { kind: 'canceled' } | { kind: 'reconnect'; message: string } | { kind: 'failed'; message: string }
+export type UploadFailure = { kind: 'canceled' } | { kind: 'reconnect'; message: string } | { kind: 'quota'; message: string } | { kind: 'failed'; message: string }
 
 export function uploadFailure(error: unknown): UploadFailure {
   if (typeof error === 'string' && error.trim() === YOUTUBE_CANCELED) return { kind: 'canceled' }
   const message = youtubeMessage(error)
-  return typeof error === 'string' && error.trim() === YOUTUBE_RECONNECT ? { kind: 'reconnect', message } : { kind: 'failed', message }
+  const code = typeof error === 'string' ? error.trim() : ''
+  if (code === YOUTUBE_RECONNECT) return { kind: 'reconnect', message }
+  return code === YOUTUBE_QUOTA ? { kind: 'quota', message } : { kind: 'failed', message }
 }
 
 /** Adds a channel, or replaces it when it was connected already. */

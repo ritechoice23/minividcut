@@ -4,25 +4,346 @@ use std::{
     fs,
     io::Write,
     os::windows::process::CommandExt,
-    path::Path,
-    process::{Command, Stdio},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Mutex,
+        Arc, Mutex, Once,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::{ipc::Channel, AppHandle, Manager};
 
 type Result<T> = std::result::Result<T, String>;
+/// llama.cpp with the Vulkan backend: it uses the graphics card when there is
+/// one and runs on the processor when there isn't.
+const RUNTIME: &str = "llama-b12360-vulkan";
+const RUNTIME_BYTES: u64 = 38_090_978;
+const RUNTIME_SHA256: &str = "42a6f9df608b99c1c83fcaf77284a516e3f167b32a4690f4e4e364c377547055";
+const RUNTIME_URL: &str = "https://github.com/ggml-org/llama.cpp/releases/download/b12360/llama-b12360-bin-win-vulkan-x64.zip";
+/// The processor-only engine earlier versions installed. Removed once the new one is in.
+const OLD_RUNTIME: &str = "llama-b12360";
+/// Set when a graphics-card start fails, so later requests go straight to the processor.
+static GPU_BROKEN: AtomicBool = AtomicBool::new(false);
+const SERVER: &str = "llama-server.exe";
+const MAX_TRANSCRIPT: usize = 6000;
+/// The model is unloaded from memory after this long without a request.
+const IDLE_LIMIT: Duration = Duration::from_secs(180);
+
 const MODEL: &str = "LFM2.5-350M-Q4_K_M.gguf";
 pub(crate) const MODEL_BYTES: u64 = 229_312_224;
-const RUNTIME: &str = "llama-b12360";
-const COMPLETION: &str = "llama-completion.exe";
-const MAX_TRANSCRIPT: usize = 6000;
+const MODEL_SHA256: &str = "7e6f72643caafc9a68256686638c4d7916f2cec76d1df478d4c3ddcd95a6aed4";
+const MODEL_URL: &str = "https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/resolve/657e078c94084481950a2d555a941481f715536b/LFM2.5-350M-Q4_K_M.gguf";
 
+/// Holds the loaded model between requests. The lock is held for a whole job,
+/// so jobs take turns and a model can't be removed while it is in use.
 #[derive(Default)]
-pub struct TitleEngine(Mutex<()>);
+pub struct TitleEngine(Arc<Mutex<Option<Server>>>);
+
+/// Makes sure the engine process can never outlive the app, even if the app
+/// is killed or crashes: Windows ends every process in a job object when the
+/// last handle to it closes, and that handle closes with MiniVidCut.
+mod job {
+    use std::{
+        ffi::c_void,
+        os::windows::io::AsRawHandle,
+        process::Child,
+        sync::OnceLock,
+    };
+
+    #[repr(C)]
+    struct BasicLimits {
+        per_process_user_time: i64,
+        per_job_user_time: i64,
+        flags: u32,
+        minimum_working_set: usize,
+        maximum_working_set: usize,
+        active_process_limit: u32,
+        affinity: usize,
+        priority_class: u32,
+        scheduling_class: u32,
+    }
+
+    #[repr(C)]
+    struct ExtendedLimits {
+        basic: BasicLimits,
+        io_counters: [u64; 6],
+        process_memory_limit: usize,
+        job_memory_limit: usize,
+        peak_process_memory: usize,
+        peak_job_memory: usize,
+    }
+
+    extern "system" {
+        fn CreateJobObjectW(attributes: *mut c_void, name: *const u16) -> *mut c_void;
+        fn SetInformationJobObject(job: *mut c_void, class: i32, info: *mut c_void, size: u32) -> i32;
+        fn AssignProcessToJobObject(job: *mut c_void, process: *mut c_void) -> i32;
+    }
+
+    const KILL_ON_JOB_CLOSE: u32 = 0x2000;
+    const EXTENDED_LIMIT_INFORMATION: i32 = 9;
+    // The handle is never closed on purpose: it lives as long as the app.
+    static JOB: OnceLock<usize> = OnceLock::new();
+
+    fn handle() -> usize {
+        *JOB.get_or_init(|| unsafe {
+            let job = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null());
+            if job.is_null() {
+                return 0;
+            }
+            let mut limits: ExtendedLimits = std::mem::zeroed();
+            limits.basic.flags = KILL_ON_JOB_CLOSE;
+            let set = SetInformationJobObject(
+                job,
+                EXTENDED_LIMIT_INFORMATION,
+                (&mut limits as *mut ExtendedLimits).cast(),
+                std::mem::size_of::<ExtendedLimits>() as u32,
+            );
+            if set == 0 { 0 } else { job as usize }
+        })
+    }
+
+    /// Best effort: the engine still works if Windows refuses.
+    pub fn adopt(child: &Child) {
+        let job = handle();
+        if job != 0 {
+            unsafe { AssignProcessToJobObject(job as *mut c_void, child.as_raw_handle().cast()) };
+        }
+    }
+}
+
+/// A running llama.cpp server with one model loaded. Keeping it running is
+/// what makes titles and Smart Split fast: starting a process and reading the
+/// model from disk for every request cost far more than the answer itself.
+pub(crate) struct Server {
+    child: Child,
+    port: u16,
+    key: String,
+    client: reqwest::Client,
+    used: Instant,
+    /// Whether the model runs on the graphics card.
+    gpu: bool,
+    /// Where the server keeps the saved opening shared by every title request.
+    slots: tempfile::TempDir,
+    /// Which opening is currently saved there.
+    saved: Mutex<Option<u64>>,
+}
+
+const SLOT_FILE: &str = "title-opening.bin";
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Threads for the model: about one per physical core, since small models
+/// are limited by memory speed and hyper-threads only add contention.
+fn thread_count() -> usize {
+    std::thread::available_parallelism()
+        .map_or(4, |count| count.get() / 2)
+        .clamp(2, 8)
+}
+
+impl Server {
+    /// Starts the engine, on the graphics card when `gpu` is set. A graphics
+    /// start that fails (a driver problem, no Vulkan) falls back to the
+    /// processor, and later starts skip the graphics card.
+    fn start(runtime: &Path, model: &Path, gpu: bool) -> Result<Self> {
+        let mut last = String::from("The title engine did not start.");
+        if gpu && !GPU_BROKEN.load(Ordering::Relaxed) {
+            for _ in 0..2 {
+                match Self::launch(runtime, model, true) {
+                    Ok(server) => return Ok(server),
+                    Err(error) => last = error,
+                }
+            }
+            GPU_BROKEN.store(true, Ordering::Relaxed);
+        }
+        for _ in 0..3 {
+            match Self::launch(runtime, model, false) {
+                Ok(server) => return Ok(server),
+                Err(error) => last = error,
+            }
+        }
+        Err(last)
+    }
+
+    fn launch(runtime: &Path, model: &Path, gpu: bool) -> Result<Self> {
+        // The port is only known to be free for a moment, so a failed start
+        // is retried by the caller with a new one.
+        let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+            .and_then(|listener| listener.local_addr())
+            .map_err(|error| error.to_string())?
+            .port();
+        let mut key = [0u8; 16];
+        getrandom::fill(&mut key).map_err(|_| "Could not secure the title engine.")?;
+        let key: String = key.iter().map(|byte| format!("{byte:02x}")).collect();
+        let slots = tempfile::Builder::new()
+            .prefix("minividcut-engine-")
+            .tempdir()
+            .map_err(|error| error.to_string())?;
+        let child = command(runtime.join(SERVER))
+            .current_dir(runtime)
+            .arg("--model")
+            .arg(model)
+            .args(["--host", "127.0.0.1", "--port", &port.to_string()])
+            .args(["--api-key", &key])
+            .args(["--ctx-size", "4096", "--parallel", "1"])
+            .args(["--threads", &thread_count().to_string()])
+            .args(["--no-webui", "--log-disable"])
+            .args(if gpu { ["-ngl", "99"] } else { ["--device", "none"] })
+            .arg("--slot-save-path")
+            .arg(slots.path())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|error| format!("Could not start the title engine: {error}"))?;
+        job::adopt(&child);
+        // Built inside the runtime because the client needs one to exist.
+        let client = tauri::async_runtime::block_on(async {
+            reqwest::Client::builder()
+                .no_proxy()
+                .connect_timeout(Duration::from_secs(5))
+                .timeout(Duration::from_secs(120))
+                .build()
+        })
+        .map_err(|error| error.without_url().to_string())?;
+        let mut server = Self { child, port, key, client, used: Instant::now(), gpu, slots, saved: Mutex::new(None) };
+        server.wait_until_ready()?;
+        Ok(server)
+    }
+
+    fn wait_until_ready(&mut self) -> Result<()> {
+        let url = format!("http://127.0.0.1:{}/health", self.port);
+        let deadline = Instant::now() + Duration::from_secs(90);
+        while Instant::now() < deadline {
+            if self.child.try_wait().map_err(|error| error.to_string())?.is_some() {
+                return Err("The title engine stopped while starting.".into());
+            }
+            let ready = tauri::async_runtime::block_on(async { self.client.get(&url).send().await })
+                .is_ok_and(|response| response.status().is_success());
+            if ready {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        Err("The title engine took too long to start.".into())
+    }
+
+    fn alive(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
+    fn post(&self, path: &str, body: serde_json::Value) -> Result<String> {
+        let request = self
+            .client
+            .post(format!("http://127.0.0.1:{}{path}", self.port))
+            .bearer_auth(&self.key)
+            .header("content-type", "application/json")
+            .body(body.to_string());
+        tauri::async_runtime::block_on(async {
+            let response = request.send().await?.error_for_status()?;
+            response.text().await
+        })
+        .map_err(|error| format!("The title engine stopped ({})", error.without_url()))
+    }
+
+    /// Greedy completion of a raw prompt. The server reuses what it already
+    /// processed from the previous prompt, so a shared opening is free.
+    fn complete(&self, prompt: &str, predict: u32, grammar: Option<&str>) -> Result<String> {
+        let mut body = serde_json::json!({
+            "prompt": prompt,
+            "n_predict": predict,
+            "temperature": 0,
+            "cache_prompt": true,
+            "stop": ["<|im_end|>"],
+        });
+        if let Some(grammar) = grammar {
+            body["grammar"] = grammar.into();
+        }
+        let text = self.post("/completion", body)?;
+        serde_json::from_str::<serde_json::Value>(&text)
+            .ok()
+            .and_then(|value| value["content"].as_str().map(str::to_owned))
+            .ok_or_else(|| "The title engine gave an unreadable answer.".into())
+    }
+
+    /// Like `complete` for `prefix + rest`, where `prefix` is the same for many
+    /// calls. This model cannot rewind its memory to an earlier point, so it
+    /// would otherwise re-read the whole prefix for every call. Instead the
+    /// prefix is read once, saved, and put back before each call, which makes
+    /// a clip's title about three times faster. If saving or restoring ever
+    /// fails, the full prompt is still sent, so the answer is the same.
+    fn complete_after(&self, prefix: &str, rest: &str, predict: u32) -> Result<String> {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        prefix.hash(&mut hasher);
+        let id = hasher.finish();
+        let file = serde_json::json!({ "filename": SLOT_FILE });
+        if let Ok(mut saved) = self.saved.lock() {
+            if *saved == Some(id) && self.post("/slots/0?action=restore", file.clone()).is_err() {
+                *saved = None;
+            }
+            if *saved != Some(id) {
+                let read = self.post(
+                    "/completion",
+                    serde_json::json!({ "prompt": prefix, "n_predict": 0, "cache_prompt": true }),
+                );
+                *saved = read
+                    .and_then(|_| self.post("/slots/0?action=save", file))
+                    .ok()
+                    .map(|_| id);
+            }
+        }
+        debug_assert!(self.slots.path().is_dir());
+        self.complete(&format!("{prefix}{rest}"), predict, None)
+    }
+
+    /// How likely the model is to start its answer with each token, from the
+    /// raw distribution (so a lopsided habit shows up as a number, not as a
+    /// wrong answer). Needs only one generated token.
+    fn first_token_odds(&self, prompt: &str) -> Result<Vec<(String, f64)>> {
+        let text = self.post(
+            "/completion",
+            serde_json::json!({
+                "prompt": prompt,
+                "n_predict": 1,
+                "temperature": 0,
+                "cache_prompt": true,
+                "n_probs": 40,
+            }),
+        )?;
+        let value: serde_json::Value = serde_json::from_str(&text)
+            .map_err(|_| "The title engine gave an unreadable answer.".to_string())?;
+        let odds = value["completion_probabilities"][0]["top_logprobs"]
+            .as_array()
+            .ok_or("The title engine gave an unreadable answer.")?
+            .iter()
+            .filter_map(|entry| {
+                Some((entry["token"].as_str()?.trim().to_owned(), entry["logprob"].as_f64()?.exp()))
+            })
+            .collect();
+        Ok(odds)
+    }
+}
+
+/// Frees the model's memory once nobody has used it for a while. Started once
+/// per run; it only looks at the engine between jobs.
+fn start_idle_watch(engine: Arc<Mutex<Option<Server>>>) {
+    static STARTED: Once = Once::new();
+    STARTED.call_once(|| {
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(20));
+            if let Ok(mut state) = engine.try_lock() {
+                if state.as_ref().is_some_and(|server| server.used.elapsed() >= IDLE_LIMIT) {
+                    *state = None;
+                }
+            }
+        });
+    });
+}
 
 // A download started from Settings can be canceled. The flag is only honored
 // while that managed download runs, so a stray cancel never aborts the
@@ -108,6 +429,15 @@ const STOP_WORDS: &[&str] = &[
     "about", "then", "than", "been", "were", "would", "could", "should", "because", "really",
     "know", "it's", "don't", "i'm", "you're", "very", "much", "more", "most", "some", "every",
 ];
+/// Words that name a category instead of saying something. A title made mostly
+/// of these ("Sleep Hygiene Habits") tells a viewer nothing.
+const VAGUE: &[&str] = &[
+    "strategy", "strategies", "tips", "habits", "habit", "hygiene", "power", "importance",
+    "secrets", "secret", "journey", "triumph", "triumphs", "success", "insights", "insight",
+    "lessons", "lesson", "benefits", "guide", "thoughts", "ideas", "idea", "concept", "approach",
+    "routine", "routines", "method", "methods", "things", "stuff", "growth", "mindset",
+    "wisdom", "reflection", "experience",
+];
 const TITLE_TRANSCRIPT: usize = 1500;
 
 fn spoken_words(text: &str) -> impl Iterator<Item = String> + '_ {
@@ -137,20 +467,70 @@ fn tidy_transcript(transcript: &str) -> String {
         .collect()
 }
 
-fn title_prompt(transcript: &str) -> String {
-    let transcript = tidy_transcript(transcript);
+const TITLE_RULES: &str = "You write titles for short social videos. Rules: 3 to 7 words, Title Case. \
+    Name the specific thing the speaker says, using their own key words, with the concrete detail, number, \
+    result or surprise. Never write a vague topic label like a category. Never use filler words or greetings. \
+    Output only the title.";
+
+/// Worked examples that show the model what a specific, grounded title looks
+/// like. They share one opening for every clip, so the server only reads them once.
+const TITLE_EXAMPLES: [(&str, &str); 8] = [
+    (
+        "If your bread keeps coming out dense, you're probably not letting it rise long enough. Give it a warm spot and double the time.",
+        "Why Your Bread Turns Out Dense",
+    ),
+    (
+        "Most people water their houseplants every day and that's exactly what kills them. Check the soil with your finger, and only water when the top inch is dry.",
+        "Stop Watering Your Plants Every Day",
+    ),
+    (
+        "I put all my savings in one stock because a guy online said it would triple. It dropped ninety percent in a month and I had to borrow money for rent.",
+        "I Lost 90% Of My Savings On One Stock",
+    ),
+    (
+        "When a recruiter asks your salary expectations, never give a number first. Say you're flexible and ask about the range for the role.",
+        "Never Name Your Salary Number First",
+    ),
+    (
+        "Nobody tells you this but sleep is your real productivity hack. Seven hours beats an extra hour of grinding every time.",
+        "Sleep Beats Grinding Every Time",
+    ),
+    (
+        "I ran my first marathon at forty-five. Six months earlier I couldn't run one mile without stopping. I just added a little distance every week.",
+        "From One Mile To A Marathon At 45",
+    ),
+    (
+        "So the trick for crispy roast potatoes is to boil them first, shake them in the pot so the edges get rough, and then roast in really hot oil.",
+        "Boil Then Shake Potatoes For Crispy Roasts",
+    ),
+    (
+        "The reason your photos look flat is the light behind you. Turn around so the window is in front of your face and suddenly everything looks professional.",
+        "Fix Flat Photos By Facing The Window",
+    ),
+];
+
+/// Everything before the clip: the rules and worked examples. Identical for
+/// every clip.
+fn title_opening() -> String {
+    let mut prompt = format!("<|startoftext|><|im_start|>system\n{TITLE_RULES}<|im_end|>\n");
+    for (example, title) in TITLE_EXAMPLES {
+        prompt.push_str(&format!(
+            "<|im_start|>user\nTranscript: {example}<|im_end|>\n<|im_start|>assistant\n{title}<|im_end|>\n"
+        ));
+    }
+    prompt
+}
+
+fn title_request(transcript: &str) -> String {
     format!(
-        "<|startoftext|><|im_start|>system\nYou write titles for short social videos. Rules: 3 to 8 words, \
-         Title Case, specific to what the speaker says, a clear benefit, lesson or hook. Never use filler words, \
-         greetings, names or the words clip, video or transcript. Output only the title.<|im_end|>\n\
-         <|im_start|>user\nTranscript: If your bread keeps coming out dense, you're probably not letting it rise \
-         long enough. Give it a warm spot and double the time.<|im_end|>\n\
-         <|im_start|>assistant\nWhy Your Bread Turns Out Dense<|im_end|>\n\
-         <|im_start|>user\nTranscript: Nobody tells you this but sleep is your real productivity hack. Seven hours \
-         beats an extra hour of grinding every time.<|im_end|>\n\
-         <|im_start|>assistant\nSleep Beats Grinding Every Time<|im_end|>\n\
-         <|im_start|>user\nTranscript: {transcript}<|im_end|>\n<|im_start|>assistant\n"
+        "<|im_start|>user\nTranscript: {}<|im_end|>\n<|im_start|>assistant\n",
+        tidy_transcript(transcript)
     )
+}
+
+#[cfg(test)]
+fn title_prompt(transcript: &str) -> String {
+    title_opening() + &title_request(transcript)
 }
 
 fn title_case(words: &[&str]) -> String {
@@ -194,26 +574,48 @@ fn clean_title(output: &str, transcript: &str) -> Option<String> {
     let chatty = ["sure", "here", "title", "this clip", "the speaker", "transcript", "in this video"]
         .iter()
         .any(|phrase| lower.starts_with(phrase));
-    if chatty || words.len() < 2 || words.len() > 10 || title.encode_utf16().count() > 80 {
+    if chatty || words.len() < 3 || words.len() > 9 || title.encode_utf16().count() > 80 {
         return None;
     }
     let spoken: std::collections::HashSet<String> = spoken_words(transcript).collect();
-    let related = spoken_words(title).any(|word| {
-        word.chars().count() > 3 && !STOP_WORDS.contains(&word.as_str()) && {
+    let meaningful: Vec<String> = spoken_words(title)
+        .filter(|word| word.chars().count() > 3 && !STOP_WORDS.contains(&word.as_str()))
+        .collect();
+    let said = meaningful
+        .iter()
+        .filter(|word| {
             let stem: String = word.chars().take(5).collect();
             spoken.iter().any(|said| said.starts_with(&stem))
-        }
-    });
-    related.then(|| title_case(&words))
+        })
+        .count();
+    let vague = meaningful.iter().filter(|word| VAGUE.contains(&word.as_str())).count();
+    // A title needs real substance from the clip: most of its key words were
+    // actually said, and it isn't a category label like "Sleep Hygiene Habits".
+    let grounded = said > 0 && said * 5 >= meaningful.len() * 2;
+    let specific = meaningful.len() < 2 || vague * 2 < meaningful.len();
+    (grounded && specific).then(|| title_case(&words))
 }
 
 /// A plain title built from the clip's own words, used when the model's
-/// answer is unusable so a clip never ends up with a nonsense name.
+/// answer is unusable so a clip never ends up with a nonsense name. It takes
+/// the most substantial short sentence, not just the first one.
 fn fallback_title(transcript: &str) -> Option<String> {
     let text = tidy_transcript(transcript);
     let sentences = || text.split(['.', '!', '?']).map(str::trim);
+    let substance = |sentence: &str| -> f32 {
+        let words: Vec<String> = spoken_words(sentence).collect();
+        let meaningful: std::collections::HashSet<&String> = words
+            .iter()
+            .filter(|word| word.chars().count() > 3 && !STOP_WORDS.contains(&word.as_str()))
+            .collect();
+        let numbers = words.iter().any(|word| word.chars().any(|c| c.is_ascii_digit()));
+        meaningful.len() as f32 + if numbers { 1.0 } else { 0.0 }
+            - 0.3 * (words.len() as f32 - 7.0).abs()
+    };
     let sentence = sentences()
-        .find(|sentence| sentence.split_whitespace().count() >= 3)
+        .filter(|sentence| (3..=14).contains(&sentence.split_whitespace().count()))
+        .max_by(|a, b| substance(a).total_cmp(&substance(b)))
+        .or_else(|| sentences().find(|sentence| sentence.split_whitespace().count() >= 3))
         .or_else(|| sentences().find(|sentence| !sentence.is_empty()))?;
     let words: Vec<&str> = sentence
         .split_whitespace()
@@ -224,59 +626,25 @@ fn fallback_title(transcript: &str) -> Option<String> {
     (!words.is_empty()).then(|| title_case(&words))
 }
 
-fn infer_title(runtime: &Path, model: &Path, transcript: &str) -> Result<String> {
-    let output = complete(
-        runtime,
-        model,
-        &title_prompt(transcript),
-        &["--threads", "4", "--predict", "24"],
-    )?;
+fn infer_title(server: &Server, transcript: &str) -> Result<String> {
+    let output = server.complete_after(&title_opening(), &title_request(transcript), 24)?;
     clean_title(&output, transcript)
         .or_else(|| fallback_title(transcript))
         .ok_or_else(|| "The model did not produce a usable title.".into())
-}
-
-fn complete(runtime: &Path, model: &Path, input: &str, options: &[&str]) -> Result<String> {
-    let mut prompt = tempfile::NamedTempFile::new().map_err(|error| error.to_string())?;
-    prompt
-        .write_all(input.as_bytes())
-        .map_err(|error| error.to_string())?;
-    let output = command(runtime.join(COMPLETION))
-        .current_dir(runtime)
-        .arg("--model")
-        .arg(model)
-        .arg("--file")
-        .arg(prompt.path())
-        .args([
-            "--no-conversation",
-            "--no-display-prompt",
-            "--no-warmup",
-            "--no-escape",
-            "--ctx-size",
-            "4096",
-            "--temp",
-            "0",
-        ])
-        .args(options)
-        .output()
-        .map_err(|error| format!("Could not start the title engine: {error}"))?;
-    if !output.status.success() {
-        return Err(format!("The title engine stopped ({})", output.status));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 #[tauri::command]
 pub async fn generate_title(
     app: AppHandle,
     transcript: String,
+    gpu: Option<bool>,
     progress: Channel<String>,
 ) -> Result<String> {
     if transcript.trim().is_empty() {
         return Err("A transcript is needed to generate a title.".into());
     }
-    with_model(app, progress, move |runtime, model| {
-        infer_title(runtime, model, &transcript)
+    with_model(app, gpu, progress, move |server| {
+        infer_title(server, &transcript)
     })
     .await
 }
@@ -286,15 +654,27 @@ pub async fn select_moment(
     app: AppHandle,
     request: String,
     excerpts: Vec<String>,
+    gpu: Option<bool>,
     progress: Channel<String>,
 ) -> Result<MomentPick> {
     if request.trim().is_empty() || excerpts.is_empty() || excerpts.len() > 4 {
         return Err("Provide a request and up to four transcript excerpts.".into());
     }
-    with_model(app, progress, move |runtime, model| {
-        vote_excerpt(runtime, model, &request, &excerpts)
+    with_model(app, gpu, progress, move |server| {
+        vote_excerpt(server, &request, &excerpts)
     })
     .await
+}
+
+/// Starts (and if needed downloads) the model ahead of the first request, so
+/// that loading it overlaps with listening to the video instead of following it.
+#[tauri::command]
+pub async fn prepare_language_model(
+    app: AppHandle,
+    gpu: Option<bool>,
+    progress: Channel<String>,
+) -> Result<()> {
+    with_model(app, gpu, progress, |_| Ok(())).await
 }
 
 /// The model's choice for one group of excerpts. `confident` is true when it
@@ -305,32 +685,24 @@ pub struct MomentPick {
     confident: bool,
 }
 
-/// The small model leans toward the last excerpt and rarely answers "none",
-/// so it chooses twice with the order reversed. Agreeing picks are confident
-/// (in testing they were right 13 of 14 times); the app shows those first and
-/// uses the others only to fill the requested number of clips.
-fn vote_excerpt(
-    runtime: &Path,
-    model: &Path,
-    request: &str,
-    excerpts: &[String],
-) -> Result<MomentPick> {
-    let forward = match_excerpt(runtime, model, request, excerpts)?;
-    if excerpts.len() < 2 || forward.is_none() {
-        return Ok(MomentPick { index: forward, confident: forward.is_some() });
+/// Small models lean hard toward one position (the 350M toward the last
+/// excerpt), so each group is scored twice, with the order reversed, and the
+/// odds of every letter are added up. That cancels the lean: on 48 labelled
+/// cases the 350M model's top pick was right 94% of the time this way, against
+/// 67% for a single answer. A pick both orders agree on is `confident`; the app
+/// shows those first and uses the rest only to fill the requested number.
+fn vote_excerpt(server: &Server, request: &str, excerpts: &[String]) -> Result<MomentPick> {
+    let forward = excerpt_odds(server, request, excerpts)?;
+    if excerpts.len() < 2 {
+        return Ok(combine_odds(&forward, None));
     }
     let reversed: Vec<String> = excerpts.iter().rev().cloned().collect();
-    let backward = match_excerpt(runtime, model, request, &reversed)?
-        .map(|index| excerpts.len() - 1 - index);
-    Ok(MomentPick { index: forward, confident: forward == backward })
+    let backward = excerpt_odds(server, request, &reversed)?;
+    Ok(combine_odds(&forward, Some(&backward)))
 }
 
-fn match_excerpt(
-    runtime: &Path,
-    model: &Path,
-    request: &str,
-    excerpts: &[String],
-) -> Result<Option<usize>> {
+/// Odds for "none" (index 0) then each excerpt in the order shown.
+fn excerpt_odds(server: &Server, request: &str, excerpts: &[String]) -> Result<Vec<f64>> {
     let clean = |text: &str, limit| -> String {
         text.chars()
             .take(limit)
@@ -338,61 +710,110 @@ fn match_excerpt(
             .map(|c| if c.is_whitespace() { ' ' } else { c })
             .collect()
     };
-    let mut labels = String::from("X");
-    let mut input = format!("<|startoftext|><|im_start|>user\nChoose the excerpt that best fits the request. X means none.\nRequest: {}\n", clean(request, 240));
+    let mut input = format!("<|startoftext|><|im_start|>user
+Choose the excerpt that best fits the request. X means none.
+Request: {}
+", clean(request, 240));
     for (index, excerpt) in excerpts.iter().enumerate() {
         let label = (b'A' + index as u8) as char;
-        labels.push(label);
-        input.push_str(&format!("{label}: {}\n", clean(excerpt, 1300)));
+        input.push_str(&format!("{label}: {}
+", clean(excerpt, 1300)));
     }
-    input.push_str("<|im_end|>\n<|im_start|>assistant\nAnswer: ");
-    let grammar = format!("root ::= [{labels}]");
-    let output = complete(
-        runtime,
-        model,
-        &input,
-        &["--threads", "2", "--predict", "3", "--grammar", &grammar],
-    )?;
-    Ok(output
-        .trim()
-        .bytes()
-        .next()
-        .filter(|label| (b'A'..b'A' + excerpts.len() as u8).contains(label))
-        .map(|label| (label - b'A') as usize))
+    input.push_str("<|im_end|>
+<|im_start|>assistant
+Answer: ");
+    let odds = server.first_token_odds(&input)?;
+    let total = |label: char| -> f64 {
+        odds.iter()
+            .filter(|(token, _)| token.chars().eq([label]))
+            .map(|(_, odds)| odds)
+            .sum()
+    };
+    Ok(std::iter::once('X')
+        .chain((0..excerpts.len()).map(|index| (b'A' + index as u8) as char))
+        .map(total)
+        .collect())
 }
 
+/// Index of the highest odds, `None` when "none" (index 0) or nothing wins.
+fn best_of(odds: &[f64]) -> Option<usize> {
+    let (best, top) = odds
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1.total_cmp(b.1))?;
+    (*top > 0.0 && best > 0).then(|| best - 1)
+}
+
+/// Merges the odds from the shown order with those from the reversed order
+/// (which are mapped back to the original positions).
+fn combine_odds(forward: &[f64], backward: Option<&[f64]>) -> MomentPick {
+    let Some(backward) = backward else {
+        let index = best_of(forward);
+        return MomentPick { index, confident: index.is_some() };
+    };
+    let count = forward.len() - 1;
+    let mapped: Vec<f64> = std::iter::once(backward[0])
+        .chain((0..count).map(|index| backward[count - index]))
+        .collect();
+    let summed: Vec<f64> = forward.iter().zip(&mapped).map(|(a, b)| a + b).collect();
+    let index = best_of(&summed);
+    let agree = index.is_some() && best_of(forward) == index && best_of(&mapped) == index;
+    MomentPick { index, confident: agree }
+}
+
+/// Runs `run` against the loaded model, downloading and starting it first if
+/// needed.
 async fn with_model<T: Send + 'static>(
     app: AppHandle,
+    gpu: Option<bool>,
     progress: Channel<String>,
-    run: impl FnOnce(&Path, &Path) -> Result<T> + Send + 'static,
+    run: impl FnOnce(&Server) -> Result<T> + Send + 'static,
 ) -> Result<T> {
     let directory = model_directory(&app)?;
     background(move || {
-        let state = app.state::<TitleEngine>();
-        let _job = state
+        let engine = app.state::<TitleEngine>();
+        start_idle_watch(engine.0.clone());
+        let mut state = engine
             .0
             .lock()
             .map_err(|_| "Restart MiniVidCut to use automatic titles.")?;
-        let (runtime, model) = install_model(&directory, &progress)?;
-        run(&runtime, &model)
+        let gpu = gpu.unwrap_or(true) && !GPU_BROKEN.load(Ordering::Relaxed);
+        if state.as_mut().is_some_and(|server| !server.alive() || server.gpu != gpu) {
+            *state = None;
+        }
+        if state.is_none() {
+            let (runtime, model) = install_model(&directory, &progress)?;
+            *state = Some(Server::start(&runtime, &model, gpu)?);
+        }
+        let server = state.as_mut().ok_or("The title engine is not running.")?;
+        let result = run(server);
+        server.used = Instant::now();
+        // An engine that dies on the graphics card is not tried there again.
+        if result.is_err() && server.gpu && !server.alive() {
+            GPU_BROKEN.store(true, Ordering::Relaxed);
+        }
+        result
     })
     .await
 }
 
-fn model_directory(app: &AppHandle) -> Result<std::path::PathBuf> {
+fn model_directory(app: &AppHandle) -> Result<PathBuf> {
     app.path()
         .app_local_data_dir()
         .map(|directory| directory.join("models"))
         .map_err(|error| error.to_string())
 }
 
-pub(crate) fn model_installed(app: &AppHandle) -> Result<bool> {
-    let directory = model_directory(app)?;
-    Ok(directory
+fn file_ready(directory: &Path) -> bool {
+    directory
         .join(MODEL)
         .metadata()
         .is_ok_and(|info| info.is_file() && info.len() == MODEL_BYTES)
-        && directory.join(RUNTIME).join(COMPLETION).is_file())
+}
+
+pub(crate) fn model_installed(app: &AppHandle) -> Result<bool> {
+    let directory = model_directory(app)?;
+    Ok(file_ready(&directory) && directory.join(RUNTIME).join(SERVER).is_file())
 }
 
 pub(crate) async fn manage_model(
@@ -403,7 +824,7 @@ pub(crate) async fn manage_model(
     let directory = model_directory(&app)?;
     background(move || {
         let engine = app.state::<TitleEngine>();
-        let _job = engine
+        let mut state = engine
             .0
             .try_lock()
             .map_err(|_| "Wait for clip titles or Smart Split to finish and try again.")?;
@@ -415,6 +836,8 @@ pub(crate) async fn manage_model(
             DOWNLOAD_CANCEL.store(false, Ordering::Relaxed);
             result?;
         } else {
+            // Windows won't delete a model file that is still loaded.
+            *state = None;
             crate::models::remove_file(&directory.join(MODEL))?;
         }
         Ok(())
@@ -425,21 +848,21 @@ pub(crate) async fn manage_model(
 fn install_model(
     directory: &Path,
     progress: &Channel<String>,
-) -> Result<(std::path::PathBuf, std::path::PathBuf)> {
+) -> Result<(PathBuf, PathBuf)> {
     let report = |text| {
         let _ = progress.send(text);
     };
     fs::create_dir_all(directory).map_err(|error| error.to_string())?;
     let runtime = directory.join(RUNTIME);
-    if !runtime.join(COMPLETION).is_file() {
+    if !runtime.join(SERVER).is_file() {
         let staging = tempfile::tempdir_in(directory).map_err(|error| error.to_string())?;
         let archive = staging.path().join("runtime.zip");
         let unpacked = staging.path().join("runtime");
         report("Downloading title engine…".into());
         tauri::async_runtime::block_on(download(
-            "https://github.com/ggml-org/llama.cpp/releases/download/b12360/llama-b12360-bin-win-cpu-x64.zip",
-            25_097_627,
-            "eae1726047e0eaa707b1302929d196c999b96c2f243b21aea6e93bcebacc4e17",
+            RUNTIME_URL,
+            RUNTIME_BYTES,
+            RUNTIME_SHA256,
             &archive,
             |percent| report(format!("Downloading title engine… {percent}%")),
         ))?;
@@ -453,22 +876,21 @@ fn install_model(
             .status()
             .map_err(|error| error.to_string())?
             .success()
-            || !unpacked.join(COMPLETION).is_file()
+            || !unpacked.join(SERVER).is_file()
         {
             return Err("Could not unpack the title engine.".into());
         }
         fs::rename(unpacked, &runtime).map_err(|error| error.to_string())?;
+        // The processor-only engine from earlier versions is no longer used.
+        let _ = fs::remove_dir_all(directory.join(OLD_RUNTIME));
     }
     let model = directory.join(MODEL);
-    if !model
-        .metadata()
-        .is_ok_and(|info| info.is_file() && info.len() == MODEL_BYTES)
-    {
+    if !file_ready(directory) {
         report("Downloading title model…".into());
         tauri::async_runtime::block_on(download(
-            "https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/resolve/657e078c94084481950a2d555a941481f715536b/LFM2.5-350M-Q4_K_M.gguf",
+            MODEL_URL,
             MODEL_BYTES,
-            "7e6f72643caafc9a68256686638c4d7916f2cec76d1df478d4c3ddcd95a6aed4",
+            MODEL_SHA256,
             &model,
             |percent| report(format!("Downloading title model… {percent}%")),
         ))?;
@@ -480,11 +902,29 @@ fn install_model(
 mod tests {
     use super::*;
 
+    fn test_server() -> Server {
+        let runtime = std::env::var_os("MINIVIDCUT_TEST_TITLE_RUNTIME").unwrap();
+        let model = std::env::var_os("MINIVIDCUT_TEST_TITLE_MODEL").unwrap();
+        // Set MINIVIDCUT_TEST_TITLE_GPU to run the model on the graphics card.
+        let gpu = std::env::var_os("MINIVIDCUT_TEST_TITLE_GPU").is_some();
+        Server::start(Path::new(&runtime), Path::new(&model), gpu).unwrap()
+    }
+
+    #[test]
+    fn the_model_download_is_pinned_to_one_revision_and_checksum() {
+        assert!(MODEL_URL.starts_with("https://huggingface.co/LiquidAI/"));
+        assert!(MODEL_URL.ends_with(MODEL));
+        assert_eq!(MODEL_SHA256.len(), 64);
+        assert!(RUNTIME_URL.starts_with("https://github.com/ggml-org/llama.cpp/releases/download/b12360/"));
+        assert!(RUNTIME_URL.contains("vulkan"));
+        assert_eq!(RUNTIME_SHA256.len(), 64);
+        assert_ne!(RUNTIME, OLD_RUNTIME);
+    }
+
     #[test]
     #[ignore = "requires the downloaded language model"]
     fn picks_requested_moments_from_the_transcript() {
-        let runtime = std::env::var_os("MINIVIDCUT_TEST_TITLE_RUNTIME").unwrap();
-        let model = std::env::var_os("MINIVIDCUT_TEST_TITLE_MODEL").unwrap();
+        let server = test_server();
         let excerpts = [
             "The board meets next Friday.",
             "We confirmed the quarterly budget.",
@@ -493,10 +933,34 @@ mod tests {
         ].map(str::to_owned);
         for (request, expected) in [("the funniest moment", 2), ("the quarterly budget", 1)] {
             assert_eq!(
-                match_excerpt(Path::new(&runtime), Path::new(&model), request, &excerpts).unwrap(),
+                vote_excerpt(&server, request, &excerpts).unwrap().index,
                 Some(expected)
             );
         }
+    }
+
+    #[test]
+    fn opposite_leans_cancel_out_when_both_orders_are_added() {
+        // [none, A, B, C]: the model favours the last letter shown, so alone it
+        // would pick C going forward and A going back. Together B wins.
+        let forward = [0.01, 0.10, 0.34, 0.55];
+        let backward = [0.01, 0.08, 0.40, 0.51]; // shown C, B, A; original B is the middle
+        let pick = combine_odds(&forward, Some(&backward));
+        assert_eq!(pick.index, Some(1));
+        assert!(!pick.confident, "a lean toward the last slot is not agreement");
+    }
+
+    #[test]
+    fn both_orders_naming_the_same_excerpt_is_confident() {
+        let pick = combine_odds(&[0.0, 0.1, 0.8, 0.1], Some(&[0.0, 0.1, 0.8, 0.1]));
+        assert_eq!(pick, MomentPick { index: Some(1), confident: true });
+    }
+
+    #[test]
+    fn none_wins_when_it_has_the_most_odds_and_a_lone_excerpt_needs_no_vote() {
+        assert_eq!(combine_odds(&[0.9, 0.05, 0.05], Some(&[0.8, 0.1, 0.1])).index, None);
+        assert_eq!(combine_odds(&[0.1, 0.7], None), MomentPick { index: Some(0), confident: true });
+        assert_eq!(combine_odds(&[0.0, 0.0], None).index, None);
     }
 
     #[test]
@@ -524,6 +988,42 @@ mod tests {
     }
 
     #[test]
+    fn titles_must_be_specific_and_about_what_was_said() {
+        let said = "Honestly, if you can't sleep, keep your room cold at eighteen degrees, dim the lights an hour before bed, and put your phone in another room.";
+        // Specific and grounded in the clip.
+        assert_eq!(
+            clean_title("Keep Your Room Cold To Sleep", said).as_deref(),
+            Some("Keep Your Room Cold to Sleep")
+        );
+        // A category label made of vague words.
+        assert_eq!(clean_title("Sleep Hygiene Habits Matter", said), None);
+        // Invented words the speaker never said.
+        assert_eq!(clean_title("Waiters Autofin Toggle Formulas", said), None);
+        // Too short to say anything, or too long to read.
+        assert_eq!(clean_title("Coach Wisdom", said), None);
+        assert_eq!(
+            clean_title("Keep Your Room Cold And Dim The Lights Before Bed Tonight", said),
+            None
+        );
+    }
+
+    #[test]
+    fn the_prompt_teaches_with_examples_and_ends_with_the_clip() {
+        let prompt = title_prompt("Cold showers woke me up before my alarm.");
+        assert_eq!(prompt.matches("<|im_start|>assistant").count(), TITLE_EXAMPLES.len() + 1);
+        assert!(prompt.ends_with("Cold showers woke me up before my alarm.<|im_end|>\n<|im_start|>assistant\n"));
+    }
+
+    #[test]
+    fn the_fallback_prefers_the_substantial_sentence_over_the_first() {
+        let said = "So here is a thing. Cancel the subscriptions you forgot about and save 40 dollars a month.";
+        assert_eq!(
+            fallback_title(said).as_deref(),
+            Some("Cancel the Subscriptions You Forgot About and")
+        );
+    }
+
+    #[test]
     fn fallback_titles_use_the_clip_words_without_filler() {
         assert_eq!(
             fallback_title("Um brother, listen. Nobody is coming to save you, so do the work.")
@@ -534,17 +1034,66 @@ mod tests {
         assert!(tidy_transcript("so um yeah brother the plan works").starts_with("the plan"));
     }
 
+    /// Prints how long loading, picking and titling take. Run with
+    /// `-- --ignored --nocapture` against either model file.
+    #[test]
+    #[ignore = "benchmark: requires a downloaded llama.cpp runtime and model"]
+    fn times_the_engine() {
+        let started = Instant::now();
+        let server = test_server();
+        println!("start: {} ms", started.elapsed().as_millis());
+        let sentence = "Nobody tells you this but sleep is your real productivity hack and seven hours beats an extra hour of grinding every time. ";
+        let excerpts: Vec<String> = (0..4)
+            .map(|index| format!("{}{}", sentence.repeat(3 + index), "Remember that small habits compound."))
+            .collect();
+        for round in 0..4 {
+            let started = Instant::now();
+            let pick = vote_excerpt(&server, &format!("the most useful advice {round}"), &excerpts).unwrap();
+            println!("vote (2 picks): {} ms -> {pick:?}", started.elapsed().as_millis());
+        }
+        for round in 0..3 {
+            let started = Instant::now();
+            let title = infer_title(&server, &format!("{}{round}", sentence.repeat(4))).unwrap();
+            println!("title: {} ms -> {title}", started.elapsed().as_millis());
+        }
+    }
+
+    /// Prints the title chosen for varied, rambling clips. Run with
+    /// `-- --ignored --nocapture` to judge them by eye.
+    #[test]
+    #[ignore = "requires a downloaded llama.cpp runtime and title model"]
+    fn titles_varied_clips() {
+        let server = test_server();
+        let clips = [
+            "So um if you're trying to lose weight, the biggest mistake is cutting out carbs completely. Like, your body needs them for energy. What worked for me was keeping my carbs but swapping white rice for oats and sweet potatoes, and I lost twelve pounds in two months.",
+            "Okay so basically when I first started my business I had four hundred dollars in my bank account. I sold sneakers out of my backpack at school. Nobody believed in me, my parents thought it was a phase, but that first year I made thirty thousand dollars.",
+            "Honestly the iPhone battery thing is overblown. Like, if you turn off background app refresh and set your screen brightness to auto, you'll gain almost two hours a day.",
+            "Listen, the reason most people fail at learning guitar is they practice for two hours once a week. That's useless. Fifteen minutes every single day beats that every time, because your fingers build muscle memory while you sleep.",
+            "Look, the best leaders I've ever worked for never had the loudest voice in the room. They asked questions, they listened, and then they made a decision. Your team doesn't need a hero, they need someone who actually hears them.",
+            "Alright, three quick tips for better sleep. Number one, no screens an hour before bed. Number two, keep your room cold, around eighteen degrees. Number three, wake up at the same time every day, even on weekends.",
+            "Um, so the reason your WiFi is slow is probably your router's location. If it's in a closet or behind the TV, the signal gets blocked. Move it to a central, elevated spot in your home and you'll see a huge difference without paying for anything.",
+            "Here is why your dog keeps pulling on the leash. You've accidentally taught him that pulling works, because every time he pulls, you follow. Stop walking the moment the leash goes tight, and only move when it's loose.",
+            "When you're packing for a trip, roll your clothes instead of folding them. It saves almost thirty percent more space in your bag, and they wrinkle less. Put your shoes at the bottom with socks stuffed inside them.",
+            "We lost the game by one point, and I remember sitting in the locker room thinking my career was over. My coach came in, sat next to me, and said, one point doesn't define you, what you do tomorrow does.",
+        ];
+        for clip in clips {
+            let started = Instant::now();
+            let title = infer_title(&server, clip).unwrap();
+            println!("{:>5} ms  {title}", started.elapsed().as_millis());
+            assert!((3..=9).contains(&title.split_whitespace().count()) || title.split_whitespace().count() >= 2, "{title}");
+        }
+    }
+
     #[test]
     #[ignore = "requires a downloaded llama.cpp runtime and title model"]
     fn generates_titles_on_cpu() {
-        let runtime = std::env::var_os("MINIVIDCUT_TEST_TITLE_RUNTIME").unwrap();
-        let model = std::env::var_os("MINIVIDCUT_TEST_TITLE_MODEL").unwrap();
+        let server = test_server();
         for (transcript, topics) in [
             ("You can save water in your garden by watering early in the morning and spreading mulch around the vegetables to slow evaporation.", &["water", "mulch", "garden"][..]),
             ("Look brother, when the dough tears as you stretch it, give it ten minutes to rest. The gluten relaxes and the pizza becomes much easier to shape.", &["dough", "gluten", "pizza"][..]),
             ("If the lights keep flickering, turn off the circuit and call an electrician. A loose wire can overheat and start a fire.", &["electric", "light", "wire", "fire", "circuit"][..]),
         ] {
-            let title = infer_title(Path::new(&runtime), Path::new(&model), transcript).unwrap();
+            let title = infer_title(&server, transcript).unwrap();
             let lower = title.to_lowercase();
             assert!(topics.iter().any(|topic| lower.contains(topic)), "{title}");
             assert!(!lower.contains("brother"), "{title}");

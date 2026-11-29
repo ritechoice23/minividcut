@@ -80,4 +80,10 @@ mod tests {
         assert!(!model.exists());
         assert!(other.is_file());
     }
+
+    #[test]
+    fn model_names_match_what_settings_sends() {
+        let id = |name: &str| serde_json::from_str::<super::ModelId>(&format!("\"{name}\""));
+        assert!(matches!(id("language"), Ok(super::ModelId::Language)));
+    }
 }

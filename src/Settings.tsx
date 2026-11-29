@@ -157,6 +157,7 @@ export function Settings({
     youtube: match('youtube channel connect publish upload google account sign in disconnect shorts'),
     models: match('ai assistant claude code codex opencode sign in connect models speech language download remove parakeet lfm captions find titles storage'),
     autoTitles: match('auto title new clips ai name'),
+    gpu: match('graphics card gpu faster speed acceleration'),
     autoCaption: match('caption new clips automatically'),
     shortcuts: match('shortcuts keyboard keys', ...SHORTCUTS.flat()),
     updates: match('updates check version'),
@@ -166,7 +167,7 @@ export function Settings({
   const visible = {
     exporting: show.folder || show.format || show.quality || show.names || show.openFolder,
     youtube: show.youtube,
-    ai: show.models || show.autoTitles || show.autoCaption,
+    ai: show.models || show.gpu || show.autoTitles || show.autoCaption,
     shortcuts: show.shortcuts,
     updates: show.updates || show.background,
     about: show.about,
@@ -260,6 +261,9 @@ export function Settings({
               <button className="button ghost small" disabled={!savedBytes} onClick={() => {
                 void invoke('clear_transcript_cache').then(() => setSavedBytes(0)).catch(() => setStatus('Couldn’t clear the saved transcripts.'))
               }}>Clear</button>
+            </Row>
+            <Row hidden={!show.gpu} title="Use my graphics card" detail="Finds clips and writes titles faster when this PC has one. Turn off if it causes problems.">
+              <Switch label="Use my graphics card" checked={preferences.aiUseGpu} onChange={() => set('aiUseGpu', !preferences.aiUseGpu)} />
             </Row>
             <Row hidden={!show.autoTitles} title="Auto-title new clips" detail="Name each clip from what is said in it">
               <Switch label="Auto-title new clips" checked={autoTitles} onChange={onToggleAutoTitles} />

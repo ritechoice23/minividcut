@@ -470,6 +470,10 @@ button.lane-empty:hover:not(:disabled) { color: var(--lime); border-color: #cefa
 .xd-actions .button { width: auto; min-height: 44px; padding-inline: 18px; }
 .xd-actions .button.large { min-width: 190px; font-size: 15px; }
 .xd-section .choice + .choice { margin-top: 8px; }
+.xd-resume { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin: 6px 0 14px; padding: 12px 14px; border: 1px solid #cefa7255; border-radius: 14px; background: #cefa720d; }
+.xd-resume-text { flex: 1; min-width: 200px; display: grid; gap: 2px; }
+.xd-resume-text strong { font-size: 14px; font-weight: 600; }
+.xd-resume-text small { color: var(--mute); font-size: 12px; line-height: 1.4; }
 .xd-section .choice ~ .choice, .xd-section .xd-hint + .choice { margin-top: 10px; }
 .yt-avatar { object-fit: cover; }
 .xd-progress-line .yt-avatar { align-self: center; }

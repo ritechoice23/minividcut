@@ -7,6 +7,7 @@ mod export_batch;
 mod kaino;
 mod models;
 mod music_library;
+mod streams;
 mod titles;
 mod transcripts;
 mod video;
@@ -24,6 +25,7 @@ pub fn run() {
         .manage(agents::AgentEngine::default())
         .manage(caption_overlay::CaptionOverlays::default())
         .manage(kaino::DownloadCancels::default())
+        .manage(streams::Streams::default())
         .manage(youtube::YouTubeState::default())
         .invoke_handler(tauri::generate_handler![
             captions::caption_model,
@@ -76,7 +78,8 @@ pub fn run() {
             youtube::youtube_upload,
             youtube::youtube_cancel_upload,
             youtube::youtube_stage_folder,
-            youtube::youtube_discard_staged
+            youtube::youtube_discard_staged,
+            youtube::youtube_files_exist
         ])
         .run(tauri::generate_context!())
         .expect("could not start MiniVidCut");

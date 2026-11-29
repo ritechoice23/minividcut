@@ -134,6 +134,11 @@ fn audio_filter(input: Option<&str>, frames: u32, output: &str) -> String {
 }
 
 impl Assembly {
+    /// Whether the main footage's own sound is part of the result.
+    pub fn uses_source_audio(&self) -> bool {
+        self.source_audio
+    }
+
     pub fn append(
         &self,
         cmd: &mut Command,
@@ -142,13 +147,15 @@ impl Assembly {
         duration: f64,
         main_video: &str,
         mixed_music: bool,
+        // Where the main footage's own sound comes from, e.g. "[0:a:0]".
+        source_audio: &str,
     ) -> f64 {
         let main_frames = frame_count(duration);
         graph.push(video_filter(main_video, main_frames, "main_v"));
         let original = if mixed_music {
             Some("[mixed]")
         } else {
-            self.source_audio.then_some("[0:a:0]")
+            self.source_audio.then_some(source_audio)
         };
         graph.push(audio_filter(original, main_frames, "main_a"));
 

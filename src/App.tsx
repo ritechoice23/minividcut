@@ -198,6 +198,11 @@ export function App() {
   const [cancelingExport, setCancelingExport] = useState(false)
   const cancelRequested = useRef(false)
   const exportReady = useRef<string | null>(null)
+  /** For canceling single clips: which clip each exported file belongs to, and the clips' ids. */
+  const exportOwners = useRef<number[]>([])
+  const exportClipIds = useRef<number[]>([])
+  /** Files to stop as soon as the export has started, when asked for before it was ready. */
+  const pendingFileCancels = useRef<number[]>([])
   const [source, setSource] = useState<VideoInfo | null>(null)
   const [previewPath, setPreviewPath] = useState('')
   const [preview, setPreview] = useState<'direct' | 'preparing' | 'proxy' | 'unavailable'>('direct')
@@ -263,6 +268,10 @@ export function App() {
   const [exportBatch, setExportBatch] = useState<ExportBatch | null>(null)
   // Uploads exported clips to YouTube while later clips are still encoding.
   const publisher = usePublisher({ active: exportOpen, preferences, onPreferences: setPreferences })
+  const interruptedUploads = publisher.interrupted?.count ?? 0
+  useEffect(() => {
+    if (interruptedUploads > 0) setNotice(`${interruptedUploads} upload${interruptedUploads === 1 ? '' : 's'} from last time didn’t finish. Open Export to resume ${interruptedUploads === 1 ? 'it' : 'them'}.`)
+  }, [interruptedUploads])
   const [exportFolder, setExportFolder] = useState(() => localStorage.getItem(EXPORT_FOLDER_KEY) ?? '')
   const [shortcuts, setShortcuts] = useState(false)
   const [splitMode, setSplitMode] = useState<'mark' | 'add'>('mark')
@@ -2065,6 +2074,7 @@ export function App() {
     setEditStatus('')
     cancelRequested.current = false
     exportReady.current = null
+    pendingFileCancels.current = []
     const request = ++exportRequest.current
     let started = false
     // True when this export's files are also being uploaded to YouTube.
@@ -2094,6 +2104,8 @@ export function App() {
       const syncStates = () => setExportBatch(current => current && {
         ...current, states: groupExportStates(unitStates, owners, batch.length),
       })
+      exportOwners.current = owners
+      exportClipIds.current = batch.map(clip => clip.id)
       setExportBatch({ ranges: batch, states: batch.map(() => ({ status: 'queued' })), weights, running: true, options })
       publishing = publisher.begin({
         owners, clipIds: batch.map(clip => clip.id),
@@ -2116,10 +2128,16 @@ export function App() {
         if (event === null) {
           exportReady.current = jobId
           if (cancelRequested.current) void sendExportCancellation(jobId)
+          else if (pendingFileCancels.current.length) void sendExportCancellation(jobId, pendingFileCancels.current)
           return
         }
         const { index, ...state } = event
         if (index < 0 || index >= unitStates.length) return
+        // This clip can be uploaded while it is still being made. It is not a progress update.
+        if (state.status === 'streaming') {
+          if (publishing) publisher.streamReady(index, state.id)
+          return
+        }
         const previous = unitStates[index]
         if (previous.status === 'saved' || previous.status === 'failed' || previous.status === 'canceled') return
         if (state.status === 'encoding' && previous.status === 'encoding' && previous.fraction >= state.fraction) return
@@ -2174,6 +2192,8 @@ export function App() {
         : await invoke<ExportState[]>('export_clips', {
           path: source.path, folder, clips: prepared,
           options, progress: channel, jobId, duration: source.duration,
+          // Clips made only to be uploaded are sent while they are still being encoded.
+          stream: stagedOnly && publishing,
         })
       unitStates = rawStates
       // Progress messages can be missed, so the final answer also hands over every saved file.
@@ -2205,19 +2225,31 @@ export function App() {
     }
   }
 
-  const sendExportCancellation = async (jobId: string) => {
+  /** Stops the whole export, or only the given files (positions in the exported list). */
+  const sendExportCancellation = async (jobId: string, files?: number[]) => {
     try {
-      await invoke('cancel_export', { jobId })
+      await invoke('cancel_export', { jobId, indices: files })
     } catch (error) {
       setNotice(message(error))
-      setCancelingExport(false)
+      if (!files) setCancelingExport(false)
     }
+  }
+
+  /** Stops one clip's export while the others carry on. */
+  const cancelClipExport = (clipId: number) => {
+    const clip = exportClipIds.current.indexOf(clipId)
+    const files = exportOwners.current.flatMap((owner, index) => owner === clip ? [index] : [])
+    if (clip < 0 || !files.length) return
+    if (exportReady.current) void sendExportCancellation(exportReady.current, files)
+    else pendingFileCancels.current = [...pendingFileCancels.current, ...files]
   }
 
   const cancelExport = () => {
     cancelRequested.current = true
     setCancelingExport(true)
     if (exportReady.current) void sendExportCancellation(exportReady.current)
+    // One Cancel stops everything, including clips already on their way to YouTube.
+    publisher.cancel()
   }
 
   // State used by the global shortcuts is read through a ref so the listeners
@@ -2613,6 +2645,10 @@ export function App() {
     const scheduleIssue = publisher.ready ? publisher.scheduleIssue(chosen.length) : null
     if (scheduleIssue) {
       setNotice(scheduleIssue)
+      return
+    }
+    if (publisher.ready && publisher.interrupted) {
+      setNotice('Resume or discard the uploads from last time first. Open Export to choose.')
       return
     }
     if (publisher.ready && publisher.busy) {
@@ -3527,7 +3563,8 @@ export function App() {
           busy: publisher.busy, counts: publisher.counts, batchChannel: publisher.channel,
           onEnabled: publisher.setEnabled, onChannel: publisher.selectChannel, onPrivacy: publisher.selectPrivacy,
           onDescription: publisher.setDescription, onMadeForKids: publisher.setMadeForKids,
-          onRetry: publisher.retry, onCancelUploads: publisher.cancel,
+          interrupted: publisher.interrupted, onResume: publisher.resume, onDiscardInterrupted: publisher.discardInterrupted,
+          onRetry: publisher.retry, onCancelClip: publisher.cancelClip, onCancelUploads: publisher.cancel,
           keepCopy: publisher.keepCopy, onKeepCopy: publisher.setKeepCopy, publishOnly: publisher.publishOnly,
           schedule: {
             when: publisher.when, settings: publisher.settings, onWhen: publisher.setWhen, onFirstDate: publisher.setFirstDate,
@@ -3544,7 +3581,7 @@ export function App() {
         })}
         onCheckAll={ids => setExportChecked(new Set(ids))}
         onFormat={setFormat} onQuality={setQuality}
-        onChangeFolder={() => void chooseExportFolder()} onExport={startExport} onCancel={cancelExport}
+        onChangeFolder={() => void chooseExportFolder()} onExport={startExport} onCancel={cancelExport} onCancelClip={cancelClipExport}
         onShowFolder={() => void invoke('open_export_folder').catch(error => setNotice(message(error)))}
         onAddCaptions={addCaptionsFor} />
       {shortcuts && <div className="modal-backdrop" onClick={() => setShortcuts(false)}>

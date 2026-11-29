@@ -30,6 +30,8 @@ export type PublishUnit = {
   /** When it goes public, as UTC, or null to publish as soon as it is uploaded. */
   publishAt: string | null
   path?: string; state: PublishState
+  /** Set while the clip is still being made and can already be uploaded as it is written. */
+  stream?: string
 }
 
 export type PublishBatch = {
@@ -68,13 +70,18 @@ export type PublishPlan = {
 export type PublishAction =
   | { type: 'begin'; plan: PublishPlan }
   | { type: 'saved'; index: number; path: string }
+  /** The clip started being written in a form that can be uploaded as it goes. */
+  | { type: 'streamReady'; index: number; id: string }
   | { type: 'exportEnded' }
   | { type: 'start'; index: number }
   | { type: 'progress'; index: number; fraction: number }
   | { type: 'finished'; index: number; videoId: string; url: string }
   | { type: 'failed'; index: number; failure: UploadFailure }
-  | { type: 'cancel' }
+  /** Without `indices`, everything not yet uploaded; otherwise only those files. */
+  | { type: 'cancel'; indices?: number[] }
   | { type: 'retry'; indices: number[] }
+  /** Puts back an upload queue that was interrupted, e.g. by closing the app. */
+  | { type: 'restore'; batch: PublishBatch }
   | { type: 'reset' }
 
 const TITLE_LIMIT = 100
@@ -158,11 +165,18 @@ function patch(batch: PublishBatch, index: number, change: Partial<PublishUnit>)
 export function publishReducer(batch: PublishBatch | null, action: PublishAction): PublishBatch | null {
   if (action.type === 'begin') return beginBatch(action.plan)
   if (action.type === 'reset') return null
+  if (action.type === 'restore') return batch && publishBusy(batch) ? batch : action.batch
   if (!batch) return batch
   switch (action.type) {
     case 'saved': {
       const unit = batch.units[action.index]
-      return unit && !unit.path && unit.state.status === 'waiting' ? patch(batch, action.index, { path: action.path }) : batch
+      // A clip uploaded while it was made learns its file only at the end, so it may be uploading or have failed by then.
+      const open = unit && ['waiting', 'uploading', 'failed'].includes(unit.state.status)
+      return unit && open && !unit.path ? patch(batch, action.index, { path: action.path }) : batch
+    }
+    case 'streamReady': {
+      const unit = batch.units[action.index]
+      return unit && !unit.path && !unit.stream && unit.state.status === 'waiting' ? patch(batch, action.index, { stream: action.id }) : batch
     }
     case 'exportEnded':
       return {
@@ -171,7 +185,7 @@ export function publishReducer(batch: PublishBatch | null, action: PublishAction
       }
     case 'start': {
       const unit = batch.units[action.index]
-      if (batch.active !== null || !unit?.path || unit.state.status !== 'waiting') return batch
+      if (batch.active !== null || !(unit?.path || unit?.stream) || unit.state.status !== 'waiting') return batch
       return { ...patch(batch, action.index, { state: { status: 'uploading', fraction: 0 } }), active: action.index }
     }
     case 'progress': {
@@ -181,22 +195,36 @@ export function publishReducer(batch: PublishBatch | null, action: PublishAction
       return patch(batch, action.index, { state: { status: 'uploading', fraction } })
     }
     case 'finished':
-      return { ...patch(batch, action.index, { state: { status: 'published', videoId: action.videoId, url: action.url } }), active: null }
+      return { ...patch(batch, action.index, { state: { status: 'published', videoId: action.videoId, url: action.url }, stream: undefined }), active: null }
     case 'failed': {
       const { failure } = action
+      if (failure.kind === 'streamLost') {
+        // Reading the clip as it was made stopped working: wait for the finished file instead.
+        const lost = batch.units[action.index]
+        if (!lost || !['waiting', 'uploading'].includes(lost.state.status)) return batch
+        return { ...patch(batch, action.index, { state: { status: 'waiting' }, stream: undefined }), active: batch.active === action.index ? null : batch.active }
+      }
       const state: PublishState = failure.kind === 'canceled' ? { status: 'canceled' }
         : { status: 'failed', error: failure.message, reconnect: failure.kind === 'reconnect' }
-      const next = { ...patch(batch, action.index, { state }), active: batch.active === action.index ? null : batch.active }
+      // A copy made only for uploading is deleted when its upload is canceled, so it cannot be retried.
+      const dropFile = failure.kind === 'canceled' && batch.staged ? { path: undefined } : {}
+      const next = { ...patch(batch, action.index, { state, stream: undefined, ...dropFile }), active: batch.active === action.index ? null : batch.active }
       // Every other upload would hit the same wall, so hold them instead of failing each in turn.
       return failure.kind === 'quota' ? { ...next, pause: failure.message } : next
     }
-    case 'cancel':
+    case 'cancel': {
+      const only = action.indices ? new Set(action.indices) : null
       return {
         ...batch,
-        pause: null,
-        // Files not yet uploaded stay on disk, so a canceled one can be retried later.
-        units: batch.units.map(unit => unit.state.status === 'waiting' ? { ...unit, state: { status: 'canceled' } } : unit),
+        // Canceling one clip is not a decision about the daily limit.
+        pause: only ? batch.pause : null,
+        units: batch.units.map((unit, index) => {
+          if ((only && !only.has(index)) || unit.state.status !== 'waiting') return unit
+          // A kept file can be uploaded later; a temporary one is deleted by the app, so it cannot.
+          return { ...unit, path: batch.staged ? undefined : unit.path, stream: undefined, state: { status: 'canceled' } }
+        }),
       }
+    }
     case 'retry': {
       const retry = new Set(action.indices)
       return {
@@ -213,7 +241,7 @@ export function publishReducer(batch: PublishBatch | null, action: PublishAction
 /** The next file to upload, or null while one is going up or nothing is ready. */
 export function nextUpload(batch: PublishBatch | null): number | null {
   if (!batch || batch.active !== null || batch.pause) return null
-  const index = batch.units.findIndex(unit => unit.path && unit.state.status === 'waiting')
+  const index = batch.units.findIndex(unit => (unit.path || unit.stream) && unit.state.status === 'waiting')
   return index < 0 ? null : index
 }
 
@@ -222,17 +250,24 @@ export function publishBusy(batch: PublishBatch | null): boolean {
   if (!batch) return false
   if (batch.active !== null) return true
   // On hold at the daily limit: nothing is happening, so the person is free to act.
-  return !batch.pause && batch.units.some(unit => unit.state.status === 'waiting' && (unit.path || !batch.exportDone))
+  return !batch.pause && batch.units.some(unit => unit.state.status === 'waiting' && (unit.path || unit.stream || !batch.exportDone))
 }
 
 /** What one clip shows: its files' uploads folded into a single status. */
 export type ClipPublish =
   | { status: 'waiting' }
-  | { status: 'uploading'; fraction: number; done: number; total: number }
+  /** `live` is true while a file is uploading although it is still being made. */
+  | { status: 'uploading'; fraction: number; done: number; total: number; live: boolean }
   | { status: 'published'; url: string; count: number; publishAt: string | null }
   | { status: 'failed'; error: string; reconnect: boolean }
-  | { status: 'canceled' }
+  | { status: 'canceled'; retryable: boolean }
   | { status: 'skipped' }
+
+/** The upload units (exported files) that belong to one clip. */
+export function unitsOfClip(batch: PublishBatch, clipId: number): number[] {
+  const clip = batch.clipIds.indexOf(clipId)
+  return clip < 0 ? [] : batch.owners.flatMap((owner, index) => owner === clip ? [index] : [])
+}
 
 export function clipPublishStates(batch: PublishBatch | null): Map<number, ClipPublish> {
   const result = new Map<number, ClipPublish>()
@@ -247,7 +282,8 @@ export function clipPublishStates(batch: PublishBatch | null): Map<number, ClipP
     const waiting = states.some(state => state.status === 'waiting')
     if (uploading || (waiting && published.length)) {
       const progress = states.reduce((sum, state) => sum + (state.status === 'published' ? 1 : state.status === 'uploading' ? state.fraction : 0), 0)
-      return void result.set(clipId, { status: 'uploading', fraction: progress / states.length, done: published.length, total: states.length })
+      const live = batch.units.some((unit, index) => batch.owners[index] === clip && unit.state.status === 'uploading' && !unit.path)
+      return void result.set(clipId, { status: 'uploading', fraction: progress / states.length, done: published.length, total: states.length, live })
     }
     // Held at the daily limit: the clip shows why, with a way to try again.
     if (waiting && batch.pause) return void result.set(clipId, { status: 'failed', error: batch.pause, reconnect: false })
@@ -259,7 +295,11 @@ export function clipPublishStates(batch: PublishBatch | null): Map<number, ClipP
         status: 'published', url: first.status === 'published' ? first.url : '', count: published.length, publishAt: firstUnit?.publishAt ?? null,
       })
     }
-    result.set(clipId, states.some(state => state.status === 'canceled') ? { status: 'canceled' } : { status: 'skipped' })
+    if (states.some(state => state.status === 'canceled')) {
+      const retryable = batch.units.some((unit, index) => batch.owners[index] === clip && unit.state.status === 'canceled' && Boolean(unit.path))
+      return void result.set(clipId, { status: 'canceled', retryable })
+    }
+    result.set(clipId, { status: 'skipped' })
   })
   return result
 }
@@ -283,4 +323,88 @@ export function uploadMetadata(batch: PublishBatch, index: number) {
     madeForKids: batch.madeForKids,
     publishAt: batch.units[index].publishAt,
   }
+}
+
+// ---------------------------------------------------------------- keeping the queue
+
+/** Where the unfinished queue is kept between runs of the app. */
+export const PUBLISH_STORAGE_KEY = 'minividcut.publish-batch'
+
+/** Files that are not yet on YouTube and could still be sent. */
+export function unfinishedUnits(batch: PublishBatch | null): number {
+  return batch ? batch.units.filter(unit => unit.path && ['waiting', 'uploading', 'failed', 'canceled'].includes(unit.state.status)).length : 0
+}
+
+/** The queue as text to keep, or null when nothing is left worth coming back to. */
+export function serializeBatch(batch: PublishBatch | null): string | null {
+  return batch && unfinishedUnits(batch) > 0 ? JSON.stringify(batch) : null
+}
+
+const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/
+const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/
+const text = (value: unknown, max: number): value is string => typeof value === 'string' && value.length <= max
+
+/**
+ * Reads a kept queue back. Uploads that were going or waiting become "waiting"
+ * again, to be resumed on request; clips that never got a file are dropped.
+ * Returns null for anything damaged or with nothing left to resume. Stored text
+ * is checked strictly, because it is read back from disk.
+ */
+export function restorableBatch(raw: string | null): PublishBatch | null {
+  if (!raw) return null
+  let value: unknown
+  try { value = JSON.parse(raw) } catch { return null }
+  if (!value || typeof value !== 'object') return null
+  const saved = value as Record<string, unknown>
+  const units = saved.units
+  const owners = saved.owners
+  const clipIds = saved.clipIds
+  if (!Array.isArray(units) || units.length < 1 || units.length > 2000) return null
+  if (!Array.isArray(owners) || owners.length !== units.length || !owners.every(owner => Number.isInteger(owner) && owner >= 0)) return null
+  if (!Array.isArray(clipIds) || clipIds.length > 2000 || !clipIds.every(id => Number.isInteger(id))) return null
+  if (!text(saved.channelId, 64) || !SAFE_ID.test(saved.channelId)) return null
+  if (saved.privacy !== 'private' && saved.privacy !== 'unlisted' && saved.privacy !== 'public') return null
+  const restored: PublishUnit[] = []
+  for (const entry of units) {
+    if (!entry || typeof entry !== 'object') return null
+    const unit = entry as Record<string, unknown>
+    const state = unit.state as Record<string, unknown> | undefined
+    if (!text(unit.title, 200) || !text(unit.description, 6000) || !state || typeof state.status !== 'string') return null
+    const publishAt = unit.publishAt === null || unit.publishAt === undefined ? null : unit.publishAt
+    if (publishAt !== null && !(text(publishAt, 40) && ISO_UTC.test(publishAt))) return null
+    const path = typeof unit.path === 'string' && unit.path.length > 0 && unit.path.length <= 1000 ? unit.path : undefined
+    const base = { title: unit.title, description: unit.description, publishAt, path }
+    if (state.status === 'published' && text(state.videoId, 64) && text(state.url, 200)) {
+      restored.push({ ...base, state: { status: 'published', videoId: state.videoId, url: state.url } })
+    } else if (!path) {
+      restored.push({ ...base, state: { status: 'skipped' } })
+    } else if (state.status === 'failed' && text(state.error, 400)) {
+      restored.push({ ...base, state: { status: 'failed', error: state.error, reconnect: state.reconnect === true } })
+    } else if (state.status === 'canceled') {
+      restored.push({ ...base, state: { status: 'canceled' } })
+    } else if (state.status === 'waiting' || state.status === 'uploading') {
+      restored.push({ ...base, state: { status: 'waiting' } })
+    } else {
+      restored.push({ ...base, state: { status: 'skipped' } })
+    }
+  }
+  const batch: PublishBatch = {
+    channelId: saved.channelId, privacy: saved.privacy, madeForKids: saved.madeForKids === true,
+    units: restored, active: null, exportDone: true, staged: saved.staged === true, pause: null,
+    owners: owners as number[], clipIds: clipIds as number[],
+  }
+  return interruptedCount(batch) > 0 ? batch : null
+}
+
+/** Uploads that were interrupted and are waiting to be resumed. */
+export function interruptedCount(batch: PublishBatch | null): number {
+  return batch ? batch.units.filter(unit => unit.path && unit.state.status === 'waiting').length : 0
+}
+
+/** Marks the files that no longer exist as skipped, since there is nothing left to send. */
+export function withoutMissingFiles(batch: PublishBatch, exists: readonly boolean[]): PublishBatch | null {
+  const units = batch.units.map((unit, index): PublishUnit => unit.path && exists[index] === false
+    ? { ...unit, path: undefined, state: unit.state.status === 'published' ? unit.state : { status: 'skipped' } } : unit)
+  const next = { ...batch, units }
+  return interruptedCount(next) > 0 ? next : null
 }

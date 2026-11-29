@@ -5,10 +5,10 @@
 // An upload "unit" is one exported file. A clip made of several separate pieces
 // exports as several files, and each becomes its own video.
 
-import type { Privacy } from './preferences'
+import type { Destination, Privacy } from './preferences'
 import type { UploadFailure } from './youtube'
 
-export type { Privacy }
+export type { Destination, Privacy }
 
 export const PRIVACY_OPTIONS: { value: Privacy; label: string; detail: string }[] = [
   { value: 'private', label: 'Private', detail: 'Only you can watch it, until you change it in YouTube Studio.' },
@@ -35,6 +35,9 @@ export type PublishUnit = {
 }
 
 export type PublishBatch = {
+  /** Where the files go. Older saved queues have none, and were YouTube. */
+  destination: Destination
+  /** The YouTube channel or TikTok account. */
   channelId: string
   privacy: Privacy
   madeForKids: boolean
@@ -52,6 +55,7 @@ export type PublishBatch = {
 }
 
 export type PublishPlan = {
+  destination: Destination
   channelId: string
   privacy: Privacy
   madeForKids: boolean
@@ -148,7 +152,7 @@ export function defaultPublishTitle(clip: { title?: string; whole: boolean }, vi
 export function beginBatch(plan: PublishPlan): PublishBatch {
   const titles = unitTitles(plan.owners, plan.clipTitles)
   return {
-    channelId: plan.channelId, privacy: plan.privacy, madeForKids: plan.madeForKids,
+    destination: plan.destination, channelId: plan.channelId, privacy: plan.privacy, madeForKids: plan.madeForKids,
     units: titles.map((title, index) => ({
       title, description: cleanDescription(plan.clipDescriptions[plan.owners[index]] ?? ''),
       publishAt: plan.clipPublishAt[plan.owners[index]] ?? null, state: { status: 'waiting' },
@@ -390,6 +394,7 @@ export function restorableBatch(raw: string | null): PublishBatch | null {
     }
   }
   const batch: PublishBatch = {
+    destination: saved.destination === 'tiktok' ? 'tiktok' : 'youtube',
     channelId: saved.channelId, privacy: saved.privacy, madeForKids: saved.madeForKids === true,
     units: restored, active: null, exportDone: true, staged: saved.staged === true, pause: null,
     owners: owners as number[], clipIds: clipIds as number[],

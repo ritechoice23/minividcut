@@ -2099,6 +2099,7 @@ export function App() {
     let publishing = false
     // The files exist only to be uploaded (and deleted afterwards), not to be kept.
     const stagedOnly = publisher.publishOnly
+    const streamed = publisher.streams
     const overlays: string[] = []
     try {
       // Clips made only to be uploaded go to a temporary folder, so nobody is asked where to save them.
@@ -2209,8 +2210,8 @@ export function App() {
         : await invoke<ExportState[]>('export_clips', {
           path: source.path, folder, clips: prepared,
           options, progress: channel, jobId, duration: source.duration,
-          // Clips made only to be uploaded are sent while they are still being encoded.
-          stream: stagedOnly && publishing,
+          // Clips made only to be uploaded are sent while they are still being encoded (not for TikTok, which needs the whole file).
+          stream: stagedOnly && publishing && streamed,
         })
       unitStates = rawStates
       // Progress messages can be missed, so the final answer also hands over every saved file.
@@ -2656,7 +2657,7 @@ export function App() {
     const chosen = exportItems.filter(item => checkedExports.has(item.id))
     if (!chosen.length) return
     if (publisher.enabled && !publisher.channelId) {
-      setNotice('Connect a YouTube channel first, or turn off “Also upload to YouTube”.')
+      setNotice(`Connect a ${publisher.destination === 'tiktok' ? 'TikTok account' : 'YouTube channel'} first, or turn off publishing.`)
       return
     }
     const scheduleIssue = publisher.ready ? publisher.scheduleIssue(chosen.length) : null
@@ -3574,7 +3575,8 @@ export function App() {
         selectedId={selectedClip?.id ?? null} format={draftFormat} quality={draftQuality} folder={exportFolder}
         fileNameParts={preferences.fileNameParts} running={busy} canceling={cancelingExport} summary={summary ?? null}
         publish={{
-          configured: publisher.youtube.configured, channels: publisher.youtube.channels, channelId: publisher.channelId,
+          configured: publisher.configured, channels: publisher.channels, channelId: publisher.channelId,
+          destination: publisher.destination, destinations: publisher.destinations, onDestination: publisher.selectDestination,
           enabled: publisher.enabled, privacy: publisher.privacy, description: publisher.description, madeForKids: publisher.madeForKids,
           edits: publisher.edits, onEdit: publisher.editClip,
           busy: publisher.busy, counts: publisher.counts, batchChannel: publisher.channel,
@@ -3587,7 +3589,7 @@ export function App() {
             when: publisher.when, settings: publisher.settings, onWhen: publisher.setWhen, onFirstDate: publisher.setFirstDate,
             onPerDay: publisher.changePerDay, onTime: publisher.changeTime, onShuffle: publisher.setShuffle, onShuffleAgain: publisher.shuffleAgain,
           },
-          onOpenSettings: () => { setSettingsSection('youtube'); setExportOpen(false); setSettingsOpen(true) },
+          onOpenSettings: () => { setSettingsSection(publisher.destination); setExportOpen(false); setSettingsOpen(true) },
         }}
         onClose={() => setExportOpen(false)}
         onToggle={id => setExportChecked(() => {

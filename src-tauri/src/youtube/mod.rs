@@ -5,15 +5,15 @@
 //! MiniVidCut has no server. The sign-in tokens never leave this PC (they sit
 //! in Windows Credential Manager) and the video goes from this PC to YouTube.
 
-mod api;
-mod oauth;
+pub(crate) mod api;
+pub(crate) mod oauth;
 mod sessions;
 mod staging;
-mod store;
+pub(crate) mod store;
 mod upload;
 
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 
 use crate::video::background;
 use api::{Broker, Credentials, Endpoints, Failure, NOT_CONFIGURED};

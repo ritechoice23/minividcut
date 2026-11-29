@@ -8,6 +8,7 @@ mod kaino;
 mod models;
 mod music_library;
 mod streams;
+mod tiktok;
 mod titles;
 mod transcripts;
 mod video;
@@ -26,6 +27,7 @@ pub fn run() {
         .manage(caption_overlay::CaptionOverlays::default())
         .manage(kaino::DownloadCancels::default())
         .manage(streams::Streams::default())
+        .manage(tiktok::TikTokState::default())
         .manage(youtube::YouTubeState::default())
         .invoke_handler(tauri::generate_handler![
             captions::caption_model,
@@ -81,7 +83,13 @@ pub fn run() {
             youtube::youtube_cancel_upload,
             youtube::youtube_stage_folder,
             youtube::youtube_discard_staged,
-            youtube::youtube_files_exist
+            youtube::youtube_files_exist,
+            tiktok::tiktok_status,
+            tiktok::tiktok_connect,
+            tiktok::tiktok_cancel_connect,
+            tiktok::tiktok_disconnect,
+            tiktok::tiktok_upload,
+            tiktok::tiktok_cancel_upload
         ])
         .run(tauri::generate_context!())
         .expect("could not start MiniVidCut");

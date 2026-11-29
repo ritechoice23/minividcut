@@ -35,6 +35,7 @@ pub fn run() {
             transcripts::clear_transcript_cache,
             titles::generate_title,
             titles::select_moment,
+            titles::prepare_language_model,
             agents::detect_agents,
             agents::agent_signin_state,
             agents::agent_login,

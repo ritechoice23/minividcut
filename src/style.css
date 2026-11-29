@@ -1009,7 +1009,14 @@ input[type="date"].publish-select, input[type="time"].publish-select { color-sch
 
 /* Multiple independent text blocks --------------------------------------- */
 .text-layer-list { display: grid; gap: 5px; max-height: 130px; overflow: auto; }
-.text-all-list { max-height: 118px; }
+.text-all-list { max-height: 340px; }
+.text-tab-panel { display: grid; gap: inherit; min-width: 0; }
+.text-entry-row { display: flex; align-items: stretch; gap: 5px; min-width: 0; }
+.text-entry-row .text-entry { flex: 1 1 auto; min-width: 0; width: auto; align-items: flex-start; }
+.text-entry-body { display: grid; gap: 2px; min-width: 0; flex: 1 1 auto; text-align: left; }
+.text-entry-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; white-space: normal; }
+.text-entry-meta { color: var(--lime); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.text-entry-remove { flex: 0 0 auto; align-self: center; }
 .text-layer-source { flex: 0 0 auto; max-width: 68px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lime); font-size: 9px; }
 .text-layer-item {
   display: flex;

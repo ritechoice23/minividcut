@@ -31,6 +31,8 @@ export type Preferences = {
   /** What finds clips: the on-device model or an installed assistant. */
   aiProvider: AiProvider
   aiQuality: AiQuality
+  /** Run the on-device model on the graphics card when there is one. */
+  aiUseGpu: boolean
   /** Assistants the user agreed to send transcript text to. */
   aiConsent: Record<AgentId, boolean>
   /** Optional model for OpenCode, as provider/model. Empty uses its default. */
@@ -59,6 +61,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   snapDefault: true,
   aiProvider: 'local',
   aiQuality: 'fast',
+  aiUseGpu: true,
   aiConsent: { claude: false, codex: false, opencode: false },
   aiModel: '',
   youtubeChannelId: '',
@@ -121,6 +124,7 @@ export function parsePreferences(raw: string | null): Preferences {
     // An assistant is only used after the user agreed to send it transcript text.
     aiProvider: aiProvider !== 'local' && !aiConsent[aiProvider] ? 'local' : aiProvider,
     aiQuality: pick(saved.aiQuality, AI_QUALITIES, base.aiQuality),
+    aiUseGpu: flag(saved.aiUseGpu, base.aiUseGpu),
     aiConsent,
     aiModel: typeof saved.aiModel === 'string' && MODEL_NAME.test(saved.aiModel.trim()) ? saved.aiModel.trim() : base.aiModel,
     defaultFormat: pick(saved.defaultFormat, FORMATS, base.defaultFormat),

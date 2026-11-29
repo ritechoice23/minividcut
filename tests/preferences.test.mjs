@@ -70,3 +70,9 @@ test('saved file name parts need at least one part', () => {
   const none = parsePreferences(JSON.stringify({ fileNameParts: { video: false, number: false, title: false } }))
   assert.deepEqual(none.fileNameParts, DEFAULT_PREFERENCES.fileNameParts)
 })
+
+test('the graphics card is used for on-device AI unless turned off', () => {
+  assert.equal(DEFAULT_PREFERENCES.aiUseGpu, true)
+  assert.equal(parsePreferences(JSON.stringify({ aiUseGpu: false })).aiUseGpu, false)
+  assert.equal(parsePreferences(JSON.stringify({ aiUseGpu: 'no' })).aiUseGpu, true)
+})

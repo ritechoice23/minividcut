@@ -1216,7 +1216,7 @@ export function App() {
       } else {
         const progress = new Channel<string>()
         progress.onmessage = status => { if (!stale()) setTitleProgress(status) }
-        title = await invoke<string>('generate_title', { transcript, progress })
+        title = await invoke<string>('generate_title', { transcript, gpu: preferences.aiUseGpu, progress })
       }
       if (stale() || !title) return
       const finalTitle = title
@@ -1293,6 +1293,20 @@ export function App() {
       setSelectedTextId(current => current === id ? null : current)
     }
   }, [updateTexts])
+
+  // Delete a block straight from the "All text" list, whichever video owns it.
+  const removeTextEntry = useCallback((clipId: number | null, textId: string) => {
+    if (exportLock.current || importLock.current) return
+    recordTextEdit()
+    if (clipId === null) setDraftTexts(current => normalizeTexts(current).filter(item => item.id !== textId))
+    else setClips(items => items.map(clip => {
+      if (clip.id !== clipId) return clip
+      const { text: _legacy, ...rest } = clip
+      void _legacy
+      return { ...rest, texts: normalizeTexts(clip.texts ?? clip.text).filter(item => item.id !== textId) }
+    }))
+    setSelectedTextId(current => current === textId ? null : current)
+  }, [])
 
   const applyTextToAll = useCallback(() => {
     if (exportLock.current || importLock.current || !selectedText || !clips.length) return
@@ -1552,7 +1566,7 @@ export function App() {
     setMomentProgress(null)
     setMomentStatus('Getting ready to find clips…')
     // Load the on-device model while the video is being transcribed, so the first picks don't wait for it.
-    if (!agentId) void invoke('prepare_language_model', { progress: new Channel<string>() }).catch(() => {})
+    if (!agentId) void invoke('prepare_language_model', { gpu: preferences.aiUseGpu, progress: new Channel<string>() }).catch(() => {})
     const current = () => sourceRequest.current === revision
     const active = () => current() && !job.canceled
     const videoRange = { start: 0, end: source.duration }
@@ -1588,7 +1602,7 @@ export function App() {
       if (match === undefined) {
         const progress = new Channel<string>()
         progress.onmessage = () => { if (active()) setMomentStatus('Preparing Smart Split for first use…') }
-        match = await invoke<MomentPick>('select_moment', { request: topic, excerpts, progress })
+        match = await invoke<MomentPick>('select_moment', { request: topic, excerpts, gpu: preferences.aiUseGpu, progress })
         if (matches.size >= 500) matches.clear()
         matches.set(key, match)
       }
@@ -2868,7 +2882,7 @@ export function App() {
 
   const RAIL: { id: Exclude<Panel, null>; label: string; icon: ReactNode; badge?: number; busy?: boolean }[] = [
     { id: 'captions', label: 'Captions', icon: <Subtitles size={19} />, busy: captionsRunning },
-    { id: 'text', label: 'Text', icon: <Type size={19} /> },
+    { id: 'text', label: 'Text', icon: <Type size={19} />, badge: textEntries.length || undefined },
     { id: 'music', label: 'Music', icon: <Music2 size={19} /> },
     { id: 'bookends', label: 'Intro/Outro', icon: <Clapperboard size={19} /> },
     { id: 'frame', label: 'Frame', icon: <Crop size={19} /> },
@@ -3378,7 +3392,7 @@ export function App() {
         <TextMenu open={panel === 'text'} onClose={() => closePanel('text')}
           label={selectedClip?.title || captionLabel} disabled={disabled || busy}
           overlays={activeTexts} entries={textEntries} selectedId={selectedText?.id ?? null} format={format}
-          onSelect={setSelectedTextId} onJump={jumpToText} onAdd={addText} onChange={saveText} onRemove={removeText}
+          onSelect={setSelectedTextId} onJump={jumpToText} onRemoveEntry={removeTextEntry} onAdd={addText} onChange={saveText} onRemove={removeText}
           onApplyAll={applyTextToAll} canApplyAll={clips.length > 0} />
 
         <section className="timeline" aria-label="Timeline">

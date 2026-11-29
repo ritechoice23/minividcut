@@ -107,7 +107,7 @@ function placeText(state: ClipPublish, destination: 'youtube' | 'tiktok'): strin
   switch (state.status) {
     case 'waiting': return 'Waiting'
     case 'uploading': return `Uploading ${Math.floor(state.fraction * 100)}%`
-    case 'published': return destination === 'tiktok' ? 'In your TikTok drafts' : state.publishAt ? `Scheduled · public ${formatWhen(new Date(state.publishAt))}` : 'On YouTube'
+    case 'published': return destination === 'tiktok' ? 'Sent to your TikTok drafts · open the TikTok app and check Inbox' : state.publishAt ? `Scheduled · public ${formatWhen(new Date(state.publishAt))}` : 'On YouTube'
     case 'failed': return `Failed: ${state.error}`
     case 'canceled': return 'Canceled'
     case 'skipped': return ''
@@ -147,7 +147,7 @@ function Status({ item, actions }: { item: ExportItem; actions: Actions }) {
           <Meter label={`${item.title} upload progress`} percent={percent} /></span>
       }
       case 'published': return <span className="xd-status ok">
-        {up.publishAt ? <><CalendarClock size={13} /> Scheduled · public {formatWhen(new Date(up.publishAt))}</> : <><Check size={13} /> {up.places.map(place => place.destination === 'tiktok' ? 'In your TikTok drafts' : 'On YouTube').join(' · ')}</>}
+        {up.publishAt ? <><CalendarClock size={13} /> Scheduled · public {formatWhen(new Date(up.publishAt))}</> : <><Check size={13} /> {up.places.map(place => place.destination === 'tiktok' ? 'Sent to your TikTok drafts · open the TikTok app and check Inbox' : 'On YouTube').join(' · ')}</>}
         {up.publishAt && up.places.some(place => place.destination === 'tiktok') ? ' · TikTok draft' : ''}
         {up.files > 1 ? ` · ${up.files} videos` : ''}
         {up.places.filter(place => place.destination === 'youtube' && place.url).map(place => <a key={place.url} className="link-button" href={place.url} target="_blank" rel="noopener noreferrer">Watch</a>)}</span>

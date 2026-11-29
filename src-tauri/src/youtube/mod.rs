@@ -637,4 +637,48 @@ mod live {
             panic!("YouTube did not finish processing in time: {last}");
         });
     }
+    /// Lists the newest videos on the channel connected in the app with their upload
+    /// and processing state, so a missing upload can be traced. Read-only.
+    /// cargo test live_recent_uploads_of_the_saved_channel -- --ignored --nocapture
+    #[test]
+    #[ignore = "reads the newest videos of the channel connected in the app"]
+    fn live_recent_uploads_of_the_saved_channel() {
+        let credentials = Credentials::from_build().expect("build with the YouTube credentials");
+        let data = PathBuf::from(std::env::var("LOCALAPPDATA").expect("LOCALAPPDATA")).join("com.minividcut.editor");
+        let channels = ChannelStore::new(&data).list();
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let broker = Broker::new(api::api_client(true).unwrap(), api::upload_client(true).unwrap(), Endpoints::google(), Some(credentials), Arc::new(KeyringVault));
+            for channel in &channels {
+                let access = broker.access_token(&channel.id).await.unwrap_or_else(|f| panic!("sign-in for {} did not work: {f:?}", channel.title));
+                let get = |url: String| {
+                    let (client, access) = (broker.client.clone(), access.clone());
+                    async move { serde_json::from_slice::<serde_json::Value>(&client.get(url).bearer_auth(access).send().await.unwrap().bytes().await.unwrap()).unwrap() }
+                };
+                let mine = get(format!("{}/youtube/v3/channels?part=contentDetails&mine=true", broker.endpoints.api)).await;
+                let uploads = mine["items"][0]["contentDetails"]["relatedPlaylists"]["uploads"].as_str().unwrap_or_default().to_owned();
+                eprintln!("CHANNEL {} ({}) uploads playlist {uploads}", channel.title, channel.id);
+                let items = get(format!("{}/youtube/v3/playlistItems?part=contentDetails&maxResults=8&playlistId={uploads}", broker.endpoints.api)).await;
+                let ids: Vec<String> = items["items"].as_array().cloned().unwrap_or_default().iter().filter_map(|item| item["contentDetails"]["videoId"].as_str().map(str::to_owned)).collect();
+                if ids.is_empty() {
+                    eprintln!("  no videos on this channel (response: {items})");
+                    continue;
+                }
+                let videos = get(format!("{}/youtube/v3/videos?part=snippet,status,processingDetails,contentDetails&id={}", broker.endpoints.api, ids.join(","))).await;
+                for video in videos["items"].as_array().cloned().unwrap_or_default() {
+                    eprintln!(
+                        "  {} | {} | uploaded {} | upload={} privacy={} publishAt={} processing={} duration={}",
+                        video["id"].as_str().unwrap_or("?"),
+                        video["snippet"]["title"].as_str().unwrap_or("?"),
+                        video["snippet"]["publishedAt"].as_str().unwrap_or("?"),
+                        video["status"]["uploadStatus"].as_str().unwrap_or("?"),
+                        video["status"]["privacyStatus"].as_str().unwrap_or("?"),
+                        video["status"]["publishAt"].as_str().unwrap_or("-"),
+                        video["processingDetails"]["processingStatus"].as_str().unwrap_or("?"),
+                        video["contentDetails"]["duration"].as_str().unwrap_or("?"),
+                    );
+                }
+            }
+        });
+    }
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { uploadFailure } from '../src/youtube.ts'
 import {
-  beginBatch, unitsOfClip, interruptedCount, restorableBatch, serializeBatch, unfinishedUnits, withoutMissingFiles, changeEdit, defaultPublishTitle, resolveClipText, cleanDescription, cleanTitle, clipPublishStates, nextUpload, publishBusy, publishCounts, publishReducer,
+  beginBatch, unitsOfClip, interruptedCount, restorableBatch, serializeBatch, unfinishedUnits, withoutMissingFiles, changeEdit, defaultPublishTitle, resolveClipText, cleanDescription, cleanTitle, clipPublishStates, publishCountsFor, nextUpload, publishBusy, publishCounts, publishReducer,
   unitTitles, uploadMetadata,
 } from '../src/publish.ts'
 
@@ -463,4 +463,22 @@ test('a queue with several accounts is remembered and restored with each uploadâ
   const back = restorableBatch(serializeBatch(batch))
   assert.deepEqual(back.units.map(unit => [unit.file, unit.destination, unit.channelId]), batch.units.map(unit => [unit.file, unit.destination, unit.channelId]))
   assert.deepEqual(back.targets, batch.targets)
+})
+
+test('each account has its own progress for a clip that goes to several', () => {
+  const batch = run([{ type: 'begin', plan: both({ owners: [0], clipIds: [10], clipTitles: ['A'], clipDescriptions: [''], clipPublishAt: [null] }) }, { type: 'saved', index: 0, path: 'a.mp4' },
+    { type: 'start', index: 0 }, { type: 'progress', index: 0, fraction: 0.6 }])
+  const state = clipPublishStates(batch).get(10)
+  assert.equal(state.status, 'uploading')
+  assert.deepEqual(state.perTarget.map(entry => [entry.destination, entry.state.status]), [['youtube', 'uploading'], ['tiktok', 'waiting']])
+  assert.equal(state.perTarget[0].state.fraction, 0.6, 'YouTube shows its own progress, not a blend with TikTok')
+  assert.equal(clipPublishStates(run([{ type: 'begin', plan: plan() }])).get(10).perTarget, undefined, 'one account needs no breakdown')
+})
+
+test('counts are kept for each account separately', () => {
+  const batch = run([{ type: 'begin', plan: both({ owners: [0], clipIds: [10], clipTitles: ['A'], clipDescriptions: [''], clipPublishAt: [null] }) }, { type: 'saved', index: 0, path: 'a.mp4' },
+    { type: 'start', index: 0 }, { type: 'finished', index: 0, videoId: 'y', url: 'u' }])
+  assert.equal(publishCountsFor(batch, { destination: 'youtube', channelId: 'UCone' }).published, 1)
+  assert.equal(publishCountsFor(batch, { destination: 'tiktok', channelId: '-000abc' }).published, 0)
+  assert.equal(publishCountsFor(batch, { destination: 'tiktok', channelId: '-000abc' }).waiting, 1)
 })

@@ -10,6 +10,7 @@ mod music_library;
 mod titles;
 mod transcripts;
 mod video;
+mod youtube;
 
 pub fn run() {
     tauri::Builder::default()
@@ -23,6 +24,7 @@ pub fn run() {
         .manage(agents::AgentEngine::default())
         .manage(caption_overlay::CaptionOverlays::default())
         .manage(kaino::DownloadCancels::default())
+        .manage(youtube::YouTubeState::default())
         .invoke_handler(tauri::generate_handler![
             captions::caption_model,
             captions::generate_captions,
@@ -66,7 +68,13 @@ pub fn run() {
             video::warm_encoders,
             video::export_clips,
             video::cancel_export,
-            video::open_export_folder
+            video::open_export_folder,
+            youtube::youtube_status,
+            youtube::youtube_connect,
+            youtube::youtube_cancel_connect,
+            youtube::youtube_disconnect,
+            youtube::youtube_upload,
+            youtube::youtube_cancel_upload
         ])
         .run(tauri::generate_context!())
         .expect("could not start MiniVidCut");

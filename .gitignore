@@ -5,3 +5,6 @@ src-tauri/gen/
 src-tauri/binaries/
 *.log
 .claude/
+
+# Local YouTube sign-in credentials (see src-tauri/src/youtube/api.rs)
+src-tauri/.cargo/config.toml

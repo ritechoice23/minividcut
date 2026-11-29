@@ -1,0 +1,694 @@
+//! Sends one video file to YouTube with Google's resumable upload protocol:
+//! the file goes up in chunks, and a dropped connection resumes from what
+//! YouTube already has instead of starting over.
+
+use super::api::{classify_error, Failure};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::{
+    future::Future,
+    io::{Read, Seek, SeekFrom},
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
+use url::Url;
+
+/// YouTube's own ceiling for one upload.
+const MAX_BYTES: u64 = 256 * 1024 * 1024 * 1024;
+/// Chunks must be a multiple of 256 KiB.
+pub const CHUNK: u64 = 8 * 1024 * 1024;
+const LOST: &str = "The connection to YouTube kept dropping. Try again.";
+const EXPIRED: &str = "The upload session expired. Try uploading again.";
+const SESSION_HOSTS: [&str; 3] = [".googleapis.com", ".google.com", ".youtube.com"];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Privacy {
+    Private,
+    Unlisted,
+    Public,
+}
+
+impl Privacy {
+    fn as_str(self) -> &'static str {
+        match self {
+            Privacy::Private => "private",
+            Privacy::Unlisted => "unlisted",
+            Privacy::Public => "public",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Metadata {
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub privacy: Privacy,
+    /// YouTube requires every video to be declared as made for kids or not.
+    #[serde(default)]
+    pub made_for_kids: bool,
+}
+
+impl Metadata {
+    /// Checks the limits YouTube enforces so a bad title fails here, with a
+    /// clear message, instead of after the whole file has uploaded.
+    pub fn validate(&self) -> Result<(), String> {
+        let title = self.title.trim();
+        if title.is_empty() {
+            return Err("Give the video a title.".into());
+        }
+        if title.chars().count() > 100 {
+            return Err("The title can be at most 100 characters.".into());
+        }
+        if title.chars().any(char::is_control) {
+            return Err("The title can’t contain line breaks.".into());
+        }
+        if self.description.len() > 5000 {
+            return Err("The description is too long (5,000 characters at most).".into());
+        }
+        let angled = |text: &str| text.contains(['<', '>']);
+        if angled(title) || angled(&self.description) || self.tags.iter().any(|tag| angled(tag)) {
+            return Err("YouTube doesn’t allow < or > in titles, descriptions or tags.".into());
+        }
+        if self.tags.iter().any(|tag| tag.trim().is_empty()) {
+            return Err("Tags can’t be empty.".into());
+        }
+        let tag_length: usize = self.tags.iter().map(|tag| tag.chars().count() + 1).sum();
+        if tag_length > 500 {
+            return Err("The tags are too long (500 characters in total).".into());
+        }
+        Ok(())
+    }
+
+    fn body(&self) -> Value {
+        let mut snippet = json!({
+            "title": self.title.trim(),
+            "description": self.description,
+            // "People & Blogs": a safe default that people can change in Studio.
+            "categoryId": "22",
+        });
+        if !self.tags.is_empty() {
+            snippet["tags"] = json!(self.tags.iter().map(|tag| tag.trim()).collect::<Vec<_>>());
+        }
+        json!({
+            "snippet": snippet,
+            "status": {
+                "privacyStatus": self.privacy.as_str(),
+                "selfDeclaredMadeForKids": self.made_for_kids,
+                "embeddable": true,
+            },
+        })
+    }
+}
+
+pub struct VideoFile {
+    pub path: PathBuf,
+    pub len: u64,
+    pub mime: &'static str,
+}
+
+impl VideoFile {
+    pub fn open(path: &Path) -> Result<Self, String> {
+        if !path.is_absolute() {
+            return Err("Choose an exported video to upload.".into());
+        }
+        let mime = match path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            Some("mp4" | "m4v") => "video/mp4",
+            Some("mov") => "video/quicktime",
+            Some("webm") => "video/webm",
+            Some("mkv") => "video/x-matroska",
+            _ => return Err("YouTube can only take MP4, MOV, WebM or MKV videos.".into()),
+        };
+        let info = path
+            .metadata()
+            .map_err(|_| "The exported video can’t be found. Export it again.".to_string())?;
+        if !info.is_file() || info.len() == 0 {
+            return Err("The exported video is empty or missing. Export it again.".into());
+        }
+        if info.len() > MAX_BYTES {
+            return Err("The video is larger than YouTube’s 256 GB limit.".into());
+        }
+        Ok(Self {
+            path: path.to_path_buf(),
+            len: info.len(),
+            mime,
+        })
+    }
+}
+
+pub trait AccessTokens: Send + Sync {
+    fn token(&self) -> impl Future<Output = Result<String, Failure>> + Send;
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Uploaded {
+    pub video_id: String,
+}
+
+enum Step {
+    Done(Uploaded),
+    /// YouTube has this many bytes and wants the rest.
+    Next(u64),
+}
+
+enum Attempt {
+    /// Worth trying again: the network dropped or YouTube had a hiccup.
+    Retry,
+    Fatal(Failure),
+}
+
+impl From<Failure> for Attempt {
+    fn from(failure: Failure) -> Self {
+        Attempt::Fatal(failure)
+    }
+}
+
+/// `bytes=0-8388607` → 8388608. No header means YouTube has nothing yet.
+pub fn received_bytes(range: Option<&str>) -> Option<u64> {
+    let Some(range) = range else { return Some(0) };
+    let (_, last) = range.trim().strip_prefix("bytes=")?.split_once('-')?;
+    last.trim().parse::<u64>().ok()?.checked_add(1)
+}
+
+fn content_range(start: u64, end: u64, total: u64) -> String {
+    if start >= end {
+        format!("bytes */{total}")
+    } else {
+        format!("bytes {start}-{}/{total}", end - 1)
+    }
+}
+
+/// An upload session may only live on Google's own hosts, because every
+/// request sent to it carries the channel's access token.
+fn session_allowed(session: &Url, endpoint: &Url) -> bool {
+    if session.origin() == endpoint.origin() {
+        return true;
+    }
+    session.scheme() == "https"
+        && session
+            .host_str()
+            .is_some_and(|host| SESSION_HOSTS.iter().any(|suffix| host.ends_with(suffix)))
+}
+
+fn read_part(path: &Path, offset: u64, len: u64) -> Result<Vec<u8>, String> {
+    let mut file = std::fs::File::open(path)
+        .map_err(|_| "The exported video can’t be read. Export it again.".to_string())?;
+    file.seek(SeekFrom::Start(offset))
+        .map_err(|error| error.to_string())?;
+    let mut data = vec![0u8; len as usize];
+    file.read_exact(&mut data)
+        .map_err(|_| "The exported video changed while uploading. Export it again.".to_string())?;
+    Ok(data)
+}
+
+pub struct Uploader {
+    pub client: reqwest::Client,
+    pub endpoint: String,
+    pub chunk: u64,
+    /// The first pause before a retry. It doubles each time.
+    pub backoff: Duration,
+    pub retries: u32,
+}
+
+impl Uploader {
+    pub fn new(client: reqwest::Client, endpoint: String) -> Self {
+        Self {
+            client,
+            endpoint,
+            chunk: CHUNK,
+            backoff: Duration::from_secs(2),
+            retries: 5,
+        }
+    }
+
+    async fn pause(&self, attempt: u32) {
+        tokio::time::sleep(self.backoff * 2u32.saturating_pow(attempt.min(6))).await;
+    }
+
+    async fn start(
+        &self,
+        token: &str,
+        file: &VideoFile,
+        metadata: &Metadata,
+    ) -> Result<String, Attempt> {
+        let mut url = Url::parse(&self.endpoint)
+            .map_err(|_| Failure::Failed("The upload address is invalid.".into()))?;
+        url.query_pairs_mut()
+            .append_pair("uploadType", "resumable")
+            .append_pair("part", "snippet,status");
+        let response = self
+            .client
+            .post(url.clone())
+            .bearer_auth(token)
+            .header("X-Upload-Content-Length", file.len)
+            .header("X-Upload-Content-Type", file.mime)
+            .header("Content-Type", "application/json; charset=UTF-8")
+            .timeout(Duration::from_secs(30))
+            .body(metadata.body().to_string())
+            .send()
+            .await
+            .map_err(|_| Attempt::Retry)?;
+        let status = response.status().as_u16();
+        if matches!(status, 500 | 502 | 503 | 504) {
+            return Err(Attempt::Retry);
+        }
+        if status != 200 {
+            let body = response.bytes().await.unwrap_or_default();
+            return Err(classify_error(status, &body).into());
+        }
+        let location = response
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| Url::parse(value).ok())
+            .filter(|session| session_allowed(session, &url))
+            .ok_or_else(|| Failure::Failed("YouTube didn’t start the upload. Try again.".into()))?;
+        Ok(location.into())
+    }
+
+    /// Sends the bytes from `start` to `end` (or only asks how much YouTube
+    /// has, when the range is empty).
+    async fn put(
+        &self,
+        session: &str,
+        token: &str,
+        file: &VideoFile,
+        start: u64,
+        end: u64,
+    ) -> Result<Step, Attempt> {
+        let body = if start < end {
+            let path = file.path.clone();
+            tauri::async_runtime::spawn_blocking(move || read_part(&path, start, end - start))
+                .await
+                .map_err(|error| Failure::Failed(error.to_string()))?
+                .map_err(Failure::Failed)?
+        } else {
+            Vec::new()
+        };
+        let response = self
+            .client
+            .put(session)
+            .bearer_auth(token)
+            .header("Content-Range", content_range(start, end, file.len))
+            .header("Content-Type", file.mime)
+            .timeout(Duration::from_secs(300))
+            .body(body)
+            .send()
+            .await
+            .map_err(|_| Attempt::Retry)?;
+        let status = response.status().as_u16();
+        match status {
+            200 | 201 => {
+                let body = response.bytes().await.map_err(|_| Attempt::Retry)?;
+                let value: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+                match value["id"].as_str().filter(|id| !id.is_empty()) {
+                    Some(id) => Ok(Step::Done(Uploaded {
+                        video_id: id.to_owned(),
+                    })),
+                    None => Err(Failure::Failed(
+                        "YouTube finished the upload but didn’t say which video it is. Check YouTube Studio.".into(),
+                    )
+                    .into()),
+                }
+            }
+            308 => {
+                let range = response
+                    .headers()
+                    .get(reqwest::header::RANGE)
+                    .and_then(|value| value.to_str().ok());
+                match received_bytes(range) {
+                    Some(next) if next <= file.len => Ok(Step::Next(next)),
+                    _ => Err(Failure::Failed("YouTube sent an unexpected answer.".into()).into()),
+                }
+            }
+            500 | 502 | 503 | 504 => Err(Attempt::Retry),
+            404 | 410 => Err(Failure::Failed(EXPIRED.into()).into()),
+            _ => {
+                let body = response.bytes().await.unwrap_or_default();
+                Err(classify_error(status, &body).into())
+            }
+        }
+    }
+
+    /// Uploads the file. `progress` gets (bytes sent, total) after every chunk.
+    pub async fn upload(
+        &self,
+        tokens: &impl AccessTokens,
+        file: &VideoFile,
+        metadata: &Metadata,
+        cancel: &AtomicBool,
+        progress: impl Fn(u64, u64) + Send + Sync,
+    ) -> Result<Uploaded, Failure> {
+        let check = || {
+            if cancel.load(Ordering::SeqCst) {
+                Err(Failure::Canceled)
+            } else {
+                Ok(())
+            }
+        };
+        let mut attempt = 0;
+        let session = loop {
+            check()?;
+            match self.start(&tokens.token().await?, file, metadata).await {
+                Ok(session) => break session,
+                Err(Attempt::Fatal(failure)) => return Err(failure),
+                Err(Attempt::Retry) if attempt < self.retries => {
+                    self.pause(attempt).await;
+                    attempt += 1;
+                }
+                Err(Attempt::Retry) => return Err(Failure::Failed(LOST.into())),
+            }
+        };
+        progress(0, file.len);
+        let (mut offset, mut failures) = (0u64, 0u32);
+        // After an interruption the next request only asks how much arrived.
+        let mut asking = false;
+        loop {
+            check()?;
+            let end = if asking {
+                offset
+            } else {
+                (offset + self.chunk).min(file.len)
+            };
+            let token = tokens.token().await?;
+            match self.put(&session, &token, file, offset, end).await {
+                Ok(Step::Done(video)) => {
+                    progress(file.len, file.len);
+                    return Ok(video);
+                }
+                Ok(Step::Next(next)) => {
+                    let (moved, was_asking) = (next > offset, asking);
+                    offset = next;
+                    asking = false;
+                    progress(offset, file.len);
+                    if moved {
+                        failures = 0;
+                    } else if !was_asking {
+                        // YouTube kept nothing of what was just sent.
+                        failures += 1;
+                    }
+                    if offset >= file.len {
+                        // Everything is there but the final answer was missed.
+                        asking = true;
+                        failures += 1;
+                    }
+                    if failures > self.retries {
+                        return Err(Failure::Failed(LOST.into()));
+                    }
+                }
+                Err(Attempt::Fatal(failure)) => return Err(failure),
+                Err(Attempt::Retry) => {
+                    failures += 1;
+                    asking = true;
+                    if failures > self.retries {
+                        return Err(Failure::Failed(LOST.into()));
+                    }
+                    self.pause(failures - 1).await;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::youtube::testing::{serve, Request, Response, Server};
+    use std::sync::{
+        atomic::{AtomicU32, AtomicU64},
+        Arc, Mutex,
+    };
+
+    struct Fixed;
+    impl AccessTokens for Fixed {
+        async fn token(&self) -> Result<String, Failure> {
+            Ok("tok".into())
+        }
+    }
+
+    fn metadata() -> Metadata {
+        Metadata {
+            title: "  Lava plains ".into(),
+            description: "From the moon tour".into(),
+            tags: vec!["moon".into(), "tour".into()],
+            privacy: Privacy::Unlisted,
+            made_for_kids: false,
+        }
+    }
+
+    fn video(bytes: usize) -> (tempfile::TempDir, VideoFile) {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("clip.mp4");
+        std::fs::write(&path, (0..bytes).map(|n| n as u8).collect::<Vec<_>>()).unwrap();
+        let file = VideoFile::open(&path).unwrap();
+        (folder, file)
+    }
+
+    fn uploader(server: &Server, chunk: u64) -> Uploader {
+        let mut uploader = Uploader::new(
+            crate::youtube::api::upload_client(false).unwrap(),
+            format!("{}/upload", server.url),
+        );
+        uploader.chunk = chunk;
+        uploader.backoff = Duration::ZERO;
+        uploader.retries = 3;
+        uploader
+    }
+
+    /// A resumable-upload server. `flaky` fails the nth chunk request once.
+    fn youtube(flaky: Option<usize>) -> Server {
+        let received = Arc::new(AtomicU64::new(0));
+        let chunks = Arc::new(AtomicU32::new(0));
+        let base = Arc::new(Mutex::new(String::new()));
+        let shared = base.clone();
+        let server = serve(move |request: &Request| {
+            if request.method == "POST" {
+                let location = format!("{}/session/abc", shared.lock().unwrap());
+                return Response::new(200, "").header("Location", &location);
+            }
+            let range = request.header("content-range");
+            let (span, total) = range.trim_start_matches("bytes ").split_once('/').unwrap();
+            let total: u64 = total.parse().unwrap();
+            if span == "*" {
+                let have = received.load(Ordering::SeqCst);
+                return if have == 0 {
+                    Response::new(308, "")
+                } else {
+                    Response::new(308, "").header("Range", &format!("bytes=0-{}", have - 1))
+                };
+            }
+            let nth = chunks.fetch_add(1, Ordering::SeqCst) as usize;
+            if flaky == Some(nth) {
+                return Response::new(503, "busy");
+            }
+            let (from, to) = span.split_once('-').unwrap();
+            let (from, to): (u64, u64) = (from.parse().unwrap(), to.parse().unwrap());
+            assert_eq!(from, received.load(Ordering::SeqCst), "chunks must follow on");
+            assert_eq!(request.body.len() as u64, to - from + 1);
+            received.store(to + 1, Ordering::SeqCst);
+            if to + 1 == total {
+                Response::new(200, r#"{"id":"vid123"}"#)
+            } else {
+                Response::new(308, "").header("Range", &format!("bytes=0-{to}"))
+            }
+        });
+        *base.lock().unwrap() = server.url.clone();
+        server
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_video_goes_up_in_chunks_with_its_details_and_reports_progress() {
+        let server = youtube(None);
+        let (_folder, file) = video(10);
+        let seen = Mutex::new(Vec::new());
+        let uploaded = uploader(&server, 4)
+            .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), |sent, total| {
+                seen.lock().unwrap().push((sent, total));
+            })
+            .await
+            .unwrap();
+        assert_eq!(uploaded.video_id, "vid123");
+        assert_eq!(*seen.lock().unwrap(), [(0, 10), (4, 10), (8, 10), (10, 10)]);
+        let requests = server.logged();
+        assert_eq!(requests.len(), 4);
+        let start = &requests[0];
+        assert!(start.target.contains("uploadType=resumable"));
+        assert!(start.target.contains("part=snippet%2Cstatus"));
+        assert_eq!(start.header("authorization"), "Bearer tok");
+        assert_eq!(start.header("x-upload-content-length"), "10");
+        assert_eq!(start.header("x-upload-content-type"), "video/mp4");
+        let body: Value = serde_json::from_slice(&start.body).unwrap();
+        assert_eq!(body["snippet"]["title"], "Lava plains");
+        assert_eq!(body["status"]["privacyStatus"], "unlisted");
+        assert_eq!(body["status"]["selfDeclaredMadeForKids"], false);
+        assert_eq!(body["snippet"]["tags"][1], "tour");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_hiccup_mid_upload_resumes_from_what_youtube_already_has() {
+        let server = youtube(Some(1));
+        let (_folder, file) = video(10);
+        let uploaded = uploader(&server, 4)
+            .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), |_, _| {})
+            .await
+            .unwrap();
+        assert_eq!(uploaded.video_id, "vid123");
+        let ranges: Vec<_> = server
+            .logged()
+            .iter()
+            .skip(1)
+            .map(|request| request.header("content-range").to_owned())
+            .collect();
+        assert_eq!(
+            ranges,
+            ["bytes 0-3/10", "bytes 4-7/10", "bytes */10", "bytes 4-7/10", "bytes 8-9/10"]
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn repeated_server_errors_end_in_a_clear_message_not_a_hang() {
+        let server = serve(|_| Response::new(503, "busy"));
+        let (_folder, file) = video(8);
+        let started = std::time::Instant::now();
+        let error = uploader(&server, 4)
+            .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), |_, _| {})
+            .await
+            .unwrap_err();
+        assert_eq!(error, Failure::Failed(LOST.into()));
+        assert_eq!(server.logged().len(), 4);
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn quota_and_sign_in_problems_stop_the_upload_with_the_right_message() {
+        let quota = serve(|_| {
+            Response::new(
+                403,
+                r#"{"error":{"message":"quota","errors":[{"reason":"quotaExceeded"}]}}"#,
+            )
+        });
+        let (_folder, file) = video(8);
+        let error = uploader(&quota, 4)
+            .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), |_, _| {})
+            .await
+            .unwrap_err();
+        assert!(matches!(error, Failure::Failed(text) if text.contains("limiting uploads")));
+        assert_eq!(quota.logged().len(), 1);
+
+        let signed_out = serve(|_| Response::new(401, ""));
+        let error = uploader(&signed_out, 4)
+            .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), |_, _| {})
+            .await
+            .unwrap_err();
+        assert_eq!(error, Failure::Reconnect);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn canceling_stops_between_chunks() {
+        let server = youtube(None);
+        let (_folder, file) = video(10);
+        let cancel = AtomicBool::new(false);
+        let error = uploader(&server, 4)
+            .upload(&Fixed, &file, &metadata(), &cancel, |sent, _| {
+                if sent >= 4 {
+                    cancel.store(true, Ordering::SeqCst);
+                }
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(error, Failure::Canceled);
+        assert_eq!(server.logged().len(), 2);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn an_upload_session_on_a_foreign_host_never_receives_the_token() {
+        let server = serve(|request| {
+            if request.method == "POST" {
+                Response::new(200, "").header("Location", "https://evil.example/steal")
+            } else {
+                Response::new(500, "")
+            }
+        });
+        let (_folder, file) = video(8);
+        let error = uploader(&server, 4)
+            .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), |_, _| {})
+            .await
+            .unwrap_err();
+        assert!(matches!(error, Failure::Failed(text) if text.contains("didn’t start")));
+        assert_eq!(server.logged().len(), 1);
+    }
+
+    #[test]
+    fn sessions_may_live_on_the_upload_host_or_googles_own_hosts_only() {
+        let endpoint = Url::parse("https://www.googleapis.com/upload/youtube/v3/videos").unwrap();
+        let ok = |address: &str| session_allowed(&Url::parse(address).unwrap(), &endpoint);
+        assert!(ok("https://www.googleapis.com/upload/youtube/v3/videos?upload_id=1"));
+        assert!(ok("https://upload.video.google.com/x"));
+        assert!(!ok("http://www.googleapis.com/x"));
+        assert!(!ok("https://googleapis.com.evil.test/x"));
+        assert!(!ok("https://evil.test/x"));
+    }
+
+    #[test]
+    fn the_received_range_is_read_from_youtubes_answer() {
+        assert_eq!(received_bytes(None), Some(0));
+        assert_eq!(received_bytes(Some("bytes=0-8388607")), Some(8_388_608));
+        assert_eq!(received_bytes(Some("bytes=0-0")), Some(1));
+        assert_eq!(received_bytes(Some("garbage")), None);
+        assert_eq!(received_bytes(Some("bytes=0-x")), None);
+    }
+
+    #[test]
+    fn content_ranges_follow_the_resumable_protocol() {
+        assert_eq!(content_range(0, 4, 10), "bytes 0-3/10");
+        assert_eq!(content_range(8, 10, 10), "bytes 8-9/10");
+        assert_eq!(content_range(4, 4, 10), "bytes */10");
+        assert_eq!(CHUNK % (256 * 1024), 0);
+    }
+
+    #[test]
+    fn video_details_are_checked_against_youtubes_limits() {
+        let bad = |change: fn(&mut Metadata)| {
+            let mut details = metadata();
+            change(&mut details);
+            details.validate().unwrap_err()
+        };
+        assert!(metadata().validate().is_ok());
+        assert!(bad(|m| m.title = "   ".into()).contains("title"));
+        assert!(bad(|m| m.title = "x".repeat(101)).contains("100"));
+        assert!(bad(|m| m.title = "two\nlines".into()).contains("line breaks"));
+        assert!(bad(|m| m.title = "a <b>".into()).contains('<'));
+        assert!(bad(|m| m.description = "x".repeat(5001)).contains("5,000"));
+        assert!(bad(|m| m.tags = vec!["fine".into(), " ".into()]).contains("empty"));
+        assert!(bad(|m| m.tags = vec!["t".repeat(300), "u".repeat(300)]).contains("500"));
+        let mut emoji = metadata();
+        emoji.title = "🌙".repeat(100);
+        assert!(emoji.validate().is_ok(), "limits count characters, not bytes");
+    }
+
+    #[test]
+    fn only_video_files_that_exist_can_be_picked() {
+        let folder = tempfile::tempdir().unwrap();
+        let write = |name: &str, bytes: &[u8]| {
+            let path = folder.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            path
+        };
+        assert_eq!(VideoFile::open(&write("a.MP4", b"x")).unwrap().mime, "video/mp4");
+        assert_eq!(VideoFile::open(&write("a.mov", b"x")).unwrap().mime, "video/quicktime");
+        assert!(VideoFile::open(&write("a.txt", b"x")).is_err());
+        assert!(VideoFile::open(&write("empty.mp4", b"")).is_err());
+        assert!(VideoFile::open(&folder.path().join("missing.mp4")).is_err());
+        assert!(VideoFile::open(Path::new("relative.mp4")).is_err());
+    }
+}

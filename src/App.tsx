@@ -2107,10 +2107,9 @@ export function App() {
       const units: ExportUnit[] = hasKeptEdit
         ? [{ clip: batch[0], segment: { start: 0, end: batch[0].end }, first: true, last: true }]
         : exportUnits(batch)
-      const owners: number[] = []
-      batch.forEach((clip, index) => {
-        for (const _segment of clipSegments(clip)) owners.push(index)
-      })
+      // One entry per exported file: which clip it belongs to. An edited video made of several
+      // kept ranges is still exported as a single file, so this follows `units`, not the ranges.
+      const owners: number[] = units.map(unit => batch.indexOf(unit.clip))
       // summarizeExport pairs one weight with one displayed clip status.
       const weights: Range[] = batch.map(clip => ({ start: 0,
         end: clipSegments(clip).reduce((total, segment) => total + segment.end - segment.start, 0) }))

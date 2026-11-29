@@ -305,7 +305,8 @@ export function clipPublishStates(batch: PublishBatch | null): Map<number, ClipP
 }
 
 export function publishCounts(batch: PublishBatch | null) {
-  const units = batch?.units ?? []
+  // A file that was never made (its export failed or was canceled) was never going to be uploaded.
+  const units = (batch?.units ?? []).filter(unit => unit.state.status !== 'skipped')
   const count = (status: PublishState['status']) => units.filter(unit => unit.state.status === status).length
   // Files held back at the daily limit count as not done, so they are shown with the failures.
   const held = batch?.pause ? count('waiting') : 0

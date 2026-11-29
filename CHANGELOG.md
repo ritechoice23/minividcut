@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.14.0 — 2026-11-30
+
+- **Publish to TikTok.** Connect TikTok accounts in Settings and send clips to their drafts from the Export window, alongside YouTube. The app says where the drafts are and checks on TikTok whether a sent video arrived, waiting longer for TikTok's answer.
+- **Several accounts at once.** Choose more than one YouTube channel and TikTok account for the same export, and every chosen account is uploaded to at the same time.
+- **Export only what you ticked.** Exporting ticked clips no longer produces the whole edited video.
+- **Check a channel's newest uploads.** A read-only check lists a YouTube channel's latest uploads so you can confirm a publish.
+
 ## 1.13.0 — 2026-11-29
 
 - **Publish to YouTube.** Connect one or more channels in Settings → YouTube, then upload straight from the Export window as Private, Unlisted or Public. Each clip uses its own title and description, and the window always says what will happen before you start. Tick only Publish to skip saving files: clips are made in a temporary folder, uploaded and removed.

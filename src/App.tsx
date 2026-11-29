@@ -56,6 +56,8 @@ import { WordsLane } from './WordsLane'
 import { CommandPalette } from './CommandPalette'
 import type { PaletteCommand } from './CommandPalette'
 import { ExportDialog } from './ExportDialog'
+import { usePublisher } from './usePublisher'
+import { defaultPublishTitle } from './publish'
 import type { ExportItem } from './ExportDialog'
 import { activeLook, applyLook, CAPTION_LOOKS } from './caption-looks'
 import { SHORTCUTS } from './shortcuts'
@@ -259,6 +261,8 @@ export function App() {
   const titleJob = useRef(false)
   const titledClips = useRef(new Set<string>())
   const [exportBatch, setExportBatch] = useState<ExportBatch | null>(null)
+  // Uploads exported clips to YouTube while later clips are still encoding.
+  const publisher = usePublisher({ active: exportOpen, preferences, onPreferences: setPreferences })
   const [exportFolder, setExportFolder] = useState(() => localStorage.getItem(EXPORT_FOLDER_KEY) ?? '')
   const [shortcuts, setShortcuts] = useState(false)
   const [splitMode, setSplitMode] = useState<'mark' | 'add'>('mark')
@@ -2061,6 +2065,8 @@ export function App() {
     exportReady.current = null
     const request = ++exportRequest.current
     let started = false
+    // True when this export's files are also being uploaded to YouTube.
+    let publishing = false
     const overlays: string[] = []
     try {
       const folder = exportFolder || await open({ directory: true, title: 'Choose where to save your clips' })
@@ -2083,6 +2089,13 @@ export function App() {
         ...current, states: groupExportStates(unitStates, owners, batch.length),
       })
       setExportBatch({ ranges: batch, states: batch.map(() => ({ status: 'queued' })), weights, running: true, options })
+      publishing = publisher.begin({
+        owners, clipIds: batch.map(clip => clip.id),
+        // The same default titles the export window shows. Anything edited there wins.
+        clipTitles: batch.map(clip => defaultPublishTitle(
+          { title: clip.title, whole: clip.id === 0 }, baseName, Math.max(0, clips.findIndex(item => item.id === clip.id)) + 1)),
+      })
+      if (!publishing) publisher.reset()
       const hasCaptionArtwork = batch.some(clip => clip.captions?.cues.some(cue => cue.text.trim())
         || normalizeTexts(clip.texts ?? clip.text).some(textActive))
       if (hasCaptionArtwork) setNotice('Preparing caption artwork…')
@@ -2102,6 +2115,8 @@ export function App() {
         if (state.status === 'encoding' && previous.status === 'encoding' && previous.fraction >= state.fraction) return
         unitStates[index] = state
         syncStates()
+        // The file exists now, so its upload can start while the other clips encode.
+        if (publishing && state.status === 'saved' && state.path) publisher.saved(index, state.path)
       }
       const prepared: {
         start: number; end: number; title?: string; captionOverlay?: string
@@ -2151,6 +2166,8 @@ export function App() {
           options, progress: channel, jobId, duration: source.duration,
         })
       unitStates = rawStates
+      // Progress messages can be missed, so the final answer also hands over every saved file.
+      if (publishing) rawStates.forEach((state, index) => { if (state.status === 'saved' && state.path) publisher.saved(index, state.path) })
       const states = groupExportStates(rawStates, owners, batch.length)
       setExportBatch({ ranges: batch, states, weights, running: false, options })
       const failure = states.find(state => state.status === 'failed')
@@ -2168,6 +2185,8 @@ export function App() {
           ? state : { status: 'failed', error: details }),
       }))
     } finally {
+      // Clips that never got a file (failed or canceled) have nothing to upload.
+      if (publishing) publisher.exportEnded()
       if (overlays.length) void invoke('discard_caption_overlays', { ids: overlays }).catch(() => {})
       if (started) setSelectedId(current => current === 0 ? null : current)
       exportReady.current = null
@@ -2548,20 +2567,23 @@ export function App() {
   const clipNumber = (clip: Clip) => clips.indexOf(clip) + 1
   const clipName = (clip: Clip) => clip.title || `Clip ${String(clipNumber(clip)).padStart(2, '0')}`
 
-  // Export window contents: one card per clip, or one for the edited video.
+  // Export window contents: one row per clip, or one for the edited video.
+  const titleBase = source ? source.name.replace(/\.[^.]+$/, '') : ''
   const exportItems: ExportItem[] = (() => {
     const states = new Map(exportBatch?.ranges.map((clip, index) => [clip.id, exportBatch.states[index]]))
     if (hasKeptEdit || !clips.length) {
       const length = hasKeptEdit ? keptDuration(keptRanges) : Math.max(0, range.end - range.start)
       return hasSource ? [{ id: 0, title: hasKeptEdit ? 'Edited video' : selectedClip ? clipName(selectedClip) : 'Current range', number: 1,
         duration: length, thumbnail: clipFrames[hasKeptEdit ? keptRanges[0]?.start ?? 0 : range.start],
-        needsCaptions: !activeCaptions?.cues.length, state: states.get(0) }] : []
+        needsCaptions: !activeCaptions?.cues.length, state: states.get(0), publish: publisher.byClip.get(0),
+        publishTitle: defaultPublishTitle({ whole: true }, titleBase, 1) }] : []
     }
     return clips.map((clip, index) => ({
       id: clip.id, title: clipName(clip), number: index + 1,
       duration: clipSegments(clip).reduce((sum, part) => sum + part.end - part.start, 0),
       thumbnail: clipFrames[clip.start], needsCaptions: clipsNeedingCaptions([clip]).length > 0,
-      state: states.get(clip.id),
+      state: states.get(clip.id), publish: publisher.byClip.get(clip.id),
+      publishTitle: defaultPublishTitle({ title: clip.title, whole: false }, titleBase, index + 1),
     }))
   })()
   const checkedExports = exportChecked ?? new Set(exportItems.map(item => item.id))
@@ -2574,6 +2596,14 @@ export function App() {
   const startExport = () => {
     const chosen = exportItems.filter(item => checkedExports.has(item.id))
     if (!chosen.length) return
+    if (publisher.enabled && !publisher.channelId) {
+      setNotice('Connect a YouTube channel first, or turn off “Also upload to YouTube”.')
+      return
+    }
+    if (publisher.ready && publisher.busy) {
+      setNotice('Wait for the current uploads to finish, or cancel them first.')
+      return
+    }
     const only = hasKeptEdit || !clips.length ? undefined : clips.filter(clip => checkedExports.has(clip.id))
     void exportVideos(only)
   }
@@ -3475,6 +3505,16 @@ export function App() {
       <ExportDialog open={exportOpen} items={exportItems} checked={checkedExports} aspect={activeFormat.aspect}
         selectedId={selectedClip?.id ?? null} format={draftFormat} quality={draftQuality} folder={exportFolder}
         fileNameParts={preferences.fileNameParts} running={busy} canceling={cancelingExport} summary={summary ?? null}
+        publish={{
+          configured: publisher.youtube.configured, channels: publisher.youtube.channels, channelId: publisher.channelId,
+          enabled: publisher.enabled, privacy: publisher.privacy, description: publisher.description, madeForKids: publisher.madeForKids,
+          edits: publisher.edits, onEdit: publisher.editClip,
+          busy: publisher.busy, counts: publisher.counts, channelName: publisher.channel?.title ?? '',
+          onEnabled: publisher.setEnabled, onChannel: publisher.selectChannel, onPrivacy: publisher.selectPrivacy,
+          onDescription: publisher.setDescription, onMadeForKids: publisher.setMadeForKids,
+          onRetry: publisher.retry, onCancelUploads: publisher.cancel,
+          onOpenSettings: () => { setSettingsSection('youtube'); setExportOpen(false); setSettingsOpen(true) },
+        }}
         onClose={() => setExportOpen(false)}
         onToggle={id => setExportChecked(() => {
           const next = new Set(checkedExports)

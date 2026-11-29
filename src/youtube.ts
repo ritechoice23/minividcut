@@ -1,0 +1,65 @@
+// What the interface knows about connected YouTube channels. The channels and
+// their sign-ins live in the app (see src-tauri/src/youtube); this only holds
+// the shapes and the plain-language messages, so it stays easy to test.
+
+export type YouTubeChannel = {
+  id: string
+  title: string
+  /** The @handle, when the channel has one. */
+  handle: string | null
+  /** A small picture as a data URL. */
+  avatar: string | null
+}
+
+export type YouTubeStatus = {
+  /** False when this build has no Google credentials, so nothing can be connected. */
+  configured: boolean
+  channels: YouTubeChannel[]
+}
+
+/** Sentinel errors sent by the app. */
+export const YOUTUBE_RECONNECT = 'reconnect'
+export const YOUTUBE_CANCELED = 'canceled'
+
+export const EMPTY_YOUTUBE: YouTubeStatus = { configured: false, channels: [] }
+
+const FALLBACK = 'Couldn’t reach YouTube. Check your connection and try again.'
+
+/** The text to show for an error, or an empty string when nothing should show. */
+export function youtubeMessage(error: unknown): string {
+  if (typeof error !== 'string') return FALLBACK
+  const text = error.trim()
+  if (text === YOUTUBE_CANCELED) return ''
+  if (text === YOUTUBE_RECONNECT) return 'The sign-in for this channel stopped working. Connect it again.'
+  return text ? text.slice(0, 300) : FALLBACK
+}
+
+/** How an upload ended badly: stopped by the user, needs a new sign-in, or failed with a reason. */
+export type UploadFailure = { kind: 'canceled' } | { kind: 'reconnect'; message: string } | { kind: 'failed'; message: string }
+
+export function uploadFailure(error: unknown): UploadFailure {
+  if (typeof error === 'string' && error.trim() === YOUTUBE_CANCELED) return { kind: 'canceled' }
+  const message = youtubeMessage(error)
+  return typeof error === 'string' && error.trim() === YOUTUBE_RECONNECT ? { kind: 'reconnect', message } : { kind: 'failed', message }
+}
+
+/** Adds a channel, or replaces it when it was connected already. */
+export function upsertChannel(channels: readonly YouTubeChannel[], channel: YouTubeChannel): YouTubeChannel[] {
+  const known = channels.some(item => item.id === channel.id)
+  return known ? channels.map(item => item.id === channel.id ? channel : item) : [...channels, channel]
+}
+
+export function removeChannel(channels: readonly YouTubeChannel[], id: string): YouTubeChannel[] {
+  return channels.filter(channel => channel.id !== id)
+}
+
+/** One letter for a channel with no picture. */
+export function channelInitial(channel: Pick<YouTubeChannel, 'title'>): string {
+  const letter = Array.from(channel.title.trim())[0]
+  return letter ? letter.toUpperCase() : '?'
+}
+
+/** Name and handle for lists, e.g. "Moon Tours · @moontours". */
+export function channelLabel(channel: Pick<YouTubeChannel, 'title' | 'handle'>): string {
+  return channel.handle ? `${channel.title} · ${channel.handle}` : channel.title
+}

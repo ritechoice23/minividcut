@@ -4,7 +4,8 @@ export type ExportState =
   | { status: 'queued' }
   | { status: 'canceled' }
   | { status: 'encoding'; fraction: number }
-  | { status: 'saved'; bytes: number; encoder: string }
+  /** `path` is the file written; a clip made of several files has none of its own. */
+  | { status: 'saved'; bytes: number; encoder: string; path?: string }
   | { status: 'failed'; error: string }
 
 export type ExportProgress = Exclude<ExportState, { status: 'queued' }> & { index: number }

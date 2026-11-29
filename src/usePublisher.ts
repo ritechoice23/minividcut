@@ -3,7 +3,7 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { buildSchedule, publishAtIso, resizeTimes, scheduleProblem, tomorrow } from './schedule'
 import type { ScheduleSettings } from './schedule'
 import {
-  changeEdit, clipPublishStates, interruptedCount, nextUpload, PUBLISH_STORAGE_KEY, publishBusy, publishCounts, publishReducer, resolveClipText,
+  changeEdit, clipPublishStates, interruptedCount, nextUpload, PUBLISH_STORAGE_KEY, publishBusy, publishCounts, publishCountsFor, publishReducer, resolveClipText,
   restorableBatch, targetKey, serializeBatch, unitsOfClip, uploadMetadata, withoutMissingFiles,
 } from './publish'
 import type { ClipEdit, Privacy, PublishBatch, PublishTarget } from './publish'
@@ -276,12 +276,14 @@ export function usePublisher({ active, preferences, onPreferences }: {
 
   const byClip = useMemo(() => clipPublishStates(batch), [batch])
   const counts = publishCounts(batch)
+  /** How each account's uploads are going, when the batch goes to several. */
+  const targetCounts = (batch?.targets ?? []).map(target => ({ key: targetKey(target), counts: publishCountsFor(batch, target) }))
   const accountsOf = (list: readonly PublishTarget[] | undefined) => (list ?? []).flatMap(target => accounts.filter(account => account.key === targetKey(target)))
   /** The accounts the current batch goes to, which may differ from the ones picked for the next export. */
   const batchAccounts = accountsOf(batch?.targets ?? targets)
 
   return {
-    youtube, tiktok, accounts, selectedKeys, hasYouTube, hasTikTok, configured, streams, batchAccounts, privacy, enabled, ready, description, madeForKids, edits, batch, byClip, counts,
+    youtube, tiktok, accounts, selectedKeys, hasYouTube, hasTikTok, configured, streams, batchAccounts, privacy, enabled, ready, description, madeForKids, edits, batch, byClip, counts, targetCounts,
     busy: publishBusy(batch), keepCopy, publishOnly, when, settings,
     setEnabled, setKeepCopy, toggleTarget, selectPrivacy, setDescription, setMadeForKids, editClip,
     setWhen, setFirstDate, changePerDay, changeTime, setShuffle, shuffleAgain: () => setSeed(current => current + 1), scheduleIssue,

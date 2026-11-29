@@ -12,7 +12,7 @@ import {
   BookOpen, Flame, Heart, Laugh, Lightbulb, ListChecks, Quote, Rocket, Sun, Zap,
 } from 'lucide-react'
 import {
-  clipDuration, clipSegments, cutRange, deleteFromRanges, exportUnits, keptDuration, MAX_CLIPS,
+  clipDuration, clipSegments, cutRange, deleteFromRanges, exportUnits, keptDuration, keptParts, MAX_CLIPS,
   moveBoundary, normalizeClip, parseTime, rangesOverlap, resizeClipEdge, segmentAt, splitRange, stamp,
   trimClips, validRange, withSegments,
 } from './clip'
@@ -21,6 +21,7 @@ import { labelRows, MAX_TIMELINE_ZOOM, panTimeline, timelineFrames, timelineOver
 import { CENTER, frameTravel, panPosition } from './framing'
 import type { FramePosition, Framing } from './framing'
 import { groupExportStates, summarizeExport } from './export-progress'
+import { exportChoice } from './export-selection'
 import type { ExportProgress, ExportState } from './export-progress'
 import { ClipRow, clipColor } from './ClipRow'
 import type { ClipRowActions } from './ClipRow'
@@ -2071,7 +2072,7 @@ export function App() {
     seek(value)
   }
 
-  const exportVideos = async (only?: Clip[]) => {
+  const exportVideos = async (includeWhole: boolean, picked: Clip[]) => {
     if (!source || exportLock.current || importLock.current || fileDialog.current) return
     if (!clips.length && sections.length) return
     // A ripple-deleted video is one edited timeline, not a set of separate
@@ -2085,12 +2086,30 @@ export function App() {
       captions: captionsForKept(draftCaptions.range, keptRanges),
       texts: activeTexts.length ? activeTexts : undefined,
     }
-    const batch: Clip[] = hasKeptEdit ? [editedClip]
-      : only?.length ? only : clips.length ? clips : [{ ...range, id: 0, captions: activeCaptions, texts: activeTexts.length ? activeTexts : undefined }]
+    // Footage deleted from the video is left out of the clips too. A clip with a deletion in the
+    // middle closes up into one file, with its captions moved along, like the edited video does.
+    const closedUp = new Set<number>()
+    const skipped: string[] = []
+    const fromClips: Clip[] = hasKeptEdit ? picked.flatMap(clip => {
+      const parts = keptParts(clip, keptRanges, duration)
+      if (!parts.length) { skipped.push(clip.title || 'A clip'); return [] }
+      const same = parts.length === clipSegments(clip).length && parts.every((part, index) => part.start === clipSegments(clip)[index].start && part.end === clipSegments(clip)[index].end)
+      if (same) return [clip]
+      const trimmed = withSegments(clip, parts, duration)
+      if (!trimmed) return []
+      if (parts.length === 1) return [{ ...trimmed, segments: undefined }]
+      closedUp.add(clip.id)
+      return [{ ...trimmed, start: 0, end: keptDuration(parts), captions: captionsForKept(clip.captions, parts) }]
+    }) : picked
+    const batch: Clip[] = clips.length ? fromClips
+      : includeWhole ? [hasKeptEdit ? editedClip : { ...range, id: 0, captions: activeCaptions, texts: activeTexts.length ? activeTexts : undefined }] : []
+    if (!batch.length) return
+    /** One file made of several ranges joined together, rather than one file per range. */
+    const isJoined = (clip: Clip) => (hasKeptEdit && !clips.length && clip.id === 0) || closedUp.has(clip.id)
     const options = { format: draftFormat, framing: draftFraming, position: positions[draftFormat], quality: draftQuality }
     if (!batch.every(clip => validRange(clip, duration))) return
     exportLock.current = true
-    setNotice('')
+    setNotice(skipped.length ? `${skipped.join(', ')} ${skipped.length === 1 ? 'is' : 'are'} entirely inside deleted video, so ${skipped.length === 1 ? 'it was' : 'they were'} left out.` : '')
     setEditStatus('')
     cancelRequested.current = false
     exportReady.current = null
@@ -2111,9 +2130,9 @@ export function App() {
       started = true
       // Each source segment becomes one FFmpeg file, but the UI keeps one
       // status and one lock per clip (see groupExportStates).
-      const units: ExportUnit[] = hasKeptEdit
-        ? [{ clip: batch[0], segment: { start: 0, end: batch[0].end }, first: true, last: true }]
-        : exportUnits(batch)
+      const units: ExportUnit[] = batch.flatMap(clip => isJoined(clip)
+        ? [{ clip, segment: { start: 0, end: clip.end }, first: true, last: true }]
+        : exportUnits([clip]))
       // One entry per exported file: which clip it belongs to. An edited video made of several
       // kept ranges is still exported as a single file, so this follows `units`, not the ranges.
       const owners: number[] = units.map(unit => batch.indexOf(unit.clip))
@@ -2202,7 +2221,7 @@ export function App() {
               intro: unit.first ? ends.intro : null,
               outro: unit.last ? ends.outro : null,
             },
-            segments: hasKeptEdit ? keptRanges.map(part => ({ ...part })) : undefined,
+            segments: isJoined(unit.clip) ? clipSegments(unit.clip).map(part => ({ ...part })) : undefined,
           })
         })
       }
@@ -2646,20 +2665,24 @@ export function App() {
   const titleBase = source ? source.name.replace(/\.[^.]+$/, '') : ''
   const exportItems: ExportItem[] = (() => {
     const states = new Map(exportBatch?.ranges.map((clip, index) => [clip.id, exportBatch.states[index]]))
-    if (hasKeptEdit || !clips.length) {
-      const length = hasKeptEdit ? keptDuration(keptRanges) : Math.max(0, range.end - range.start)
-      return hasSource ? [{ id: 0, title: hasKeptEdit ? 'Edited video' : selectedClip ? clipName(selectedClip) : 'Current range', number: 1,
-        duration: length, thumbnail: clipFrames[hasKeptEdit ? keptRanges[0]?.start ?? 0 : range.start],
-        needsCaptions: !activeCaptions?.cues.length, state: states.get(0), publish: publisher.byClip.get(0),
-        publishTitle: defaultPublishTitle({ whole: true }, titleBase, 1) }] : []
-    }
-    return clips.map((clip, index) => ({
+    const clipRows = clips.map((clip, index) => ({
       id: clip.id, title: clipName(clip), number: index + 1,
       duration: clipSegments(clip).reduce((sum, part) => sum + part.end - part.start, 0),
       thumbnail: clipFrames[clip.start], needsCaptions: clipsNeedingCaptions([clip]).length > 0,
       state: states.get(clip.id), publish: publisher.byClip.get(clip.id),
       publishTitle: defaultPublishTitle({ title: clip.title, whole: false }, titleBase, index + 1),
     }))
+    // Clips are what gets exported. With no clips at all there is one row for the whole thing: the
+    // edited video (what is left after deleting parts) or the current range.
+    if (!clips.length) {
+      const length = hasKeptEdit ? keptDuration(keptRanges) : Math.max(0, range.end - range.start)
+      const whole: ExportItem[] = hasSource ? [{ id: 0, title: hasKeptEdit ? 'Edited video' : selectedClip ? clipName(selectedClip) : 'Current range', number: 1,
+        duration: length, thumbnail: clipFrames[hasKeptEdit ? keptRanges[0]?.start ?? 0 : range.start],
+        needsCaptions: !activeCaptions?.cues.length, state: states.get(0), publish: publisher.byClip.get(0),
+        publishTitle: defaultPublishTitle({ whole: true }, titleBase, 1) }] : []
+      return whole
+    }
+    return clipRows
   })()
   const checkedExports = exportChecked ?? new Set(exportItems.map(item => item.id))
   const openExport = () => {
@@ -2688,8 +2711,9 @@ export function App() {
       setNotice('Wait for the current uploads to finish, or cancel them first.')
       return
     }
-    const only = hasKeptEdit || !clips.length ? undefined : clips.filter(clip => checkedExports.has(clip.id))
-    void exportVideos(only)
+    // Exactly what is ticked is exported: each ticked clip, or the whole thing when there are no clips.
+    const choice = exportChoice({ clipIds: clips.map(clip => clip.id), checked: checkedExports })
+    void exportVideos(choice.includeWhole, clips.filter(clip => choice.clipIds.includes(clip.id)))
   }
 
   const toggleAutoCaptionPreference = () => setPreferences({ ...preferences, autoCaption: !preferences.autoCaption })
@@ -3594,7 +3618,7 @@ export function App() {
           hasYouTube: publisher.hasYouTube, hasTikTok: publisher.hasTikTok,
           enabled: publisher.enabled, privacy: publisher.privacy, description: publisher.description, madeForKids: publisher.madeForKids,
           edits: publisher.edits, onEdit: publisher.editClip,
-          busy: publisher.busy, counts: publisher.counts, batchAccounts: publisher.batchAccounts,
+          busy: publisher.busy, counts: publisher.counts, targetCounts: publisher.targetCounts, batchAccounts: publisher.batchAccounts,
           onEnabled: publisher.setEnabled, onPrivacy: publisher.selectPrivacy,
           onDescription: publisher.setDescription, onMadeForKids: publisher.setMadeForKids,
           interrupted: publisher.interrupted, onResume: publisher.resume, onDiscardInterrupted: publisher.discardInterrupted,

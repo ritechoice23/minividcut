@@ -296,43 +296,63 @@ export function unitsOfClip(batch: PublishBatch, clipId: number): number[] {
   return clip < 0 ? [] : batch.owners.flatMap((owner, index) => owner === clip ? [index] : [])
 }
 
-export function clipPublishStates(batch: PublishBatch | null): Map<number, ClipPublish> {
-  const result = new Map<number, ClipPublish>()
+/** One clip's status, plus how it is going for each account when it goes to several. */
+export type ClipPublishInfo = ClipPublish & { perTarget?: { destination: Destination; channelId: string; state: ClipPublish }[] }
+
+/** Folds the uploads of one clip (all of them, or those for one account) into a single status. */
+function foldUnits(batch: PublishBatch, mine: PublishUnit[]): ClipPublish | null {
+  const states = mine.map(unit => unit.state)
+  if (!states.length) return null
+  const failure = states.find(state => state.status === 'failed')
+  if (failure && failure.status === 'failed') return failure
+  const published = mine.filter(unit => unit.state.status === 'published')
+  const uploading = states.some(state => state.status === 'uploading')
+  const waiting = mine.filter(unit => unit.state.status === 'waiting')
+  const files = new Set(mine.map(unit => unit.file))
+  if (uploading || (waiting.length && published.length)) {
+    const progress = states.reduce((sum, state) => sum + (state.status === 'published' ? 1 : state.status === 'uploading' ? state.fraction : 0), 0)
+    const filesDone = [...files].filter(file => mine.filter(unit => unit.file === file).every(unit => unit.state.status === 'published')).length
+    const live = mine.some(unit => unit.state.status === 'uploading' && !unit.path)
+    return { status: 'uploading', fraction: progress / states.length, files: files.size, filesDone, live }
+  }
+  // Held at a daily limit: the clip shows why, with a way to try again.
+  const held = waiting.find(unit => batch.pauses[unit.destination])
+  if (held) return { status: 'failed', error: batch.pauses[held.destination] ?? '', reconnect: false }
+  if (waiting.length) return { status: 'waiting' }
+  if (published.length === mine.length) {
+    const places: { destination: Destination; url: string }[] = []
+    for (const unit of published) {
+      if (unit.state.status === 'published' && !places.some(place => place.destination === unit.destination)) places.push({ destination: unit.destination, url: unit.state.url })
+    }
+    return { status: 'published', places, files: files.size, publishAt: mine.find(unit => unit.publishAt)?.publishAt ?? null }
+  }
+  if (states.some(state => state.status === 'canceled')) {
+    return { status: 'canceled', retryable: mine.some(unit => unit.state.status === 'canceled' && Boolean(unit.path)) }
+  }
+  return { status: 'skipped' }
+}
+
+export function clipPublishStates(batch: PublishBatch | null): Map<number, ClipPublishInfo> {
+  const result = new Map<number, ClipPublishInfo>()
   if (!batch) return result
   batch.clipIds.forEach((clipId, clip) => {
     const mine = batch.units.filter((_, index) => batch.owners[index] === clip)
-    const states = mine.map(unit => unit.state)
-    if (!states.length) return
-    const failure = states.find(state => state.status === 'failed')
-    if (failure && failure.status === 'failed') return void result.set(clipId, failure)
-    const published = mine.filter(unit => unit.state.status === 'published')
-    const uploading = states.some(state => state.status === 'uploading')
-    const waiting = mine.filter(unit => unit.state.status === 'waiting')
-    const files = new Set(mine.map(unit => unit.file))
-    if (uploading || (waiting.length && published.length)) {
-      const progress = states.reduce((sum, state) => sum + (state.status === 'published' ? 1 : state.status === 'uploading' ? state.fraction : 0), 0)
-      const filesDone = [...files].filter(file => mine.filter(unit => unit.file === file).every(unit => unit.state.status === 'published')).length
-      const live = mine.some(unit => unit.state.status === 'uploading' && !unit.path)
-      return void result.set(clipId, { status: 'uploading', fraction: progress / states.length, files: files.size, filesDone, live })
-    }
-    // Held at a daily limit: the clip shows why, with a way to try again.
-    const held = waiting.find(unit => batch.pauses[unit.destination])
-    if (held) return void result.set(clipId, { status: 'failed', error: batch.pauses[held.destination] ?? '', reconnect: false })
-    if (waiting.length) return void result.set(clipId, { status: 'waiting' })
-    if (published.length === mine.length) {
-      const places: { destination: Destination; url: string }[] = []
-      for (const unit of published) {
-        if (unit.state.status === 'published' && !places.some(place => place.destination === unit.destination)) places.push({ destination: unit.destination, url: unit.state.url })
-      }
-      return void result.set(clipId, { status: 'published', places, files: files.size, publishAt: mine.find(unit => unit.publishAt)?.publishAt ?? null })
-    }
-    if (states.some(state => state.status === 'canceled')) {
-      const retryable = mine.some(unit => unit.state.status === 'canceled' && Boolean(unit.path))
-      return void result.set(clipId, { status: 'canceled', retryable })
-    }
-    result.set(clipId, { status: 'skipped' })
+    const overall = foldUnits(batch, mine)
+    if (!overall) return
+    // Each account has its own progress, so one slow upload does not hide how the others are doing.
+    const perTarget = batch.targets.length > 1
+      ? batch.targets.flatMap(target => {
+        const state = foldUnits(batch, mine.filter(unit => unit.destination === target.destination && unit.channelId === target.channelId))
+        return state ? [{ destination: target.destination, channelId: target.channelId, state }] : []
+      }) : undefined
+    result.set(clipId, perTarget ? { ...overall, perTarget } : overall)
   })
   return result
+}
+
+/** Counts for the uploads to one account. */
+export function publishCountsFor(batch: PublishBatch | null, target: PublishTarget) {
+  return publishCounts(batch && { ...batch, units: batch.units.filter(unit => unit.destination === target.destination && unit.channelId === target.channelId) })
 }
 
 export function publishCounts(batch: PublishBatch | null) {

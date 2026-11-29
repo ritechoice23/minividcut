@@ -120,6 +120,20 @@ export function withSegments(clip: Clip, segments: readonly Range[], duration: n
   }
 }
 
+/**
+ * Leaves out of a clip the parts of the video that were deleted. `parts` are what
+ * remains of the clip, in order. It is empty when the whole clip was deleted, and
+ * has more than one entry when a deletion fell in the middle of the clip.
+ */
+export function keptParts(clip: Clip, kept: readonly Range[], duration: number): Range[] {
+  return clipSegments(clip)
+    .flatMap(segment => kept.flatMap(range => {
+      const part = { start: Math.max(segment.start, range.start), end: Math.min(segment.end, range.end) }
+      return part.end > part.start ? [part] : []
+    }))
+    .filter(part => validRange(part, duration))
+}
+
 export function cutSegments(clip: Clip, cut: Range, duration: number): Range[] {
   return clipSegments(clip).flatMap(segment => cutRange(segment, cut)).filter(segment => validRange(segment, duration))
 }

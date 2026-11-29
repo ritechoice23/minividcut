@@ -14,10 +14,11 @@ import { ChannelAvatar } from './ChannelAvatar'
 import { ChannelPicker } from './ChannelPicker'
 import type { YouTubeChannel } from './youtube'
 import type { PublishAccount } from './usePublisher'
+import type { ClipPublishInfo } from './publish'
 
 export type ExportItem = {
   id: number; title: string; number: number; duration: number
-  thumbnail?: string; needsCaptions: boolean; state?: ExportState; publish?: ClipPublish
+  thumbnail?: string; needsCaptions: boolean; state?: ExportState; publish?: ClipPublishInfo
   /** The title this clip gets on YouTube unless the person changes it. */
   publishTitle: string
 }
@@ -59,6 +60,8 @@ export type PublishPanel = {
   /** Files are uploading, or waiting for their clip to finish encoding. */
   busy: boolean
   counts: { total: number; published: number; failed: number; uploading: number; waiting: number }
+  /** The same counts for each account, so each one shows its own progress. */
+  targetCounts: { key: string; counts: { total: number; published: number; failed: number; uploading: number; waiting: number } }[]
   /** The channel the current batch goes to, which may differ from the one picked for the next export. */
   batchAccounts: PublishAccount[]
   onEnabled: (enabled: boolean) => void
@@ -79,6 +82,8 @@ export type PublishPanel = {
 }
 
 type Actions = {
+  /** Looks up a connected account, to show its picture and name beside its own progress. */
+  accountOf: (destination: 'youtube' | 'tiktok', channelId: string) => PublishAccount | undefined
   onRetry: (clipId: number) => void; onOpenSettings: () => void; onShowFolder: () => void; onAddCaptions: (id: number) => void
   /** Clips exist only to be uploaded, so there is no folder to show. */
   publishOnly: boolean
@@ -97,6 +102,35 @@ function Meter({ label, percent }: { label: string; percent: number }) {
 /** An account in the shape the avatar shows. */
 const asChannel = (account: PublishAccount): YouTubeChannel => ({ id: account.id, title: account.title, handle: account.handle, avatar: account.avatar })
 
+/** How one account's uploads of a clip are going, in a few words. */
+function placeText(state: ClipPublish, destination: 'youtube' | 'tiktok'): string {
+  switch (state.status) {
+    case 'waiting': return 'Waiting'
+    case 'uploading': return `Uploading ${Math.floor(state.fraction * 100)}%`
+    case 'published': return destination === 'tiktok' ? 'In your TikTok drafts' : state.publishAt ? `Scheduled · public ${formatWhen(new Date(state.publishAt))}` : 'On YouTube'
+    case 'failed': return `Failed: ${state.error}`
+    case 'canceled': return 'Canceled'
+    case 'skipped': return ''
+  }
+}
+
+/** The clip's status line, and under it each account's own progress when it goes to several. */
+function StatusBlock({ item, actions }: { item: ExportItem; actions: Actions }) {
+  const up = item.publish
+  const places = up?.perTarget && ['waiting', 'uploading', 'failed'].includes(up.status) ? up.perTarget : null
+  return <>
+    <Status item={item} actions={actions} />
+    {places && <ul className="xd-places" aria-label="Progress for each account">{places.map(place => {
+      const account = actions.accountOf(place.destination, place.channelId)
+      return <li key={`${place.destination}:${place.channelId}`} className={place.state.status === 'failed' ? 'error' : ''}>
+        {account && <ChannelAvatar channel={asChannel(account)} size={18} />}
+        <span>{account?.title ?? (place.destination === 'tiktok' ? 'TikTok' : 'YouTube')} · {placeText(place.state, place.destination)}</span>
+        {place.state.status === 'uploading' && <Meter label={`${account?.title ?? 'Account'} upload progress`} percent={Math.floor(place.state.fraction * 100)} />}
+      </li>
+    })}</ul>}
+  </>
+}
+
 /** One line saying where a clip is: not started, encoding, saved, uploading or on YouTube. */
 function Status({ item, actions }: { item: ExportItem; actions: Actions }) {
   const up = item.publish
@@ -106,6 +140,8 @@ function Status({ item, actions }: { item: ExportItem; actions: Actions }) {
         <button className="link-button" onClick={() => actions.onCancelUpload(item.id)}>Cancel</button></span>
       case 'uploading': {
         const percent = Math.floor(up.fraction * 100)
+        if (up.perTarget) return <span className="xd-status running">Uploading
+          <button className="link-button" onClick={() => actions.onCancelUpload(item.id)}>Cancel</button></span>
         return <span className="xd-status running">{up.live ? 'Uploading as it’s made' : 'Uploading'} {percent}%{up.files > 1 ? ` · file ${Math.min(up.files, up.filesDone + 1)} of ${up.files}` : ''}
           <button className="link-button" onClick={() => actions.onCancelUpload(item.id)}>Cancel</button>
           <Meter label={`${item.title} upload progress`} percent={percent} /></span>
@@ -218,6 +254,7 @@ export function ExportDialog({
     upload: publishing ? { channel: channelName, destination: hasYouTube ? 'youtube' : 'tiktok', privacy: publish.privacy, schedule: scheduling ? describeSchedule(dates, settings) : '' } : null,
   })
   const actions: Actions = {
+    accountOf: (destination, channelId) => publish.accounts.find(account => account.destination === destination && account.id === channelId),
     onRetry: publish.onRetry, onOpenSettings: publish.onOpenSettings, onShowFolder, onAddCaptions, publishOnly: publish.publishOnly,
     onCancelExport: onCancelClip, onCancelUpload: publish.onCancelClip,
   }
@@ -256,10 +293,19 @@ export function ExportDialog({
                 : running ? canceling ? 'Canceling export…' : 'Exporting' : allCanceled ? 'Export canceled' : summary.failed ? 'Export finished with errors' : 'Export complete'}
               detail={`${summary.saved} of ${summary.total} ${publish.publishOnly ? 'ready' : 'saved'}${summary.failed ? ` · ${summary.failed} failed` : ''}${someCanceled ? ` · ${summary.canceled} canceled` : ''}${!running && summary.bytes && !publish.publishOnly ? ` · ${fileSize(summary.bytes)}` : ''}`}
               percent={running || allCanceled ? summary.percent : 100} problems={summary.failed > 0} />}
-            {sent.total > 0 && <ProgressRow
+            {sent.total > 0 && (publish.targetCounts.length > 1
+              ? publish.targetCounts.map(entry => {
+                const account = publish.accounts.find(item => item.key === entry.key)
+                const n = entry.counts
+                const here = n.uploading > 0 || (uploading && n.waiting > 0)
+                return <ProgressRow key={entry.key} label={`${here ? 'Uploading to ' : ''}${account?.title ?? 'Account'}`}
+                  detail={`${n.published} of ${n.total} ${account?.destination === 'tiktok' ? 'in TikTok drafts' : 'on YouTube'}${n.failed ? ` · ${n.failed} not done` : ''}`}
+                  percent={n.total ? Math.floor(100 * n.published / n.total) : 0} problems={n.failed > 0} channel={account ? asChannel(account) : undefined} />
+              })
+              : <ProgressRow
               label={uploading ? `Uploading to ${publish.batchAccounts.length === 1 ? publish.batchAccounts[0].title : publish.batchAccounts.length > 1 ? `${publish.batchAccounts.length} accounts` : service}` : sent.failed ? 'Upload paused or finished with errors' : 'Upload complete'}
               detail={`${sent.published} of ${sent.total} ${arrived}${sent.failed ? ` · ${sent.failed} not done` : ''}`}
-              percent={uploadPercent} problems={sent.failed > 0} channel={publish.batchAccounts[0] ? asChannel(publish.batchAccounts[0]) : undefined} />}
+              percent={uploadPercent} problems={sent.failed > 0} channel={publish.batchAccounts[0] ? asChannel(publish.batchAccounts[0]) : undefined} />)}
             {(running || uploading) && <small className="xd-hint">You can close this window and keep editing. Progress stays in the top bar.</small>}
           </div>}
 
@@ -289,7 +335,7 @@ export function ExportDialog({
                   <strong title={item.title}>{item.title}</strong>
                   <small>{String(item.number).padStart(2, '0')} · {clipDuration(item.duration)}</small>
                 </div>
-                <Status item={item} actions={actions} />
+                <StatusBlock item={item} actions={actions} />
                 {goesPublic && !item.publish && <small className="xd-when"><CalendarClock size={12} /> Goes public {formatWhen(goesPublic)}</small>}
                 {publishing && hasYouTube && !canEdit && <small className="xd-yt-line" title={text.title}>YouTube title: {text.title}</small>}
                 {canEdit && <button type="button" className="xd-yt-line xd-yt-toggle" aria-expanded={open} onClick={() => toggleEditing(item.id)}>

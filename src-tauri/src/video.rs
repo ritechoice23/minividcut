@@ -3,6 +3,7 @@ use crate::{
     caption_overlay::{CaptionOverlays, Overlay},
     export_batch::{self, Update},
 };
+use crate::streams::{Growth, Streams};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -42,7 +43,7 @@ struct PreviewState {
 
 #[derive(Default)]
 pub struct Exports {
-    batch: Mutex<Option<(String, Arc<AtomicBool>)>>,
+    batch: Mutex<Option<ActiveExport>>,
     encoders: EncoderCache,
     folder: Mutex<Option<PathBuf>>,
 }
@@ -51,7 +52,33 @@ type EncoderCache = Mutex<HashMap<(Quality, Format), Vec<&'static [&'static str]
 
 const EXPORT_CANCELED: &str = "Export canceled.";
 
-struct ExportJob<'a>(&'a Mutex<Option<(String, Arc<AtomicBool>)>>);
+/// The export that is running: one stop switch for the whole batch, and one per
+/// clip so a single clip can be canceled while the others carry on.
+struct ActiveExport {
+    id: String,
+    all: Arc<AtomicBool>,
+    units: Arc<Vec<AtomicBool>>,
+}
+
+/// Switches and hooks for one run of the batch encoder.
+struct ExportControl<'a> {
+    /// One stop switch per clip (see `ActiveExport`).
+    units: &'a [AtomicBool],
+    /// When set, every clip is written as a fragmented MP4 that can be uploaded
+    /// while it is being made, and this is told about each one as it starts.
+    stream: Option<&'a (dyn Fn(usize, Arc<Growth>) + Sync)>,
+}
+
+impl Default for ExportControl<'_> {
+    fn default() -> Self {
+        Self {
+            units: &[],
+            stream: None,
+        }
+    }
+}
+
+struct ExportJob<'a>(&'a Mutex<Option<ActiveExport>>);
 
 impl Drop for ExportJob<'_> {
     fn drop(&mut self) {
@@ -299,8 +326,11 @@ fn encode_with_fallback(
     mut encode: impl FnMut(&[&str]) -> Result<()>,
 ) -> Result<&'static str> {
     for &encoder in hardware {
-        if encode(encoder).is_ok() {
-            return Ok(encoder[1]);
+        match encode(encoder) {
+            Ok(()) => return Ok(encoder[1]),
+            // Stopping is the person's choice, not an encoder problem: don't try another one.
+            Err(error) if error == EXPORT_CANCELED => return Err(error),
+            Err(_) => {}
         }
     }
     encode(software)?;
@@ -311,6 +341,9 @@ fn encode_with_fallback(
 #[serde(tag = "status", rename_all = "lowercase")]
 pub enum ClipExport {
     Encoding { fraction: f64 },
+    /// Sent once when a clip starts being written as a streamable file. `id` is
+    /// what the uploader asks for to read it while it is still being made.
+    Streaming { id: String },
     /// `path` is where the file was written, so it can be published afterwards.
     Saved {
         bytes: u64,
@@ -1214,83 +1247,6 @@ struct CaptionLayers<'a> {
     overlay: Option<&'a Overlay>,
 }
 
-/// Join kept source ranges into one intermediate video with no gap at the
-/// cut points. `trim`/`atrim` do not rebase timestamps, so every segment is
-/// followed by setpts/asetpts before concat, as required by FFmpeg.
-fn concat_segments(
-    path: &Path,
-    segments: &[Clip],
-    folder: &Path,
-    cancel: &AtomicBool,
-) -> Result<(tempfile::TempDir, PathBuf, f64)> {
-    check_export(cancel)?;
-    let directory = tempfile::tempdir_in(folder).map_err(|error| error.to_string())?;
-    let destination = directory.path().join("joined-main.mp4");
-    let has_audio = audio_stream(path, None)?;
-    let mut graph = Vec::new();
-    let mut order = Vec::new();
-    for (index, segment) in segments.iter().enumerate() {
-        let start = segment.start.max(0.0);
-        let end = segment.end.max(start);
-        graph.push(format!(
-            "[0:v:0]trim=start={start:.6}:end={end:.6},settb=AVTB,setpts=PTS-STARTPTS[v{index}]"
-        ));
-        if has_audio {
-            graph.push(format!(
-                "[0:a:0]atrim=start={start:.6}:end={end:.6},asetpts=PTS-STARTPTS[a{index}]"
-            ));
-        } else {
-            graph.push(format!(
-                "anullsrc=r=48000:cl=stereo:d={:.6},asetpts=PTS-STARTPTS[a{index}]",
-                end - start
-            ));
-        }
-        order.push(format!("[v{index}][a{index}]"));
-    }
-    graph.push(format!(
-        "{}concat=n={}:v=1:a=1[main_v][main_a]",
-        order.join(""),
-        segments.len()
-    ));
-    let mut cmd = ffmpeg();
-    cmd.args(["-y", "-i"])
-        .arg(path)
-        .args([
-            "-filter_complex",
-            &graph.join(";"),
-            "-map",
-            "[main_v]",
-            "-map",
-            "[main_a]",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-crf",
-            "16",
-            "-pix_fmt",
-            "yuv420p",
-            "-c:a",
-            "aac",
-            "-ar",
-            "48000",
-            "-ac",
-            "2",
-            "-fps_mode",
-            "cfr",
-            "-movflags",
-            "+faststart",
-        ])
-        .arg(&destination);
-    output(&mut cmd, "ffmpeg", "Could not join the kept ranges")?;
-    check_export(cancel)?;
-    let duration: f64 = segments
-        .iter()
-        .map(|segment| (segment.end - segment.start).max(0.0))
-        .sum();
-    Ok((directory, destination, duration))
-}
-
 #[cfg(test)]
 fn encode_clip(
     path: &Path,
@@ -1341,6 +1297,7 @@ fn encode_with(
     encode_with_threads(
         path,
         clip,
+        None,
         filter,
         encoder,
         destination,
@@ -1349,13 +1306,18 @@ fn encode_with(
         assembly,
         cancel,
         DEFAULT_JOB_THREADS,
+        false,
         on_progress,
     )
 }
 
+/// `parts` are kept source ranges that are joined back to back inside this one
+/// encode (a ripple-deleted video), so the footage is decoded and encoded once.
+/// `clip` then spans the joined length, starting at zero.
 fn encode_with_threads(
     path: &Path,
     clip: Clip,
+    parts: Option<&[Clip]>,
     filter: &str,
     encoder: &[&str],
     destination: &Path,
@@ -1364,6 +1326,8 @@ fn encode_with_threads(
     assembly: Option<(&Assembly, Option<&str>)>,
     cancel: &AtomicBool,
     threads: usize,
+    // Written so it can be read while still being made: pieces are only ever appended.
+    fragmented: bool,
     on_progress: impl Fn(f64),
 ) -> Result<()> {
     check_export(cancel)?;
@@ -1418,20 +1382,68 @@ fn encode_with_threads(
     };
     let log = tempfile::tempfile().map_err(|error| error.to_string())?;
     let read_log = log.try_clone().map_err(|error| error.to_string())?;
-    cmd.args([
-        "-filter_threads",
-        &side_threads,
-        "-threads:v",
-        &side_threads,
-        "-ss",
-        &format!("{:.6}", clip.start),
-    ]);
-    input(&mut cmd, path);
+    cmd.args(["-filter_threads", &side_threads, "-threads:v", &side_threads]);
+    let parts = parts.filter(|parts| parts.len() > 1);
+    let source_audio = match parts {
+        Some(_) => audio_stream(path, None)?,
+        None => true,
+    };
+    match parts {
+        // Each range is opened and seeked on its own, so only the footage that
+        // is kept is ever decoded.
+        Some(parts) => {
+            for part in parts {
+                cmd.args([
+                    "-ss",
+                    &format!("{:.6}", part.start.max(0.0)),
+                    "-t",
+                    &format!("{:.6}", (part.end - part.start).max(0.0)),
+                ]);
+                input(&mut cmd, path);
+            }
+        }
+        None => {
+            cmd.args(["-ss", &format!("{:.6}", clip.start)]);
+            input(&mut cmd, path);
+        }
+    }
     let mut graph = Vec::new();
-    let mut next_input = 1;
+    let mut next_input = parts.map_or(1, <[Clip]>::len);
+    // Where the main picture and sound come from: the source file itself, or
+    // the joined kept ranges.
+    // The joined sound only goes where it is used; a filter output that nothing
+    // reads would make FFmpeg refuse the graph.
+    let audio_used = match (assembly, music) {
+        (Some(_), Some(music)) | (None, Some(music)) => music.source_audio,
+        (Some((assembly, _)), None) => assembly.uses_source_audio(),
+        (None, None) => true,
+    };
+    let (main_video_label, main_audio_label) = if let Some(parts) = parts {
+        let mut order = String::new();
+        for (index, part) in parts.iter().enumerate() {
+            graph.push(format!("[{index}:V:0]setpts=PTS-STARTPTS[part_v{index}]"));
+            if source_audio {
+                graph.push(format!("[{index}:a:0]aresample=48000:async=1:first_pts=0,asetpts=PTS-STARTPTS[part_a{index}]"));
+            } else {
+                graph.push(format!(
+                    "anullsrc=r=48000:cl=stereo:d={:.6},asetpts=PTS-STARTPTS[part_a{index}]",
+                    (part.end - part.start).max(0.0)
+                ));
+            }
+            order.push_str(&format!("[part_v{index}][part_a{index}]"));
+        }
+        graph.push(format!("{order}concat=n={}:v=1:a=1[src_v][src_a]", parts.len()));
+        if !audio_used {
+            graph.push("[src_a]anullsink".into());
+        }
+        ("[src_v]", "[src_a]")
+    } else {
+        ("[0:V:0]", "[0:a:0]")
+    };
     if let Some(overlay) = captions.overlay {
+        let overlay_input = next_input;
         next_input += 1;
-        graph.push(format!("[0:V:0]{filter}[video];[video][1:v]overlay=x={}:y={}:eof_action=pass:repeatlast=0[captioned]", overlay.x, overlay.y));
+        graph.push(format!("{main_video_label}{filter}[video];[video][{overlay_input}:v]overlay=x={}:y={}:eof_action=pass:repeatlast=0[captioned]", overlay.x, overlay.y));
         cmd.current_dir(overlay.directory.path()).args([
             "-f",
             "concat",
@@ -1459,7 +1471,7 @@ fn encode_with_threads(
         );
         if music.source_audio {
             graph.push(format!("{level}[music]"));
-            graph.push("[0:a:0]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo[original]".into());
+            graph.push(format!("{main_audio_label}aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo[original]"));
             graph.push("[original][music]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95:level=0:latency=1[mixed]".into());
         } else {
             graph.push(format!("{level}[mixed]"));
@@ -1469,7 +1481,7 @@ fn encode_with_threads(
         let main_video = if captions.overlay.is_some() {
             "[captioned]"
         } else {
-            graph.push(format!("[0:V:0]{filter}[framed]"));
+            graph.push(format!("{main_video_label}{filter}[framed]"));
             "[framed]"
         };
         let assembled_duration = assembly.append(
@@ -1479,6 +1491,7 @@ fn encode_with_threads(
             duration,
             main_video,
             music.is_some(),
+            main_audio_label,
         );
         if let Some(scale) = preview_scale {
             graph.push(format!("[final_v]{scale}[preview_v]"));
@@ -1487,6 +1500,9 @@ fn encode_with_threads(
     } else {
         duration
     };
+    if assembly.is_none() && captions.overlay.is_none() && parts.is_some() {
+        graph.push(format!("{main_video_label}{filter}[framed]"));
+    }
     if !graph.is_empty() {
         cmd.args([
             "-filter_complex_threads",
@@ -1506,6 +1522,8 @@ fn encode_with_threads(
         ]);
     } else if captions.overlay.is_some() {
         cmd.args(["-map", "[captioned]"]);
+    } else if parts.is_some() {
+        cmd.args(["-map", "[framed]"]);
     } else {
         cmd.args(["-map", "0:V:0", "-vf", filter]);
     }
@@ -1517,6 +1535,8 @@ fn encode_with_threads(
             "[final_a]"
         } else if music.is_some() {
             "[mixed]"
+        } else if parts.is_some() {
+            "[src_a]"
         } else {
             "0:a:0?"
         },
@@ -1538,7 +1558,11 @@ fn encode_with_threads(
         "-b:a",
         "192k",
         "-movflags",
-        "+faststart",
+        if fragmented {
+            "frag_keyframe+empty_moov+default_base_moof"
+        } else {
+            "+faststart"
+        },
         "-abort_on",
         "empty_output",
         "-progress",
@@ -1722,6 +1746,7 @@ fn encode_batch(
     media: Option<&[Result<ClipMedia>]>,
     encoders: &EncoderCache,
     cancel: &AtomicBool,
+    control: &ExportControl,
     workers: usize,
     mut progress: impl FnMut(Progress),
 ) -> Result<Vec<ClipExport>> {
@@ -1752,7 +1777,9 @@ fn encode_batch(
         clips.len(),
         workers,
         |index, report| -> Result<(u64, &'static str, String)> {
-            check_export(cancel)?;
+            // This clip's own switch. Canceling everything sets all of them too.
+            let stop = control.units.get(index).unwrap_or(cancel);
+            check_export(stop)?;
             let clip = &clips[index];
             let empty = ClipMedia::default();
             let media = match media {
@@ -1760,22 +1787,21 @@ fn encode_batch(
                 None => &empty,
             };
             // A ripple-deleted video carries all kept source ranges in one
-            // export entry. Join them first so the export chain still writes
-            // exactly one file with all bookends and music attached.
-            let (_joined, main_path, main_range) = match clip.segments.as_deref() {
-                Some(segments) if segments.len() > 1 => {
-                    let (directory, path, duration) =
-                        concat_segments(path, segments, folder, cancel)?;
-                    (
-                        Some(directory),
-                        path,
-                        Clip {
-                            start: 0.0,
-                            end: duration,
-                        },
-                    )
-                }
-                _ => (None, path.to_path_buf(), clip.range),
+            // export entry. They are joined inside the single encode, so the
+            // export still writes exactly one file with all bookends and music
+            // attached, and the footage is only decoded and encoded once.
+            let (parts, main_range) = match clip.segments.as_deref() {
+                Some(segments) if segments.len() > 1 => (
+                    Some(segments),
+                    Clip {
+                        start: 0.0,
+                        end: segments
+                            .iter()
+                            .map(|segment| (segment.end - segment.start).max(0.0))
+                            .sum(),
+                    },
+                ),
+                _ => (None, clip.range),
             };
             let output = tempfile::Builder::new()
                 .prefix(".minividcut-")
@@ -1786,33 +1812,74 @@ fn encode_batch(
                 legacy: clip.captions.as_ref().map(|track| (track, options.format)),
                 overlay: clip.overlay.as_ref(),
             };
+            // A clip that is uploaded while it is made is shared with the uploader from the start.
+            let growth = control.stream.map(|announce| {
+                let growth = Growth::new(output.path());
+                announce(index, growth.clone());
+                growth
+            });
+            let attempts = std::cell::Cell::new(0u32);
             let furthest = std::cell::Cell::new(0.0_f64);
-            let encoder = encode_with_fallback(&hardware, options.quality.args(), |args| {
+            let encoded = encode_with_fallback(&hardware, options.quality.args(), |args| {
+                // A second encoder rewrites the file from the beginning, so what was
+                // already read no longer matches it. The upload is told to give up on streaming.
+                if attempts.replace(attempts.get() + 1) > 0 {
+                    if let Some(growth) = &growth {
+                        growth.restart();
+                    }
+                }
                 encode_with_threads(
-                    &main_path,
+                    path,
                     main_range,
+                    parts,
                     &filter,
                     args,
                     output.path(),
                     captions,
                     media.music.as_ref(),
                     media.assembly.as_ref().map(|assembly| (assembly, None)),
-                    cancel,
+                    stop,
                     job_threads,
+                    growth.is_some(),
                     |fraction| {
                         if fraction > furthest.get() {
                             furthest.set(fraction);
+                            if let Some(growth) = &growth {
+                                growth.set_fraction(fraction);
+                            }
                             report(fraction);
                         }
                     },
                 )
-            })?;
+            });
+            let encoder = match encoded {
+                Ok(encoder) => encoder,
+                Err(error) => {
+                    if let Some(growth) = &growth {
+                        if error == EXPORT_CANCELED {
+                            growth.cancel();
+                        } else {
+                            growth.fail();
+                        }
+                    }
+                    return Err(error);
+                }
+            };
             let bytes = output
                 .as_file()
                 .metadata()
                 .map_err(|error| error.to_string())?
                 .len();
-            check_export(cancel)?;
+            if let Err(error) = check_export(stop) {
+                if let Some(growth) = &growth {
+                    growth.cancel();
+                }
+                return Err(error);
+            }
+            // The file is complete: tell the uploader its real size before it is renamed.
+            if let Some(growth) = &growth {
+                growth.finish(bytes);
+            }
             let saved = save_clip(
                 output,
                 folder,
@@ -1885,16 +1952,25 @@ pub async fn export_clips(
     progress: Channel<Option<Progress>>,
     job_id: String,
     duration: f64,
+    stream: Option<bool>,
 ) -> Result<Vec<ClipExport>> {
     background(move || {
         let exports = app.state::<Exports>();
+        let streams = app.state::<Streams>();
+        let job = job_id.clone();
         let cancel = Arc::new(AtomicBool::new(false));
+        let unit_cancels: Arc<Vec<AtomicBool>> =
+            Arc::new(clips.iter().map(|_| AtomicBool::new(false)).collect());
         {
             let mut active = exports.batch.lock().map_err(|error| error.to_string())?;
             if active.is_some() {
                 return Err("An export is already running.".into());
             }
-            *active = Some((job_id, cancel.clone()));
+            *active = Some(ActiveExport {
+                id: job_id,
+                all: cancel.clone(),
+                units: unit_cancels.clone(),
+            });
         }
         let _job = ExportJob(&exports.batch);
         let _ = progress.send(None);
@@ -1971,6 +2047,21 @@ pub async fn export_clips(
                 )
             })
             .collect::<Vec<_>>();
+        // Clips written to be uploaded as they are made are shared by id with the uploader.
+        let announce = |index: usize, growth: Arc<Growth>| {
+            let id = format!("{job}:{index}");
+            streams.insert(id.clone(), growth);
+            let _ = progress.send(Some(Progress {
+                index,
+                state: ClipExport::Streaming { id },
+            }));
+        };
+        let control = ExportControl {
+            units: &unit_cancels,
+            stream: stream
+                .unwrap_or(false)
+                .then_some(&announce as &(dyn Fn(usize, Arc<Growth>) + Sync)),
+        };
         let results = encode_batch(
             &path,
             &folder,
@@ -1979,11 +2070,15 @@ pub async fn export_clips(
             Some(&media),
             &exports.encoders,
             &cancel,
+            &control,
             workers,
             |event| {
                 let _ = progress.send(Some(event));
             },
         )?;
+        for index in 0..clips.len() {
+            streams.remove(&format!("{job}:{index}"));
+        }
         if results
             .iter()
             .any(|state| matches!(state, ClipExport::Saved { .. }))
@@ -1995,14 +2090,32 @@ pub async fn export_clips(
     .await
 }
 
+/// Stops the whole export, or only the clips in `indices` (positions in the
+/// list that was exported). A clip that has not started never will, and one
+/// that is encoding is stopped at once; the others are not touched.
 #[tauri::command]
-pub fn cancel_export(app: AppHandle, job_id: String) -> Result<()> {
+pub fn cancel_export(app: AppHandle, job_id: String, indices: Option<Vec<usize>>) -> Result<()> {
     let exports = app.state::<Exports>();
     let active = exports.batch.lock().map_err(|error| error.to_string())?;
-    if let Some((_, cancel)) = active.as_ref().filter(|(id, _)| *id == job_id) {
-        cancel.store(true, Ordering::Relaxed);
+    if let Some(job) = active.as_ref().filter(|job| job.id == job_id) {
+        stop_clips(job, indices.as_deref());
     }
     Ok(())
+}
+
+fn stop_clips(job: &ActiveExport, indices: Option<&[usize]>) {
+    match indices {
+        None => {
+            job.all.store(true, Ordering::Relaxed);
+            job.units
+                .iter()
+                .for_each(|unit| unit.store(true, Ordering::Relaxed));
+        }
+        Some(indices) => indices
+            .iter()
+            .filter_map(|index| job.units.get(*index))
+            .for_each(|unit| unit.store(true, Ordering::Relaxed)),
+    }
 }
 
 #[tauri::command]
@@ -2636,6 +2749,341 @@ mod tests {
         }
     }
 
+    /// A short test source: `seconds` of picture, with a 440 Hz tone when `audio` is set.
+    fn joined_test_source(folder: &Path, size: &str, seconds: u32, audio: bool) -> PathBuf {
+        let source = folder.join("joined-source.mp4");
+        let mut fixture = ffmpeg();
+        fixture.args(["-f", "lavfi", "-i", &format!("testsrc2=size={size}:rate=30")]);
+        if audio {
+            fixture.args(["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000"]);
+        }
+        output(
+            fixture
+                .args(["-t", &seconds.to_string(), "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p"])
+                .arg(&source),
+            "ffmpeg",
+            "Could not make a test source",
+        )
+        .unwrap();
+        source
+    }
+
+    #[test]
+    fn joined_ranges_keep_the_sound_under_music_and_work_when_the_source_is_silent() {
+        let folder = tempfile::tempdir().unwrap();
+        let music = folder.path().join("music.wav");
+        output(
+            ffmpeg()
+                .args(["-f", "lavfi", "-i", "sine=frequency=880:sample_rate=48000", "-t", "0.25"])
+                .arg(&music),
+            "ffmpeg",
+            "Could not make test music",
+        )
+        .unwrap();
+        let parts = [Clip { start: 0.0, end: 1.0 }, Clip { start: 2.0, end: 3.0 }];
+        for source_audio in [false, true] {
+            let source = joined_test_source(folder.path(), "160x90", 4, source_audio);
+            let destination = folder.path().join("joined-mixed.mp4");
+            encode_with_threads(
+                &source,
+                Clip { start: 0.0, end: 2.0 },
+                Some(&parts),
+                "null",
+                Quality::Compatible.args(),
+                &destination,
+                CaptionLayers { legacy: None, overlay: None },
+                Some(&MusicMix { path: music.clone(), volume: 25, source_audio, start: 0.0, fade: false }),
+                None,
+                &AtomicBool::new(false),
+                DEFAULT_JOB_THREADS,
+                false,
+                |_| {},
+            )
+            .unwrap();
+            let info = probe(destination.clone()).unwrap();
+            assert!((info.duration - 2.0).abs() < 0.2, "kept 1s + 1s, got {}", info.duration);
+            // Listen to the second kept range, which only exists after the join.
+            let mut decode = ffmpeg();
+            decode.args(["-ss", "1.2"]);
+            let audio = output(
+                input(&mut decode, &destination).args(["-t", "0.1", "-vn", "-ac", "1", "-ar", "48000", "-f", "f32le", "pipe:1"]),
+                "ffmpeg",
+                "Could not read the joined audio",
+            )
+            .unwrap();
+            let samples: Vec<f32> = audio.stdout.chunks_exact(4).map(|bytes| f32::from_le_bytes(bytes.try_into().unwrap())).collect();
+            assert_eq!(samples.len(), 4800);
+            let amplitude = |frequency: f32| {
+                let (sin, cos) = samples.iter().enumerate().fold((0.0, 0.0), |(sin, cos), (index, sample)| {
+                    let phase = std::f32::consts::TAU * frequency * index as f32 / 48000.0;
+                    (sin + sample * phase.sin(), cos + sample * phase.cos())
+                });
+                2.0 * sin.hypot(cos) / samples.len() as f32
+            };
+            assert!((0.025..0.038).contains(&amplitude(880.0)), "music is mixed in");
+            if source_audio {
+                assert!((0.11..0.14).contains(&amplitude(440.0)), "the kept footage's own sound is still there");
+            } else {
+                assert!(amplitude(440.0) < 0.005, "a silent source stays silent apart from the music");
+            }
+        }
+    }
+
+    #[test]
+    fn a_joined_export_without_music_or_bookends_has_picture_and_sound_for_the_whole_length() {
+        let folder = tempfile::tempdir().unwrap();
+        let parts = [Clip { start: 0.0, end: 1.0 }, Clip { start: 2.0, end: 3.5 }];
+        for source_audio in [false, true] {
+            let source = joined_test_source(folder.path(), "160x90", 4, source_audio);
+            let destination = folder.path().join("joined-plain.mp4");
+            encode_with_threads(
+                &source,
+                Clip { start: 0.0, end: 2.5 },
+                Some(&parts),
+                "scale=320:180",
+                Quality::Compatible.args(),
+                &destination,
+                CaptionLayers::default(),
+                None,
+                None,
+                &AtomicBool::new(false),
+                DEFAULT_JOB_THREADS,
+                false,
+                |_| {},
+            )
+            .unwrap();
+            let info = probe(destination.clone()).unwrap();
+            assert!((info.duration - 2.5).abs() < 0.2, "got {}", info.duration);
+            assert_eq!((info.width, info.height), (320, 180));
+            assert!(audio_stream(&destination, None).unwrap(), "the export always has a sound track after a join");
+        }
+    }
+
+    #[test]
+    fn a_joined_export_reports_progress_and_stops_at_once_when_canceled() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = joined_test_source(folder.path(), "1280x720", 40, true);
+        let parts = [Clip { start: 0.0, end: 15.0 }, Clip { start: 20.0, end: 35.0 }];
+        let cancel = AtomicBool::new(false);
+        let seen = std::cell::RefCell::new(Vec::new());
+        let started = std::time::Instant::now();
+        let result = encode_with_threads(
+            &source,
+            Clip { start: 0.0, end: 30.0 },
+            Some(&parts),
+            "scale=1920:1080",
+            Quality::Lossless.args(),
+            &folder.path().join("canceled.mp4"),
+            CaptionLayers::default(),
+            None,
+            None,
+            &cancel,
+            DEFAULT_JOB_THREADS,
+            false,
+            |fraction| {
+                seen.borrow_mut().push(fraction);
+                cancel.store(true, Ordering::Relaxed);
+            },
+        );
+        assert_eq!(result, Err(EXPORT_CANCELED.to_string()));
+        assert!(!seen.borrow().is_empty(), "progress is reported while joining");
+        assert!(seen.borrow().iter().all(|fraction| (0.0..1.0).contains(fraction)));
+        assert!(started.elapsed() < Duration::from_secs(20), "cancel kills the encode instead of waiting for it");
+    }
+
+    fn plain_export_clip(start: f64, end: f64, title: &str) -> ExportClip {
+        ExportClip {
+            range: Clip { start, end },
+            title: Some(title.into()),
+            captions: None,
+            overlay_id: None,
+            overlay: None,
+            music: None,
+            bookends: Bookends::default(),
+            segments: None,
+        }
+    }
+
+    fn compact_landscape() -> ExportOptions {
+        ExportOptions {
+            format: Format::Landscape,
+            framing: Framing::Fill,
+            position: FramePosition { x: 50, y: 50 },
+            quality: Quality::Compatible,
+        }
+    }
+
+    #[test]
+    fn a_clip_canceled_before_it_starts_is_skipped_and_the_others_still_export() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = joined_test_source(folder.path(), "160x90", 4, true);
+        let clips = [plain_export_clip(0.0, 1.0, "First"), plain_export_clip(1.0, 2.0, "Second"), plain_export_clip(2.0, 3.0, "Third")];
+        let switches = [AtomicBool::new(false), AtomicBool::new(true), AtomicBool::new(false)];
+        let results = encode_batch(
+            &source, folder.path(), &clips, compact_landscape(), None, &EncoderCache::default(),
+            &AtomicBool::new(false), &ExportControl { units: &switches, stream: None }, 1, |_| {},
+        )
+        .unwrap();
+        assert!(matches!(results[0], ClipExport::Saved { .. }));
+        assert!(matches!(results[1], ClipExport::Canceled), "the clip that was canceled");
+        assert!(matches!(results[2], ClipExport::Saved { .. }));
+        assert!(folder.path().join("First.mp4").exists() && folder.path().join("Third.mp4").exists());
+        assert!(!folder.path().join("Second.mp4").exists(), "no file is left for a canceled clip");
+    }
+
+    #[test]
+    fn a_clip_can_be_stopped_while_it_encodes_without_touching_the_one_after_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = joined_test_source(folder.path(), "1280x720", 30, true);
+        let clips = [plain_export_clip(0.0, 25.0, "Long"), plain_export_clip(26.0, 27.0, "Short")];
+        let switches = [AtomicBool::new(false), AtomicBool::new(false)];
+        let started = std::time::Instant::now();
+        let mut options = compact_landscape();
+        options.quality = Quality::Lossless;
+        let results = encode_batch(
+            &source, folder.path(), &clips, options, None, &EncoderCache::default(), &AtomicBool::new(false), &ExportControl { units: &switches, stream: None }, 1,
+            |event| {
+                // As soon as the long clip is really encoding, stop just that one.
+                if event.index == 0 && matches!(event.state, ClipExport::Encoding { fraction } if fraction > 0.0) {
+                    switches[0].store(true, Ordering::Relaxed);
+                }
+            },
+        )
+        .unwrap();
+        assert!(matches!(results[0], ClipExport::Canceled), "the long clip was stopped mid-encode");
+        assert!(matches!(results[1], ClipExport::Saved { .. }), "the next clip was not affected");
+        assert!(started.elapsed() < Duration::from_secs(40));
+        assert!(!folder.path().join("Long.mp4").exists());
+    }
+
+    #[test]
+    fn canceling_everything_sets_every_switch_and_canceling_some_sets_only_those() {
+        let job = || ActiveExport {
+            id: "job".into(),
+            all: Arc::new(AtomicBool::new(false)),
+            units: Arc::new((0..4).map(|_| AtomicBool::new(false)).collect()),
+        };
+        let flags = |job: &ActiveExport| job.units.iter().map(|unit| unit.load(Ordering::Relaxed)).collect::<Vec<_>>();
+        let some = job();
+        stop_clips(&some, Some(&[1, 3, 99]));
+        assert_eq!(flags(&some), [false, true, false, true], "an index that does not exist is ignored");
+        assert!(!some.all.load(Ordering::Relaxed), "the rest of the batch keeps going");
+        let all = job();
+        stop_clips(&all, None);
+        assert_eq!(flags(&all), [true; 4]);
+        assert!(all.all.load(Ordering::Relaxed));
+    }
+
+    /// Exports one clip with streaming switched on, returning what the uploader would be given.
+    fn streamed_export(folder: &Path, source: &Path, hardware: Option<&'static [&'static str]>) -> (Vec<ClipExport>, Arc<Growth>, usize) {
+        let caught: Mutex<Option<Arc<Growth>>> = Mutex::new(None);
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let announce = |index: usize, growth: Arc<Growth>| {
+            assert_eq!(index, 0);
+            calls.fetch_add(1, Ordering::SeqCst);
+            *caught.lock().unwrap() = Some(growth);
+        };
+        let cache = EncoderCache::default();
+        if let Some(candidate) = hardware {
+            cache.lock().unwrap().insert((Quality::Compatible, Format::Landscape), vec![candidate]);
+        }
+        let results = encode_batch(
+            source,
+            folder,
+            &[plain_export_clip(0.0, 2.0, "Streamed")],
+            compact_landscape(),
+            None,
+            &cache,
+            &AtomicBool::new(false),
+            &ExportControl { units: &[], stream: Some(&announce) },
+            1,
+            |_| {},
+        )
+        .unwrap();
+        let growth = caught.lock().unwrap().take().expect("the clip was announced");
+        (results, growth, calls.load(Ordering::SeqCst))
+    }
+
+    #[test]
+    fn a_clip_exported_for_streaming_is_announced_once_written_in_pieces_and_completed_with_its_size() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = joined_test_source(folder.path(), "160x90", 3, true);
+        let (results, growth, calls) = streamed_export(folder.path(), &source, None);
+        assert_eq!(calls, 1, "announced exactly once");
+        let ClipExport::Saved { bytes, path, .. } = &results[0] else { panic!("the clip was not saved") };
+        assert_eq!(growth.phase(), crate::streams::Phase::Done);
+        assert_eq!(growth.final_len(), Some(*bytes), "the uploader is told the real size");
+        let saved = std::fs::read(path).unwrap();
+        assert_eq!(saved.len() as u64, *bytes);
+        // Written front to back: the header comes first, then pieces (moof), and nothing is patched at the end.
+        let find = |needle: &[u8]| saved.windows(needle.len()).position(|window| window == needle);
+        let (moov, first_piece) = (find(b"moov").expect("a header"), find(b"moof").expect("pieces"));
+        assert!(moov < first_piece, "the header is at the front, so the file can be read while it grows");
+        let info = probe(PathBuf::from(path)).unwrap();
+        assert!((info.duration - 2.0).abs() < 0.3, "still a complete, playable video: {}", info.duration);
+        assert!(audio_stream(Path::new(path), None).unwrap());
+        assert!(!path.contains(".minividcut-"), "saved under its real name, like any other export");
+    }
+
+    #[test]
+    fn a_normal_export_is_not_streamable_and_is_not_announced() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = joined_test_source(folder.path(), "160x90", 3, true);
+        let results = encode_batch(
+            &source, folder.path(), &[plain_export_clip(0.0, 2.0, "Plain")], compact_landscape(), None, &EncoderCache::default(),
+            &AtomicBool::new(false), &ExportControl::default(), 1, |_| {},
+        )
+        .unwrap();
+        let ClipExport::Saved { path, .. } = &results[0] else { panic!("not saved") };
+        let saved = std::fs::read(path).unwrap();
+        assert!(!saved.windows(4).any(|window| window == b"moof"), "ordinary exports keep the normal layout (fast start)");
+    }
+
+    #[test]
+    fn when_a_second_encoder_has_to_take_over_the_stream_is_marked_unusable() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = joined_test_source(folder.path(), "160x90", 3, true);
+        // The first choice cannot encode, so the software encoder starts the file over.
+        let (results, growth, _) = streamed_export(folder.path(), &source, Some(&["-c:v", "no_such_encoder"]));
+        assert!(matches!(results[0], ClipExport::Saved { .. }), "the export itself still succeeds");
+        assert_eq!(growth.phase(), crate::streams::Phase::Restarted, "what was read earlier can no longer be trusted");
+        assert_eq!(growth.final_len(), None);
+    }
+
+    #[test]
+    fn a_failed_or_canceled_clip_tells_the_uploader_it_will_never_be_complete() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = joined_test_source(folder.path(), "160x90", 3, true);
+        for ending in ["fail", "cancel"] {
+            let caught: Mutex<Option<Arc<Growth>>> = Mutex::new(None);
+            let switches = [AtomicBool::new(false)];
+            // The person cancels the clip right after it has started being made.
+            let announce = |_: usize, growth: Arc<Growth>| {
+                *caught.lock().unwrap() = Some(growth);
+                if ending == "cancel" {
+                    switches[0].store(true, Ordering::SeqCst);
+                }
+            };
+            // A range past the end of the source makes the encode itself fail.
+            let clip = if ending == "fail" { plain_export_clip(100.0, 101.0, "Broken") } else { plain_export_clip(0.0, 2.0, "Stopped") };
+            let results = encode_batch(
+                &source, folder.path(), &[clip], compact_landscape(), None, &EncoderCache::default(), &AtomicBool::new(false),
+                &ExportControl { units: &switches, stream: Some(&announce) }, 1, |_| {},
+            )
+            .unwrap();
+            let growth = caught.lock().unwrap().take().expect("announced before it started");
+            if ending == "cancel" {
+                assert!(matches!(results[0], ClipExport::Canceled));
+                assert_eq!(growth.phase(), crate::streams::Phase::Canceled);
+            } else {
+                assert!(matches!(results[0], ClipExport::Failed { .. }), "{:?}", results.len());
+                // After a fallback encoder has already restarted the file, that ending wins; either way it is unusable.
+                assert!(matches!(growth.phase(), crate::streams::Phase::Failed | crate::streams::Phase::Restarted), "{:?}", growth.phase());
+            }
+            assert_eq!(growth.final_len(), None);
+        }
+    }
+
     #[test]
     fn assembles_intro_main_and_outro_with_an_audio_crossfade_and_a_silent_segment() {
         let directory = tempfile::tempdir().unwrap();
@@ -2856,6 +3304,7 @@ mod tests {
             None,
             &EncoderCache::default(),
             &AtomicBool::new(false),
+            &ExportControl::default(),
             2,
             |event| {
                 if matches!(event.state, ClipExport::Saved { .. }) {
@@ -2985,6 +3434,7 @@ mod tests {
             None,
             &EncoderCache::default(),
             &AtomicBool::new(false),
+            &ExportControl::default(),
             1,
             |_| {},
         )
@@ -3070,8 +3520,8 @@ mod tests {
             "outro": { "path": outro, "transition": "cut" }
         }))
         .unwrap();
-        // Mirror production: join the kept ranges, then run the normal export
-        // chain with the resolved bookend assembly.
+        // Mirror production: the kept ranges are joined inside the one export
+        // encode, together with the resolved bookend assembly.
         let segments = [
             Clip {
                 start: 0.0,
@@ -3082,8 +3532,7 @@ mod tests {
                 end: 6.0,
             },
         ];
-        let (_joined, main, main_duration) =
-            concat_segments(&source, &segments, folder.path(), &AtomicBool::new(false)).unwrap();
+        let main_duration: f64 = segments.iter().map(|part| part.end - part.start).sum();
         let assembly = bookends::resolve(
             &bookends,
             &mut AssetCache::default(),
@@ -3092,12 +3541,13 @@ mod tests {
         )
         .unwrap();
         let exported = folder.path().join("Full.mp4");
-        encode_with(
-            &main,
+        encode_with_threads(
+            &source,
             Clip {
                 start: 0.0,
                 end: main_duration,
             },
+            Some(&segments),
             "scale=1920:1080",
             Quality::Compatible.args(),
             &exported,
@@ -3105,6 +3555,8 @@ mod tests {
             None,
             assembly.as_ref().map(|value| (value, None)),
             &AtomicBool::new(false),
+            DEFAULT_JOB_THREADS,
+            false,
             |_| {},
         )
         .unwrap();
@@ -3210,6 +3662,7 @@ mod tests {
             None,
             &cache,
             &cancel,
+            &ExportControl::default(),
             1,
             |event| {
                 if event.index == 0 && matches!(event.state, ClipExport::Saved { .. }) {
@@ -3387,6 +3840,7 @@ mod tests {
             None,
             &EncoderCache::default(),
             &AtomicBool::new(false),
+            &ExportControl::default(),
             1,
             |_| {},
         )

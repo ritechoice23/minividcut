@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { uploadFailure } from '../src/youtube.ts'
 import {
-  beginBatch, changeEdit, defaultPublishTitle, resolveClipText, cleanDescription, cleanTitle, clipPublishStates, nextUpload, publishBusy, publishCounts, publishReducer,
+  beginBatch, unitsOfClip, interruptedCount, restorableBatch, serializeBatch, unfinishedUnits, withoutMissingFiles, changeEdit, defaultPublishTitle, resolveClipText, cleanDescription, cleanTitle, clipPublishStates, nextUpload, publishBusy, publishCounts, publishReducer,
   unitTitles, uploadMetadata,
 } from '../src/publish.ts'
 
@@ -105,7 +105,7 @@ test('each clip shows one status that folds in all of its files', () => {
     { type: 'start', index: 0 }, { type: 'finished', index: 0, videoId: 'v', url: 'https://youtu.be/v' },
   ])
   const states = clipPublishStates(batch)
-  assert.deepEqual(states.get(10), { status: 'uploading', fraction: 0.5, done: 1, total: 2 })
+  assert.deepEqual(states.get(10), { status: 'uploading', fraction: 0.5, done: 1, total: 2, live: false })
   assert.deepEqual(states.get(11), { status: 'waiting' })
   const done = run([{ type: 'start', index: 1 }, { type: 'finished', index: 1, videoId: 'w', url: 'https://youtu.be/w' }], batch)
   assert.deepEqual(clipPublishStates(done).get(10), { status: 'published', url: 'https://youtu.be/v', count: 2, publishAt: null })
@@ -214,4 +214,184 @@ test('canceling lifts a hold, and other failures never hold the queue', () => {
     { type: 'start', index: 0 }, { type: 'failed', index: 0, failure: uploadFailure('Nope') }])
   assert.equal(other.pause, null)
   assert.equal(nextUpload(other), 1, 'one bad video does not stop the others')
+})
+
+test('one clip can be canceled while the others keep waiting and uploading', () => {
+  let batch = run([
+    { type: 'begin', plan: plan({ owners: [0, 1, 1, 0], clipTitles: ['A', 'B'], clipIds: [10, 11] }) },
+    { type: 'saved', index: 0, path: 'a1.mp4' }, { type: 'saved', index: 1, path: 'b1.mp4' },
+    { type: 'saved', index: 2, path: 'b2.mp4' }, { type: 'saved', index: 3, path: 'a2.mp4' },
+  ])
+  assert.deepEqual(unitsOfClip(batch, 11), [1, 2])
+  assert.deepEqual(unitsOfClip(batch, 99), [])
+  batch = run([{ type: 'cancel', indices: unitsOfClip(batch, 11) }], batch)
+  assert.deepEqual(batch.units.map(unit => unit.state.status), ['waiting', 'canceled', 'canceled', 'waiting'])
+  assert.equal(nextUpload(batch), 0, 'the other clip still uploads')
+  assert.deepEqual(clipPublishStates(batch).get(11), { status: 'canceled', retryable: true }, 'files are kept, so it can be uploaded later')
+  batch = run([{ type: 'retry', indices: [1, 2] }], batch)
+  assert.deepEqual(batch.units.map(unit => unit.state.status), ['waiting', 'waiting', 'waiting', 'waiting'])
+})
+
+test('canceling a clip that is uploading now leaves it to the upload to stop, and the queue moves on', () => {
+  let batch = run([
+    { type: 'begin', plan: plan() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'saved', index: 1, path: 'b.mp4' }, { type: 'start', index: 0 },
+  ])
+  batch = run([{ type: 'cancel', indices: [0] }], batch)
+  assert.equal(batch.units[0].state.status, 'uploading', 'the running upload is stopped by the app, then reported')
+  batch = run([{ type: 'failed', index: 0, failure: uploadFailure('canceled') }], batch)
+  assert.equal(batch.units[0].state.status, 'canceled')
+  assert.equal(nextUpload(batch), 1)
+})
+
+test('canceling one clip does not lift a daily-limit hold, but canceling everything does', () => {
+  const held = run([
+    { type: 'begin', plan: plan() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'saved', index: 1, path: 'b.mp4' },
+    { type: 'start', index: 0 }, { type: 'failed', index: 0, failure: uploadFailure('quota') },
+  ])
+  assert.ok(run([{ type: 'cancel', indices: [1] }], held).pause)
+  assert.equal(run([{ type: 'cancel' }], held).pause, null)
+})
+
+test('temporary copies are forgotten when canceled, so "Upload now" is not offered for them', () => {
+  let batch = run([
+    { type: 'begin', plan: plan({ staged: true }) }, { type: 'saved', index: 0, path: 'stage/a.mp4' }, { type: 'saved', index: 1, path: 'stage/b.mp4' },
+    { type: 'start', index: 0 },
+  ])
+  batch = run([{ type: 'cancel' }, { type: 'failed', index: 0, failure: uploadFailure('canceled') }], batch)
+  assert.deepEqual(batch.units.map(unit => unit.state.status), ['canceled', 'canceled'])
+  assert.deepEqual(batch.units.map(unit => unit.path), [undefined, undefined], 'the files are deleted by the app')
+  assert.deepEqual(clipPublishStates(batch).get(10), { status: 'canceled', retryable: false })
+  assert.equal(run([{ type: 'retry', indices: [0, 1] }], batch).units[0].state.status, 'canceled', 'nothing to retry without a file')
+})
+
+const interrupted = () => run([
+  { type: 'begin', plan: plan({ owners: [0, 1, 2], clipTitles: ['A', 'B', 'C'], clipIds: [10, 11, 12], staged: true, clipPublishAt: ['2030-01-01T17:00:00.000Z', null, null] }) },
+  { type: 'saved', index: 0, path: 'C:/stage/a.mp4' }, { type: 'saved', index: 1, path: 'C:/stage/b.mp4' },
+  { type: 'start', index: 0 }, { type: 'finished', index: 0, videoId: 'v1', url: 'https://youtu.be/v1' },
+  { type: 'start', index: 1 }, { type: 'progress', index: 1, fraction: 0.4 },
+])
+
+test('an unfinished queue is kept, and one with nothing left to send is not', () => {
+  assert.equal(serializeBatch(null), null)
+  assert.ok(serializeBatch(interrupted()))
+  assert.equal(unfinishedUnits(interrupted()), 1)
+  const done = run([{ type: 'begin', plan: plan() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'start', index: 0 }, { type: 'finished', index: 0, videoId: 'v', url: 'u' }, { type: 'exportEnded' }])
+  assert.equal(serializeBatch(done), null, 'a unit that never got a file and one already on YouTube need no resuming')
+})
+
+test('after a restart the interrupted upload waits to be resumed, and finished ones stay finished', () => {
+  const restored = restorableBatch(serializeBatch(interrupted()))
+  assert.deepEqual(restored.units.map(unit => unit.state.status), ['published', 'waiting', 'skipped'])
+  assert.equal(restored.units[0].publishAt, '2030-01-01T17:00:00.000Z')
+  assert.equal(restored.staged, true)
+  assert.equal(restored.active, null)
+  assert.equal(restored.exportDone, true)
+  assert.equal(interruptedCount(restored), 1)
+  assert.equal(nextUpload(restored), 1, 'resuming starts with the interrupted file')
+  assert.equal(restored.units[1].path, 'C:/stage/b.mp4')
+})
+
+test('failed and canceled uploads come back as they were, and only waiting ones count as interrupted', () => {
+  const batch = run([
+    { type: 'begin', plan: plan() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'saved', index: 1, path: 'b.mp4' },
+    { type: 'start', index: 0 }, { type: 'failed', index: 0, failure: uploadFailure('Nope') }, { type: 'cancel', indices: [1] },
+  ])
+  assert.equal(restorableBatch(JSON.stringify(batch)), null, 'nothing was interrupted, so there is nothing to offer')
+  const mixed = run([{ type: 'begin', plan: plan() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'saved', index: 1, path: 'b.mp4' }, { type: 'start', index: 0 }, { type: 'failed', index: 0, failure: uploadFailure('Nope') }])
+  assert.deepEqual(restorableBatch(JSON.stringify(mixed)).units.map(unit => unit.state.status), ['failed', 'waiting'])
+})
+
+test('a queue restored from disk is checked strictly and anything damaged is ignored', () => {
+  const good = JSON.parse(serializeBatch(interrupted()))
+  const damage = change => JSON.stringify(change(structuredClone(good)))
+  assert.equal(restorableBatch(null), null)
+  assert.equal(restorableBatch('not json'), null)
+  assert.equal(restorableBatch('[]'), null)
+  assert.equal(restorableBatch(damage(batch => { batch.channelId = '../etc' })), null)
+  assert.equal(restorableBatch(damage(batch => { batch.privacy = 'everyone' })), null)
+  assert.equal(restorableBatch(damage(batch => { batch.units = [] })), null)
+  assert.equal(restorableBatch(damage(batch => { batch.owners = [0] })), null)
+  assert.equal(restorableBatch(damage(batch => { batch.units[1].title = 'x'.repeat(500) })), null)
+  assert.equal(restorableBatch(damage(batch => { batch.units[1].publishAt = 'next week' })), null)
+  assert.equal(restorableBatch(damage(batch => { batch.units[1].state = null })), null)
+  assert.equal(restorableBatch(damage(batch => { batch.units[1].path = 42 })), null, 'a bad path means there is no file to send, so nothing is offered')
+  assert.ok(restorableBatch(JSON.stringify(good)))
+})
+
+test('uploads whose files are gone are dropped, and the offer disappears when none are left', () => {
+  const restored = restorableBatch(serializeBatch(interrupted()))
+  assert.equal(withoutMissingFiles(restored, [true, false, true]), null)
+  const two = restorableBatch(serializeBatch(run([
+    { type: 'begin', plan: plan() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'saved', index: 1, path: 'b.mp4' },
+    { type: 'start', index: 0 }, { type: 'progress', index: 0, fraction: 0.5 },
+  ])))
+  assert.deepEqual(two.units.map(unit => unit.state.status), ['waiting', 'waiting'])
+  const kept = withoutMissingFiles(two, [false, true])
+  assert.deepEqual(kept.units.map(unit => unit.state.status), ['skipped', 'waiting'])
+  assert.equal(interruptedCount(kept), 1)
+})
+
+test('restoring puts the queue back, but never over uploads that are running now', () => {
+  const restored = restorableBatch(serializeBatch(interrupted()))
+  assert.equal(run([{ type: 'restore', batch: restored }]).units[1].state.status, 'waiting')
+  const running = run([{ type: 'begin', plan: plan() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'start', index: 0 }])
+  assert.equal(run([{ type: 'restore', batch: restored }], running), running)
+})
+
+test('a clip that is still being made can start uploading before its file exists', () => {
+  let batch = run([{ type: 'begin', plan: plan({ staged: true }) }])
+  assert.equal(nextUpload(batch), null)
+  batch = run([{ type: 'streamReady', index: 1, id: 'job:1' }], batch)
+  assert.equal(nextUpload(batch), 1, 'the clip being written can go up now')
+  assert.equal(publishBusy(batch), true)
+  batch = run([{ type: 'start', index: 1 }, { type: 'progress', index: 1, fraction: 0.3 }], batch)
+  assert.equal(batch.active, 1)
+  assert.deepEqual(clipPublishStates(batch).get(11), { status: 'uploading', fraction: 0.3, done: 0, total: 1, live: true })
+  // The finished file is handed over while it is still uploading, and the upload carries on.
+  batch = run([{ type: 'saved', index: 1, path: 'C:\stage\lava.mp4' }], batch)
+  assert.equal(batch.units[1].path, 'C:\stage\lava.mp4')
+  assert.equal(batch.units[1].state.status, 'uploading')
+  assert.equal(clipPublishStates(batch).get(11).live, false, 'it is a finished file now')
+  batch = run([{ type: 'finished', index: 1, videoId: 'v', url: 'https://youtu.be/v' }], batch)
+  assert.equal(batch.units[1].stream, undefined)
+  assert.equal(batch.active, null)
+})
+
+test('a stream is only taken for a clip that is waiting and has no file yet', () => {
+  const base = run([{ type: 'begin', plan: plan() }, { type: 'saved', index: 0, path: 'a.mp4' }])
+  assert.equal(run([{ type: 'streamReady', index: 0, id: 'x' }], base).units[0].stream, undefined, 'it already has a file')
+  assert.equal(run([{ type: 'streamReady', index: 9, id: 'x' }], base), base, 'unknown clip')
+  const streaming = run([{ type: 'streamReady', index: 1, id: 'x' }], base)
+  assert.equal(run([{ type: 'streamReady', index: 1, id: 'y' }], streaming).units[1].stream, 'x', 'the first one stays')
+})
+
+test('when the stream is lost the clip waits for its finished file, or is skipped if there is none', () => {
+  const uploading = run([{ type: 'begin', plan: plan({ staged: true }) }, { type: 'streamReady', index: 0, id: 'j:0' }, { type: 'start', index: 0 }, { type: 'progress', index: 0, fraction: 0.4 }])
+  const lost = run([{ type: 'failed', index: 0, failure: uploadFailure('stream-lost') }], uploading)
+  assert.equal(lost.active, null)
+  assert.deepEqual(lost.units[0].state, { status: 'waiting' })
+  assert.equal(lost.units[0].stream, undefined)
+  assert.equal(nextUpload(lost), null, 'nothing to send until the finished file arrives')
+  assert.equal(lost.pause, null, 'losing a stream is not a daily-limit hold')
+  assert.equal(nextUpload(run([{ type: 'saved', index: 0, path: 'a.mp4' }], lost)), 0, 'then it uploads from the file')
+  assert.equal(run([{ type: 'exportEnded' }], lost).units[0].state.status, 'skipped', 'the export failed, so there is nothing to upload')
+})
+
+test('canceling a clip that is still being made forgets its stream and drops any file it later gets', () => {
+  const waiting = run([{ type: 'begin', plan: plan({ staged: true }) }, { type: 'streamReady', index: 0, id: 'j:0' }])
+  const canceled = run([{ type: 'cancel', indices: [0] }], waiting)
+  assert.equal(canceled.units[0].stream, undefined)
+  assert.equal(canceled.units[0].state.status, 'canceled')
+  assert.equal(nextUpload(canceled), null)
+  // The file may still arrive from the exporter; it is not attached to a canceled clip.
+  assert.equal(run([{ type: 'saved', index: 0, path: 'a.mp4' }], canceled).units[0].path, undefined)
+})
+
+test('an upload that fails while the clip is being made can be retried once the file arrives', () => {
+  const failed = run([{ type: 'begin', plan: plan({ staged: true }) }, { type: 'streamReady', index: 0, id: 'j:0' }, { type: 'start', index: 0 },
+    { type: 'failed', index: 0, failure: uploadFailure('Couldn’t reach YouTube.') }])
+  assert.equal(failed.units[0].state.status, 'failed')
+  assert.equal(failed.units[0].stream, undefined)
+  const arrived = run([{ type: 'saved', index: 0, path: 'a.mp4' }, { type: 'retry', indices: [0] }], failed)
+  assert.equal(nextUpload(arrived), 0)
 })

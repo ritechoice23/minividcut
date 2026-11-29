@@ -8,7 +8,8 @@ export type ExportState =
   | { status: 'saved'; bytes: number; encoder: string; path?: string }
   | { status: 'failed'; error: string }
 
-export type ExportProgress = Exclude<ExportState, { status: 'queued' }> & { index: number }
+/** A clip being made to be uploaded as it goes: `id` lets the uploader read it while it is still being written. */
+export type ExportProgress = (Exclude<ExportState, { status: 'queued' }> | { status: 'streaming'; id: string }) & { index: number }
 
 export function summarizeExport(ranges: readonly Range[], states: readonly ExportState[]) {
   let saved = 0

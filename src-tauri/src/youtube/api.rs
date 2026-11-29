@@ -17,6 +17,9 @@ pub const RECONNECT: &str = "reconnect";
 pub const CANCELED: &str = "canceled";
 /// MiniVidCut's daily allowance of YouTube uploads is used up.
 pub const QUOTA: &str = "quota";
+/// A clip being uploaded while it was made stopped being usable (the encode started over
+/// or failed), so it has to be uploaded again from the finished file.
+pub const STREAM_LOST: &str = "stream-lost";
 pub const NOT_CONFIGURED: &str = "YouTube publishing isn’t set up in this build of MiniVidCut.";
 
 const NETWORK: &str = "Could not reach Google. Check your connection and try again.";
@@ -32,6 +35,8 @@ pub enum Failure {
     Canceled,
     /// The day's upload allowance is gone, so every other upload would fail too.
     Quota,
+    /// The file being uploaded as it was made could not be completed.
+    StreamLost,
     Failed(String),
 }
 
@@ -41,6 +46,7 @@ impl Failure {
             Failure::Reconnect => RECONNECT.into(),
             Failure::Canceled => CANCELED.into(),
             Failure::Quota => QUOTA.into(),
+            Failure::StreamLost => STREAM_LOST.into(),
             Failure::Failed(text) => text,
         }
     }
@@ -622,6 +628,7 @@ mod tests {
         assert_eq!(Failure::Reconnect.message(), RECONNECT);
         assert_eq!(Failure::Canceled.message(), CANCELED);
         assert_eq!(Failure::Quota.message(), QUOTA);
+        assert_eq!(Failure::StreamLost.message(), STREAM_LOST);
         assert_eq!(Failure::Failed("x".into()).message(), "x");
     }
 }

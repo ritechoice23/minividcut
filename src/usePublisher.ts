@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { buildSchedule, publishAtIso, resizeTimes, scheduleProblem, tomorrow } from './schedule'
 import type { ScheduleSettings } from './schedule'
-import { changeEdit, clipPublishStates, nextUpload, publishBusy, publishCounts, publishReducer, resolveClipText, uploadMetadata } from './publish'
+import {
+  changeEdit, clipPublishStates, interruptedCount, nextUpload, PUBLISH_STORAGE_KEY, publishBusy, publishCounts, publishReducer, resolveClipText,
+  restorableBatch, serializeBatch, unitsOfClip, uploadMetadata, withoutMissingFiles,
+} from './publish'
 import type { ClipEdit, Privacy, PublishBatch } from './publish'
 import type { Preferences } from './preferences'
 import { uploadFailure } from './youtube'
@@ -33,8 +36,23 @@ export function usePublisher({ active, preferences, onPreferences }: {
   const [shuffle, setShuffle] = useState(false)
   const [seed, setSeed] = useState(1)
   const [batch, dispatch] = useReducer(publishReducer, null as PublishBatch | null)
+  /** Uploads left over from the last run of the app, waiting for the person to resume or discard them. */
+  const [interrupted, setInterrupted] = useState<PublishBatch | null>(() => {
+    try { return restorableBatch(localStorage.getItem(PUBLISH_STORAGE_KEY)) } catch { return null }
+  })
   const uploading = useRef(false)
   const job = useRef<string | null>(null)
+  // Temporary copies made only for uploading are deleted once they are no longer needed. A clip
+  // uploaded while it was made learns its file at the end, so what is known is kept here, at once.
+  const files = useRef(new Map<number, string>())
+  const gone = useRef(new Set<number>())
+  const staged = useRef(false)
+  const settle = useCallback((index: number) => {
+    const path = files.current.get(index)
+    if (!staged.current || !path || !gone.current.has(index)) return
+    files.current.delete(index)
+    void invoke('youtube_discard_staged', { path }).catch(() => {})
+  }, [])
 
   // The saved channel may have been disconnected since, so fall back to the first one.
   const channelId = youtube.channels.some(channel => channel.id === preferences.youtubeChannelId)
@@ -72,12 +90,35 @@ export function usePublisher({ active, preferences, onPreferences }: {
     when === 'schedule' ? scheduleProblem(buildSchedule(count, settings), settings, new Date()) : null,
   [when, firstDate, perDay, shuffle, seed, preferences.youtubeTimes])
 
+  // Keep the queue so it can be picked up again if the app is closed before it finishes.
+  useEffect(() => {
+    if (!batch) return
+    try {
+      const text = serializeBatch(batch)
+      if (text) localStorage.setItem(PUBLISH_STORAGE_KEY, text)
+      else localStorage.removeItem(PUBLISH_STORAGE_KEY)
+    } catch { /* storage is unavailable: resuming after a restart will not be offered */ }
+  }, [batch])
+
+  // Only offer uploads whose clips are still on disk.
+  const checkedFiles = useRef(false)
+  useEffect(() => {
+    if (!interrupted || checkedFiles.current) return
+    checkedFiles.current = true
+    void invoke<boolean[]>('youtube_files_exist', { paths: interrupted.units.map(unit => unit.path ?? '') }).then(exists => {
+      const left = withoutMissingFiles(interrupted, exists)
+      if (!left) { try { localStorage.removeItem(PUBLISH_STORAGE_KEY) } catch { /* ignore */ } }
+      setInterrupted(left)
+    }).catch(() => {})
+  }, [interrupted])
+
   // Whenever something is ready and nothing is uploading, send the next file.
   useEffect(() => {
     const index = nextUpload(batch)
     if (!batch || index === null || uploading.current) return
-    const path = batch.units[index].path
-    if (!path) return
+    const { path, stream } = batch.units[index]
+    if (!path && !stream) return
+    if (path) files.current.set(index, path)
     uploading.current = true
     dispatch({ type: 'start', index })
     const jobId = crypto.randomUUID()
@@ -87,17 +128,24 @@ export function usePublisher({ active, preferences, onPreferences }: {
     // The flag clears before the state changes, so the render that follows can start the next file.
     const finish = () => { uploading.current = false; job.current = null }
     void invoke<Published>('youtube_upload', {
-      channelId: batch.channelId, path, metadata: uploadMetadata(batch, index), progress, jobId,
+      channelId: batch.channelId, path: path ?? '', metadata: uploadMetadata(batch, index), progress, jobId, stream: stream ?? null,
     }).then(
       result => {
         finish()
         dispatch({ type: 'finished', index, videoId: result.videoId, url: result.url })
         // YouTube has it, so a copy made only for uploading is no longer needed.
-        if (batch.staged) void invoke('youtube_discard_staged', { path }).catch(() => {})
+        gone.current.add(index)
+        settle(index)
       },
-      error => { finish(); dispatch({ type: 'failed', index, failure: uploadFailure(error) }) },
+      error => {
+        finish()
+        const failure = uploadFailure(error)
+        dispatch({ type: 'failed', index, failure })
+        // A canceled upload of a temporary copy: nothing will ever need the file again.
+        if (failure.kind === 'canceled') { gone.current.add(index); settle(index) }
+      },
     )
-  }, [batch])
+  }, [batch, settle])
 
   const editClip = useCallback((clipId: number, change: ClipEdit) => setEdits(current => changeEdit(current, clipId, change)), [])
 
@@ -110,6 +158,9 @@ export function usePublisher({ active, preferences, onPreferences }: {
     const text = plan.clipIds.map((id, index) => resolveClipText(plan.clipTitles[index] ?? '', description, edits[id]))
     const dates = scheduling ? buildSchedule(plan.clipIds.length, settings) : []
     if (scheduling && scheduleProblem(dates, settings, new Date())) return false
+    files.current.clear()
+    gone.current.clear()
+    staged.current = publishOnly
     dispatch({
       type: 'begin',
       plan: {
@@ -121,14 +172,56 @@ export function usePublisher({ active, preferences, onPreferences }: {
     return true
   }, [batch, channelId, description, edits, madeForKids, privacy, ready, scheduling, publishOnly, firstDate, perDay, shuffle, seed, preferences.youtubeTimes])
 
-  const saved = useCallback((index: number, path: string) => dispatch({ type: 'saved', index, path }), [])
+  /** Carries on with the uploads left over from last time. */
+  const resume = useCallback(() => {
+    if (!interrupted) return
+    files.current.clear()
+    gone.current.clear()
+    staged.current = interrupted.staged
+    dispatch({ type: 'restore', batch: interrupted })
+    setInterrupted(null)
+  }, [interrupted])
+
+  /** Gives up on them, and deletes any temporary copies made only for uploading. */
+  const discardInterrupted = useCallback(() => {
+    if (!interrupted) return
+    if (interrupted.staged) {
+      interrupted.units.forEach(unit => { if (unit.path) void invoke('youtube_discard_staged', { path: unit.path }).catch(() => {}) })
+    }
+    try { localStorage.removeItem(PUBLISH_STORAGE_KEY) } catch { /* ignore */ }
+    setInterrupted(null)
+  }, [interrupted])
+
+  const saved = useCallback((index: number, path: string) => {
+    files.current.set(index, path)
+    dispatch({ type: 'saved', index, path })
+    // The clip may have been published or canceled while it was still being made.
+    settle(index)
+  }, [settle])
+  const streamReady = useCallback((index: number, id: string) => dispatch({ type: 'streamReady', index, id }), [])
   const exportEnded = useCallback(() => dispatch({ type: 'exportEnded' }), [])
   const reset = useCallback(() => { if (!publishBusy(batch)) dispatch({ type: 'reset' }) }, [batch])
 
-  const cancel = useCallback(() => {
-    dispatch({ type: 'cancel' })
-    if (job.current) void invoke('youtube_cancel_upload', { jobId: job.current }).catch(() => {})
-  }, [])
+  /** Stops the given files: the one uploading now, and any still waiting. */
+  const stop = useCallback((indices?: number[]) => {
+    if (!batch) return
+    const which = indices ?? batch.units.map((_, index) => index)
+    if (batch.staged) {
+      // Temporary copies that were waiting are deleted now, or as soon as they exist if they are still being made.
+      // The one uploading is deleted when it stops.
+      which.filter(index => batch.units[index]?.state.status === 'waiting').forEach(index => {
+        const unit = batch.units[index]
+        if (unit.path) files.current.set(index, unit.path)
+        gone.current.add(index)
+        settle(index)
+      })
+    }
+    dispatch({ type: 'cancel', indices })
+    if (batch.active !== null && which.includes(batch.active) && job.current) void invoke('youtube_cancel_upload', { jobId: job.current }).catch(() => {})
+  }, [batch, settle])
+  const cancel = useCallback(() => stop(), [stop])
+  /** Stops one clip's upload, leaving the others going. */
+  const cancelClip = useCallback((clipId: number) => { if (batch) stop(unitsOfClip(batch, clipId)) }, [batch, stop])
 
   /** Tries a clip's failed or canceled files again. */
   const retry = useCallback((clipId: number) => {
@@ -146,6 +239,8 @@ export function usePublisher({ active, preferences, onPreferences }: {
     busy: publishBusy(batch), keepCopy, publishOnly, when, settings,
     setEnabled, setKeepCopy, selectChannel, selectPrivacy, setDescription, setMadeForKids, editClip,
     setWhen, setFirstDate, changePerDay, changeTime, setShuffle, shuffleAgain: () => setSeed(current => current + 1), scheduleIssue,
-    begin, saved, exportEnded, reset, cancel, retry,
+    interrupted: interrupted ? { count: interruptedCount(interrupted), channel: youtube.channels.find(item => item.id === interrupted.channelId) } : null,
+    resume, discardInterrupted,
+    begin, saved, streamReady, exportEnded, reset, cancel, cancelClip, retry,
   }
 }

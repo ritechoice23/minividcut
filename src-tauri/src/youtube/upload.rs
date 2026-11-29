@@ -3,13 +3,17 @@
 //! YouTube already has instead of starting over.
 
 use super::api::{classify_error, Failure};
+use crate::streams::{Growth, Phase};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     future::Future,
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
     time::Duration,
 };
 use url::Url;
@@ -107,6 +111,20 @@ impl Metadata {
         self.validate_at(now_seconds())
     }
 
+    /// Everything that is sent to YouTube about the video, as one string, so a
+    /// saved upload is only continued when nothing about it has changed.
+    pub fn fingerprint(&self) -> String {
+        format!(
+            "{}\u{0}{}\u{0}{:?}\u{0}{}\u{0}{}\u{0}{}",
+            self.title.trim(),
+            self.description,
+            self.tags,
+            self.privacy.as_str(),
+            self.made_for_kids,
+            self.publish_at.as_deref().unwrap_or("")
+        )
+    }
+
     /// `validate`, with the current time given so it can be tested.
     pub fn validate_at(&self, now: i64) -> Result<(), String> {
         if let Some(at) = &self.publish_at {
@@ -169,7 +187,11 @@ impl Metadata {
 pub struct VideoFile {
     pub path: PathBuf,
     pub len: u64,
+    /// When the file last changed (Unix seconds), so a saved upload is never reused for a different file.
+    pub modified: u64,
     pub mime: &'static str,
+    /// Set when the file is still being written and is uploaded as it grows.
+    pub growth: Option<Arc<Growth>>,
 }
 
 impl VideoFile {
@@ -198,11 +220,70 @@ impl VideoFile {
         if info.len() > MAX_BYTES {
             return Err("The video is larger than YouTube’s 256 GB limit.".into());
         }
+        let modified = info
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |elapsed| elapsed.as_secs());
         Ok(Self {
             path: path.to_path_buf(),
             len: info.len(),
+            modified,
             mime,
+            growth: None,
         })
+    }
+
+    /// A clip that is still being exported. It is uploaded a piece at a time as
+    /// it is written, and the total is only known once the export is done.
+    pub fn growing(growth: Arc<Growth>) -> Result<Self, String> {
+        if !growth.path().is_absolute() {
+            return Err("Choose an exported video to upload.".into());
+        }
+        Ok(Self {
+            path: growth.path().to_path_buf(),
+            len: 0,
+            modified: 0,
+            mime: "video/mp4",
+            growth: Some(growth),
+        })
+    }
+
+    /// The full size, once it is known.
+    pub fn total(&self) -> Option<u64> {
+        match &self.growth {
+            None => Some(self.len),
+            Some(growth) => growth.final_len(),
+        }
+    }
+
+    /// How many bytes are complete and can be read now.
+    pub fn available(&self) -> u64 {
+        match &self.growth {
+            None => self.len,
+            Some(growth) => growth.final_len().unwrap_or_else(|| growth.on_disk()),
+        }
+    }
+
+    /// What to show as the total: the real one, or an estimate from how far the export has got.
+    pub fn progress_total(&self) -> u64 {
+        match (self.total(), &self.growth) {
+            (Some(total), _) => total,
+            (None, Some(growth)) => {
+                let (have, done) = (self.available(), growth.fraction());
+                if done > 0.02 { (have as f64 / done) as u64 } else { have }
+            }
+            (None, None) => self.len,
+        }
+    }
+
+    /// Why a growing file can no longer be uploaded, if it can't.
+    pub fn trouble(&self) -> Option<Failure> {
+        match self.growth.as_ref().map(|growth| growth.phase()) {
+            Some(Phase::Failed | Phase::Restarted) => Some(Failure::StreamLost),
+            Some(Phase::Canceled) => Some(Failure::Canceled),
+            _ => None,
+        }
     }
 }
 
@@ -240,7 +321,9 @@ pub fn received_bytes(range: Option<&str>) -> Option<u64> {
     last.trim().parse::<u64>().ok()?.checked_add(1)
 }
 
-fn content_range(start: u64, end: u64, total: u64) -> String {
+/// `total` is `*` while the size is not known yet (a clip still being made).
+fn content_range(start: u64, end: u64, total: Option<u64>) -> String {
+    let total = total.map_or_else(|| "*".to_owned(), |total| total.to_string());
     if start >= end {
         format!("bytes */{total}")
     } else {
@@ -277,6 +360,8 @@ pub struct Uploader {
     pub chunk: u64,
     /// The first pause before a retry. It doubles each time.
     pub backoff: Duration,
+    /// How long to wait before checking again when a clip that is still being made has not got far enough.
+    pub wait: Duration,
     pub retries: u32,
 }
 
@@ -287,6 +372,7 @@ impl Uploader {
             endpoint,
             chunk: CHUNK,
             backoff: Duration::from_secs(2),
+            wait: Duration::from_millis(300),
             retries: 5,
         }
     }
@@ -306,18 +392,18 @@ impl Uploader {
         url.query_pairs_mut()
             .append_pair("uploadType", "resumable")
             .append_pair("part", "snippet,status");
-        let response = self
+        let mut request = self
             .client
             .post(url.clone())
             .bearer_auth(token)
-            .header("X-Upload-Content-Length", file.len)
             .header("X-Upload-Content-Type", file.mime)
             .header("Content-Type", "application/json; charset=UTF-8")
             .timeout(Duration::from_secs(30))
-            .body(metadata.body().to_string())
-            .send()
-            .await
-            .map_err(|_| Attempt::Retry)?;
+            .body(metadata.body().to_string());
+        if let Some(total) = file.total() {
+            request = request.header("X-Upload-Content-Length", total);
+        }
+        let response = request.send().await.map_err(|_| Attempt::Retry)?;
         let status = response.status().as_u16();
         if matches!(status, 500 | 502 | 503 | 504) {
             return Err(Attempt::Retry);
@@ -345,13 +431,19 @@ impl Uploader {
         file: &VideoFile,
         start: u64,
         end: u64,
+        total: Option<u64>,
     ) -> Result<Step, Attempt> {
         let body = if start < end {
-            let path = file.path.clone();
-            tauri::async_runtime::spawn_blocking(move || read_part(&path, start, end - start))
-                .await
-                .map_err(|error| Failure::Failed(error.to_string()))?
-                .map_err(Failure::Failed)?
+            let (path, growth) = (file.path.clone(), file.growth.clone());
+            tauri::async_runtime::spawn_blocking(move || match growth {
+                // A clip still being made is read through one open handle, which keeps working
+                // when the exporter renames the file to its final name.
+                Some(growth) => growth.read(start, end - start),
+                None => read_part(&path, start, end - start),
+            })
+            .await
+            .map_err(|error| Failure::Failed(error.to_string()))?
+            .map_err(Failure::Failed)?
         } else {
             Vec::new()
         };
@@ -359,7 +451,7 @@ impl Uploader {
             .client
             .put(session)
             .bearer_auth(token)
-            .header("Content-Range", content_range(start, end, file.len))
+            .header("Content-Range", content_range(start, end, total))
             .header("Content-Type", file.mime)
             .timeout(Duration::from_secs(300))
             .body(body)
@@ -387,7 +479,7 @@ impl Uploader {
                     .get(reqwest::header::RANGE)
                     .and_then(|value| value.to_str().ok());
                 match received_bytes(range) {
-                    Some(next) if next <= file.len => Ok(Step::Next(next)),
+                    Some(next) if next <= file.available().max(total.unwrap_or(0)) => Ok(Step::Next(next)),
                     _ => Err(Failure::Failed("YouTube sent an unexpected answer.".into()).into()),
                 }
             }
@@ -400,13 +492,45 @@ impl Uploader {
         }
     }
 
+    /// Asks YouTube for a new upload address, trying again if it hiccups.
+    async fn open_session(
+        &self,
+        tokens: &impl AccessTokens,
+        file: &VideoFile,
+        metadata: &Metadata,
+        cancel: &AtomicBool,
+    ) -> Result<String, Failure> {
+        let mut attempt = 0;
+        loop {
+            if cancel.load(Ordering::SeqCst) {
+                return Err(Failure::Canceled);
+            }
+            match self.start(&tokens.token().await?, file, metadata).await {
+                Ok(session) => return Ok(session),
+                Err(Attempt::Fatal(failure)) => return Err(failure),
+                Err(Attempt::Retry) if attempt < self.retries => {
+                    self.pause(attempt).await;
+                    attempt += 1;
+                }
+                Err(Attempt::Retry) => return Err(Failure::Failed(LOST.into())),
+            }
+        }
+    }
+
     /// Uploads the file. `progress` gets (bytes sent, total) after every chunk.
+    ///
+    /// `saved` is the address of an earlier, unfinished upload of this same file.
+    /// When it is given, YouTube is asked how much it already has and only the rest
+    /// is sent; if that upload has expired, a new one starts from the beginning.
+    /// `remember` is told about every new upload address so it can be kept.
     pub async fn upload(
         &self,
         tokens: &impl AccessTokens,
         file: &VideoFile,
         metadata: &Metadata,
         cancel: &AtomicBool,
+        saved: Option<String>,
+        remember: impl Fn(&str) + Send + Sync,
         progress: impl Fn(u64, u64) + Send + Sync,
     ) -> Result<Uploaded, Failure> {
         let check = || {
@@ -416,48 +540,69 @@ impl Uploader {
                 Ok(())
             }
         };
-        let mut attempt = 0;
-        let session = loop {
-            check()?;
-            match self.start(&tokens.token().await?, file, metadata).await {
-                Ok(session) => break session,
-                Err(Attempt::Fatal(failure)) => return Err(failure),
-                Err(Attempt::Retry) if attempt < self.retries => {
-                    self.pause(attempt).await;
-                    attempt += 1;
-                }
-                Err(Attempt::Retry) => return Err(Failure::Failed(LOST.into())),
+        // An address from disk is only trusted if it points at Google, like a fresh one.
+        let trusted = |address: &str| {
+            Url::parse(address)
+                .ok()
+                .zip(Url::parse(&self.endpoint).ok())
+                .is_some_and(|(session, endpoint)| session_allowed(&session, &endpoint))
+        };
+        let mut resumed = saved.as_deref().is_some_and(trusted);
+        let mut session = match saved.filter(|_| resumed) {
+            Some(address) => address,
+            None => {
+                let fresh = self.open_session(tokens, file, metadata, cancel).await?;
+                remember(&fresh);
+                fresh
             }
         };
-        progress(0, file.len);
+        let report = |sent: u64| progress(sent, file.progress_total().max(sent));
+        report(0);
         let (mut offset, mut failures) = (0u64, 0u32);
-        // After an interruption the next request only asks how much arrived.
-        let mut asking = false;
+        // After an interruption (or when picking up an old upload) the next
+        // request only asks how much arrived.
+        let mut asking = resumed;
         loop {
             check()?;
+            if let Some(trouble) = file.trouble() {
+                return Err(trouble);
+            }
+            let total = file.total();
+            let available = file.available();
             let end = if asking {
                 offset
             } else {
-                (offset + self.chunk).min(file.len)
+                let wanted = offset + self.chunk;
+                match total {
+                    Some(total) => wanted.min(total),
+                    None if available >= wanted => wanted,
+                    // The clip is still being made and has not got this far:
+                    // wait for more, then look again.
+                    None => {
+                        tokio::time::sleep(self.wait).await;
+                        continue;
+                    }
+                }
             };
             let token = tokens.token().await?;
-            match self.put(&session, &token, file, offset, end).await {
+            match self.put(&session, &token, file, offset, end, total).await {
                 Ok(Step::Done(video)) => {
-                    progress(file.len, file.len);
+                    let sent = file.total().unwrap_or(end);
+                    progress(sent, sent);
                     return Ok(video);
                 }
                 Ok(Step::Next(next)) => {
                     let (moved, was_asking) = (next > offset, asking);
                     offset = next;
                     asking = false;
-                    progress(offset, file.len);
+                    report(offset);
                     if moved {
                         failures = 0;
                     } else if !was_asking {
                         // YouTube kept nothing of what was just sent.
                         failures += 1;
                     }
-                    if offset >= file.len {
+                    if file.total().is_some_and(|total| offset >= total) {
                         // Everything is there but the final answer was missed.
                         asking = true;
                         failures += 1;
@@ -465,6 +610,14 @@ impl Uploader {
                     if failures > self.retries {
                         return Err(Failure::Failed(LOST.into()));
                     }
+                }
+                // The earlier upload is gone (it expired). Start this one over.
+                Err(Attempt::Fatal(Failure::Failed(reason))) if resumed && reason == EXPIRED => {
+                    session = self.open_session(tokens, file, metadata, cancel).await?;
+                    remember(&session);
+                    resumed = false;
+                    (offset, failures, asking) = (0, 0, false);
+                    report(0);
                 }
                 Err(Attempt::Fatal(failure)) => return Err(failure),
                 Err(Attempt::Retry) => {
@@ -522,6 +675,7 @@ mod tests {
         );
         uploader.chunk = chunk;
         uploader.backoff = Duration::ZERO;
+        uploader.wait = Duration::from_millis(5);
         uploader.retries = 3;
         uploader
     }
@@ -573,7 +727,7 @@ mod tests {
         let (_folder, file) = video(10);
         let seen = Mutex::new(Vec::new());
         let uploaded = uploader(&server, 4)
-            .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), |sent, total| {
+            .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), None, |_| {}, |sent, total| {
                 seen.lock().unwrap().push((sent, total));
             })
             .await
@@ -600,7 +754,7 @@ mod tests {
         let server = youtube(Some(1));
         let (_folder, file) = video(10);
         let uploaded = uploader(&server, 4)
-            .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), |_, _| {})
+            .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), None, |_| {}, |_, _| {})
             .await
             .unwrap();
         assert_eq!(uploaded.video_id, "vid123");
@@ -622,7 +776,7 @@ mod tests {
         let (_folder, file) = video(8);
         let started = std::time::Instant::now();
         let error = uploader(&server, 4)
-            .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), |_, _| {})
+            .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), None, |_| {}, |_, _| {})
             .await
             .unwrap_err();
         assert_eq!(error, Failure::Failed(LOST.into()));
@@ -640,7 +794,7 @@ mod tests {
         });
         let (_folder, file) = video(8);
         let error = uploader(&quota, 4)
-            .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), |_, _| {})
+            .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), None, |_| {}, |_, _| {})
             .await
             .unwrap_err();
         assert_eq!(error, Failure::Quota);
@@ -648,7 +802,7 @@ mod tests {
 
         let signed_out = serve(|_| Response::new(401, ""));
         let error = uploader(&signed_out, 4)
-            .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), |_, _| {})
+            .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), None, |_| {}, |_, _| {})
             .await
             .unwrap_err();
         assert_eq!(error, Failure::Reconnect);
@@ -660,7 +814,7 @@ mod tests {
         let (_folder, file) = video(10);
         let cancel = AtomicBool::new(false);
         let error = uploader(&server, 4)
-            .upload(&Fixed, &file, &metadata(), &cancel, |sent, _| {
+            .upload(&Fixed, &file, &metadata(), &cancel, None, |_| {}, |sent, _| {
                 if sent >= 4 {
                     cancel.store(true, Ordering::SeqCst);
                 }
@@ -682,11 +836,298 @@ mod tests {
         });
         let (_folder, file) = video(8);
         let error = uploader(&server, 4)
-            .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), |_, _| {})
+            .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), None, |_| {}, |_, _| {})
             .await
             .unwrap_err();
         assert!(matches!(error, Failure::Failed(text) if text.contains("didn’t start")));
         assert_eq!(server.logged().len(), 1);
+    }
+
+    /// Answers a resumable PUT the way YouTube does, given how many bytes it already has.
+    fn resumable_put(received: &AtomicU64, request: &Request) -> Response {
+        let range = request.header("content-range");
+        let (span, total) = range.trim_start_matches("bytes ").split_once('/').unwrap();
+        let total: u64 = total.parse().unwrap();
+        let have = received.load(Ordering::SeqCst);
+        if span == "*" {
+            return if have == 0 { Response::new(308, "") } else { Response::new(308, "").header("Range", &format!("bytes=0-{}", have - 1)) };
+        }
+        let (from, to) = span.split_once('-').unwrap();
+        let (from, to): (u64, u64) = (from.parse().unwrap(), to.parse().unwrap());
+        assert_eq!(from, have, "chunks must follow on from what YouTube has");
+        received.store(to + 1, Ordering::SeqCst);
+        if to + 1 == total {
+            Response::new(200, r#"{"id":"vid123"}"#)
+        } else {
+            Response::new(308, "").header("Range", &format!("bytes=0-{to}"))
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn an_interrupted_upload_continues_from_what_youtube_already_has() {
+        let received = Arc::new(AtomicU64::new(4));
+        let server = serve(move |request: &Request| {
+            assert_ne!(request.method, "POST", "no new upload is started when one can be continued");
+            resumable_put(&received, request)
+        });
+        let (_folder, file) = video(10);
+        let remembered = Mutex::new(Vec::new());
+        let saved = format!("{}/session/earlier", server.url);
+        let seen = Mutex::new(Vec::new());
+        let uploaded = uploader(&server, 4)
+            .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), Some(saved), |address| remembered.lock().unwrap().push(address.to_owned()), |sent, _| {
+                seen.lock().unwrap().push(sent);
+            })
+            .await
+            .unwrap();
+        assert_eq!(uploaded.video_id, "vid123");
+        let ranges: Vec<_> = server.logged().iter().map(|request| request.header("content-range").to_owned()).collect();
+        assert_eq!(ranges, ["bytes */10", "bytes 4-7/10", "bytes 8-9/10"], "it asked first, then sent only the missing part");
+        assert!(remembered.lock().unwrap().is_empty(), "the address it already had is not announced again");
+        assert!(seen.lock().unwrap().contains(&4), "progress jumps to what was already there");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_saved_upload_that_expired_is_started_again_from_the_beginning() {
+        let received = Arc::new(AtomicU64::new(0));
+        let base = Arc::new(Mutex::new(String::new()));
+        let shared = base.clone();
+        let server = serve(move |request: &Request| {
+            if request.method == "POST" {
+                return Response::new(200, "").header("Location", &format!("{}/session/new", shared.lock().unwrap()));
+            }
+            if request.target.contains("/session/earlier") {
+                return Response::new(404, "");
+            }
+            resumable_put(&received, request)
+        });
+        *base.lock().unwrap() = server.url.clone();
+        let (_folder, file) = video(10);
+        let remembered = Mutex::new(Vec::new());
+        let saved = format!("{}/session/earlier", server.url);
+        let uploaded = uploader(&server, 4)
+            .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), Some(saved), |address| remembered.lock().unwrap().push(address.to_owned()), |_, _| {})
+            .await
+            .unwrap();
+        assert_eq!(uploaded.video_id, "vid123");
+        let targets: Vec<_> = server.logged().iter().map(|request| format!("{} {}", request.method, request.target.split('?').next().unwrap())).collect();
+        assert_eq!(targets[0], "PUT /session/earlier", "it tried the old upload first");
+        assert_eq!(targets[1], "POST /upload", "then began a new one");
+        assert!(targets[2..].iter().all(|target| target == "PUT /session/new"));
+        assert_eq!(*remembered.lock().unwrap(), [format!("{}/session/new", server.url)], "the new address is passed on to be kept");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_saved_address_that_does_not_point_at_google_is_never_contacted_or_trusted() {
+        let server = youtube(None);
+        let (_folder, file) = video(10);
+        let uploaded = uploader(&server, 4)
+            .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), Some("https://evil.example/steal".into()), |_| {}, |_, _| {})
+            .await
+            .unwrap();
+        assert_eq!(uploaded.video_id, "vid123");
+        assert_eq!(server.logged()[0].method, "POST", "a fresh upload was started instead");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_new_upload_announces_its_address_so_it_can_be_resumed_later() {
+        let server = youtube(None);
+        let (_folder, file) = video(10);
+        let remembered = Mutex::new(Vec::new());
+        uploader(&server, 4)
+            .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), None, |address| remembered.lock().unwrap().push(address.to_owned()), |_, _| {})
+            .await
+            .unwrap();
+        assert_eq!(*remembered.lock().unwrap(), [format!("{}/session/abc", server.url)]);
+    }
+
+    /// Answers a resumable PUT whose total size may still be unknown (`*`).
+    fn streaming_put(received: &AtomicU64, request: &Request) -> Response {
+        let range = request.header("content-range");
+        let (span, total) = range.trim_start_matches("bytes ").split_once('/').unwrap();
+        let total: Option<u64> = total.parse().ok();
+        let have = received.load(Ordering::SeqCst);
+        if span == "*" {
+            return if total.is_some_and(|total| total == have) {
+                Response::new(200, r#"{"id":"vid123"}"#)
+            } else if have == 0 {
+                Response::new(308, "")
+            } else {
+                Response::new(308, "").header("Range", &format!("bytes=0-{}", have - 1))
+            };
+        }
+        let (from, to) = span.split_once('-').unwrap();
+        let (from, to): (u64, u64) = (from.parse().unwrap(), to.parse().unwrap());
+        assert_eq!(from, have, "chunks must follow on from what YouTube has");
+        received.store(to + 1, Ordering::SeqCst);
+        if total.is_some_and(|total| to + 1 == total) {
+            Response::new(200, r#"{"id":"vid123"}"#)
+        } else {
+            Response::new(308, "").header("Range", &format!("bytes=0-{to}"))
+        }
+    }
+
+    fn streaming_server() -> Server {
+        let received = Arc::new(AtomicU64::new(0));
+        let base = Arc::new(Mutex::new(String::new()));
+        let shared = base.clone();
+        let server = serve(move |request: &Request| {
+            if request.method == "POST" {
+                return Response::new(200, "").header("Location", &format!("{}/session/abc", shared.lock().unwrap()));
+            }
+            streaming_put(&received, request)
+        });
+        *base.lock().unwrap() = server.url.clone();
+        server
+    }
+
+    /// Waits until the fake YouTube has been sent a request with this content range.
+    async fn until_sent(server: &Server, range: &str) {
+        for _ in 0..1000 {
+            if server.logged().iter().any(|request| request.header("content-range") == range) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("YouTube was never sent {range}");
+    }
+
+    fn append(path: &Path, bytes: &[u8]) {
+        use std::io::Write;
+        std::fs::OpenOptions::new().create(true).append(true).open(path).unwrap().write_all(bytes).unwrap();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_clip_is_uploaded_while_it_is_still_being_made_and_finished_with_its_real_size() {
+        let server = streaming_server();
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("making.mp4");
+        let growth = Growth::new(&path);
+        let file = VideoFile::growing(growth.clone()).unwrap();
+        let encoder = async {
+            append(&path, &[1, 2, 3, 4]);
+            until_sent(&server, "bytes 0-3/*").await;
+            append(&path, &[5, 6, 7, 8]);
+            until_sent(&server, "bytes 4-7/*").await;
+            append(&path, &[9, 10]);
+            growth.finish(10);
+        };
+        let (up, cancel, details) = (uploader(&server, 4), AtomicBool::new(false), metadata());
+        let upload = up.upload(&Fixed, &file, &details, &cancel, None, |_| {}, |_, _| {});
+        let (uploaded, ()) = tokio::join!(upload, encoder);
+        assert_eq!(uploaded.unwrap().video_id, "vid123");
+        let requests = server.logged();
+        assert_eq!(requests[0].method, "POST");
+        assert_eq!(requests[0].header("x-upload-content-length"), "", "the size is not known when the upload starts");
+        assert_eq!(requests[0].header("x-upload-content-type"), "video/mp4");
+        let ranges: Vec<_> = requests.iter().skip(1).map(|request| request.header("content-range").to_owned()).collect();
+        assert_eq!(ranges, ["bytes 0-3/*", "bytes 4-7/*", "bytes 8-9/10"], "full chunks while it grows, then the end with the real size");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_clip_that_ends_exactly_on_a_chunk_boundary_is_closed_with_an_empty_final_request() {
+        let server = streaming_server();
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("making.mp4");
+        let growth = Growth::new(&path);
+        let file = VideoFile::growing(growth.clone()).unwrap();
+        let encoder = async {
+            append(&path, &[0; 4]);
+            until_sent(&server, "bytes 0-3/*").await;
+            append(&path, &[0; 4]);
+            until_sent(&server, "bytes 4-7/*").await;
+            growth.finish(8);
+        };
+        let (up, cancel, details) = (uploader(&server, 4), AtomicBool::new(false), metadata());
+        let upload = up.upload(&Fixed, &file, &details, &cancel, None, |_| {}, |_, _| {});
+        let (uploaded, ()) = tokio::join!(upload, encoder);
+        assert_eq!(uploaded.unwrap().video_id, "vid123");
+        let ranges: Vec<_> = server.logged().iter().skip(1).map(|request| request.header("content-range").to_owned()).collect();
+        assert_eq!(ranges, ["bytes 0-3/*", "bytes 4-7/*", "bytes */8"]);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn the_upload_never_gets_ahead_of_the_file_and_reports_a_rising_estimate() {
+        let server = streaming_server();
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("making.mp4");
+        let growth = Growth::new(&path);
+        let file = VideoFile::growing(growth.clone()).unwrap();
+        let seen = Mutex::new(Vec::new());
+        let encoder = async {
+            append(&path, &[0; 6]);
+            growth.set_fraction(0.5);
+            // Only 6 bytes exist, which is less than a chunk of 8: nothing may be sent yet.
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            assert!(server.logged().iter().all(|request| request.method == "POST"), "no partial chunk is sent");
+            append(&path, &[0; 6]);
+            until_sent(&server, "bytes 0-7/*").await;
+            growth.set_fraction(1.0);
+            append(&path, &[0; 4]);
+            growth.finish(16);
+        };
+        let (up, cancel, details) = (uploader(&server, 8), AtomicBool::new(false), metadata());
+        let upload = up.upload(&Fixed, &file, &details, &cancel, None, |_| {}, |sent, total| seen.lock().unwrap().push((sent, total)));
+        let (uploaded, ()) = tokio::join!(upload, encoder);
+        assert_eq!(uploaded.unwrap().video_id, "vid123");
+        let seen = seen.lock().unwrap();
+        assert!(seen.iter().all(|(sent, total)| total >= sent), "the shown total is never below what was sent");
+        assert_eq!(*seen.last().unwrap(), (16, 16), "it ends on the real size");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_clip_whose_export_fails_or_starts_over_cannot_be_uploaded_as_it_grows() {
+        for ending in ["fail", "restart"] {
+            let server = streaming_server();
+            let folder = tempfile::tempdir().unwrap();
+            let path = folder.path().join("making.mp4");
+            let growth = Growth::new(&path);
+            let file = VideoFile::growing(growth.clone()).unwrap();
+            let encoder = async {
+                append(&path, &[0; 4]);
+                until_sent(&server, "bytes 0-3/*").await;
+                if ending == "fail" { growth.fail() } else { growth.restart() }
+            };
+            let (up, cancel, details) = (uploader(&server, 4), AtomicBool::new(false), metadata());
+            let upload = up.upload(&Fixed, &file, &details, &cancel, None, |_| {}, |_, _| {});
+            let (result, ()) = tokio::join!(upload, encoder);
+            assert_eq!(result, Err(Failure::StreamLost), "{ending}");
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn canceling_a_clip_that_is_being_made_stops_its_upload() {
+        let server = streaming_server();
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("making.mp4");
+        let growth = Growth::new(&path);
+        let file = VideoFile::growing(growth.clone()).unwrap();
+        let encoder = async {
+            append(&path, &[0; 4]);
+            until_sent(&server, "bytes 0-3/*").await;
+            growth.cancel();
+        };
+        let (up, cancel, details) = (uploader(&server, 4), AtomicBool::new(false), metadata());
+        let upload = up.upload(&Fixed, &file, &details, &cancel, None, |_| {}, |_, _| {});
+        let (result, ()) = tokio::join!(upload, encoder);
+        assert_eq!(result, Err(Failure::Canceled));
+    }
+
+    #[test]
+    fn a_growing_file_reports_what_is_known_about_its_size() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("making.mp4");
+        let growth = Growth::new(&path);
+        let file = VideoFile::growing(growth.clone()).unwrap();
+        assert_eq!((file.total(), file.available()), (None, 0));
+        append(&path, &[0; 100]);
+        growth.set_fraction(0.5);
+        assert_eq!((file.total(), file.available(), file.progress_total()), (None, 100, 200), "100 bytes at half way suggests about 200");
+        growth.set_fraction(0.01);
+        assert_eq!(file.progress_total(), 100, "too early for a useful estimate");
+        growth.finish(210);
+        assert_eq!((file.total(), file.available(), file.progress_total()), (Some(210), 210, 210));
+        assert!(VideoFile::growing(Growth::new("relative.mp4")).is_err());
     }
 
     #[test]
@@ -711,9 +1152,12 @@ mod tests {
 
     #[test]
     fn content_ranges_follow_the_resumable_protocol() {
-        assert_eq!(content_range(0, 4, 10), "bytes 0-3/10");
-        assert_eq!(content_range(8, 10, 10), "bytes 8-9/10");
-        assert_eq!(content_range(4, 4, 10), "bytes */10");
+        assert_eq!(content_range(0, 4, Some(10)), "bytes 0-3/10");
+        assert_eq!(content_range(8, 10, Some(10)), "bytes 8-9/10");
+        assert_eq!(content_range(4, 4, Some(10)), "bytes */10");
+        // A clip still being made has no known size yet.
+        assert_eq!(content_range(0, 4, None), "bytes 0-3/*");
+        assert_eq!(content_range(8, 8, None), "bytes */*");
         assert_eq!(CHUNK % (256 * 1024), 0);
     }
 

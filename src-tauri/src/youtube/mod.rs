@@ -7,6 +7,7 @@
 
 mod api;
 mod oauth;
+mod sessions;
 mod staging;
 mod store;
 mod upload;
@@ -30,6 +31,7 @@ use std::{
 use store::{valid_channel_id, Channel, ChannelStore, KeyringVault};
 use tauri::{ipc::Channel as Events, AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
+use sessions::Sessions;
 use upload::{AccessTokens as _, Metadata, Uploader, VideoFile};
 
 type Result<T> = std::result::Result<T, String>;
@@ -214,23 +216,48 @@ pub struct UploadProgress {
     total: u64,
 }
 
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
+}
+
+fn data_dir(app: &AppHandle) -> Result<PathBuf> {
+    app.path()
+        .app_local_data_dir()
+        .map_err(|_| "Could not find the app’s data folder.".to_string())
+}
+
 /// Uploads one exported video to a connected channel. Progress comes through
 /// `progress`; `job_id` is what `youtube_cancel_upload` stops.
+///
+/// An upload that was interrupted (connection lost, app closed, PC restarted)
+/// is picked up where YouTube left off the next time the same file is uploaded
+/// with the same details, instead of starting again.
 #[tauri::command]
 pub async fn youtube_upload(
     app: AppHandle,
     state: State<'_, YouTubeState>,
+    streams: State<'_, crate::streams::Streams>,
     channel_id: String,
     path: PathBuf,
     metadata: Metadata,
     progress: Events<UploadProgress>,
     job_id: String,
+    stream: Option<String>,
 ) -> Result<Published> {
     if !channel_store(&app)?.list().iter().any(|saved| saved.id == channel_id) {
         return Err("That channel isn’t connected. Connect it in Settings first.".into());
     }
     metadata.validate()?;
-    let file = VideoFile::open(&path)?;
+    // A clip that is still being exported can be uploaded as it is made. If it has
+    // been dropped since (the export ended, or started over), the caller falls
+    // back to the finished file.
+    let file = match stream.as_deref() {
+        Some(id) => VideoFile::growing(streams.get(id).ok_or_else(|| api::STREAM_LOST.to_string())?)?,
+        None => VideoFile::open(&path)?,
+    };
+    let growing = file.growth.is_some();
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let mut running = state.uploads.lock().map_err(|error| error.to_string())?;
@@ -255,12 +282,29 @@ pub async fn youtube_upload(
     };
     // Fail early, with the sign-in message, if the saved sign-in no longer works.
     tokens.token().await.map_err(Failure::message)?;
-    let uploaded = uploader
-        .upload(&tokens, &file, &metadata, &cancel, |sent, total| {
+    let sessions = Arc::new(Sessions::new(data_dir(&app)?));
+    let key = sessions::upload_key(&tokens.channel, &file.path, file.len, file.modified, &metadata.fingerprint());
+    // A clip that is still being made cannot be picked up later: it will not exist as it was.
+    let saved = if growing { None } else { sessions.get(&key, unix_now()) };
+    let remember = {
+        let (sessions, key) = (sessions.clone(), key.clone());
+        move |address: &str| {
+            if !growing {
+                let _ = sessions.put(&key, address, unix_now());
+            }
+        }
+    };
+    let outcome = uploader
+        .upload(&tokens, &file, &metadata, &cancel, saved, remember, |sent, total| {
             let _ = progress.send(UploadProgress { sent, total });
         })
-        .await
-        .map_err(Failure::message)?;
+        .await;
+    // Done or deliberately stopped: nothing to pick up later. Anything else (a
+    // dropped connection, the daily limit, a sign-in problem) keeps its place.
+    if matches!(outcome, Ok(_) | Err(Failure::Canceled)) {
+        sessions.remove(&key);
+    }
+    let uploaded = outcome.map_err(Failure::message)?;
     Ok(Published {
         url: format!("https://youtu.be/{}", uploaded.video_id),
         video_id: uploaded.video_id,
@@ -280,14 +324,22 @@ impl Drop for JobDone {
     }
 }
 
+/// Which of these files still exist, so uploads left over from last time are
+/// only offered again when their clips are still there.
+#[tauri::command]
+pub fn youtube_files_exist(paths: Vec<PathBuf>) -> Vec<bool> {
+    paths
+        .iter()
+        .take(1000)
+        .map(|path| path.is_absolute() && path.is_file())
+        .collect()
+}
+
 /// A fresh temporary folder to export clips into when they are only going to be
 /// uploaded. The folder is cleaned up as each upload finishes.
 #[tauri::command]
 pub fn youtube_stage_folder(app: AppHandle) -> Result<String> {
-    let data = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|_| "Could not find the app’s data folder.".to_string())?;
+    let data = data_dir(&app)?;
     let folder = staging::new_folder(&staging::root_in(&data), &oauth::random_token(12)?)?;
     Ok(folder.to_string_lossy().into_owned())
 }
@@ -296,11 +348,7 @@ pub fn youtube_stage_folder(app: AppHandle) -> Result<String> {
 /// `youtube_stage_folder` can be deleted this way.
 #[tauri::command]
 pub fn youtube_discard_staged(app: AppHandle, path: PathBuf) -> Result<()> {
-    let data = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|_| "Could not find the app’s data folder.".to_string())?;
-    staging::discard(&staging::root_in(&data), &path)
+    staging::discard(&staging::root_in(&data_dir(&app)?), &path)
 }
 
 #[tauri::command]
@@ -382,7 +430,7 @@ mod live {
             let tokens = ChannelTokens { broker: again, channel: channel.id.clone() };
             let _ = tokens.token().await.unwrap();
             let uploaded = uploader
-                .upload(&tokens, &file, &metadata, &AtomicBool::new(false), |sent, total| eprintln!("  uploaded {sent}/{total} bytes"))
+                .upload(&tokens, &file, &metadata, &AtomicBool::new(false), None, |_| {}, |sent, total| eprintln!("  uploaded {sent}/{total} bytes"))
                 .await
                 .unwrap_or_else(|f| panic!("upload failed: {f:?}"));
             eprintln!("STEP 5 ok: YouTube accepted the upload. video id = {}", uploaded.video_id);
@@ -454,7 +502,7 @@ mod live {
             let uploader = Uploader::new(broker.upload_client.clone(), broker.endpoints.upload.clone());
             let tokens = ChannelTokens { broker: broker.clone(), channel: channel.id.clone() };
             let uploaded = uploader
-                .upload(&tokens, &file, &metadata, &AtomicBool::new(false), |sent, total| eprintln!("  uploaded {sent}/{total} bytes"))
+                .upload(&tokens, &file, &metadata, &AtomicBool::new(false), None, |_| {}, |sent, total| eprintln!("  uploaded {sent}/{total} bytes"))
                 .await
                 .unwrap_or_else(|f| panic!("upload failed: {f:?}"));
             eprintln!("STEP 2 ok: YouTube accepted the upload. video id = {}", uploaded.video_id);
@@ -475,6 +523,118 @@ mod live {
             assert_eq!(recorded["privacyStatus"], "private", "a scheduled video must be private until its time");
             assert_eq!(recorded["publishAt"].as_str().and_then(upload::parse_utc), upload::parse_utc(&publish_at), "YouTube recorded the same moment");
             eprintln!("RESULT: https://youtu.be/{}  (private, scheduled for {publish_at}; delete it in YouTube Studio when done)", uploaded.video_id);
+        });
+    }
+    /// Uploads a clip WHILE ffmpeg is still writing it (fragmented MP4, total size
+    /// unknown until the end) to the channel connected in the app, then waits for
+    /// YouTube to finish processing it. Set MINIVIDCUT_LIVE_CODEC=hevc for the
+    /// app's default "Compact" codec, otherwise it uses H.264.
+    /// cargo test live_streamed_upload_with_the_saved_channel -- --ignored --nocapture
+    #[test]
+    #[ignore = "uploads one private test video to the channel connected in the app"]
+    fn live_streamed_upload_with_the_saved_channel() {
+        let credentials = Credentials::from_build().expect("build with the YouTube credentials");
+        let data = PathBuf::from(std::env::var("LOCALAPPDATA").expect("LOCALAPPDATA")).join("com.minividcut.editor");
+        let channels = ChannelStore::new(&data).list();
+        let channel = channels.first().expect("connect a channel in the app first");
+        let hevc = std::env::var("MINIVIDCUT_LIVE_CODEC").is_ok_and(|codec| codec == "hevc");
+        eprintln!("CHANNEL: {} · codec: {}", channel.title, if hevc { "HEVC (hvc1)" } else { "H.264" });
+        let folder = tempfile::tempdir().unwrap();
+        let output = folder.path().join("streaming.mp4");
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let broker = Arc::new(Broker::new(
+                api::api_client(true).unwrap(),
+                api::upload_client(true).unwrap(),
+                Endpoints::google(),
+                Some(credentials),
+                Arc::new(KeyringVault),
+            ));
+            let access = broker.access_token(&channel.id).await.unwrap_or_else(|f| panic!("the saved sign-in did not work: {f:?}"));
+
+            // ffmpeg writes in real time (-re), so the file really does grow during the upload.
+            let mut args: Vec<&str> = vec![
+                "-hide_banner", "-loglevel", "error", "-y",
+                "-re", "-f", "lavfi", "-i", "testsrc2=size=720x1280:rate=30",
+                "-re", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+                "-t", "24", "-g", "60",
+            ];
+            if hevc {
+                args.extend(["-c:v", "libx265", "-preset", "veryfast", "-crf", "24", "-tag:v", "hvc1", "-x265-params", "log-level=error"]);
+            } else {
+                args.extend(["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"]);
+            }
+            args.extend(["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4"]);
+            let mut encoder = crate::video::command("ffmpeg").args(&args).arg(&output).stdin(std::process::Stdio::null()).spawn().expect("ffmpeg starts");
+
+            let growth = crate::streams::Growth::new(&output);
+            let file = VideoFile::growing(growth.clone()).unwrap();
+            let metadata = Metadata {
+                title: "MiniVidCut streamed test (safe to delete)".into(),
+                description: "A generated clip uploaded while it was still being encoded.".into(),
+                tags: vec![],
+                privacy: Privacy::Private,
+                made_for_kids: false,
+                publish_at: None,
+            };
+            let mut uploader = Uploader::new(broker.upload_client.clone(), broker.endpoints.upload.clone());
+            // Small chunks so the test sends several while the file grows.
+            uploader.chunk = 256 * 1024;
+            let tokens = ChannelTokens { broker: broker.clone(), channel: channel.id.clone() };
+            let cancel = AtomicBool::new(false);
+            let started = std::time::Instant::now();
+
+            let watcher = async {
+                // Remember the start of the file as soon as there is some, to prove it never changes afterwards.
+                let mut prefix: Option<Vec<u8>> = None;
+                loop {
+                    if prefix.is_none() && growth.on_disk() >= 600 * 1024 {
+                        prefix = std::fs::read(&output).ok().map(|bytes| bytes[..512 * 1024].to_vec());
+                        eprintln!("  (the file is {} KB and still growing)", growth.on_disk() / 1024);
+                    }
+                    if let Ok(Some(status)) = encoder.try_wait() {
+                        assert!(status.success(), "ffmpeg failed");
+                        let bytes = std::fs::read(&output).unwrap();
+                        growth.finish(bytes.len() as u64);
+                        eprintln!("  encode finished after {:.1}s: {} KB", started.elapsed().as_secs_f64(), bytes.len() / 1024);
+                        return (prefix, bytes);
+                    }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            };
+            let upload = uploader.upload(&tokens, &file, &metadata, &cancel, None, |_| {}, |sent, total| eprintln!("  uploaded {} KB of about {} KB", sent / 1024, total / 1024));
+            let (uploaded, (prefix, final_bytes)) = tokio::join!(upload, watcher);
+            let uploaded = uploaded.unwrap_or_else(|f| panic!("streamed upload failed: {f:?}"));
+            eprintln!("STEP 1 ok: YouTube accepted the streamed upload after {:.1}s. video id = {}", started.elapsed().as_secs_f64(), uploaded.video_id);
+            if let Some(prefix) = prefix {
+                assert_eq!(&final_bytes[..prefix.len()], &prefix[..], "the start of the file never changed while it was being written");
+                eprintln!("STEP 2 ok: the first {} KB written were identical in the finished file", prefix.len() / 1024);
+            }
+
+            // Wait for YouTube to process it.
+            let mut last = String::new();
+            for _ in 0..60 {
+                let response = broker
+                    .client
+                    .get(format!("{}/youtube/v3/videos?part=status,processingDetails,contentDetails&id={}", broker.endpoints.api, uploaded.video_id))
+                    .bearer_auth(&access)
+                    .send()
+                    .await
+                    .unwrap();
+                let body: serde_json::Value = serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
+                let item = &body["items"][0];
+                let (upload_status, processing) = (item["status"]["uploadStatus"].as_str().unwrap_or("?"), item["processingDetails"]["processingStatus"].as_str().unwrap_or("?"));
+                last = format!("uploadStatus={upload_status} processingStatus={processing} duration={} failure={}", item["contentDetails"]["duration"], item["processingDetails"]["processingFailureReason"]);
+                eprintln!("  YouTube: {last}");
+                assert!(!matches!(upload_status, "failed" | "rejected"), "YouTube refused the video: {last}");
+                if processing == "succeeded" || upload_status == "processed" {
+                    eprintln!("STEP 3 ok: YouTube processed the streamed file. {last}");
+                    eprintln!("RESULT: https://youtu.be/{}  (private; delete it in YouTube Studio when done)", uploaded.video_id);
+                    return;
+                }
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+            panic!("YouTube did not finish processing in time: {last}");
         });
     }
 }

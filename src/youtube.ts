@@ -22,6 +22,8 @@ export const YOUTUBE_RECONNECT = 'reconnect'
 export const YOUTUBE_CANCELED = 'canceled'
 /** MiniVidCut's daily allowance of YouTube uploads has run out. */
 export const YOUTUBE_QUOTA = 'quota'
+/** The clip being uploaded while it was made can no longer be read that way (its export started over or failed). */
+export const YOUTUBE_STREAM_LOST = 'stream-lost'
 
 export const EMPTY_YOUTUBE: YouTubeStatus = { configured: false, channels: [] }
 
@@ -38,10 +40,11 @@ export function youtubeMessage(error: unknown): string {
 }
 
 /** How an upload ended badly: stopped by the user, needs a new sign-in, or failed with a reason. */
-export type UploadFailure = { kind: 'canceled' } | { kind: 'reconnect'; message: string } | { kind: 'quota'; message: string } | { kind: 'failed'; message: string }
+export type UploadFailure = { kind: 'canceled' } | { kind: 'streamLost' } | { kind: 'reconnect'; message: string } | { kind: 'quota'; message: string } | { kind: 'failed'; message: string }
 
 export function uploadFailure(error: unknown): UploadFailure {
   if (typeof error === 'string' && error.trim() === YOUTUBE_CANCELED) return { kind: 'canceled' }
+  if (typeof error === 'string' && error.trim() === YOUTUBE_STREAM_LOST) return { kind: 'streamLost' }
   const message = youtubeMessage(error)
   const code = typeof error === 'string' ? error.trim() : ''
   if (code === YOUTUBE_RECONNECT) return { kind: 'reconnect', message }

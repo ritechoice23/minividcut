@@ -62,6 +62,12 @@ export type PublishPanel = {
   onMadeForKids: (value: boolean) => void
   onEdit: (clipId: number, change: ClipEdit) => void
   onRetry: (clipId: number) => void
+  /** Uploads left over from last time (the app was closed before they finished). */
+  interrupted: { count: number; channel?: YouTubeChannel } | null
+  onResume: () => void
+  onDiscardInterrupted: () => void
+  /** Stops one clip's upload, leaving the others going. */
+  onCancelClip: (clipId: number) => void
   onCancelUploads: () => void
   onOpenSettings: () => void
 }
@@ -70,6 +76,9 @@ type Actions = {
   onRetry: (clipId: number) => void; onOpenSettings: () => void; onShowFolder: () => void; onAddCaptions: (id: number) => void
   /** Clips exist only to be uploaded, so there is no folder to show. */
   publishOnly: boolean
+  /** Stops one clip's export while the rest carry on. */
+  onCancelExport: (clipId: number) => void
+  onCancelUpload: (clipId: number) => void
 }
 
 /** How many videos in one go before it is worth warning about YouTube's daily limit. */
@@ -84,10 +93,12 @@ function Status({ item, actions }: { item: ExportItem; actions: Actions }) {
   const up = item.publish
   if (up && up.status !== 'skipped') {
     switch (up.status) {
-      case 'waiting': return <span className="xd-status ok"><Check size={13} /> {actions.publishOnly ? 'Ready' : 'Saved'} · waiting to upload</span>
+      case 'waiting': return <span className="xd-status ok"><Check size={13} /> {actions.publishOnly ? 'Ready' : 'Saved'} · waiting to upload
+        <button className="link-button" onClick={() => actions.onCancelUpload(item.id)}>Cancel</button></span>
       case 'uploading': {
         const percent = Math.floor(up.fraction * 100)
-        return <span className="xd-status running">Uploading {percent}%{up.total > 1 ? ` · file ${Math.min(up.total, up.done + 1)} of ${up.total}` : ''}
+        return <span className="xd-status running">{up.live ? 'Uploading as it’s made' : 'Uploading'} {percent}%{up.total > 1 ? ` · file ${Math.min(up.total, up.done + 1)} of ${up.total}` : ''}
+          <button className="link-button" onClick={() => actions.onCancelUpload(item.id)}>Cancel</button>
           <Meter label={`${item.title} upload progress`} percent={percent} /></span>
       }
       case 'published': return <span className="xd-status ok">
@@ -97,8 +108,9 @@ function Status({ item, actions }: { item: ExportItem; actions: Actions }) {
       case 'failed': return <span className="xd-status error"><TriangleAlert size={13} /> Upload failed: {up.error}
         {up.reconnect && <button className="link-button" onClick={actions.onOpenSettings}>Open Settings</button>}
         <button className="link-button" onClick={() => actions.onRetry(item.id)}>Try again</button></span>
-      case 'canceled': return <span className="xd-status">{actions.publishOnly ? 'Ready' : 'Saved'} · upload canceled
-        <button className="link-button" onClick={() => actions.onRetry(item.id)}>Upload now</button></span>
+      case 'canceled': return up.retryable
+        ? <span className="xd-status">Saved · upload canceled <button className="link-button" onClick={() => actions.onRetry(item.id)}>Upload now</button></span>
+        : <span className="xd-status">Canceled</span>
     }
   }
   const state = item.state
@@ -107,10 +119,13 @@ function Status({ item, actions }: { item: ExportItem; actions: Actions }) {
       {item.id > 0 && <button className="link-button" onClick={() => actions.onAddCaptions(item.id)}><Subtitles size={13} /> Add captions</button>}</span>
     : <span className="xd-status">Ready</span>
   switch (state.status) {
-    case 'queued': return <span className="xd-status">Waiting…</span>
+    case 'queued': return <span className="xd-status">Waiting…
+      <button className="link-button" onClick={() => actions.onCancelExport(item.id)}>Cancel</button></span>
     case 'encoding': {
       const percent = Math.floor(state.fraction * 100)
-      return <span className="xd-status running">{actions.publishOnly ? 'Preparing' : 'Encoding'} {percent}%<Meter label={`${item.title} progress`} percent={percent} /></span>
+      return <span className="xd-status running">{actions.publishOnly ? 'Preparing' : 'Encoding'} {percent}%
+        <button className="link-button" onClick={() => actions.onCancelExport(item.id)}>Cancel</button>
+        <Meter label={`${item.title} progress`} percent={percent} /></span>
     }
     case 'saved': return actions.publishOnly
       ? <span className="xd-status ok"><Check size={13} /> Ready to upload</span>
@@ -137,7 +152,7 @@ function ProgressRow({ label, detail, percent, problems, channel }: {
 // leaves the export (and any uploads) running.
 export function ExportDialog({
   open, items, checked, aspect, selectedId, format, quality, folder, fileNameParts, running, canceling, summary, publish,
-  onClose, onToggle, onCheckAll, onFormat, onQuality, onChangeFolder, onExport, onCancel, onShowFolder, onAddCaptions,
+  onClose, onToggle, onCheckAll, onFormat, onQuality, onChangeFolder, onExport, onCancel, onShowFolder, onAddCaptions, onCancelClip,
 }: {
   open: boolean; items: ExportItem[]; checked: Set<number>; aspect: number; selectedId: number | null
   format: Format; quality: Quality; folder: string; fileNameParts: FileNameParts
@@ -146,6 +161,8 @@ export function ExportDialog({
   onFormat: (format: Format) => void; onQuality: (quality: Quality) => void
   onChangeFolder: () => void; onExport: () => void; onCancel: () => void
   onShowFolder: () => void; onAddCaptions: (id: number) => void
+  /** Stops one clip's export while the rest carry on. */
+  onCancelClip: (clipId: number) => void
 }) {
   const [editing, setEditing] = useState<Set<number>>(new Set())
   /** After a finished export the person can choose "Export again" to get the button back. */
@@ -170,6 +187,9 @@ export function ExportDialog({
   const channelName = selectedChannel?.title ?? ''
   const sent = publish.counts
   const finished = Boolean(summary) && !running && !uploading && !again
+  // Everything was canceled, as opposed to a few clips being left out of an otherwise finished export.
+  const allCanceled = Boolean(summary) && summary!.canceled > 0 && summary!.canceled === summary!.total
+  const someCanceled = (summary?.canceled ?? 0) > 0 && !allCanceled
   const canSolo = selectedId !== null && items.length > 1 && items.some(item => item.id === selectedId)
   // Upload is ticked but there is nowhere to send it, so the export cannot start yet.
   const needsChannel = publish.enabled && publish.configured && publish.channels.length === 0
@@ -183,7 +203,10 @@ export function ExportDialog({
     clips: chosen.length, duration: clipDuration(total), format, quality, folder: saves ? folder : null,
     upload: publishing ? { channel: channelName, privacy: publish.privacy, schedule: scheduling ? describeSchedule(dates, settings) : '' } : null,
   })
-  const actions: Actions = { onRetry: publish.onRetry, onOpenSettings: publish.onOpenSettings, onShowFolder, onAddCaptions, publishOnly: publish.publishOnly }
+  const actions: Actions = {
+    onRetry: publish.onRetry, onOpenSettings: publish.onOpenSettings, onShowFolder, onAddCaptions, publishOnly: publish.publishOnly,
+    onCancelExport: onCancelClip, onCancelUpload: publish.onCancelClip,
+  }
   const problems = (summary?.failed ?? 0) + sent.failed
   const uploadPercent = sent.total ? Math.floor(100 * sent.published / sent.total) : 0
   const slots = settings.perDay === 'all' ? 1 : settings.times.length
@@ -205,13 +228,20 @@ export function ExportDialog({
 
       <div className="xd-body">
         <div className="xd-main">
+          {publish.interrupted && !running && !uploading && <div className="xd-resume" role="status">
+            {publish.interrupted.channel && <ChannelAvatar channel={publish.interrupted.channel} size={28} />}
+            <div className="xd-resume-text"><strong>{publish.interrupted.count} upload{publish.interrupted.count === 1 ? '' : 's'} didn’t finish last time</strong>
+              <small>Resuming continues from where YouTube left off, so nothing already sent is sent again.</small></div>
+            <button className="button primary small" onClick={publish.onResume}>Resume</button>
+            <button className="button ghost small" onClick={publish.onDiscardInterrupted}>Discard</button>
+          </div>}
           {(summary || sent.total > 0) && <div className="xd-progress" role="status">
             {summary && <ProgressRow
               label={publish.publishOnly
-                ? running ? canceling ? 'Canceling…' : 'Preparing clips' : summary.canceled ? 'Canceled' : summary.failed ? 'Some clips could not be prepared' : 'Clips ready'
-                : running ? canceling ? 'Canceling export…' : 'Exporting' : summary.canceled ? 'Export canceled' : summary.failed ? 'Export finished with errors' : 'Export complete'}
-              detail={`${summary.saved} of ${summary.total} ${publish.publishOnly ? 'ready' : 'saved'}${summary.failed ? ` · ${summary.failed} failed` : ''}${!running && summary.bytes && !publish.publishOnly ? ` · ${fileSize(summary.bytes)}` : ''}`}
-              percent={summary.percent} problems={summary.failed > 0} />}
+                ? running ? canceling ? 'Canceling…' : 'Preparing clips' : allCanceled ? 'Canceled' : summary.failed ? 'Some clips could not be prepared' : 'Clips ready'
+                : running ? canceling ? 'Canceling export…' : 'Exporting' : allCanceled ? 'Export canceled' : summary.failed ? 'Export finished with errors' : 'Export complete'}
+              detail={`${summary.saved} of ${summary.total} ${publish.publishOnly ? 'ready' : 'saved'}${summary.failed ? ` · ${summary.failed} failed` : ''}${someCanceled ? ` · ${summary.canceled} canceled` : ''}${!running && summary.bytes && !publish.publishOnly ? ` · ${fileSize(summary.bytes)}` : ''}`}
+              percent={running || allCanceled ? summary.percent : 100} problems={summary.failed > 0} />}
             {sent.total > 0 && <ProgressRow
               label={uploading ? `Uploading to ${publish.batchChannel?.title || 'YouTube'}` : sent.failed ? 'Upload paused or finished with errors' : 'Upload complete'}
               detail={`${sent.published} of ${sent.total} on YouTube${sent.failed ? ` · ${sent.failed} not done` : ''}`}
@@ -370,11 +400,11 @@ export function ExportDialog({
       <footer className="xd-foot">
         {publishing && selectedChannel && <ChannelAvatar channel={selectedChannel} size={34} />}
         <div className="xd-plan" aria-live="polite">
-          <strong>{finished ? problems ? 'Finished with some problems' : summary?.canceled ? 'Canceled' : 'All done' : plan.headline}</strong>
+          <strong>{finished ? problems ? 'Finished with some problems' : allCanceled ? 'Canceled' : 'All done' : plan.headline}</strong>
           <span title={plan.detail}>{finished
             ? publish.publishOnly || (!saves && sent.total)
               ? `${sent.published} of ${sent.total} on YouTube${problems ? ` · ${problems} not done` : ''}`
-              : `${summary?.saved ?? 0} exported${sent.total ? ` · ${sent.published} of ${sent.total} on YouTube` : ''}${problems ? ` · ${problems} failed` : ''}`
+              : `${summary?.saved ?? 0} exported${sent.total ? ` · ${sent.published} of ${sent.total} on YouTube` : ''}${problems ? ` · ${problems} failed` : ''}${someCanceled ? ` · ${summary?.canceled} canceled` : ''}`
             : needsChannel ? 'Connect a YouTube channel, or turn off publishing, to continue.' : problem ?? plan.detail}</span>
         </div>
         <div className="xd-actions">

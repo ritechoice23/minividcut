@@ -3524,7 +3524,7 @@ export function App() {
           configured: publisher.youtube.configured, channels: publisher.youtube.channels, channelId: publisher.channelId,
           enabled: publisher.enabled, privacy: publisher.privacy, description: publisher.description, madeForKids: publisher.madeForKids,
           edits: publisher.edits, onEdit: publisher.editClip,
-          busy: publisher.busy, counts: publisher.counts, channelName: publisher.channel?.title ?? '',
+          busy: publisher.busy, counts: publisher.counts, batchChannel: publisher.channel,
           onEnabled: publisher.setEnabled, onChannel: publisher.selectChannel, onPrivacy: publisher.selectPrivacy,
           onDescription: publisher.setDescription, onMadeForKids: publisher.setMadeForKids,
           onRetry: publisher.retry, onCancelUploads: publisher.cancel,

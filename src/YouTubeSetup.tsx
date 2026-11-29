@@ -1,7 +1,7 @@
 import { confirm } from '@tauri-apps/plugin-dialog'
 import { LoaderCircle, LogIn, Plus } from 'lucide-react'
+import { ChannelAvatar } from './ChannelAvatar'
 import { useYouTube } from './useYouTube'
-import { channelInitial } from './youtube'
 import type { YouTubeChannel } from './youtube'
 
 const LINKS: [string, string][] = [
@@ -9,12 +9,6 @@ const LINKS: [string, string][] = [
   ['https://policies.google.com/privacy', 'Google Privacy Policy'],
   ['https://myaccount.google.com/permissions', 'Revoke MiniVidCut’s access in your Google account'],
 ]
-
-function Avatar({ channel }: { channel: YouTubeChannel }) {
-  return channel.avatar
-    ? <img className="yt-avatar" src={channel.avatar} alt="" />
-    : <span className="yt-avatar empty" aria-hidden="true">{channelInitial(channel)}</span>
-}
 
 /**
  * Connects YouTube channels. Each channel signs in through Google in the
@@ -37,7 +31,7 @@ export function YouTubeSetup({ visible = true }: { visible?: boolean }) {
   return <div className="yt-setup">
     <div className="yt-list" aria-label="Connected channels">
       {channels.map(channel => <div className="yt-row" key={channel.id}>
-        <Avatar channel={channel} />
+        <ChannelAvatar channel={channel} />
         <div className="settings-row-text">
           <b>{channel.title}</b>
           <small>{channel.handle ?? 'Connected'}</small>

@@ -471,6 +471,22 @@ button.lane-empty:hover:not(:disabled) { color: var(--lime); border-color: #cefa
 .xd-actions .button.large { min-width: 190px; font-size: 15px; }
 .xd-section .choice + .choice { margin-top: 8px; }
 .xd-section .choice ~ .choice, .xd-section .xd-hint + .choice { margin-top: 10px; }
+.yt-avatar { object-fit: cover; }
+.xd-progress-line .yt-avatar { align-self: center; }
+.yt-picker-wrap { position: relative; }
+.yt-picker { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px; border: 1px solid var(--hair); border-radius: 10px; background: #12100f; color: var(--ink); text-align: left; }
+.yt-picker.static { cursor: default; }
+button.yt-picker:hover:not(:disabled) { border-color: var(--edge); }
+button.yt-picker:disabled { opacity: .6; }
+.yt-picker-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.yt-picker-text b { overflow: hidden; font-size: 13.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.yt-picker-text small { overflow: hidden; color: var(--mute); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.yt-picker-chevron, .yt-picker-check { flex: none; color: var(--mute); }
+.yt-picker-check { color: var(--lime); }
+.yt-picker-list { position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 6px); display: grid; gap: 2px; max-height: 260px; margin: 0; padding: 6px; overflow: auto; list-style: none; border: 1px solid var(--edge); border-radius: 12px; background: #1b1814; box-shadow: 0 18px 40px #000a; }
+.yt-picker-option { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); text-align: left; }
+.yt-picker-option:hover, .yt-picker-option:focus-visible { background: #2a2621; }
+.yt-picker-option[aria-selected="true"] { background: #cefa7214; }
 .xd-when { display: flex; align-items: center; gap: 6px; color: var(--lime); font-size: 12.5px; }
 .xd-schedule { display: grid; gap: 2px; padding: 12px; border: 1px solid var(--hair); border-radius: 10px; background: #12100f; }
 .xd-schedule .xd-field { margin-bottom: 10px; }

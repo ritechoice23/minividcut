@@ -10,7 +10,8 @@ import { PRIVACY_OPTIONS, resolveClipText } from './publish'
 import type { ClipEdit, ClipPublish, Privacy } from './publish'
 import { buildSchedule, dateString, describeSchedule, formatWhen, MAX_PER_DAY, scheduleProblem } from './schedule'
 import type { ScheduleSettings } from './schedule'
-import { channelLabel } from './youtube'
+import { ChannelAvatar } from './ChannelAvatar'
+import { ChannelPicker } from './ChannelPicker'
 import type { YouTubeChannel } from './youtube'
 
 export type ExportItem = {
@@ -51,8 +52,8 @@ export type PublishPanel = {
   /** Files are uploading, or waiting for their clip to finish encoding. */
   busy: boolean
   counts: { total: number; published: number; failed: number; uploading: number; waiting: number }
-  /** The channel the current batch goes to. */
-  channelName: string
+  /** The channel the current batch goes to, which may differ from the one picked for the next export. */
+  batchChannel?: YouTubeChannel
   onEnabled: (enabled: boolean) => void
   onKeepCopy: (keep: boolean) => void
   onChannel: (id: string) => void
@@ -120,9 +121,13 @@ function Status({ item, actions }: { item: ExportItem; actions: Actions }) {
   }
 }
 
-function ProgressRow({ label, detail, percent, problems }: { label: string; detail: string; percent: number; problems: boolean }) {
+function ProgressRow({ label, detail, percent, problems, channel }: {
+  label: string; detail: string; percent: number; problems: boolean
+  /** Shown beside the label when the row is about a YouTube channel. */
+  channel?: YouTubeChannel
+}) {
   return <div className={`xd-progress-row${problems ? ' has-errors' : ''}`}>
-    <div className="xd-progress-line"><strong>{label}</strong><span>{detail}</span><b>{percent}%</b></div>
+    <div className="xd-progress-line">{channel && <ChannelAvatar channel={channel} size={20} />}<strong>{label}</strong><span>{detail}</span><b>{percent}%</b></div>
     <div className="xd-progress-bar"><i style={{ width: `${percent}%` }} /></div>
   </div>
 }
@@ -161,7 +166,8 @@ export function ExportDialog({
   const chosen = items.filter(item => checked.has(item.id))
   const total = chosen.reduce((sum, item) => sum + item.duration, 0)
   const publishing = publish.enabled && publish.configured && publish.channels.length > 0
-  const channelName = publish.channels.find(channel => channel.id === publish.channelId)?.title ?? ''
+  const selectedChannel = publish.channels.find(channel => channel.id === publish.channelId) ?? publish.channels[0]
+  const channelName = selectedChannel?.title ?? ''
   const sent = publish.counts
   const finished = Boolean(summary) && !running && !uploading && !again
   const canSolo = selectedId !== null && items.length > 1 && items.some(item => item.id === selectedId)
@@ -207,9 +213,9 @@ export function ExportDialog({
               detail={`${summary.saved} of ${summary.total} ${publish.publishOnly ? 'ready' : 'saved'}${summary.failed ? ` · ${summary.failed} failed` : ''}${!running && summary.bytes && !publish.publishOnly ? ` · ${fileSize(summary.bytes)}` : ''}`}
               percent={summary.percent} problems={summary.failed > 0} />}
             {sent.total > 0 && <ProgressRow
-              label={uploading ? `Uploading to ${publish.channelName || 'YouTube'}` : sent.failed ? 'Upload paused or finished with errors' : 'Upload complete'}
+              label={uploading ? `Uploading to ${publish.batchChannel?.title || 'YouTube'}` : sent.failed ? 'Upload paused or finished with errors' : 'Upload complete'}
               detail={`${sent.published} of ${sent.total} on YouTube${sent.failed ? ` · ${sent.failed} not done` : ''}`}
-              percent={uploadPercent} problems={sent.failed > 0} />}
+              percent={uploadPercent} problems={sent.failed > 0} channel={publish.batchChannel} />}
             {(running || uploading) && <small className="xd-hint">You can close this window and keep editing. Progress stays in the top bar.</small>}
           </div>}
 
@@ -307,11 +313,9 @@ export function ExportDialog({
               ? <div className="choice folder"><span>No channel connected yet.</span>
                 <button className="link-button" onClick={publish.onOpenSettings}>Connect one</button></div>
               : <div className="publish-fields">
-                <label className="xd-field"><span className="xd-label">Channel</span>
-                  <select className="publish-select" value={publish.channelId} disabled={running || uploading} onChange={event => publish.onChannel(event.target.value)}>
-                    {publish.channels.map(channel => <option key={channel.id} value={channel.id}>{channelLabel(channel)}</option>)}
-                  </select>
-                </label>
+                <div className="xd-field"><span className="xd-label">Channel</span>
+                  <ChannelPicker channels={publish.channels} value={publish.channelId} disabled={running || uploading} onChange={publish.onChannel} />
+                </div>
                 <div className="xd-field"><span className="xd-label">When</span>
                   <div className="seg" role="group" aria-label="When it goes public">
                     <button aria-pressed={publish.schedule.when === 'now'} disabled={running || uploading} onClick={() => publish.schedule.onWhen('now')}>Right away</button>
@@ -364,6 +368,7 @@ export function ExportDialog({
       </div>
 
       <footer className="xd-foot">
+        {publishing && selectedChannel && <ChannelAvatar channel={selectedChannel} size={34} />}
         <div className="xd-plan" aria-live="polite">
           <strong>{finished ? problems ? 'Finished with some problems' : summary?.canceled ? 'Canceled' : 'All done' : plan.headline}</strong>
           <span title={plan.detail}>{finished

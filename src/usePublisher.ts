@@ -4,9 +4,9 @@ import { buildSchedule, publishAtIso, resizeTimes, scheduleProblem, tomorrow } f
 import type { ScheduleSettings } from './schedule'
 import {
   changeEdit, clipPublishStates, interruptedCount, nextUpload, PUBLISH_STORAGE_KEY, publishBusy, publishCounts, publishReducer, resolveClipText,
-  restorableBatch, serializeBatch, unitsOfClip, uploadMetadata, withoutMissingFiles,
+  restorableBatch, targetKey, serializeBatch, unitsOfClip, uploadMetadata, withoutMissingFiles,
 } from './publish'
-import type { ClipEdit, Privacy, PublishBatch } from './publish'
+import type { ClipEdit, Privacy, PublishBatch, PublishTarget } from './publish'
 import type { Destination, Preferences } from './preferences'
 import { uploadFailure } from './youtube'
 import { useYouTube } from './useYouTube'
@@ -15,9 +15,21 @@ import { useTikTok } from './useTikTok'
 
 type Published = { videoId: string; url: string }
 
+/** A connected YouTube channel or TikTok account clips can be sent to. */
+export type PublishAccount = {
+  key: string
+  destination: Destination
+  id: string
+  title: string
+  handle: string | null
+  avatar: string | null
+}
+
 /**
- * Publishing exports to YouTube: which channel and privacy to use, and a queue
- * that uploads each clip, one at a time, as soon as its file is written. The
+ * Publishing exports to YouTube channels and TikTok accounts: which of them to
+ * use, and a queue that uploads each clip to each, one at a time, as soon as its
+ * file is written. Titles, descriptions and the schedule are chosen once and used
+ * wherever the service supports them. The
  * rules of the queue live in publish.ts; this connects them to the app.
  * `active` is true while the export window is open, so channels reload then.
  */
@@ -45,47 +57,56 @@ export function usePublisher({ active, preferences, onPreferences }: {
   })
   const uploading = useRef(false)
   const job = useRef<string | null>(null)
-  // Temporary copies made only for uploading are deleted once they are no longer needed. A clip
-  // uploaded while it was made learns its file at the end, so what is known is kept here, at once.
+  // Temporary copies made only for uploading are deleted once every upload of that file is over.
+  // A clip uploaded while it was made learns its file at the end, so what is known is kept here, at once.
   const files = useRef(new Map<number, string>())
+  /** Uploads (by position in the queue) that no longer need their file. */
   const gone = useRef(new Set<number>())
+  /** Which exported file each upload sends. */
+  const layout = useRef<number[]>([])
   const staged = useRef(false)
-  const settle = useCallback((index: number) => {
-    const path = files.current.get(index)
-    if (!staged.current || !path || !gone.current.has(index)) return
-    files.current.delete(index)
+  const settle = useCallback((file: number) => {
+    const path = files.current.get(file)
+    const mine = layout.current.flatMap((owner, index) => owner === file ? [index] : [])
+    if (!staged.current || !path || !mine.length || !mine.every(index => gone.current.has(index))) return
+    files.current.delete(file)
     void invoke('youtube_discard_staged', { path }).catch(() => {})
   }, [])
 
-  // Which service clips go to. A service this build has no credentials for cannot be chosen.
-  const destination: Destination = preferences.publishTo === 'tiktok' && tiktok.configured ? 'tiktok'
-    : preferences.publishTo === 'youtube' && !youtube.configured && tiktok.configured ? 'tiktok' : 'youtube'
-  const destinations = { youtube: youtube.configured, tiktok: tiktok.configured }
-  const tiktokChannels = useMemo(() => tiktok.accounts.map(accountAsChannel), [tiktok.accounts])
-  const channels = destination === 'tiktok' ? tiktokChannels : youtube.channels
-  // The saved channel may have been disconnected since, so fall back to the first one.
-  const savedId = destination === 'tiktok' ? preferences.tiktokAccountId : preferences.youtubeChannelId
-  const channelId = channels.some(channel => channel.id === savedId) ? savedId : channels[0]?.id ?? ''
+  // Every account clips can go to. A service this build has no credentials for has none.
+  const accounts = useMemo<PublishAccount[]>(() => [
+    ...youtube.channels.map(channel => ({ key: `youtube:${channel.id}`, destination: 'youtube' as const, id: channel.id, title: channel.title, handle: channel.handle, avatar: channel.avatar })),
+    ...tiktok.accounts.map(account => ({ key: `tiktok:${account.id}`, destination: 'tiktok' as const, id: account.id, title: account.name, handle: null, avatar: account.avatar })),
+  ], [youtube.channels, tiktok.accounts])
+  // Accounts disconnected since last time are dropped. With nothing left chosen, the first one is used.
+  const chosen = preferences.publishTargets.filter(key => accounts.some(account => account.key === key))
+  const selectedKeys = chosen.length ? chosen : accounts[0] ? [accounts[0].key] : []
+  const selected = selectedKeys.flatMap(key => accounts.filter(account => account.key === key))
+  const targets: PublishTarget[] = selected.map(account => ({ destination: account.destination, channelId: account.id }))
+  const hasYouTube = targets.some(target => target.destination === 'youtube')
+  const hasTikTok = targets.some(target => target.destination === 'tiktok')
   const privacy = preferences.youtubePrivacy
   // Without credentials in this build nothing can upload, whatever was ticked.
-  const configured = destination === 'tiktok' ? tiktok.configured : youtube.configured
+  const configured = youtube.configured || tiktok.configured
   const enabled = preferences.youtubeEnabled && configured
-  const ready = enabled && Boolean(channelId)
+  const ready = enabled && targets.length > 0
   /** Clips are made only to be uploaded, and deleted afterwards. */
   const keepCopy = preferences.youtubeKeepCopy
   const publishOnly = ready && !keepCopy
-  // TikTok has no scheduled posting, and clips there are made only for the draft inbox.
-  const scheduling = ready && destination === 'youtube' && when === 'schedule'
-  /** Clips are uploaded while they are still being encoded. TikTok needs the finished file. */
-  const streams = publishOnly && destination === 'youtube'
+  // TikTok has no scheduled posting, so a schedule only applies to the YouTube uploads.
+  const scheduling = ready && hasYouTube && when === 'schedule'
+  /** Clips are uploaded while they are still being encoded: only when they go to a single YouTube channel. */
+  const streams = publishOnly && targets.length === 1 && hasYouTube
   const settings: ScheduleSettings = {
     firstDate, perDay, shuffle, seed,
     times: resizeTimes(preferences.youtubeTimes, perDay === 'all' ? 1 : perDay),
   }
 
-  const selectChannel = useCallback((id: string) => onPreferences(destination === 'tiktok'
-    ? { ...preferences, tiktokAccountId: id } : { ...preferences, youtubeChannelId: id }), [destination, onPreferences, preferences])
-  const selectDestination = useCallback((value: Destination) => onPreferences({ ...preferences, publishTo: value }), [onPreferences, preferences])
+  /** Adds or removes an account. At least one always stays chosen. */
+  const toggleTarget = useCallback((key: string) => {
+    const next = selectedKeys.includes(key) ? selectedKeys.filter(item => item !== key) : [...selectedKeys, key]
+    if (next.length) onPreferences({ ...preferences, publishTargets: next })
+  }, [onPreferences, preferences, selectedKeys.join(',')])
   const selectPrivacy = useCallback((value: Privacy) => onPreferences({ ...preferences, youtubePrivacy: value }), [onPreferences, preferences])
 
   const setEnabled = useCallback((value: boolean) => onPreferences({ ...preferences, youtubeEnabled: value }), [onPreferences, preferences])
@@ -131,9 +152,10 @@ export function usePublisher({ active, preferences, onPreferences }: {
   useEffect(() => {
     const index = nextUpload(batch)
     if (!batch || index === null || uploading.current) return
-    const { path, stream } = batch.units[index]
+    const unit = batch.units[index]
+    const { path, stream } = unit
     if (!path && !stream) return
-    if (path) files.current.set(index, path)
+    if (path) files.current.set(unit.file, path)
     uploading.current = true
     dispatch({ type: 'start', index })
     const jobId = crypto.randomUUID()
@@ -142,25 +164,25 @@ export function usePublisher({ active, preferences, onPreferences }: {
     progress.onmessage = ({ sent, total }) => dispatch({ type: 'progress', index, fraction: total > 0 ? sent / total : 0 })
     // The flag clears before the state changes, so the render that follows can start the next file.
     const finish = () => { uploading.current = false; job.current = null }
-    const request = batch.destination === 'tiktok'
-      ? invoke<Published>('tiktok_upload', { accountId: batch.channelId, path: path ?? '', progress, jobId })
+    const request = unit.destination === 'tiktok'
+      ? invoke<Published>('tiktok_upload', { accountId: unit.channelId, path: path ?? '', progress, jobId })
       : invoke<Published>('youtube_upload', {
-        channelId: batch.channelId, path: path ?? '', metadata: uploadMetadata(batch, index), progress, jobId, stream: stream ?? null,
+        channelId: unit.channelId, path: path ?? '', metadata: uploadMetadata(batch, index), progress, jobId, stream: stream ?? null,
       })
     void request.then(
       result => {
         finish()
         dispatch({ type: 'finished', index, videoId: result.videoId, url: result.url })
-        // YouTube has it, so a copy made only for uploading is no longer needed.
+        // The service has it, so a copy made only for uploading is no longer needed once every account has it.
         gone.current.add(index)
-        settle(index)
+        settle(unit.file)
       },
       error => {
         finish()
-        const failure = uploadFailure(error, batch.destination)
+        const failure = uploadFailure(error, unit.destination)
         dispatch({ type: 'failed', index, failure })
         // A canceled upload of a temporary copy: nothing will ever need the file again.
-        if (failure.kind === 'canceled') { gone.current.add(index); settle(index) }
+        if (failure.kind === 'canceled') { gone.current.add(index); settle(unit.file) }
       },
     )
   }, [batch, settle])
@@ -178,23 +200,26 @@ export function usePublisher({ active, preferences, onPreferences }: {
     if (scheduling && scheduleProblem(dates, settings, new Date())) return false
     files.current.clear()
     gone.current.clear()
+    // Uploads are queued file by file, one per chosen account.
+    layout.current = plan.owners.flatMap((_, file) => targets.map(() => file))
     staged.current = publishOnly
     dispatch({
       type: 'begin',
       plan: {
-        destination, channelId, privacy, madeForKids, owners: plan.owners, clipIds: plan.clipIds, staged: publishOnly,
+        targets, privacy, madeForKids, owners: plan.owners, clipIds: plan.clipIds, staged: publishOnly,
         clipTitles: text.map(item => item.title), clipDescriptions: text.map(item => item.description),
         clipPublishAt: plan.clipIds.map((_, index) => dates[index] ? publishAtIso(dates[index]) : null),
       },
     })
     return true
-  }, [batch, destination, channelId, description, edits, madeForKids, privacy, ready, scheduling, publishOnly, firstDate, perDay, shuffle, seed, preferences.youtubeTimes])
+  }, [batch, selectedKeys.join(','), description, edits, madeForKids, privacy, ready, scheduling, publishOnly, firstDate, perDay, shuffle, seed, preferences.youtubeTimes])
 
   /** Carries on with the uploads left over from last time. */
   const resume = useCallback(() => {
     if (!interrupted) return
     files.current.clear()
     gone.current.clear()
+    layout.current = interrupted.units.map(unit => unit.file)
     staged.current = interrupted.staged
     dispatch({ type: 'restore', batch: interrupted })
     setInterrupted(null)
@@ -204,12 +229,13 @@ export function usePublisher({ active, preferences, onPreferences }: {
   const discardInterrupted = useCallback(() => {
     if (!interrupted) return
     if (interrupted.staged) {
-      interrupted.units.forEach(unit => { if (unit.path) void invoke('youtube_discard_staged', { path: unit.path }).catch(() => {}) })
+      new Set(interrupted.units.flatMap(unit => unit.path ? [unit.path] : [])).forEach(path => void invoke('youtube_discard_staged', { path }).catch(() => {}))
     }
     try { localStorage.removeItem(PUBLISH_STORAGE_KEY) } catch { /* ignore */ }
     setInterrupted(null)
   }, [interrupted])
 
+  /** `index` is the exported file. */
   const saved = useCallback((index: number, path: string) => {
     files.current.set(index, path)
     dispatch({ type: 'saved', index, path })
@@ -229,13 +255,13 @@ export function usePublisher({ active, preferences, onPreferences }: {
       // The one uploading is deleted when it stops.
       which.filter(index => batch.units[index]?.state.status === 'waiting').forEach(index => {
         const unit = batch.units[index]
-        if (unit.path) files.current.set(index, unit.path)
+        if (unit.path) files.current.set(unit.file, unit.path)
         gone.current.add(index)
-        settle(index)
+        settle(unit.file)
       })
     }
     dispatch({ type: 'cancel', indices })
-    if (batch.active !== null && which.includes(batch.active) && job.current) void invoke(batch.destination === 'tiktok' ? 'tiktok_cancel_upload' : 'youtube_cancel_upload', { jobId: job.current }).catch(() => {})
+    if (batch.active !== null && which.includes(batch.active) && job.current) void invoke(batch.units[batch.active]?.destination === 'tiktok' ? 'tiktok_cancel_upload' : 'youtube_cancel_upload', { jobId: job.current }).catch(() => {})
   }, [batch, settle])
   const cancel = useCallback(() => stop(), [stop])
   /** Stops one clip's upload, leaving the others going. */
@@ -250,15 +276,16 @@ export function usePublisher({ active, preferences, onPreferences }: {
 
   const byClip = useMemo(() => clipPublishStates(batch), [batch])
   const counts = publishCounts(batch)
-  const channel = (batch?.destination === 'tiktok' || (!batch && destination === 'tiktok') ? tiktokChannels : youtube.channels)
-    .find(item => item.id === (batch?.channelId ?? channelId))
+  const accountsOf = (list: readonly PublishTarget[] | undefined) => (list ?? []).flatMap(target => accounts.filter(account => account.key === targetKey(target)))
+  /** The accounts the current batch goes to, which may differ from the ones picked for the next export. */
+  const batchAccounts = accountsOf(batch?.targets ?? targets)
 
   return {
-    youtube, tiktok, destination, destinations, channels, configured, streams, channelId, channel, privacy, enabled, ready, description, madeForKids, edits, batch, byClip, counts,
+    youtube, tiktok, accounts, selectedKeys, hasYouTube, hasTikTok, configured, streams, batchAccounts, privacy, enabled, ready, description, madeForKids, edits, batch, byClip, counts,
     busy: publishBusy(batch), keepCopy, publishOnly, when, settings,
-    setEnabled, setKeepCopy, selectChannel, selectDestination, selectPrivacy, setDescription, setMadeForKids, editClip,
+    setEnabled, setKeepCopy, toggleTarget, selectPrivacy, setDescription, setMadeForKids, editClip,
     setWhen, setFirstDate, changePerDay, changeTime, setShuffle, shuffleAgain: () => setSeed(current => current + 1), scheduleIssue,
-    interrupted: interrupted ? { count: interruptedCount(interrupted), channel: (interrupted.destination === 'tiktok' ? tiktokChannels : youtube.channels).find(item => item.id === interrupted.channelId) } : null,
+    interrupted: interrupted ? { count: interruptedCount(interrupted), accounts: accountsOf(interrupted.targets) } : null,
     resume, discardInterrupted,
     begin, saved, streamReady, exportEnded, reset, cancel, cancelClip, retry,
   }

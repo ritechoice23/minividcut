@@ -14,6 +14,18 @@ mod transcripts;
 mod video;
 mod youtube;
 
+/// Opens a web address in the person's browser. Only secure web addresses are
+/// opened, so nothing in the window can launch a local file or another program.
+#[tauri::command]
+fn open_external(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let parsed = url::Url::parse(&url).map_err(|_| "That isn’t a web address.".to_string())?;
+    if parsed.scheme() != "https" || parsed.host_str().is_none() {
+        return Err("Only secure web addresses can be opened.".into());
+    }
+    app.opener().open_url(parsed.as_str(), None::<&str>).map_err(|_| "Could not open your browser.".to_string())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -84,6 +96,7 @@ pub fn run() {
             youtube::youtube_stage_folder,
             youtube::youtube_discard_staged,
             youtube::youtube_files_exist,
+            open_external,
             tiktok::tiktok_status,
             tiktok::tiktok_connect,
             tiktok::tiktok_cancel_connect,

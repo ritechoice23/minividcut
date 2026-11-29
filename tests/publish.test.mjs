@@ -7,7 +7,7 @@ import {
 } from '../src/publish.ts'
 
 const plan = (over = {}) => ({
-  channelId: 'UCone', privacy: 'unlisted', madeForKids: false,
+  targets: [{ destination: 'youtube', channelId: 'UCone' }], privacy: 'unlisted', madeForKids: false,
   clipTitles: ['Moon Tour', 'Lava'], clipDescriptions: [' Made with love ', ' Made with love '], clipPublishAt: [null, null], staged: false, owners: [0, 1], clipIds: [10, 11], ...over,
 })
 const run = (actions, start = null) => actions.reduce(publishReducer, start)
@@ -112,10 +112,10 @@ test('each clip shows one status that folds in all of its files', () => {
     { type: 'start', index: 0 }, { type: 'finished', index: 0, videoId: 'v', url: 'https://youtu.be/v' },
   ])
   const states = clipPublishStates(batch)
-  assert.deepEqual(states.get(10), { status: 'uploading', fraction: 0.5, done: 1, total: 2, live: false })
+  assert.deepEqual(states.get(10), { status: 'uploading', fraction: 0.5, files: 2, filesDone: 1, live: false })
   assert.deepEqual(states.get(11), { status: 'waiting' })
   const done = run([{ type: 'start', index: 1 }, { type: 'finished', index: 1, videoId: 'w', url: 'https://youtu.be/w' }], batch)
-  assert.deepEqual(clipPublishStates(done).get(10), { status: 'published', url: 'https://youtu.be/v', count: 2, publishAt: null })
+  assert.deepEqual(clipPublishStates(done).get(10), { status: 'published', places: [{ destination: 'youtube', url: 'https://youtu.be/v' }], files: 2, publishAt: null })
   const broken = run([{ type: 'start', index: 1 }, { type: 'failed', index: 1, failure: uploadFailure('Nope') }], batch)
   assert.equal(clipPublishStates(broken).get(10).status, 'failed')
   assert.equal(clipPublishStates(null).size, 0)
@@ -179,7 +179,7 @@ test('a scheduled clip shows when it goes public once it is up', () => {
     { type: 'begin', plan: plan({ clipPublishAt: ['2026-12-01T17:00:00.000Z', null] }) },
     { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'start', index: 0 }, { type: 'finished', index: 0, videoId: 'v', url: 'https://youtu.be/v' },
   ])
-  assert.deepEqual(clipPublishStates(batch).get(10), { status: 'published', url: 'https://youtu.be/v', count: 1, publishAt: '2026-12-01T17:00:00.000Z' })
+  assert.deepEqual(clipPublishStates(batch).get(10), { status: 'published', places: [{ destination: 'youtube', url: 'https://youtu.be/v' }], files: 1, publishAt: '2026-12-01T17:00:00.000Z' })
 })
 
 test('copies made only for uploading are marked, so the app knows to delete them', () => {
@@ -207,7 +207,7 @@ test('hitting the daily limit holds the rest of the queue instead of failing eac
   assert.equal(nextUpload(batch), null)
   // Trying again lifts the hold, and everything resumes in order.
   batch = run([{ type: 'retry', indices: [0] }], batch)
-  assert.equal(batch.pause, null)
+  assert.equal(batch.pauses.youtube, undefined)
   assert.equal(nextUpload(batch), 0)
   assert.deepEqual(batch.units.map(unit => unit.state.status), ['waiting', 'waiting', 'waiting'])
 })
@@ -216,10 +216,10 @@ test('canceling lifts a hold, and other failures never hold the queue', () => {
   let batch = run([{ type: 'begin', plan: plan() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'saved', index: 1, path: 'b.mp4' },
     { type: 'start', index: 0 }, { type: 'failed', index: 0, failure: uploadFailure('quota') }])
   batch = run([{ type: 'cancel' }], batch)
-  assert.equal(batch.pause, null)
+  assert.equal(batch.pauses.youtube, undefined)
   const other = run([{ type: 'begin', plan: plan() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'saved', index: 1, path: 'b.mp4' },
     { type: 'start', index: 0 }, { type: 'failed', index: 0, failure: uploadFailure('Nope') }])
-  assert.equal(other.pause, null)
+  assert.equal(other.pauses.youtube, undefined)
   assert.equal(nextUpload(other), 1, 'one bad video does not stop the others')
 })
 
@@ -255,8 +255,8 @@ test('canceling one clip does not lift a daily-limit hold, but canceling everyth
     { type: 'begin', plan: plan() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'saved', index: 1, path: 'b.mp4' },
     { type: 'start', index: 0 }, { type: 'failed', index: 0, failure: uploadFailure('quota') },
   ])
-  assert.ok(run([{ type: 'cancel', indices: [1] }], held).pause)
-  assert.equal(run([{ type: 'cancel' }], held).pause, null)
+  assert.ok(run([{ type: 'cancel', indices: [1] }], held).pauses.youtube)
+  assert.equal(run([{ type: 'cancel' }], held).pauses.youtube, undefined)
 })
 
 test('temporary copies are forgotten when canceled, so "Upload now" is not offered for them', () => {
@@ -353,7 +353,7 @@ test('a clip that is still being made can start uploading before its file exists
   assert.equal(publishBusy(batch), true)
   batch = run([{ type: 'start', index: 1 }, { type: 'progress', index: 1, fraction: 0.3 }], batch)
   assert.equal(batch.active, 1)
-  assert.deepEqual(clipPublishStates(batch).get(11), { status: 'uploading', fraction: 0.3, done: 0, total: 1, live: true })
+  assert.deepEqual(clipPublishStates(batch).get(11), { status: 'uploading', fraction: 0.3, files: 1, filesDone: 0, live: true })
   // The finished file is handed over while it is still uploading, and the upload carries on.
   batch = run([{ type: 'saved', index: 1, path: 'C:\stage\lava.mp4' }], batch)
   assert.equal(batch.units[1].path, 'C:\stage\lava.mp4')
@@ -379,7 +379,7 @@ test('when the stream is lost the clip waits for its finished file, or is skippe
   assert.deepEqual(lost.units[0].state, { status: 'waiting' })
   assert.equal(lost.units[0].stream, undefined)
   assert.equal(nextUpload(lost), null, 'nothing to send until the finished file arrives')
-  assert.equal(lost.pause, null, 'losing a stream is not a daily-limit hold')
+  assert.equal(lost.pauses.youtube, undefined, 'losing a stream is not a daily-limit hold')
   assert.equal(nextUpload(run([{ type: 'saved', index: 0, path: 'a.mp4' }], lost)), 0, 'then it uploads from the file')
   assert.equal(run([{ type: 'exportEnded' }], lost).units[0].state.status, 'skipped', 'the export failed, so there is nothing to upload')
 })
@@ -401,4 +401,66 @@ test('an upload that fails while the clip is being made can be retried once the 
   assert.equal(failed.units[0].stream, undefined)
   const arrived = run([{ type: 'saved', index: 0, path: 'a.mp4' }, { type: 'retry', indices: [0] }], failed)
   assert.equal(nextUpload(arrived), 0)
+})
+
+const both = (over = {}) => plan({ targets: [{ destination: 'youtube', channelId: 'UCone' }, { destination: 'tiktok', channelId: '-000abc' }], clipPublishAt: ['2026-12-01T17:00:00.000Z', null], ...over })
+
+test('every file goes to every chosen account, with the same title and description', () => {
+  const batch = run([{ type: 'begin', plan: both() }])
+  assert.equal(batch.units.length, 4, '2 files × 2 accounts')
+  assert.deepEqual(batch.units.map(unit => [unit.file, unit.destination]), [[0, 'youtube'], [0, 'tiktok'], [1, 'youtube'], [1, 'tiktok']])
+  assert.deepEqual(batch.owners, [0, 0, 1, 1])
+  assert.deepEqual(batch.units.map(unit => unit.title), ['Moon Tour', 'Moon Tour', 'Lava', 'Lava'])
+  assert.equal(new Set(batch.units.map(unit => unit.description)).size, 1)
+  assert.deepEqual(batch.targets.map(target => target.destination), ['youtube', 'tiktok'])
+})
+
+test('only the YouTube upload carries a go-public time, because TikTok cannot schedule', () => {
+  const batch = run([{ type: 'begin', plan: both() }])
+  assert.deepEqual(batch.units.slice(0, 2).map(unit => unit.publishAt), ['2026-12-01T17:00:00.000Z', null])
+  assert.equal(uploadMetadata(batch, 0).privacy, 'private', 'scheduled YouTube video stays private until its time')
+})
+
+test('a saved file reaches every account’s upload, and each one is sent in turn', () => {
+  let batch = run([{ type: 'begin', plan: both() }, { type: 'saved', index: 0, path: 'a.mp4' }])
+  assert.deepEqual(batch.units.map(unit => unit.path), ['a.mp4', 'a.mp4', undefined, undefined])
+  assert.equal(nextUpload(batch), 0)
+  batch = run([{ type: 'start', index: 0 }, { type: 'finished', index: 0, videoId: 'y', url: 'https://youtu.be/y' }], batch)
+  assert.equal(nextUpload(batch), 1, 'then the same file goes to TikTok')
+})
+
+test('a clip shows every place it reached, and keeps going until all of them have it', () => {
+  let batch = run([{ type: 'begin', plan: both({ owners: [0], clipIds: [10], clipTitles: ['A'], clipDescriptions: [''], clipPublishAt: [null] }) }, { type: 'saved', index: 0, path: 'a.mp4' },
+    { type: 'start', index: 0 }, { type: 'finished', index: 0, videoId: 'y', url: 'https://youtu.be/y' }])
+  assert.equal(clipPublishStates(batch).get(10).status, 'uploading', 'TikTok still to go')
+  batch = run([{ type: 'start', index: 1 }, { type: 'finished', index: 1, videoId: 'p', url: 'https://www.tiktok.com/tiktokstudio/content' }], batch)
+  const state = clipPublishStates(batch).get(10)
+  assert.equal(state.status, 'published')
+  assert.deepEqual(state.places.map(place => place.destination), ['youtube', 'tiktok'])
+  assert.equal(state.files, 1)
+})
+
+test('a daily limit on one service holds only that service', () => {
+  let batch = run([{ type: 'begin', plan: both({ owners: [0], clipIds: [10], clipTitles: ['A'], clipDescriptions: [''], clipPublishAt: [null] }) }, { type: 'saved', index: 0, path: 'a.mp4' },
+    { type: 'start', index: 0 }, { type: 'failed', index: 0, failure: uploadFailure('quota') }])
+  assert.ok(batch.pauses.youtube)
+  assert.equal(batch.pauses.tiktok, undefined)
+  assert.equal(nextUpload(batch), 1, 'TikTok carries on while YouTube is held')
+  batch = run([{ type: 'start', index: 1 }, { type: 'finished', index: 1, videoId: 'p', url: 'u' }], batch)
+  assert.equal(publishBusy(batch), false, 'nothing more can happen while YouTube is held')
+  assert.equal(publishCounts(batch).failed, 1, 'the upload that hit the limit is shown as not done')
+  assert.equal(nextUpload(batch), null)
+})
+
+test('files that are skipped are not counted as uploads, whichever account they were for', () => {
+  const batch = run([{ type: 'begin', plan: both() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'exportEnded' }])
+  assert.deepEqual(batch.units.map(unit => unit.state.status), ['waiting', 'waiting', 'skipped', 'skipped'])
+  assert.equal(publishCounts(batch).total, 2)
+})
+
+test('a queue with several accounts is remembered and restored with each upload’s account and file', () => {
+  const batch = run([{ type: 'begin', plan: both() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'saved', index: 1, path: 'b.mp4' }])
+  const back = restorableBatch(serializeBatch(batch))
+  assert.deepEqual(back.units.map(unit => [unit.file, unit.destination, unit.channelId]), batch.units.map(unit => [unit.file, unit.destination, unit.channelId]))
+  assert.deepEqual(back.targets, batch.targets)
 })

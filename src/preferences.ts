@@ -42,10 +42,8 @@ export type Preferences = {
   aiModel: string
   /** The connected YouTube channel exports are published to. Empty until one is chosen. */
   youtubeChannelId: string
-  /** Where exports are published when publishing is on. */
-  publishTo: Destination
-  /** The connected TikTok account exports are sent to. Empty until one is chosen. */
-  tiktokAccountId: string
+  /** The accounts exports are published to, as "youtube:<channel id>" or "tiktok:<account id>". Empty until chosen. */
+  publishTargets: string[]
   /** Starts private so nothing goes public by accident. */
   youtubePrivacy: Privacy
   /** Publishing to YouTube was switched on last time, so people who always publish do not tick it again. */
@@ -72,8 +70,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   aiConsent: { claude: false, codex: false, opencode: false },
   aiModel: '',
   youtubeChannelId: '',
-  publishTo: 'youtube',
-  tiktokAccountId: '',
+  publishTargets: [],
   youtubePrivacy: 'private',
   youtubeEnabled: false,
   youtubeKeepCopy: true,
@@ -81,6 +78,16 @@ export const DEFAULT_PREFERENCES: Preferences = {
 }
 
 const CHANNEL_ID = /^[A-Za-z0-9_-]{1,64}$/
+const TARGET_KEY = /^(youtube|tiktok):[A-Za-z0-9_-]{1,64}$/
+const MAX_TARGETS = 12
+
+/** The chosen accounts. Settings saved before several could be chosen named one YouTube channel. */
+function parseTargets(value: unknown, legacyChannel: unknown): string[] {
+  if (Array.isArray(value)) {
+    return [...new Set(value.filter((item): item is string => typeof item === 'string' && TARGET_KEY.test(item)))].slice(0, MAX_TARGETS)
+  }
+  return typeof legacyChannel === 'string' && CHANNEL_ID.test(legacyChannel) ? [`youtube:${legacyChannel}`] : []
+}
 const TIME_OF_DAY = /^([01]\d|2[0-3]):[0-5]\d$/
 
 function parseTimes(value: unknown, fallback: string[]): string[] {
@@ -144,8 +151,7 @@ export function parsePreferences(raw: string | null): Preferences {
     backgroundUpdates: flag(saved.backgroundUpdates, base.backgroundUpdates),
     snapDefault: flag(saved.snapDefault, base.snapDefault),
     youtubeChannelId: typeof saved.youtubeChannelId === 'string' && CHANNEL_ID.test(saved.youtubeChannelId) ? saved.youtubeChannelId : base.youtubeChannelId,
-    publishTo: pick(saved.publishTo, DESTINATIONS, base.publishTo),
-    tiktokAccountId: typeof saved.tiktokAccountId === 'string' && CHANNEL_ID.test(saved.tiktokAccountId) ? saved.tiktokAccountId : base.tiktokAccountId,
+    publishTargets: parseTargets(saved.publishTargets, saved.youtubeChannelId),
     youtubePrivacy: pick(saved.youtubePrivacy, PRIVACIES, base.youtubePrivacy),
     youtubeEnabled: flag(saved.youtubeEnabled, base.youtubeEnabled),
     youtubeKeepCopy: flag(saved.youtubeKeepCopy, base.youtubeKeepCopy),

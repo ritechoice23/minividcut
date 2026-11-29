@@ -1,0 +1,5 @@
+theme: jekyll-theme-minimal
+title: MiniVidCut
+exclude:
+  - download-stats.json
+  - screenshots

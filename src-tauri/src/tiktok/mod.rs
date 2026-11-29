@@ -250,3 +250,56 @@ pub fn tiktok_cancel_upload(state: State<'_, TikTokState>, job_id: String) -> Re
     }
     Ok(())
 }
+
+/// Talks to the real TikTok. Never runs by itself.
+#[cfg(test)]
+mod live {
+    use super::*;
+
+    /// Sends one short test video to the TikTok account connected in the app (as a
+    /// draft in its inbox), then asks TikTok what became of it. Set
+    /// MINIVIDCUT_LIVE_CODEC=h264 to use H.264 instead of the app's default HEVC.
+    /// cargo test live_draft_to_the_saved_tiktok_account -- --ignored --nocapture
+    #[test]
+    #[ignore = "sends one test draft to the TikTok account connected in the app"]
+    fn live_draft_to_the_saved_tiktok_account() {
+        let credentials = Credentials::from_build().expect("build with the TikTok credentials");
+        let data = PathBuf::from(std::env::var("LOCALAPPDATA").expect("LOCALAPPDATA")).join("com.minividcut.editor");
+        let account = AccountStore::new(&data).list().into_iter().next().expect("connect a TikTok account in the app first");
+        let hevc = !std::env::var("MINIVIDCUT_LIVE_CODEC").is_ok_and(|codec| codec == "h264");
+        eprintln!("ACCOUNT: {} · codec: {}", account.name, if hevc { "HEVC (hvc1)" } else { "H.264" });
+        let folder = tempfile::tempdir().unwrap();
+        let clip = folder.path().join("minividcut-test.mp4");
+        let mut args: Vec<&str> = vec![
+            "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=720x1280:rate=30", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "6",
+        ];
+        if hevc {
+            args.extend(["-c:v", "libx265", "-preset", "veryfast", "-crf", "24", "-tag:v", "hvc1", "-x265-params", "log-level=error"]);
+        } else {
+            args.extend(["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"]);
+        }
+        args.extend(["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart"]);
+        let made = crate::video::command("ffmpeg").args(&args).arg(&clip).status().expect("ffmpeg starts");
+        assert!(made.success(), "could not make the test clip");
+        eprintln!("CLIP: {} bytes", std::fs::metadata(&clip).unwrap().len());
+
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let broker = Broker::new(api::client(true, false).unwrap(), api::client(true, true).unwrap(), Endpoints::tiktok(), Some(credentials), Arc::new(KeyringVault));
+            let cancel = AtomicBool::new(false);
+            let id = broker
+                .upload(&account.id, &clip, &cancel, |sent, total| eprintln!("  sent {sent} of {total} bytes"))
+                .await
+                .unwrap_or_else(|failure| panic!("the upload failed: {failure:?}"));
+            eprintln!("SENT: publish id {id}");
+            for round in 1..=20 {
+                let (status, reason) = broker.publish_status(&account.id, &id).await.unwrap_or_else(|failure| panic!("status check failed: {failure:?}"));
+                eprintln!("  check {round}: status={status} fail_reason={reason}");
+                if matches!(status.as_str(), "SEND_TO_USER_INBOX" | "PUBLISH_COMPLETE" | "FAILED") {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_secs(3)).await;
+            }
+        });
+    }
+}

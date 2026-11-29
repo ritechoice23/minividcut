@@ -3,7 +3,7 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { buildSchedule, publishAtIso, resizeTimes, scheduleProblem, tomorrow } from './schedule'
 import type { ScheduleSettings } from './schedule'
 import {
-  changeEdit, clipPublishStates, interruptedCount, nextUpload, PUBLISH_STORAGE_KEY, publishBusy, publishCounts, publishCountsFor, publishReducer, resolveClipText,
+  changeEdit, clipPublishStates, interruptedCount, nextUploads, PUBLISH_STORAGE_KEY, publishBusy, publishCounts, publishCountsFor, publishReducer, resolveClipText,
   restorableBatch, targetKey, serializeBatch, unitsOfClip, uploadMetadata, withoutMissingFiles,
 } from './publish'
 import type { ClipEdit, Privacy, PublishBatch, PublishTarget } from './publish'
@@ -55,8 +55,8 @@ export function usePublisher({ active, preferences, onPreferences }: {
   const [interrupted, setInterrupted] = useState<PublishBatch | null>(() => {
     try { return restorableBatch(localStorage.getItem(PUBLISH_STORAGE_KEY)) } catch { return null }
   })
-  const uploading = useRef(false)
-  const job = useRef<string | null>(null)
+  /** The uploads in flight, by position in the queue, with the id each can be canceled by. */
+  const running = useRef(new Map<number, string>())
   // Temporary copies made only for uploading are deleted once every upload of that file is over.
   // A clip uploaded while it was made learns its file at the end, so what is known is kept here, at once.
   const files = useRef(new Map<number, string>())
@@ -148,43 +148,43 @@ export function usePublisher({ active, preferences, onPreferences }: {
     }).catch(() => {})
   }, [interrupted])
 
-  // Whenever something is ready and nothing is uploading, send the next file.
+  // Whenever a file is ready, every account that is free picks it up. Accounts do not wait for each other.
   useEffect(() => {
-    const index = nextUpload(batch)
-    if (!batch || index === null || uploading.current) return
-    const unit = batch.units[index]
-    const { path, stream } = unit
-    if (!path && !stream) return
-    if (path) files.current.set(unit.file, path)
-    uploading.current = true
-    dispatch({ type: 'start', index })
-    const jobId = crypto.randomUUID()
-    job.current = jobId
-    const progress = new Channel<{ sent: number; total: number }>()
-    progress.onmessage = ({ sent, total }) => dispatch({ type: 'progress', index, fraction: total > 0 ? sent / total : 0 })
-    // The flag clears before the state changes, so the render that follows can start the next file.
-    const finish = () => { uploading.current = false; job.current = null }
-    const request = unit.destination === 'tiktok'
-      ? invoke<Published>('tiktok_upload', { accountId: unit.channelId, path: path ?? '', progress, jobId })
-      : invoke<Published>('youtube_upload', {
-        channelId: unit.channelId, path: path ?? '', metadata: uploadMetadata(batch, index), progress, jobId, stream: stream ?? null,
-      })
-    void request.then(
-      result => {
-        finish()
-        dispatch({ type: 'finished', index, videoId: result.videoId, url: result.url })
-        // The service has it, so a copy made only for uploading is no longer needed once every account has it.
-        gone.current.add(index)
-        settle(unit.file)
-      },
-      error => {
-        finish()
-        const failure = uploadFailure(error, unit.destination)
-        dispatch({ type: 'failed', index, failure })
-        // A canceled upload of a temporary copy: nothing will ever need the file again.
-        if (failure.kind === 'canceled') { gone.current.add(index); settle(unit.file) }
-      },
-    )
+    if (!batch) return
+    for (const index of nextUploads(batch)) {
+      if (running.current.has(index)) continue
+      const unit = batch.units[index]
+      const { path, stream } = unit
+      if (!path && !stream) continue
+      if (path) files.current.set(unit.file, path)
+      const jobId = crypto.randomUUID()
+      // Noted before anything else changes, so a render in between cannot start the same upload twice.
+      running.current.set(index, jobId)
+      dispatch({ type: 'start', index })
+      const progress = new Channel<{ sent: number; total: number }>()
+      progress.onmessage = ({ sent, total }) => dispatch({ type: 'progress', index, fraction: total > 0 ? sent / total : 0 })
+      const request = unit.destination === 'tiktok'
+        ? invoke<Published>('tiktok_upload', { accountId: unit.channelId, path: path ?? '', progress, jobId })
+        : invoke<Published>('youtube_upload', {
+          channelId: unit.channelId, path: path ?? '', metadata: uploadMetadata(batch, index), progress, jobId, stream: stream ?? null,
+        })
+      void request.then(
+        result => {
+          running.current.delete(index)
+          dispatch({ type: 'finished', index, videoId: result.videoId, url: result.url })
+          // The service has it, so a copy made only for uploading is no longer needed once every account has it.
+          gone.current.add(index)
+          settle(unit.file)
+        },
+        error => {
+          running.current.delete(index)
+          const failure = uploadFailure(error, unit.destination)
+          dispatch({ type: 'failed', index, failure })
+          // A canceled upload of a temporary copy: nothing will ever need the file again.
+          if (failure.kind === 'canceled') { gone.current.add(index); settle(unit.file) }
+        },
+      )
+    }
   }, [batch, settle])
 
   const editClip = useCallback((clipId: number, change: ClipEdit) => setEdits(current => changeEdit(current, clipId, change)), [])
@@ -261,7 +261,11 @@ export function usePublisher({ active, preferences, onPreferences }: {
       })
     }
     dispatch({ type: 'cancel', indices })
-    if (batch.active !== null && which.includes(batch.active) && job.current) void invoke(batch.units[batch.active]?.destination === 'tiktok' ? 'tiktok_cancel_upload' : 'youtube_cancel_upload', { jobId: job.current }).catch(() => {})
+    // Every upload being stopped is told so, whichever account it is going to.
+    for (const index of batch.active.filter(item => which.includes(item))) {
+      const jobId = running.current.get(index)
+      if (jobId) void invoke(batch.units[index]?.destination === 'tiktok' ? 'tiktok_cancel_upload' : 'youtube_cancel_upload', { jobId }).catch(() => {})
+    }
   }, [batch, settle])
   const cancel = useCallback(() => stop(), [stop])
   /** Stops one clip's upload, leaving the others going. */

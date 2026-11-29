@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { uploadFailure } from '../src/youtube.ts'
 import {
-  beginBatch, unitsOfClip, interruptedCount, restorableBatch, serializeBatch, unfinishedUnits, withoutMissingFiles, changeEdit, defaultPublishTitle, resolveClipText, cleanDescription, cleanTitle, clipPublishStates, publishCountsFor, nextUpload, publishBusy, publishCounts, publishReducer,
+  nextUploads, beginBatch, unitsOfClip, interruptedCount, restorableBatch, serializeBatch, unfinishedUnits, withoutMissingFiles, changeEdit, defaultPublishTitle, resolveClipText, cleanDescription, cleanTitle, clipPublishStates, publishCountsFor, nextUpload, publishBusy, publishCounts, publishReducer,
   unitTitles, uploadMetadata,
 } from '../src/publish.ts'
 
@@ -28,12 +28,12 @@ test('uploads start only once their file exists, one at a time and in order', ()
   batch = run([{ type: 'saved', index: 1, path: 'C:\\clips\\lava.mp4' }], batch)
   assert.equal(nextUpload(batch), 1, 'clip 2 finished first and goes first')
   batch = run([{ type: 'saved', index: 0, path: 'C:\\clips\\moon.mp4' }, { type: 'start', index: 1 }], batch)
-  assert.equal(batch.active, 1)
+  assert.deepEqual(batch.active, [1])
   assert.equal(nextUpload(batch), null, 'never two uploads at once')
   batch = run([{ type: 'start', index: 0 }], batch)
   assert.equal(batch.units[0].state.status, 'waiting', 'a second start is ignored')
   batch = run([{ type: 'finished', index: 1, videoId: 'v1', url: 'https://youtu.be/v1' }], batch)
-  assert.equal(batch.active, null)
+  assert.deepEqual(batch.active, [])
   assert.equal(nextUpload(batch), 0)
 })
 
@@ -51,7 +51,7 @@ test('a failed upload frees the queue, keeps its file and can be retried', () =>
     { type: 'begin', plan: plan() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'saved', index: 1, path: 'b.mp4' },
     { type: 'start', index: 0 }, { type: 'failed', index: 0, failure: uploadFailure('YouTube is limiting uploads from MiniVidCut right now. Try again later.') },
   ])
-  assert.equal(batch.active, null)
+  assert.deepEqual(batch.active, [])
   assert.equal(nextUpload(batch), 1, 'the next clip still uploads')
   assert.deepEqual(batch.units[0].state, { status: 'failed', error: 'YouTube is limiting uploads from MiniVidCut right now. Try again later.', reconnect: false })
   batch = run([{ type: 'retry', indices: [0] }], batch)
@@ -193,7 +193,7 @@ test('hitting the daily limit holds the rest of the queue instead of failing eac
     { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'saved', index: 1, path: 'b.mp4' }, { type: 'saved', index: 2, path: 'c.mp4' },
     { type: 'start', index: 0 }, { type: 'failed', index: 0, failure: uploadFailure('quota') },
   ])
-  assert.equal(batch.active, null)
+  assert.deepEqual(batch.active, [])
   assert.equal(nextUpload(batch), null, 'nothing more is sent')
   assert.equal(publishBusy(batch), false, 'the person is free to act')
   assert.deepEqual(batch.units.map(unit => unit.state.status), ['failed', 'waiting', 'waiting'])
@@ -291,7 +291,7 @@ test('after a restart the interrupted upload waits to be resumed, and finished o
   assert.deepEqual(restored.units.map(unit => unit.state.status), ['published', 'waiting', 'skipped'])
   assert.equal(restored.units[0].publishAt, '2030-01-01T17:00:00.000Z')
   assert.equal(restored.staged, true)
-  assert.equal(restored.active, null)
+  assert.deepEqual(restored.active, [])
   assert.equal(restored.exportDone, true)
   assert.equal(interruptedCount(restored), 1)
   assert.equal(nextUpload(restored), 1, 'resuming starts with the interrupted file')
@@ -352,7 +352,7 @@ test('a clip that is still being made can start uploading before its file exists
   assert.equal(nextUpload(batch), 1, 'the clip being written can go up now')
   assert.equal(publishBusy(batch), true)
   batch = run([{ type: 'start', index: 1 }, { type: 'progress', index: 1, fraction: 0.3 }], batch)
-  assert.equal(batch.active, 1)
+  assert.deepEqual(batch.active, [1])
   assert.deepEqual(clipPublishStates(batch).get(11), { status: 'uploading', fraction: 0.3, files: 1, filesDone: 0, live: true })
   // The finished file is handed over while it is still uploading, and the upload carries on.
   batch = run([{ type: 'saved', index: 1, path: 'C:\stage\lava.mp4' }], batch)
@@ -361,7 +361,7 @@ test('a clip that is still being made can start uploading before its file exists
   assert.equal(clipPublishStates(batch).get(11).live, false, 'it is a finished file now')
   batch = run([{ type: 'finished', index: 1, videoId: 'v', url: 'https://youtu.be/v' }], batch)
   assert.equal(batch.units[1].stream, undefined)
-  assert.equal(batch.active, null)
+  assert.deepEqual(batch.active, [])
 })
 
 test('a stream is only taken for a clip that is waiting and has no file yet', () => {
@@ -375,7 +375,7 @@ test('a stream is only taken for a clip that is waiting and has no file yet', ()
 test('when the stream is lost the clip waits for its finished file, or is skipped if there is none', () => {
   const uploading = run([{ type: 'begin', plan: plan({ staged: true }) }, { type: 'streamReady', index: 0, id: 'j:0' }, { type: 'start', index: 0 }, { type: 'progress', index: 0, fraction: 0.4 }])
   const lost = run([{ type: 'failed', index: 0, failure: uploadFailure('stream-lost') }], uploading)
-  assert.equal(lost.active, null)
+  assert.deepEqual(lost.active, [])
   assert.deepEqual(lost.units[0].state, { status: 'waiting' })
   assert.equal(lost.units[0].stream, undefined)
   assert.equal(nextUpload(lost), null, 'nothing to send until the finished file arrives')
@@ -421,7 +421,7 @@ test('only the YouTube upload carries a go-public time, because TikTok cannot sc
   assert.equal(uploadMetadata(batch, 0).privacy, 'private', 'scheduled YouTube video stays private until its time')
 })
 
-test('a saved file reaches every account’s upload, and each one is sent in turn', () => {
+test('a saved file reaches every account’s upload, and every account starts on it at once', () => {
   let batch = run([{ type: 'begin', plan: both() }, { type: 'saved', index: 0, path: 'a.mp4' }])
   assert.deepEqual(batch.units.map(unit => unit.path), ['a.mp4', 'a.mp4', undefined, undefined])
   assert.equal(nextUpload(batch), 0)
@@ -481,4 +481,44 @@ test('counts are kept for each account separately', () => {
   assert.equal(publishCountsFor(batch, { destination: 'youtube', channelId: 'UCone' }).published, 1)
   assert.equal(publishCountsFor(batch, { destination: 'tiktok', channelId: '-000abc' }).published, 0)
   assert.equal(publishCountsFor(batch, { destination: 'tiktok', channelId: '-000abc' }).waiting, 1)
+})
+
+const three = (over = {}) => plan({ targets: [{ destination: 'youtube', channelId: 'UCone' }, { destination: 'youtube', channelId: 'UCtwo' }, { destination: 'tiktok', channelId: '-000abc' }], clipPublishAt: [null, null], ...over })
+
+test('as soon as a file is ready, every account starts uploading it without waiting for the others', () => {
+  let batch = run([{ type: 'begin', plan: three() }, { type: 'saved', index: 0, path: 'a.mp4' }])
+  assert.deepEqual(nextUploads(batch), [0, 1, 2], 'two YouTube channels and a TikTok account all go at once')
+  batch = run([{ type: 'start', index: 0 }, { type: 'start', index: 1 }, { type: 'start', index: 2 }], batch)
+  assert.deepEqual(batch.active, [0, 1, 2])
+  assert.deepEqual(batch.units.slice(0, 3).map(unit => unit.state.status), ['uploading', 'uploading', 'uploading'])
+  assert.equal(publishBusy(batch), true)
+})
+
+test('one account sends its files one after another while the other accounts carry on', () => {
+  let batch = run([{ type: 'begin', plan: both() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'saved', index: 1, path: 'b.mp4' }])
+  assert.deepEqual(nextUploads(batch), [0, 1], 'file 1 to YouTube and to TikTok; file 2 waits behind it for each')
+  batch = run([{ type: 'start', index: 0 }, { type: 'start', index: 1 }], batch)
+  assert.deepEqual(nextUploads(batch), [], 'both accounts are busy')
+  assert.deepEqual(run([{ type: 'start', index: 2 }], batch), batch, 'YouTube cannot take a second file yet')
+  // TikTok finishes first and moves on to the next file while YouTube is still sending the first.
+  batch = run([{ type: 'finished', index: 1, videoId: 'p', url: 'u' }], batch)
+  assert.deepEqual(batch.active, [0])
+  assert.deepEqual(nextUploads(batch), [3])
+})
+
+test('a failure or a daily limit for one account does not stop the others that are uploading', () => {
+  let batch = run([{ type: 'begin', plan: three() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'start', index: 0 }, { type: 'start', index: 1 }, { type: 'start', index: 2 }])
+  batch = run([{ type: 'failed', index: 0, failure: uploadFailure('quota') }], batch)
+  assert.deepEqual(batch.active, [1, 2], 'the other two are still going')
+  assert.deepEqual(batch.units.slice(1, 3).map(unit => unit.state.status), ['uploading', 'uploading'])
+  assert.ok(batch.pauses.youtube)
+  batch = run([{ type: 'progress', index: 2, fraction: 0.5 }], batch)
+  assert.equal(batch.units[2].state.fraction, 0.5, 'progress is kept for each upload on its own')
+})
+
+test('canceling stops every upload in flight, not just one', () => {
+  let batch = run([{ type: 'begin', plan: both() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'start', index: 0 }, { type: 'start', index: 1 }])
+  batch = run([{ type: 'failed', index: 0, failure: { kind: 'canceled' } }, { type: 'failed', index: 1, failure: { kind: 'canceled' } }], batch)
+  assert.deepEqual(batch.active, [])
+  assert.deepEqual(batch.units.slice(0, 2).map(unit => unit.state.status), ['canceled', 'canceled'])
 })

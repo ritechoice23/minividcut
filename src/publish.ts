@@ -55,8 +55,8 @@ export type PublishBatch = {
   privacy: Privacy
   madeForKids: boolean
   units: PublishUnit[]
-  /** The unit uploading now. Uploads never overlap. */
-  active: number | null
+  /** The uploads going right now. Different accounts upload at the same time; one account takes its files one after another. */
+  active: number[]
   exportDone: boolean
   /** The files are temporary copies made only to be uploaded, and are deleted once YouTube has them. */
   staged: boolean
@@ -177,7 +177,7 @@ export function beginBatch(plan: PublishPlan): PublishBatch {
   }))
   return {
     targets: plan.targets.map(target => ({ ...target })), privacy: plan.privacy, madeForKids: plan.madeForKids,
-    units, active: null, exportDone: false, staged: plan.staged, pauses: {}, owners, clipIds: [...plan.clipIds],
+    units, active: [], exportDone: false, staged: plan.staged, pauses: {}, owners, clipIds: [...plan.clipIds],
   }
 }
 
@@ -210,30 +210,30 @@ export function publishReducer(batch: PublishBatch | null, action: PublishAction
       }
     case 'start': {
       const unit = batch.units[action.index]
-      if (batch.active !== null || !(unit?.path || unit?.stream) || unit.state.status !== 'waiting') return batch
-      return { ...patch(batch, action.index, { state: { status: 'uploading', fraction: 0 } }), active: action.index }
+      if (!(unit?.path || unit?.stream) || unit.state.status !== 'waiting' || accountBusy(batch, unit)) return batch
+      return { ...patch(batch, action.index, { state: { status: 'uploading', fraction: 0 } }), active: [...batch.active, action.index] }
     }
     case 'progress': {
       const state = batch.units[action.index]?.state
-      if (batch.active !== action.index || state?.status !== 'uploading') return batch
+      if (!batch.active.includes(action.index) || state?.status !== 'uploading') return batch
       const fraction = Math.min(1, Math.max(state.fraction, Number.isFinite(action.fraction) ? action.fraction : 0))
       return patch(batch, action.index, { state: { status: 'uploading', fraction } })
     }
     case 'finished':
-      return { ...patch(batch, action.index, { state: { status: 'published', videoId: action.videoId, url: action.url }, stream: undefined }), active: null }
+      return { ...patch(batch, action.index, { state: { status: 'published', videoId: action.videoId, url: action.url }, stream: undefined }), active: without(batch.active, action.index) }
     case 'failed': {
       const { failure } = action
       if (failure.kind === 'streamLost') {
         // Reading the clip as it was made stopped working: wait for the finished file instead.
         const lost = batch.units[action.index]
         if (!lost || !['waiting', 'uploading'].includes(lost.state.status)) return batch
-        return { ...patch(batch, action.index, { state: { status: 'waiting' }, stream: undefined }), active: batch.active === action.index ? null : batch.active }
+        return { ...patch(batch, action.index, { state: { status: 'waiting' }, stream: undefined }), active: without(batch.active, action.index) }
       }
       const state: PublishState = failure.kind === 'canceled' ? { status: 'canceled' }
         : { status: 'failed', error: failure.message, reconnect: failure.kind === 'reconnect' }
       // A copy made only for uploading is deleted when its upload is canceled, so it cannot be retried.
       const dropFile = failure.kind === 'canceled' && batch.staged ? { path: undefined } : {}
-      const next = { ...patch(batch, action.index, { state, stream: undefined, ...dropFile }), active: batch.active === action.index ? null : batch.active }
+      const next = { ...patch(batch, action.index, { state, stream: undefined, ...dropFile }), active: without(batch.active, action.index) }
       // Every other upload to that service would hit the same wall, so hold them instead of failing each in turn.
       const service = batch.units[action.index]?.destination
       return failure.kind === 'quota' && service ? { ...next, pauses: { ...next.pauses, [service]: failure.message } } : next
@@ -265,17 +265,42 @@ export function publishReducer(batch: PublishBatch | null, action: PublishAction
   }
 }
 
-/** The next file to upload, or null while one is going up or nothing is ready. */
+const without = (list: readonly number[], index: number) => list.filter(item => item !== index)
+
+const sameAccount = (first: PublishUnit, second: PublishUnit) => first.destination === second.destination && first.channelId === second.channelId
+
+/** True while this unit's account is already sending a file. */
+function accountBusy(batch: PublishBatch, unit: PublishUnit): boolean {
+  return batch.active.some(index => batch.units[index] && sameAccount(batch.units[index], unit))
+}
+
+/**
+ * Every upload that can start now. Each account sends one file at a time, but
+ * different accounts do not wait for each other: as soon as a file is ready,
+ * every account picks it up.
+ */
+export function nextUploads(batch: PublishBatch | null): number[] {
+  if (!batch) return []
+  const starting: PublishUnit[] = []
+  const picked: number[] = []
+  batch.units.forEach((unit, index) => {
+    if (!(unit.path || unit.stream) || unit.state.status !== 'waiting' || batch.pauses[unit.destination]) return
+    if (accountBusy(batch, unit) || starting.some(other => sameAccount(other, unit))) return
+    starting.push(unit)
+    picked.push(index)
+  })
+  return picked
+}
+
+/** The first upload that can start now, or null. */
 export function nextUpload(batch: PublishBatch | null): number | null {
-  if (!batch || batch.active !== null) return null
-  const index = batch.units.findIndex(unit => (unit.path || unit.stream) && unit.state.status === 'waiting' && !batch.pauses[unit.destination])
-  return index < 0 ? null : index
+  return nextUploads(batch)[0] ?? null
 }
 
 /** True while anything is uploading, or still waiting for a clip to finish encoding. */
 export function publishBusy(batch: PublishBatch | null): boolean {
   if (!batch) return false
-  if (batch.active !== null) return true
+  if (batch.active.length > 0) return true
   // On hold at the daily limit: nothing is happening there, so the person is free to act.
   return batch.units.some(unit => unit.state.status === 'waiting' && !batch.pauses[unit.destination] && (unit.path || unit.stream || !batch.exportDone))
 }
@@ -452,7 +477,7 @@ export function restorableBatch(raw: string | null): PublishBatch | null {
   }
   const batch: PublishBatch = {
     targets, privacy: saved.privacy, madeForKids: saved.madeForKids === true,
-    units: restored, active: null, exportDone: true, staged: saved.staged === true, pauses: {},
+    units: restored, active: [], exportDone: true, staged: saved.staged === true, pauses: {},
     owners: owners as number[], clipIds: clipIds as number[],
   }
   return interruptedCount(batch) > 0 ? batch : null

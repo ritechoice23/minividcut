@@ -215,6 +215,33 @@ pub async fn tiktok_upload(
     })
 }
 
+#[derive(Serialize)]
+pub struct VideoCheck {
+    /// "ready" (in the drafts), "posted", "working" or "failed".
+    state: &'static str,
+    message: String,
+}
+
+/// Asks TikTok what became of a video that was sent, so the person does not have
+/// to guess whether it arrived.
+#[tauri::command]
+pub async fn tiktok_check_video(app: AppHandle, state: State<'_, TikTokState>, account_id: String, publish_id: String) -> Result<VideoCheck> {
+    if !account_store(&app)?.list().iter().any(|saved| saved.id == account_id) {
+        return Err("That account isn’t connected.".into());
+    }
+    if publish_id.is_empty() || publish_id.len() > 200 || !publish_id.chars().all(|c| c.is_ascii_alphanumeric() || "~._-".contains(c)) {
+        return Err("That isn’t a TikTok video id.".into());
+    }
+    let (status, reason) = state.broker.publish_status(&account_id, &publish_id).await.map_err(Failure::message)?;
+    Ok(match status.as_str() {
+        "SEND_TO_USER_INBOX" => VideoCheck { state: "ready", message: "It’s in your TikTok drafts. Open the TikTok app and check Inbox.".into() },
+        "PUBLISH_COMPLETE" => VideoCheck { state: "posted", message: "It has been posted on TikTok.".into() },
+        "FAILED" => VideoCheck { state: "failed", message: if reason.is_empty() { "TikTok couldn’t process the video.".into() } else { format!("TikTok couldn’t process the video ({reason}).") } },
+        "" => VideoCheck { state: "working", message: "TikTok has no record of it yet.".into() },
+        _ => VideoCheck { state: "working", message: "TikTok is still processing it. Check again in a minute.".into() },
+    })
+}
+
 #[tauri::command]
 pub fn tiktok_cancel_upload(state: State<'_, TikTokState>, job_id: String) -> Result<()> {
     let jobs = state.uploads.lock().map_err(|error| error.to_string())?;

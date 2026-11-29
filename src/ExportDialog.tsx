@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useState } from 'react'
 import { ArrowDownToLine, CalendarClock, Check, ChevronDown, ChevronRight, FolderOpen, LoaderCircle, Monitor, Smartphone, Subtitles, TriangleAlert, Upload, X } from 'lucide-react'
 import { clipDuration } from './clip'
@@ -102,6 +103,27 @@ function Meter({ label, percent }: { label: string; percent: number }) {
 /** An account in the shape the avatar shows. */
 const asChannel = (account: PublishAccount): YouTubeChannel => ({ id: account.id, title: account.title, handle: account.handle, avatar: account.avatar })
 
+/** Asks TikTok whether a sent video reached the drafts. Drafts only show in the TikTok app, so this is how to be sure. */
+function TikTokCheck({ accountId, id }: { accountId: string; id: string }) {
+  const [result, setResult] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function check() {
+    setBusy(true)
+    try {
+      const answer = await invoke<{ state: string; message: string }>('tiktok_check_video', { accountId, publishId: id })
+      setResult(answer.message)
+    } catch (error) {
+      setResult(typeof error === 'string' && error ? error.slice(0, 200) : 'Couldn’t reach TikTok.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <>
+    <button className="link-button" disabled={busy} onClick={() => void check()}>{busy ? 'Checking…' : 'Check on TikTok'}</button>
+    {result && <em className="xd-check">{result}</em>}
+  </>
+}
+
 /** How one account's uploads of a clip are going, in a few words. */
 function placeText(state: ClipPublish, destination: 'youtube' | 'tiktok'): string {
   switch (state.status) {
@@ -150,7 +172,8 @@ function Status({ item, actions }: { item: ExportItem; actions: Actions }) {
         {up.publishAt ? <><CalendarClock size={13} /> Scheduled · public {formatWhen(new Date(up.publishAt))}</> : <><Check size={13} /> {up.places.map(place => place.destination === 'tiktok' ? 'Sent to your TikTok drafts · open the TikTok app and check Inbox' : 'On YouTube').join(' · ')}</>}
         {up.publishAt && up.places.some(place => place.destination === 'tiktok') ? ' · TikTok draft' : ''}
         {up.files > 1 ? ` · ${up.files} videos` : ''}
-        {up.places.filter(place => place.destination === 'youtube' && place.url).map(place => <a key={place.url} className="link-button" href={place.url} target="_blank" rel="noopener noreferrer">Watch</a>)}</span>
+        {up.places.filter(place => place.destination === 'youtube' && place.url).map(place => <a key={place.url} className="link-button" href={place.url} target="_blank" rel="noopener noreferrer">Watch</a>)}
+        {up.places.filter(place => place.destination === 'tiktok').map(place => <TikTokCheck key={`${place.channelId}:${place.id}`} accountId={place.channelId} id={place.id} />)}</span>
       case 'failed': return <span className="xd-status error"><TriangleAlert size={13} /> Upload failed: {up.error}
         {up.reconnect && <button className="link-button" onClick={actions.onOpenSettings}>Open Settings</button>}
         <button className="link-button" onClick={() => actions.onRetry(item.id)}>Try again</button></span>

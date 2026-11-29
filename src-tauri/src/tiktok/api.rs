@@ -25,6 +25,8 @@ const AVATAR_HOST_SUFFIXES: [&str; 5] = ["tiktokcdn.com", "tiktokcdn-us.com", "t
 /// TikTok takes pieces of 5 MB to 64 MB (the last one may be up to 128 MB).
 pub const CHUNK: u64 = 10 * 1024 * 1024;
 const ATTEMPTS: u32 = 4;
+/// How many times, at `poll` intervals, TikTok is asked whether it has the video before the upload is reported as sent.
+const CONFIRM_ROUNDS: u32 = 30;
 
 pub const REQUIRED_SCOPES: [&str; 2] = ["user.info.basic", "video.upload"];
 
@@ -417,10 +419,26 @@ impl Broker {
         }
     }
 
-    /// Waits a short while for TikTok to say the draft reached the inbox. If it is
-    /// still working, the video is on its way and that is reported as success.
+    /// What TikTok says about a video that was sent: its status and, when it failed, why.
+    pub async fn publish_status(&self, account: &str, publish_id: &str) -> Result<(String, String), Failure> {
+        let access = self.access_token(account).await?;
+        let value = self
+            .call(
+                self.client
+                    .post(&self.endpoints.status)
+                    .bearer_auth(&access)
+                    .header("Content-Type", "application/json; charset=UTF-8")
+                    .body(json!({ "publish_id": publish_id }).to_string()),
+            )
+            .await?;
+        Ok((text(&value["data"], "status"), text(&value["data"], "fail_reason")))
+    }
+
+    /// Waits for TikTok to say the draft reached the inbox. If it is still working
+    /// after a while, the video is on its way and that is reported as success; the
+    /// person can ask again later.
     async fn confirm(&self, access: &str, publish_id: &str) -> Result<(), Failure> {
-        for round in 0..12 {
+        for round in 0..CONFIRM_ROUNDS {
             let value = self
                 .call(
                     self.client
@@ -438,7 +456,7 @@ impl Broker {
                 }
                 _ => {}
             }
-            if round < 11 {
+            if round + 1 < CONFIRM_ROUNDS {
                 tokio::time::sleep(self.poll).await;
             }
         }
@@ -627,7 +645,7 @@ mod tests {
         let path = folder.path().join("clip.mp4");
         std::fs::write(&path, b"video").unwrap();
         assert!(runtime().block_on(broker.upload("acct", &path, &AtomicBool::new(false), |_, _| {})).is_ok());
-        assert_eq!(server.logged().iter().filter(|r| r.target == "/status").count(), 12, "it asked a limited number of times");
+        assert_eq!(server.logged().iter().filter(|r| r.target == "/status").count(), CONFIRM_ROUNDS as usize, "it asked a limited number of times");
     }
 
     #[test]
@@ -679,5 +697,17 @@ mod tests {
         *base.lock().unwrap() = flaky.url.clone();
         assert!(runtime().block_on(connected(&flaky).upload("acct", &path, &AtomicBool::new(false), |_, _| {})).is_ok());
         assert_eq!(*hiccup_calls.lock().unwrap(), 2, "one failed try, then success");
+    }
+
+    #[test]
+    fn a_sent_video_can_be_checked_again_later() {
+        let server = tiktok("SEND_TO_USER_INBOX", 201);
+        let broker = connected(&server);
+        let (status, reason) = runtime().block_on(broker.publish_status("acct", "v_inbox_file~1")).unwrap();
+        assert_eq!((status.as_str(), reason.as_str()), ("SEND_TO_USER_INBOX", "duplicate_content"));
+        assert!(body_text(&server.logged()[0]).contains("v_inbox_file~1"));
+        let failed = tiktok("FAILED", 201);
+        let (status, reason) = runtime().block_on(connected(&failed).publish_status("acct", "x")).unwrap();
+        assert_eq!((status.as_str(), reason.as_str()), ("FAILED", "duplicate_content"));
     }
 }

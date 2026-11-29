@@ -310,7 +310,7 @@ export type ClipPublish =
   | { status: 'waiting' }
   /** `live` is true while a file is uploading although it is still being made. `files` and `filesDone` count exported files, not accounts. */
   | { status: 'uploading'; fraction: number; files: number; filesDone: number; live: boolean }
-  | { status: 'published'; places: { destination: Destination; url: string }[]; files: number; publishAt: string | null }
+  | { status: 'published'; places: { destination: Destination; channelId: string; id: string; url: string }[]; files: number; publishAt: string | null }
   | { status: 'failed'; error: string; reconnect: boolean }
   | { status: 'canceled'; retryable: boolean }
   | { status: 'skipped' }
@@ -345,9 +345,12 @@ function foldUnits(batch: PublishBatch, mine: PublishUnit[]): ClipPublish | null
   if (held) return { status: 'failed', error: batch.pauses[held.destination] ?? '', reconnect: false }
   if (waiting.length) return { status: 'waiting' }
   if (published.length === mine.length) {
-    const places: { destination: Destination; url: string }[] = []
+    // One entry per account, so each can be checked on its own.
+    const places: { destination: Destination; channelId: string; id: string; url: string }[] = []
     for (const unit of published) {
-      if (unit.state.status === 'published' && !places.some(place => place.destination === unit.destination)) places.push({ destination: unit.destination, url: unit.state.url })
+      if (unit.state.status === 'published' && !places.some(place => place.destination === unit.destination && place.channelId === unit.channelId)) {
+        places.push({ destination: unit.destination, channelId: unit.channelId, id: unit.state.videoId, url: unit.state.url })
+      }
     }
     return { status: 'published', places, files: files.size, publishAt: mine.find(unit => unit.publishAt)?.publishAt ?? null }
   }

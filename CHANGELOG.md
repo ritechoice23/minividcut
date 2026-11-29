@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.13.0 — 2026-11-29
+
+- **Publish to YouTube.** Connect one or more channels in Settings → YouTube, then upload straight from the Export window as Private, Unlisted or Public. Each clip uses its own title and description, and the window always says what will happen before you start. Tick only Publish to skip saving files: clips are made in a temporary folder, uploaded and removed.
+- **Schedule when clips go public.** Pick a first day, how many go public each day and a time for each; every clip shows its go-public time before anything starts, with an optional shuffle. Videos upload now and YouTube makes each public on time. If YouTube’s daily allowance runs out, the rest of the queue waits and Try again resumes it.
+- **Faster, safer uploads.** Uploads resume after a dropped connection or a restart, clips upload while later ones are still encoding, and exports can be canceled per clip or all at once. A clip made of several kept ranges is now encoded in one pass.
+- **Captions on your graphics card.** On-device captions use a discrete graphics card when Settings → AI → Use my graphics card is on, and fall back to the processor on their own if it fails.
+- **Smaller fixes.** Each channel’s picture is shown wherever it appears, “All text” lists every block with a way to remove it, and an edited video with several kept ranges now counts as one upload instead of several.
+
 ## 1.12.0 — 2026-11-28
 
 - **The timeline follows the playhead.** When you are zoomed in and press play, the timeline keeps the playhead in view and re-centres just before it reaches the edge. It follows again after you have panned by hand, and during the full-clip preview too.

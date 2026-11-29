@@ -74,7 +74,9 @@ pub fn run() {
             youtube::youtube_cancel_connect,
             youtube::youtube_disconnect,
             youtube::youtube_upload,
-            youtube::youtube_cancel_upload
+            youtube::youtube_cancel_upload,
+            youtube::youtube_stage_folder,
+            youtube::youtube_discard_staged
         ])
         .run(tauri::generate_context!())
         .expect("could not start MiniVidCut");

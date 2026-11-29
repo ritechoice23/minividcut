@@ -15,6 +15,8 @@ use std::{
 /// Sentinel errors the interface turns into friendly messages.
 pub const RECONNECT: &str = "reconnect";
 pub const CANCELED: &str = "canceled";
+/// MiniVidCut's daily allowance of YouTube uploads is used up.
+pub const QUOTA: &str = "quota";
 pub const NOT_CONFIGURED: &str = "YouTube publishing isn’t set up in this build of MiniVidCut.";
 
 const NETWORK: &str = "Could not reach Google. Check your connection and try again.";
@@ -28,6 +30,8 @@ pub enum Failure {
     /// The saved sign-in no longer works. The channel must be connected again.
     Reconnect,
     Canceled,
+    /// The day's upload allowance is gone, so every other upload would fail too.
+    Quota,
     Failed(String),
 }
 
@@ -36,6 +40,7 @@ impl Failure {
         match self {
             Failure::Reconnect => RECONNECT.into(),
             Failure::Canceled => CANCELED.into(),
+            Failure::Quota => QUOTA.into(),
             Failure::Failed(text) => text,
         }
     }
@@ -146,9 +151,7 @@ pub fn classify_error(status: u16, body: &[u8]) -> Failure {
         return Failure::Reconnect;
     }
     if has(&["quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded"]) || status == 429 {
-        return Failure::Failed(
-            "YouTube is limiting uploads from MiniVidCut right now. Try again later.".into(),
-        );
+        return Failure::Quota;
     }
     if has(&["uploadLimitExceeded"]) {
         return Failure::Failed(
@@ -593,10 +596,9 @@ mod tests {
             classify_error(403, body("insufficientPermissions", "x").as_bytes()),
             Failure::Reconnect
         );
-        assert!(matches!(
-            classify_error(403, body("quotaExceeded", "x").as_bytes()),
-            Failure::Failed(text) if text.contains("limiting uploads")
-        ));
+        assert_eq!(classify_error(403, body("quotaExceeded", "x").as_bytes()), Failure::Quota);
+        assert_eq!(classify_error(403, body("dailyLimitExceeded", "x").as_bytes()), Failure::Quota);
+        assert_eq!(classify_error(429, b""), Failure::Quota);
         assert!(matches!(
             classify_error(400, body("uploadLimitExceeded", "x").as_bytes()),
             Failure::Failed(text) if text.contains("upload limit")
@@ -619,6 +621,7 @@ mod tests {
     fn failures_map_to_the_strings_the_interface_understands() {
         assert_eq!(Failure::Reconnect.message(), RECONNECT);
         assert_eq!(Failure::Canceled.message(), CANCELED);
+        assert_eq!(Failure::Quota.message(), QUOTA);
         assert_eq!(Failure::Failed("x".into()).message(), "x");
     }
 }

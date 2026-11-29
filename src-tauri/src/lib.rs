@@ -102,6 +102,7 @@ pub fn run() {
             tiktok::tiktok_cancel_connect,
             tiktok::tiktok_disconnect,
             tiktok::tiktok_upload,
+            tiktok::tiktok_check_video,
             tiktok::tiktok_cancel_upload
         ])
         .run(tauri::generate_context!())

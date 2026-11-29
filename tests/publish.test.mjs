@@ -115,7 +115,7 @@ test('each clip shows one status that folds in all of its files', () => {
   assert.deepEqual(states.get(10), { status: 'uploading', fraction: 0.5, files: 2, filesDone: 1, live: false })
   assert.deepEqual(states.get(11), { status: 'waiting' })
   const done = run([{ type: 'start', index: 1 }, { type: 'finished', index: 1, videoId: 'w', url: 'https://youtu.be/w' }], batch)
-  assert.deepEqual(clipPublishStates(done).get(10), { status: 'published', places: [{ destination: 'youtube', url: 'https://youtu.be/v' }], files: 2, publishAt: null })
+  assert.deepEqual(clipPublishStates(done).get(10), { status: 'published', places: [{ destination: 'youtube', channelId: 'UCone', id: 'v', url: 'https://youtu.be/v' }], files: 2, publishAt: null })
   const broken = run([{ type: 'start', index: 1 }, { type: 'failed', index: 1, failure: uploadFailure('Nope') }], batch)
   assert.equal(clipPublishStates(broken).get(10).status, 'failed')
   assert.equal(clipPublishStates(null).size, 0)
@@ -179,7 +179,7 @@ test('a scheduled clip shows when it goes public once it is up', () => {
     { type: 'begin', plan: plan({ clipPublishAt: ['2026-12-01T17:00:00.000Z', null] }) },
     { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'start', index: 0 }, { type: 'finished', index: 0, videoId: 'v', url: 'https://youtu.be/v' },
   ])
-  assert.deepEqual(clipPublishStates(batch).get(10), { status: 'published', places: [{ destination: 'youtube', url: 'https://youtu.be/v' }], files: 1, publishAt: '2026-12-01T17:00:00.000Z' })
+  assert.deepEqual(clipPublishStates(batch).get(10), { status: 'published', places: [{ destination: 'youtube', channelId: 'UCone', id: 'v', url: 'https://youtu.be/v' }], files: 1, publishAt: '2026-12-01T17:00:00.000Z' })
 })
 
 test('copies made only for uploading are marked, so the app knows to delete them', () => {

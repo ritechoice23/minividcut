@@ -52,12 +52,69 @@ pub struct Metadata {
     /// YouTube requires every video to be declared as made for kids or not.
     #[serde(default)]
     pub made_for_kids: bool,
+    /// When the video should go public, as UTC like `2026-12-01T17:00:00.000Z`.
+    /// YouTube keeps it private until then, so `privacy` is ignored when this is set.
+    #[serde(default)]
+    pub publish_at: Option<String>,
+}
+
+/// Seconds since 1970 for a UTC time written `YYYY-MM-DDTHH:MM:SS[.fraction]Z`,
+/// or None for anything else. Only this exact shape is accepted, because it is
+/// sent to YouTube as written.
+pub fn parse_utc(text: &str) -> Option<i64> {
+    let text = text.strip_suffix('Z')?;
+    let (date, time) = text.split_once('T')?;
+    let (clock, fraction) = match time.split_once('.') {
+        Some((clock, fraction)) => (clock, Some(fraction)),
+        None => (time, None),
+    };
+    if fraction.is_some_and(|digits| digits.is_empty() || digits.len() > 9 || !digits.chars().all(|c| c.is_ascii_digit())) {
+        return None;
+    }
+    let number = |part: &str, width: usize| (part.len() == width && part.chars().all(|c| c.is_ascii_digit())).then(|| part.parse::<i64>().ok()).flatten();
+    let mut d = date.split('-');
+    let (year, month, day) = (number(d.next()?, 4)?, number(d.next()?, 2)?, number(d.next()?, 2)?);
+    let mut t = clock.split(':');
+    let (hour, minute, second) = (number(t.next()?, 2)?, number(t.next()?, 2)?, number(t.next()?, 2)?);
+    if d.next().is_some() || t.next().is_some() || !(1..=12).contains(&month) || hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days_in_month = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][(month - 1) as usize];
+    if day < 1 || day > days_in_month {
+        return None;
+    }
+    // Days from 1970-01-01 (Howard Hinnant's civil-from-days algorithm, reversed).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(days * 86_400 + hour * 3600 + minute * 60 + second)
+}
+
+fn now_seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs() as i64)
 }
 
 impl Metadata {
     /// Checks the limits YouTube enforces so a bad title fails here, with a
     /// clear message, instead of after the whole file has uploaded.
     pub fn validate(&self) -> Result<(), String> {
+        self.validate_at(now_seconds())
+    }
+
+    /// `validate`, with the current time given so it can be tested.
+    pub fn validate_at(&self, now: i64) -> Result<(), String> {
+        if let Some(at) = &self.publish_at {
+            let when = parse_utc(at).ok_or("The publish time isn’t valid.")?;
+            if when <= now {
+                return Err("The publish time has already passed. Pick a later one.".into());
+            }
+        }
         let title = self.title.trim();
         if title.is_empty() {
             return Err("Give the video a title.".into());
@@ -95,14 +152,17 @@ impl Metadata {
         if !self.tags.is_empty() {
             snippet["tags"] = json!(self.tags.iter().map(|tag| tag.trim()).collect::<Vec<_>>());
         }
-        json!({
-            "snippet": snippet,
-            "status": {
-                "privacyStatus": self.privacy.as_str(),
-                "selfDeclaredMadeForKids": self.made_for_kids,
-                "embeddable": true,
-            },
-        })
+        let mut status = json!({
+            "privacyStatus": self.privacy.as_str(),
+            "selfDeclaredMadeForKids": self.made_for_kids,
+            "embeddable": true,
+        });
+        if let Some(at) = &self.publish_at {
+            // A scheduled video must start out private; YouTube makes it public at that time.
+            status["privacyStatus"] = json!("private");
+            status["publishAt"] = json!(at);
+        }
+        json!({ "snippet": snippet, "status": status })
     }
 }
 
@@ -443,6 +503,7 @@ mod tests {
             tags: vec!["moon".into(), "tour".into()],
             privacy: Privacy::Unlisted,
             made_for_kids: false,
+            publish_at: None,
         }
     }
 
@@ -582,7 +643,7 @@ mod tests {
             .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), |_, _| {})
             .await
             .unwrap_err();
-        assert!(matches!(error, Failure::Failed(text) if text.contains("limiting uploads")));
+        assert_eq!(error, Failure::Quota);
         assert_eq!(quota.logged().len(), 1);
 
         let signed_out = serve(|_| Response::new(401, ""));
@@ -674,6 +735,42 @@ mod tests {
         let mut emoji = metadata();
         emoji.title = "🌙".repeat(100);
         assert!(emoji.validate().is_ok(), "limits count characters, not bytes");
+    }
+
+    #[test]
+    fn utc_times_are_read_exactly_and_nothing_else_is_accepted() {
+        assert_eq!(parse_utc("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(parse_utc("1970-01-02T00:00:01Z"), Some(86_401));
+        assert_eq!(parse_utc("2000-03-01T00:00:00Z"), Some(951_868_800));
+        assert_eq!(parse_utc("2026-12-01T17:00:00.000Z"), Some(1_796_144_400));
+        assert_eq!(parse_utc("2026-12-01T17:00:00Z"), parse_utc("2026-12-01T17:00:00.999Z"));
+        assert_eq!(parse_utc("2024-02-29T12:00:00Z").is_some(), true, "leap day");
+        for bad in [
+            "2026-12-01T17:00:00", "2026-12-01 17:00:00Z", "2026-12-01T17:00Z", "2026-13-01T17:00:00Z", "2026-02-30T17:00:00Z",
+            "2025-02-29T12:00:00Z", "2026-12-01T24:00:00Z", "2026-12-01T17:60:00Z", "2026-12-01T17:00:00+01:00", "2026-12-01T17:00:00.Z",
+            "26-12-01T17:00:00Z", "", "tomorrow",
+        ] {
+            assert_eq!(parse_utc(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_scheduled_video_goes_up_private_with_its_publish_time_and_must_be_in_the_future() {
+        let mut details = metadata();
+        details.privacy = Privacy::Public;
+        details.publish_at = Some("2026-12-01T17:00:00.000Z".into());
+        let body = details.body();
+        assert_eq!(body["status"]["privacyStatus"], "private", "YouTube needs private until the time comes");
+        assert_eq!(body["status"]["publishAt"], "2026-12-01T17:00:00.000Z");
+        let before = parse_utc("2026-12-01T16:00:00Z").unwrap();
+        let after = parse_utc("2026-12-01T17:00:01Z").unwrap();
+        assert!(details.validate_at(before).is_ok());
+        assert!(details.validate_at(after).unwrap_err().contains("already passed"));
+        details.publish_at = Some("next week".into());
+        assert!(details.validate_at(before).unwrap_err().contains("isn’t valid"));
+        let plain = metadata().body();
+        assert!(plain["status"].get("publishAt").is_none(), "unscheduled videos carry no publish time");
+        assert_eq!(plain["status"]["privacyStatus"], "unlisted");
     }
 
     #[test]

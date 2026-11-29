@@ -7,6 +7,7 @@
 
 mod api;
 mod oauth;
+mod staging;
 mod store;
 mod upload;
 
@@ -279,6 +280,29 @@ impl Drop for JobDone {
     }
 }
 
+/// A fresh temporary folder to export clips into when they are only going to be
+/// uploaded. The folder is cleaned up as each upload finishes.
+#[tauri::command]
+pub fn youtube_stage_folder(app: AppHandle) -> Result<String> {
+    let data = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|_| "Could not find the app’s data folder.".to_string())?;
+    let folder = staging::new_folder(&staging::root_in(&data), &oauth::random_token(12)?)?;
+    Ok(folder.to_string_lossy().into_owned())
+}
+
+/// Deletes a temporary clip once YouTube has it. Only files made by
+/// `youtube_stage_folder` can be deleted this way.
+#[tauri::command]
+pub fn youtube_discard_staged(app: AppHandle, path: PathBuf) -> Result<()> {
+    let data = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|_| "Could not find the app’s data folder.".to_string())?;
+    staging::discard(&staging::root_in(&data), &path)
+}
+
 #[tauri::command]
 pub fn youtube_cancel_upload(state: State<'_, YouTubeState>, job_id: String) -> Result<()> {
     let jobs = state.uploads.lock().map_err(|error| error.to_string())?;
@@ -351,6 +375,7 @@ mod live {
                 tags: vec![],
                 privacy: Privacy::Private,
                 made_for_kids: false,
+                publish_at: None,
             };
             metadata.validate().unwrap();
             let uploader = Uploader::new(again.upload_client.clone(), again.endpoints.upload.clone());

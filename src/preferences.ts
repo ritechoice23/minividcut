@@ -16,6 +16,9 @@ export type AgentId = 'claude' | 'codex' | 'opencode'
 export type AiProvider = 'local' | AgentId
 export type AiQuality = 'fast' | 'best'
 export const AGENT_IDS: readonly AgentId[] = ['claude', 'codex', 'opencode']
+/** Who can watch a video published to YouTube. */
+export type Privacy = 'private' | 'unlisted' | 'public'
+export const PRIVACIES: readonly Privacy[] = ['private', 'unlisted', 'public']
 
 export type Preferences = {
   defaultFormat: Format
@@ -32,6 +35,10 @@ export type Preferences = {
   aiConsent: Record<AgentId, boolean>
   /** Optional model for OpenCode, as provider/model. Empty uses its default. */
   aiModel: string
+  /** The connected YouTube channel exports are published to. Empty until one is chosen. */
+  youtubeChannelId: string
+  /** Starts private so nothing goes public by accident. */
+  youtubePrivacy: Privacy
 }
 
 export const PREFERENCES_KEY = 'minividcut.preferences'
@@ -48,8 +55,11 @@ export const DEFAULT_PREFERENCES: Preferences = {
   aiQuality: 'fast',
   aiConsent: { claude: false, codex: false, opencode: false },
   aiModel: '',
+  youtubeChannelId: '',
+  youtubePrivacy: 'private',
 }
 
+const CHANNEL_ID = /^[A-Za-z0-9_-]{1,64}$/
 const FORMATS: readonly Format[] = ['landscape', 'portrait']
 const QUALITIES: readonly Quality[] = ['compact', 'compatible', 'lossless']
 const PROVIDERS: readonly AiProvider[] = ['local', ...AGENT_IDS]
@@ -104,6 +114,8 @@ export function parsePreferences(raw: string | null): Preferences {
     autoCaption: flag(saved.autoCaption, base.autoCaption),
     backgroundUpdates: flag(saved.backgroundUpdates, base.backgroundUpdates),
     snapDefault: flag(saved.snapDefault, base.snapDefault),
+    youtubeChannelId: typeof saved.youtubeChannelId === 'string' && CHANNEL_ID.test(saved.youtubeChannelId) ? saved.youtubeChannelId : base.youtubeChannelId,
+    youtubePrivacy: pick(saved.youtubePrivacy, PRIVACIES, base.youtubePrivacy),
   }
 }
 

@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { uploadFailure } from '../src/youtube.ts'
+import {
+  beginBatch, changeEdit, defaultPublishTitle, resolveClipText, cleanDescription, cleanTitle, clipPublishStates, nextUpload, publishBusy, publishCounts, publishReducer,
+  unitTitles, uploadMetadata,
+} from '../src/publish.ts'
+
+const plan = (over = {}) => ({
+  channelId: 'UCone', privacy: 'unlisted', madeForKids: false,
+  clipTitles: ['Moon Tour', 'Lava'], clipDescriptions: [' Made with love ', ' Made with love '], owners: [0, 1], clipIds: [10, 11], ...over,
+})
+const run = (actions, start = null) => actions.reduce(publishReducer, start)
+
+test('titles get a part suffix only when a clip made several files, and stay within YouTube’s limits', () => {
+  assert.deepEqual(unitTitles([0, 0, 1], ['Moon Tour', 'Lava']), ['Moon Tour (part 1 of 2)', 'Moon Tour (part 2 of 2)', 'Lava'])
+  const long = unitTitles([0, 0], ['x'.repeat(200), ''])
+  assert.ok(long.every(title => Array.from(title).length <= 100))
+  assert.ok(long[1].endsWith('(part 2 of 2)'))
+  assert.deepEqual(unitTitles([0], ['']), ['Clip'])
+  assert.equal(cleanTitle('Bad <b>title</b>\nsecond line'), 'Bad btitle/b second line')
+  assert.equal(cleanDescription(' a <script> b '), 'a script b')
+})
+
+test('uploads start only once their file exists, one at a time and in order', () => {
+  let batch = run([{ type: 'begin', plan: plan() }])
+  assert.equal(nextUpload(batch), null, 'nothing is ready before a file is saved')
+  batch = run([{ type: 'saved', index: 1, path: 'C:\\clips\\lava.mp4' }], batch)
+  assert.equal(nextUpload(batch), 1, 'clip 2 finished first and goes first')
+  batch = run([{ type: 'saved', index: 0, path: 'C:\\clips\\moon.mp4' }, { type: 'start', index: 1 }], batch)
+  assert.equal(batch.active, 1)
+  assert.equal(nextUpload(batch), null, 'never two uploads at once')
+  batch = run([{ type: 'start', index: 0 }], batch)
+  assert.equal(batch.units[0].state.status, 'waiting', 'a second start is ignored')
+  batch = run([{ type: 'finished', index: 1, videoId: 'v1', url: 'https://youtu.be/v1' }], batch)
+  assert.equal(batch.active, null)
+  assert.equal(nextUpload(batch), 0)
+})
+
+test('progress only moves forward and only for the file being uploaded', () => {
+  let batch = run([{ type: 'begin', plan: plan() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'start', index: 0 }])
+  batch = run([{ type: 'progress', index: 0, fraction: 0.6 }, { type: 'progress', index: 0, fraction: 0.2 }, { type: 'progress', index: 1, fraction: 0.9 }], batch)
+  assert.deepEqual(batch.units[0].state, { status: 'uploading', fraction: 0.6 })
+  assert.deepEqual(batch.units[1].state, { status: 'waiting' })
+  batch = run([{ type: 'progress', index: 0, fraction: Number.NaN }, { type: 'progress', index: 0, fraction: 7 }], batch)
+  assert.equal(batch.units[0].state.fraction, 1)
+})
+
+test('a failed upload frees the queue, keeps its file and can be retried', () => {
+  let batch = run([
+    { type: 'begin', plan: plan() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'saved', index: 1, path: 'b.mp4' },
+    { type: 'start', index: 0 }, { type: 'failed', index: 0, failure: uploadFailure('YouTube is limiting uploads from MiniVidCut right now. Try again later.') },
+  ])
+  assert.equal(batch.active, null)
+  assert.equal(nextUpload(batch), 1, 'the next clip still uploads')
+  assert.deepEqual(batch.units[0].state, { status: 'failed', error: 'YouTube is limiting uploads from MiniVidCut right now. Try again later.', reconnect: false })
+  batch = run([{ type: 'retry', indices: [0] }], batch)
+  assert.equal(batch.units[0].state.status, 'waiting')
+  assert.equal(batch.units[0].path, 'a.mp4')
+})
+
+test('a revoked sign-in is flagged so the interface can offer to reconnect', () => {
+  const batch = run([{ type: 'begin', plan: plan() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'start', index: 0 }, { type: 'failed', index: 0, failure: uploadFailure('reconnect') }])
+  assert.equal(batch.units[0].state.reconnect, true)
+  assert.match(batch.units[0].state.error, /Connect it again/)
+})
+
+test('canceling stops what is waiting, keeps finished uploads, and leaves files retryable', () => {
+  let batch = run([
+    { type: 'begin', plan: plan({ owners: [0, 1, 1], clipTitles: ['A', 'B'] }) },
+    { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'saved', index: 1, path: 'b.mp4' },
+    { type: 'start', index: 0 }, { type: 'finished', index: 0, videoId: 'v', url: 'https://youtu.be/v' },
+    { type: 'start', index: 1 }, { type: 'cancel' }, { type: 'failed', index: 1, failure: uploadFailure('canceled') },
+  ])
+  assert.deepEqual(batch.units.map(unit => unit.state.status), ['published', 'canceled', 'canceled'])
+  assert.equal(publishBusy(batch), false)
+  batch = run([{ type: 'retry', indices: [1, 2] }], batch)
+  assert.deepEqual(batch.units.map(unit => unit.state.status), ['published', 'waiting', 'canceled'], 'a file that was never made cannot be retried')
+})
+
+test('clips whose export failed are skipped once the export ends, not left waiting forever', () => {
+  let batch = run([{ type: 'begin', plan: plan() }, { type: 'saved', index: 0, path: 'a.mp4' }])
+  assert.equal(publishBusy(batch), true)
+  batch = run([{ type: 'exportEnded' }], batch)
+  assert.deepEqual(batch.units.map(unit => unit.state.status), ['waiting', 'skipped'])
+  assert.equal(publishBusy(batch), true, 'the saved file still has to go up')
+  batch = run([{ type: 'start', index: 0 }, { type: 'finished', index: 0, videoId: 'v', url: 'u' }], batch)
+  assert.equal(publishBusy(batch), false)
+  assert.deepEqual(publishCounts(batch), { total: 2, published: 1, failed: 0, uploading: 0, waiting: 0 })
+})
+
+test('a file reported saved twice, or late, does not restart or reopen anything', () => {
+  let batch = run([{ type: 'begin', plan: plan() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'saved', index: 0, path: 'other.mp4' }])
+  assert.equal(batch.units[0].path, 'a.mp4')
+  batch = run([{ type: 'start', index: 0 }, { type: 'finished', index: 0, videoId: 'v', url: 'u' }, { type: 'saved', index: 0, path: 'a.mp4' }], batch)
+  assert.equal(batch.units[0].state.status, 'published')
+  assert.equal(run([{ type: 'saved', index: 9, path: 'x' }], batch), batch)
+  assert.equal(run([{ type: 'saved', index: 0, path: 'x' }], null), null)
+})
+
+test('each clip shows one status that folds in all of its files', () => {
+  const batch = run([
+    { type: 'begin', plan: plan({ owners: [0, 0, 1], clipTitles: ['A', 'B'], clipIds: [10, 11] }) },
+    { type: 'saved', index: 0, path: 'a1.mp4' }, { type: 'saved', index: 1, path: 'a2.mp4' },
+    { type: 'start', index: 0 }, { type: 'finished', index: 0, videoId: 'v', url: 'https://youtu.be/v' },
+  ])
+  const states = clipPublishStates(batch)
+  assert.deepEqual(states.get(10), { status: 'uploading', fraction: 0.5, done: 1, total: 2 })
+  assert.deepEqual(states.get(11), { status: 'waiting' })
+  const done = run([{ type: 'start', index: 1 }, { type: 'finished', index: 1, videoId: 'w', url: 'https://youtu.be/w' }], batch)
+  assert.deepEqual(clipPublishStates(done).get(10), { status: 'published', url: 'https://youtu.be/v', count: 2 })
+  const broken = run([{ type: 'start', index: 1 }, { type: 'failed', index: 1, failure: uploadFailure('Nope') }], batch)
+  assert.equal(clipPublishStates(broken).get(10).status, 'failed')
+  assert.equal(clipPublishStates(null).size, 0)
+})
+
+test('what is sent to YouTube is the cleaned title, the shared description and the chosen privacy', () => {
+  const batch = beginBatch(plan({ clipTitles: ['A <b> clip'], clipDescriptions: [' Made with love '], owners: [0], clipIds: [10], madeForKids: true, privacy: 'private' }))
+  assert.deepEqual(uploadMetadata(batch, 0), { title: 'A b clip', description: 'Made with love', tags: [], privacy: 'private', madeForKids: true })
+})
+
+test('reset clears everything', () => {
+  assert.equal(run([{ type: 'begin', plan: plan() }, { type: 'reset' }]), null)
+})
+
+test('a clip uses its own title and description when it has them, and the shared ones otherwise', () => {
+  assert.deepEqual(resolveClipText('Moon Tour', 'Shared text'), { title: 'Moon Tour', description: 'Shared text', customTitle: false, customDescription: false })
+  assert.deepEqual(resolveClipText('Moon Tour', 'Shared text', { title: ' Moon Tour: the movie ', description: ' Just this one ' }),
+    { title: 'Moon Tour: the movie', description: 'Just this one', customTitle: true, customDescription: true })
+  assert.equal(resolveClipText('Moon Tour', 'Shared text', { title: '   ', description: '   ' }).description, 'Shared text')
+  assert.equal(resolveClipText('Moon Tour', '', { title: 'Moon Tour' }).customTitle, false, 'typing the default back is not a customization')
+})
+
+test('edits are kept per clip, and clearing a field or the whole edit removes it', () => {
+  let edits = changeEdit({}, 10, { title: 'A' })
+  edits = changeEdit(edits, 10, { description: 'Desc' })
+  edits = changeEdit(edits, 11, { description: 'Other' })
+  assert.deepEqual(edits, { 10: { title: 'A', description: 'Desc' }, 11: { description: 'Other' } })
+  assert.deepEqual(changeEdit(edits, 10, { title: '  ' }), { 10: { description: 'Desc' }, 11: { description: 'Other' } })
+  assert.deepEqual(changeEdit(changeEdit(edits, 10, { title: '' }), 10, { description: '' }), { 11: { description: 'Other' } })
+  assert.equal(edits[10].title, 'A', 'the previous edits object is not changed')
+})
+
+test('each file is uploaded with its own clip’s description', () => {
+  const batch = beginBatch(plan({ clipDescriptions: ['Only for Moon', 'Shared'], owners: [0, 1, 1], clipTitles: ['Moon', 'Lava'], clipIds: [10, 11] }))
+  assert.deepEqual(batch.units.map(unit => unit.description), ['Only for Moon', 'Shared', 'Shared'])
+  assert.equal(uploadMetadata(batch, 1).description, 'Shared')
+})
+
+test('default YouTube titles use the clip title, then the video name and clip number', () => {
+  assert.equal(defaultPublishTitle({ title: ' Lava plains ', whole: false }, 'Moon Tour', 2), 'Lava plains')
+  assert.equal(defaultPublishTitle({ title: '', whole: false }, 'Moon Tour', 2), 'Moon Tour – Clip 02')
+  assert.equal(defaultPublishTitle({ whole: false }, '', 12), 'Clip – Clip 12')
+  assert.equal(defaultPublishTitle({ title: 'Edited video', whole: true }, 'Moon Tour', 1), 'Moon Tour')
+})

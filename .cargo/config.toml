@@ -1,0 +1,4 @@
+# The speech runtime is a prebuilt package (see src-tauri/prepare-speech.ps1),
+# so building needs neither CMake nor the Vulkan SDK.
+[env]
+TRANSCRIBE_DIR = { value = "src-tauri/binaries/speech-native/install", relative = true }

@@ -8,12 +8,16 @@ use std::{
     fs::{self, File},
     io::{Read, Write},
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex, MutexGuard, OnceLock,
+    },
     time::{Duration, Instant},
 };
 use tauri::{ipc::Channel, AppHandle, Manager};
 use transcribe_cpp::{
-    CancelToken, Model, RunOptions, Session, SessionOptions, TimestampKind, Word,
+    backend_available, devices, init_backends_with, Backend, BackendMask, CancelToken, Device,
+    DeviceType, Model, ModelOptions, RunOptions, Session, SessionOptions, TimestampKind, Word,
 };
 
 type Result<T> = std::result::Result<T, String>;
@@ -28,10 +32,24 @@ const SAMPLE_RATE: usize = 16_000;
 const CHUNK_SAMPLES: usize = 30 * SAMPLE_RATE;
 const CANCELLED: &str = "Caption generation canceled.";
 
+/// Set when a graphics-card run fails, so the rest of the session uses the processor.
+static GPU_FAILED: AtomicBool = AtomicBool::new(false);
+/// Whether the graphics-card backend was let in when the speech backends were
+/// registered. Registration happens once per process and cannot be redone.
+static BACKENDS: OnceLock<std::result::Result<bool, String>> = OnceLock::new();
+
 #[derive(Default)]
 pub struct CaptionEngine {
-    session: Mutex<Option<Session>>,
+    session: Mutex<Option<Loaded>>,
     job: Mutex<Option<CancelToken>>,
+    /// The "Use my graphics card" setting, inverted so the default allows it.
+    processor_only: AtomicBool,
+}
+
+/// A speech session and where it runs.
+struct Loaded {
+    session: Session,
+    gpu: bool,
 }
 
 struct Job<'a> {
@@ -146,6 +164,14 @@ pub async fn caption_model(app: AppHandle) -> Result<CaptionModel> {
     .await
 }
 
+/// Follows the "Use my graphics card" setting. Takes effect on the next captioning job.
+#[tauri::command]
+pub fn set_speech_gpu(app: AppHandle, enabled: bool) {
+    app.state::<CaptionEngine>()
+        .processor_only
+        .store(!enabled, Ordering::Relaxed);
+}
+
 #[tauri::command]
 pub fn cancel_captions(app: AppHandle) -> Result<()> {
     if let Some(cancel) = lock(&app.state::<CaptionEngine>().job)?.as_ref() {
@@ -235,16 +261,77 @@ async fn download_model(
     Ok(())
 }
 
-fn load_session(path: &Path) -> Result<Session> {
-    let threads = std::thread::available_parallelism().map_or(1, usize::from);
-    let model =
-        Model::load(path).map_err(|error| format!("Could not open the caption model: {error}"))?;
-    model
-        .session_with(&SessionOptions {
-            n_threads: (threads / 2).clamp(1, 6) as i32,
-            ..Default::default()
+/// Registers the speech compute backends once. The graphics-card module is only
+/// let in when asked for the first time, so turning the setting off keeps its
+/// driver out of the process. Returns whether the graphics card was let in.
+fn register_backends(allow_gpu: bool) -> Result<bool> {
+    BACKENDS
+        .get_or_init(|| {
+            let mask = if allow_gpu {
+                BackendMask::VULKAN | BackendMask::CPU
+            } else {
+                BackendMask::CPU
+            };
+            init_backends_with(None::<&Path>, mask)
+                .map(|()| allow_gpu)
+                .map_err(|error| format!("Could not start the caption engine: {error}"))
         })
-        .map_err(|error| format!("Could not start the caption model: {error}"))
+        .clone()
+}
+
+/// The discrete graphics card, if the engine can use one. Integrated graphics
+/// share the processor's memory and are not faster, so they are left out.
+fn graphics_card() -> Option<Device> {
+    if !matches!(BACKENDS.get(), Some(Ok(true))) || !backend_available(Backend::Vulkan) {
+        return None;
+    }
+    devices()
+        .into_iter()
+        .find(|device| device.kind == "vulkan" && device.device_type == DeviceType::Gpu)
+}
+
+/// Whether captioning should run on the graphics card right now.
+fn wants_gpu(engine: &CaptionEngine) -> bool {
+    !engine.processor_only.load(Ordering::Relaxed) && !GPU_FAILED.load(Ordering::Relaxed)
+}
+
+/// Loads the speech model, on the graphics card when `gpu` is set and one is
+/// usable. Anything that goes wrong there falls back to the processor.
+fn load_session(path: &Path, gpu: bool) -> Result<Loaded> {
+    let allowed = register_backends(gpu)?;
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let options = SessionOptions {
+        n_threads: (threads / 2).clamp(1, 6) as i32,
+        ..Default::default()
+    };
+    let open = |backend, device| {
+        Model::load_with(
+            path,
+            &ModelOptions {
+                backend,
+                device,
+                ..Default::default()
+            },
+        )
+    };
+    if gpu && allowed {
+        if let Some(card) = graphics_card() {
+            if let Ok(session) = open(Backend::Vulkan, Some(card))
+                .and_then(|model| model.session_with(&options))
+            {
+                return Ok(Loaded { session, gpu: true });
+            }
+            GPU_FAILED.store(true, Ordering::Relaxed);
+        }
+    }
+    let session = open(Backend::Cpu, None)
+        .map_err(|error| format!("Could not open the caption model: {error}"))?
+        .session_with(&options)
+        .map_err(|error| format!("Could not start the caption model: {error}"))?;
+    Ok(Loaded {
+        session,
+        gpu: false,
+    })
 }
 
 // Group timed words into brief phrases. Keep pauses visible in playback.
@@ -431,25 +518,42 @@ fn transcribe_stretch(
 ) -> Result<(Vec<Cue>, f64)> {
     report(CaptionProgress::Preparing);
     let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
-    let pcm = directory.path().join("audio.pcm");
-    let duration = caption_audio(source, range, video_duration, &pcm)?;
+    let pcm_path = directory.path().join("audio.pcm");
+    let duration = caption_audio(source, range, video_duration, &pcm_path)?;
     check_cancel(cancel)?;
-    let pcm = File::open(pcm).map_err(|error| error.to_string())?;
+    let pcm = File::open(&pcm_path).map_err(|error| error.to_string())?;
     if pcm.metadata().map_err(|error| error.to_string())?.len() == 0 {
         return Ok((Vec::new(), duration));
     }
     if !installed(model) {
         tauri::async_runtime::block_on(download_model(model, cancel, report))?;
     }
-    let mut session = lock(&engine.session)?;
-    if session.is_none() {
-        report(CaptionProgress::Loading);
-        *session = Some(load_session(model)?);
+    let mut loaded = lock(&engine.session)?;
+    let gpu = wants_gpu(engine);
+    if loaded.as_ref().is_some_and(|loaded| {
+        (loaded.gpu && !gpu) || (!loaded.gpu && gpu && graphics_card().is_some())
+    }) {
+        *loaded = None;
     }
-    let session = session.as_mut().unwrap();
+    if loaded.is_none() {
+        report(CaptionProgress::Loading);
+        *loaded = Some(load_session(model, gpu)?);
+    }
     report(CaptionProgress::Transcribing { fraction: 0.0 });
-    let result = transcribe_audio(session, pcm, duration, cancel, report);
-    session.clear_cancel_token();
+    let current = loaded.as_mut().unwrap();
+    let mut result = transcribe_audio(&mut current.session, pcm, duration, cancel, report);
+    current.session.clear_cancel_token();
+    if result.is_err() && current.gpu && !cancel.is_cancelled() {
+        // The graphics card failed part-way. Do this stretch again on the processor.
+        GPU_FAILED.store(true, Ordering::Relaxed);
+        report(CaptionProgress::Loading);
+        *loaded = Some(load_session(model, false)?);
+        let pcm = File::open(&pcm_path).map_err(|error| error.to_string())?;
+        report(CaptionProgress::Transcribing { fraction: 0.0 });
+        let current = loaded.as_mut().unwrap();
+        result = transcribe_audio(&mut current.session, pcm, duration, cancel, report);
+        current.session.clear_cancel_token();
+    }
     check_cancel(cancel)?;
     result.map(|cues| (cues, duration))
 }
@@ -622,8 +726,14 @@ mod tests {
         }
         assert!(installed(&model));
         let started = Instant::now();
-        let mut session = load_session(&model).unwrap();
-        eprintln!("Cold model load: {:.2?}", started.elapsed());
+        // Set MINIVIDCUT_TEST_CPU_ONLY to keep the graphics card out of the run.
+        let gpu = std::env::var_os("MINIVIDCUT_TEST_CPU_ONLY").is_none();
+        let Loaded { mut session, gpu } = load_session(&model, gpu).unwrap();
+        eprintln!(
+            "Cold model load ({}): {:.2?}",
+            if gpu { "graphics card" } else { "processor" },
+            started.elapsed()
+        );
         for _ in 0..2 {
             let started = Instant::now();
             let cues = transcribe_audio(
@@ -644,8 +754,10 @@ mod tests {
                 .map(|cue| cue.text.as_str())
                 .collect::<Vec<_>>()
                 .join(" ");
+            // Set MINIVIDCUT_CAPTION_ANY_SPEECH to try a fixture that says something else.
             assert!(
-                transcript.to_lowercase().contains("caption")
+                std::env::var_os("MINIVIDCUT_CAPTION_ANY_SPEECH").is_some()
+                    || transcript.to_lowercase().contains("caption")
                     || transcript.to_lowercase().contains("welcome"),
                 "{transcript}"
             );

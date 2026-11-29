@@ -20,9 +20,12 @@ tempfile = "3"
 reqwest = "0.13"
 tokio = { version = "1", features = ["time"] }
 sha2 = "0.10"
-transcribe-cpp = { version = "=0.4.2", default-features = false }
+# The native speech runtime is a prebuilt package with CPU and Vulkan backends
+# (see prepare-speech.ps1 and ../.cargo/config.toml). "dynamic-backends" makes
+# the bindings load those backend DLLs at run time.
+transcribe-cpp = { version = "=0.4.2", default-features = false, features = ["dynamic-backends"] }
 # The bindings require the same native version at runtime.
-transcribe-cpp-sys = { version = "=0.4.2", default-features = false }
+transcribe-cpp-sys = { version = "=0.4.2", default-features = false, features = ["dynamic-backends"] }
 keyring-core = "1.1.0"
 windows-native-keyring-store = "1.1.0"
 url = "2"

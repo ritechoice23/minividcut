@@ -272,6 +272,10 @@ export function App() {
   useEffect(() => {
     if (interruptedUploads > 0) setNotice(`${interruptedUploads} upload${interruptedUploads === 1 ? '' : 's'} from last time didn’t finish. Open Export to resume ${interruptedUploads === 1 ? 'it' : 'them'}.`)
   }, [interruptedUploads])
+  // Speech recognition follows the same "Use my graphics card" setting.
+  useEffect(() => {
+    void invoke('set_speech_gpu', { enabled: preferences.aiUseGpu }).catch(() => {})
+  }, [preferences.aiUseGpu])
   const [exportFolder, setExportFolder] = useState(() => localStorage.getItem(EXPORT_FOLDER_KEY) ?? '')
   const [shortcuts, setShortcuts] = useState(false)
   const [splitMode, setSplitMode] = useState<'mark' | 'add'>('mark')

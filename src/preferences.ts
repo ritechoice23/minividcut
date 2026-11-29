@@ -19,6 +19,9 @@ export const AGENT_IDS: readonly AgentId[] = ['claude', 'codex', 'opencode']
 /** Who can watch a video published to YouTube. */
 export type Privacy = 'private' | 'unlisted' | 'public'
 export const PRIVACIES: readonly Privacy[] = ['private', 'unlisted', 'public']
+/** Where published clips go: a YouTube channel, or the inbox of a TikTok account. */
+export type Destination = 'youtube' | 'tiktok'
+export const DESTINATIONS: readonly Destination[] = ['youtube', 'tiktok']
 
 export type Preferences = {
   defaultFormat: Format
@@ -39,6 +42,10 @@ export type Preferences = {
   aiModel: string
   /** The connected YouTube channel exports are published to. Empty until one is chosen. */
   youtubeChannelId: string
+  /** Where exports are published when publishing is on. */
+  publishTo: Destination
+  /** The connected TikTok account exports are sent to. Empty until one is chosen. */
+  tiktokAccountId: string
   /** Starts private so nothing goes public by accident. */
   youtubePrivacy: Privacy
   /** Publishing to YouTube was switched on last time, so people who always publish do not tick it again. */
@@ -65,6 +72,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   aiConsent: { claude: false, codex: false, opencode: false },
   aiModel: '',
   youtubeChannelId: '',
+  publishTo: 'youtube',
+  tiktokAccountId: '',
   youtubePrivacy: 'private',
   youtubeEnabled: false,
   youtubeKeepCopy: true,
@@ -135,6 +144,8 @@ export function parsePreferences(raw: string | null): Preferences {
     backgroundUpdates: flag(saved.backgroundUpdates, base.backgroundUpdates),
     snapDefault: flag(saved.snapDefault, base.snapDefault),
     youtubeChannelId: typeof saved.youtubeChannelId === 'string' && CHANNEL_ID.test(saved.youtubeChannelId) ? saved.youtubeChannelId : base.youtubeChannelId,
+    publishTo: pick(saved.publishTo, DESTINATIONS, base.publishTo),
+    tiktokAccountId: typeof saved.tiktokAccountId === 'string' && CHANNEL_ID.test(saved.tiktokAccountId) ? saved.tiktokAccountId : base.tiktokAccountId,
     youtubePrivacy: pick(saved.youtubePrivacy, PRIVACIES, base.youtubePrivacy),
     youtubeEnabled: flag(saved.youtubeEnabled, base.youtubeEnabled),
     youtubeKeepCopy: flag(saved.youtubeKeepCopy, base.youtubeKeepCopy),

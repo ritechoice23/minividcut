@@ -219,7 +219,7 @@ fn parse_tokens(status: u16, body: &[u8]) -> Result<Tokens, Failure> {
     })
 }
 
-fn form(pairs: &[(&str, &str)]) -> String {
+pub(crate) fn form(pairs: &[(&str, &str)]) -> String {
     let mut body = url::form_urlencoded::Serializer::new(String::new());
     for (key, value) in pairs {
         body.append_pair(key, value);

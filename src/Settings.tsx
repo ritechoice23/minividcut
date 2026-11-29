@@ -3,13 +3,14 @@ import type { ReactNode } from 'react'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { getVersion } from '@tauri-apps/api/app'
 import { confirm } from '@tauri-apps/plugin-dialog'
-import { ArrowDownToLine, ArrowLeft, AudioLines, Clapperboard, Info, Keyboard, LoaderCircle, Monitor, RefreshCw, Scissors, Search, Smartphone, Sparkles } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, AudioLines, Clapperboard, Info, Keyboard, LoaderCircle, Monitor, Music2, RefreshCw, Scissors, Search, Smartphone, Sparkles } from 'lucide-react'
 import type { AppUpdate } from './useAppUpdate'
 import { fileNameExample, QUALITY_OPTIONS } from './preferences'
 import type { FileNameParts, Preferences } from './preferences'
 import { SHORTCUTS } from './shortcuts'
 import { AgentSetup } from './AgentSetup'
 import { YouTubeSetup } from './YouTubeSetup'
+import { TikTokSetup } from './TikTokSetup'
 import { agentMeta } from './agents'
 
 const MODEL_INFO = {
@@ -17,10 +18,11 @@ const MODEL_INFO = {
   language: { name: 'Language · LFM2.5 350M', description: 'Find clips (Smart Split) and AI titles', icon: Sparkles },
 }
 type LocalModel = { id: keyof typeof MODEL_INFO; bytes: number; installed: boolean }
-export type Section = 'exporting' | 'youtube' | 'ai' | 'shortcuts' | 'updates' | 'about'
+export type Section = 'exporting' | 'youtube' | 'tiktok' | 'ai' | 'shortcuts' | 'updates' | 'about'
 const SECTIONS: { id: Section; label: string; icon: ReactNode }[] = [
   { id: 'exporting', label: 'Exporting', icon: <ArrowDownToLine size={16} /> },
   { id: 'youtube', label: 'YouTube', icon: <Clapperboard size={16} /> },
+  { id: 'tiktok', label: 'TikTok', icon: <Music2 size={16} /> },
   { id: 'ai', label: 'AI', icon: <Sparkles size={16} /> },
   { id: 'shortcuts', label: 'Shortcuts', icon: <Keyboard size={16} /> },
   { id: 'updates', label: 'Updates', icon: <RefreshCw size={16} /> },
@@ -155,6 +157,7 @@ export function Settings({
     names: match('file names title number'),
     openFolder: match('open folder when export finishes'),
     youtube: match('youtube channel connect publish upload google account sign in disconnect shorts'),
+    tiktok: match('tiktok account connect publish upload drafts sign in disconnect shorts'),
     models: match('ai assistant claude code codex opencode sign in connect models speech language download remove parakeet lfm captions find titles storage'),
     autoTitles: match('auto title new clips ai name'),
     gpu: match('graphics card gpu faster speed acceleration'),
@@ -167,6 +170,7 @@ export function Settings({
   const visible = {
     exporting: show.folder || show.format || show.quality || show.names || show.openFolder,
     youtube: show.youtube,
+    tiktok: show.tiktok,
     ai: show.models || show.gpu || show.autoTitles || show.autoCaption,
     shortcuts: show.shortcuts,
     updates: show.updates || show.background,
@@ -221,6 +225,10 @@ export function Settings({
           {shown.youtube && <section className="settings-card" id="settings-youtube">
             <h2>YouTube</h2><p className="lead">Connect your channels to publish clips straight from the export window. You can connect more than one.</p>
             <YouTubeSetup visible={open} />
+          </section>}
+          {shown.tiktok && <section className="settings-card" id="settings-tiktok">
+            <h2>TikTok</h2><p className="lead">Connect your accounts to send clips to your TikTok drafts from the export window. You can connect more than one.</p>
+            <TikTokSetup visible={open} />
           </section>}
           {shown.updates && <section className="settings-card" id="settings-updates">
             <h2>Updates</h2>

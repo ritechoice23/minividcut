@@ -2,6 +2,8 @@
 // their sign-ins live in the app (see src-tauri/src/youtube); this only holds
 // the shapes and the plain-language messages, so it stays easy to test.
 
+import type { Destination } from './preferences'
+
 export type YouTubeChannel = {
   id: string
   title: string
@@ -39,13 +41,25 @@ export function youtubeMessage(error: unknown): string {
   return text ? text.slice(0, 300) : FALLBACK
 }
 
+const TIKTOK_FALLBACK = 'Couldn’t reach TikTok. Check your connection and try again.'
+
+/** The text to show for an error, or an empty string when nothing should show. */
+export function tiktokMessage(error: unknown): string {
+  if (typeof error !== 'string') return TIKTOK_FALLBACK
+  const text = error.trim()
+  if (text === 'canceled') return ''
+  if (text === 'quota') return 'TikTok only lets a few videos wait in your inbox at once. Post or delete some in TikTok, then try again.'
+  if (text === 'reconnect') return 'The sign-in for this TikTok account stopped working. Connect it again.'
+  return text ? text.slice(0, 300) : TIKTOK_FALLBACK
+}
+
 /** How an upload ended badly: stopped by the user, needs a new sign-in, or failed with a reason. */
 export type UploadFailure = { kind: 'canceled' } | { kind: 'streamLost' } | { kind: 'reconnect'; message: string } | { kind: 'quota'; message: string } | { kind: 'failed'; message: string }
 
-export function uploadFailure(error: unknown): UploadFailure {
+export function uploadFailure(error: unknown, destination: Destination = 'youtube'): UploadFailure {
   if (typeof error === 'string' && error.trim() === YOUTUBE_CANCELED) return { kind: 'canceled' }
   if (typeof error === 'string' && error.trim() === YOUTUBE_STREAM_LOST) return { kind: 'streamLost' }
-  const message = youtubeMessage(error)
+  const message = destination === 'tiktok' ? tiktokMessage(error) : youtubeMessage(error)
   const code = typeof error === 'string' ? error.trim() : ''
   if (code === YOUTUBE_RECONNECT) return { kind: 'reconnect', message }
   return code === YOUTUBE_QUOTA ? { kind: 'quota', message } : { kind: 'failed', message }

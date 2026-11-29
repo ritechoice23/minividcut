@@ -105,7 +105,7 @@ pub trait Vault: Send + Sync {
 
 static STORE_READY: OnceLock<Result<()>> = OnceLock::new();
 
-fn ensure_store() -> Result<()> {
+pub(crate) fn ensure_store() -> Result<()> {
     STORE_READY
         .get_or_init(|| {
             windows_native_keyring_store::Store::new()

@@ -112,7 +112,7 @@ pub fn parse_callback(request: &str, state: &str) -> Callback {
     }
 }
 
-fn page(heading: &str, detail: &str) -> String {
+pub(crate) fn page(heading: &str, detail: &str) -> String {
     format!(
         "<!doctype html><meta charset=utf-8><title>MiniVidCut</title>\
          <body style=\"font:16px system-ui;background:#101010;color:#eee;display:grid;\
@@ -121,7 +121,7 @@ fn page(heading: &str, detail: &str) -> String {
     )
 }
 
-fn respond(stream: &mut TcpStream, status: &str, body: &str) {
+pub(crate) fn respond(stream: &mut TcpStream, status: &str, body: &str) {
     let reply = format!(
         "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\n\
          Content-Length: {}\r\nCache-Control: no-store\r\n\
@@ -133,7 +133,7 @@ fn respond(stream: &mut TcpStream, status: &str, body: &str) {
     let _ = stream.flush();
 }
 
-fn read_request(stream: &mut TcpStream) -> String {
+pub(crate) fn read_request(stream: &mut TcpStream) -> String {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let mut data = Vec::new();

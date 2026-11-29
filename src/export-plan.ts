@@ -24,6 +24,8 @@ export type ExportPlanInput = {
   folder: string | null
   upload: {
     channel: string
+    /** TikTok clips arrive as drafts, so there is no privacy to choose. */
+    destination?: 'youtube' | 'tiktok'
     privacy: Privacy
     /** A short description of when videos go public, e.g. "1 per day from Tue 1 Dec …". Empty when not scheduled. */
     schedule: string
@@ -36,9 +38,10 @@ export function exportPlan(input: ExportPlanInput) {
   const steps = [FORMAT_LABEL[input.format], QUALITY_LABEL[input.quality]]
   if (input.folder !== null) steps.push(input.folder ? `saved to ${folderName(input.folder)}` : 'you choose where to save')
   if (upload) {
-    const channel = upload.channel || 'YouTube'
+    const channel = upload.channel || (upload.destination === 'tiktok' ? 'TikTok' : 'YouTube')
     const lead = input.folder === null ? 'uploaded' : 'then uploaded'
-    steps.push(upload.schedule ? `${lead} to ${channel}, ${upload.schedule}` : `${lead} to ${channel} as ${PRIVACY_LABEL[upload.privacy]}`)
+    steps.push(upload.destination === 'tiktok' ? `${lead} to ${channel} as a draft`
+      : upload.schedule ? `${lead} to ${channel}, ${upload.schedule}` : `${lead} to ${channel} as ${PRIVACY_LABEL[upload.privacy]}`)
     if (input.folder === null) steps.push('no copy kept on this PC')
   }
   const verb = !upload ? 'Export' : input.folder === null ? (upload.schedule ? 'Schedule' : 'Publish') : upload.schedule ? 'Export & schedule' : 'Export & upload'

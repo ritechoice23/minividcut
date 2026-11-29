@@ -3,6 +3,8 @@ fn main() {
     // The YouTube sign-in credentials are compiled in (see youtube/api.rs).
     println!("cargo:rerun-if-env-changed=MINIVIDCUT_YOUTUBE_CLIENT_ID");
     println!("cargo:rerun-if-env-changed=MINIVIDCUT_YOUTUBE_CLIENT_SECRET");
+    println!("cargo:rerun-if-env-changed=MINIVIDCUT_TIKTOK_CLIENT_KEY");
+    println!("cargo:rerun-if-env-changed=MINIVIDCUT_TIKTOK_CLIENT_SECRET");
     let target = std::env::var("TARGET").expect("Cargo sets TARGET");
     assert_eq!(
         target, "x86_64-pc-windows-msvc",

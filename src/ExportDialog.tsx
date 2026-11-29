@@ -13,6 +13,7 @@ import type { ScheduleSettings } from './schedule'
 import { ChannelAvatar } from './ChannelAvatar'
 import { ChannelPicker } from './ChannelPicker'
 import type { YouTubeChannel } from './youtube'
+import type { PublishAccount } from './usePublisher'
 
 export type ExportItem = {
   id: number; title: string; number: number; duration: number
@@ -24,15 +25,16 @@ export type ExportSummary = { percent: number; saved: number; total: number; act
 
 /** Everything the export window needs to publish to YouTube. */
 export type PublishPanel = {
-  /** False when this build has no credentials for the chosen service. */
+  /** False when this build has no credentials for YouTube or TikTok. */
   configured: boolean
-  /** Where clips go. TikTok clips arrive as drafts: no title, privacy or schedule is sent. */
-  destination: 'youtube' | 'tiktok'
-  /** Which services this build can publish to. */
-  destinations: { youtube: boolean; tiktok: boolean }
-  onDestination: (destination: 'youtube' | 'tiktok') => void
-  channels: YouTubeChannel[]
-  channelId: string
+  /** Every connected YouTube channel and TikTok account. */
+  accounts: PublishAccount[]
+  /** The accounts clips go to, by key. Every clip is sent to each of them. */
+  selected: string[]
+  onToggleTarget: (key: string) => void
+  /** TikTok takes drafts only: no title, privacy or schedule. Those apply to the YouTube uploads. */
+  hasYouTube: boolean
+  hasTikTok: boolean
   enabled: boolean
   privacy: Privacy
   /** The description shared by every clip that has none of its own. */
@@ -58,17 +60,16 @@ export type PublishPanel = {
   busy: boolean
   counts: { total: number; published: number; failed: number; uploading: number; waiting: number }
   /** The channel the current batch goes to, which may differ from the one picked for the next export. */
-  batchChannel?: YouTubeChannel
+  batchAccounts: PublishAccount[]
   onEnabled: (enabled: boolean) => void
   onKeepCopy: (keep: boolean) => void
-  onChannel: (id: string) => void
   onPrivacy: (privacy: Privacy) => void
   onDescription: (text: string) => void
   onMadeForKids: (value: boolean) => void
   onEdit: (clipId: number, change: ClipEdit) => void
   onRetry: (clipId: number) => void
   /** Uploads left over from last time (the app was closed before they finished). */
-  interrupted: { count: number; channel?: YouTubeChannel } | null
+  interrupted: { count: number; accounts: PublishAccount[] } | null
   onResume: () => void
   onDiscardInterrupted: () => void
   /** Stops one clip's upload, leaving the others going. */
@@ -81,8 +82,6 @@ type Actions = {
   onRetry: (clipId: number) => void; onOpenSettings: () => void; onShowFolder: () => void; onAddCaptions: (id: number) => void
   /** Clips exist only to be uploaded, so there is no folder to show. */
   publishOnly: boolean
-  /** The service clips go to, for wording. */
-  service: 'YouTube' | 'TikTok'
   /** Stops one clip's export while the rest carry on. */
   onCancelExport: (clipId: number) => void
   onCancelUpload: (clipId: number) => void
@@ -95,6 +94,9 @@ function Meter({ label, percent }: { label: string; percent: number }) {
   return <span className="xd-meter" role="progressbar" aria-label={label} aria-valuenow={percent}><i style={{ width: `${percent}%` }} /></span>
 }
 
+/** An account in the shape the avatar shows. */
+const asChannel = (account: PublishAccount): YouTubeChannel => ({ id: account.id, title: account.title, handle: account.handle, avatar: account.avatar })
+
 /** One line saying where a clip is: not started, encoding, saved, uploading or on YouTube. */
 function Status({ item, actions }: { item: ExportItem; actions: Actions }) {
   const up = item.publish
@@ -104,14 +106,15 @@ function Status({ item, actions }: { item: ExportItem; actions: Actions }) {
         <button className="link-button" onClick={() => actions.onCancelUpload(item.id)}>Cancel</button></span>
       case 'uploading': {
         const percent = Math.floor(up.fraction * 100)
-        return <span className="xd-status running">{up.live ? 'Uploading as it’s made' : 'Uploading'} {percent}%{up.total > 1 ? ` · file ${Math.min(up.total, up.done + 1)} of ${up.total}` : ''}
+        return <span className="xd-status running">{up.live ? 'Uploading as it’s made' : 'Uploading'} {percent}%{up.files > 1 ? ` · file ${Math.min(up.files, up.filesDone + 1)} of ${up.files}` : ''}
           <button className="link-button" onClick={() => actions.onCancelUpload(item.id)}>Cancel</button>
           <Meter label={`${item.title} upload progress`} percent={percent} /></span>
       }
       case 'published': return <span className="xd-status ok">
-        {up.publishAt ? <><CalendarClock size={13} /> Scheduled · public {formatWhen(new Date(up.publishAt))}</> : <><Check size={13} /> {actions.service === 'TikTok' ? 'In your TikTok drafts' : 'On YouTube'}</>}
-        {up.count > 1 ? ` · ${up.count} videos` : ''}
-        {up.url && actions.service === 'YouTube' && <a className="link-button" href={up.url} target="_blank" rel="noopener noreferrer">Watch</a>}</span>
+        {up.publishAt ? <><CalendarClock size={13} /> Scheduled · public {formatWhen(new Date(up.publishAt))}</> : <><Check size={13} /> {up.places.map(place => place.destination === 'tiktok' ? 'In your TikTok drafts' : 'On YouTube').join(' · ')}</>}
+        {up.publishAt && up.places.some(place => place.destination === 'tiktok') ? ' · TikTok draft' : ''}
+        {up.files > 1 ? ` · ${up.files} videos` : ''}
+        {up.places.filter(place => place.destination === 'youtube' && place.url).map(place => <a key={place.url} className="link-button" href={place.url} target="_blank" rel="noopener noreferrer">Watch</a>)}</span>
       case 'failed': return <span className="xd-status error"><TriangleAlert size={13} /> Upload failed: {up.error}
         {up.reconnect && <button className="link-button" onClick={actions.onOpenSettings}>Open Settings</button>}
         <button className="link-button" onClick={() => actions.onRetry(item.id)}>Try again</button></span>
@@ -189,9 +192,13 @@ export function ExportDialog({
 
   const chosen = items.filter(item => checked.has(item.id))
   const total = chosen.reduce((sum, item) => sum + item.duration, 0)
-  const publishing = publish.enabled && publish.configured && publish.channels.length > 0
-  const selectedChannel = publish.channels.find(channel => channel.id === publish.channelId) ?? publish.channels[0]
-  const channelName = selectedChannel?.title ?? ''
+  const publishing = publish.enabled && publish.configured && publish.accounts.length > 0
+  const targetAccounts = publish.accounts.filter(account => publish.selected.includes(account.key))
+  const channelName = targetAccounts.length === 1 ? targetAccounts[0].title : targetAccounts.length > 1 ? `${targetAccounts.length} accounts` : ''
+  const { hasYouTube, hasTikTok } = publish
+  // Where the clips end up, for wording: "YouTube", "TikTok" or both.
+  const service = hasYouTube && hasTikTok ? 'YouTube and TikTok' : hasTikTok ? 'TikTok' : 'YouTube'
+  const arrived = hasTikTok && !hasYouTube ? 'in TikTok drafts' : hasYouTube && !hasTikTok ? 'on YouTube' : 'sent'
   const sent = publish.counts
   const finished = Boolean(summary) && !running && !uploading && !again
   // Everything was canceled, as opposed to a few clips being left out of an otherwise finished export.
@@ -199,10 +206,8 @@ export function ExportDialog({
   const someCanceled = (summary?.canceled ?? 0) > 0 && !allCanceled
   const canSolo = selectedId !== null && items.length > 1 && items.some(item => item.id === selectedId)
   // Upload is ticked but there is nowhere to send it, so the export cannot start yet.
-  const needsChannel = publish.enabled && publish.configured && publish.channels.length === 0
-  const tiktok = publish.destination === 'tiktok'
-  const service = tiktok ? 'TikTok' : 'YouTube'
-  const scheduling = publishing && !tiktok && publish.schedule.when === 'schedule'
+  const needsChannel = publish.enabled && publish.configured && publish.accounts.length === 0
+  const scheduling = publishing && hasYouTube && publish.schedule.when === 'schedule'
   const settings = publish.schedule.settings
   const dates = scheduling ? buildSchedule(chosen.length, settings) : []
   const problem = scheduling ? scheduleProblem(dates, settings, new Date()) : null
@@ -210,10 +215,10 @@ export function ExportDialog({
   const saves = !publishing || publish.keepCopy
   const plan = exportPlan({
     clips: chosen.length, duration: clipDuration(total), format, quality, folder: saves ? folder : null,
-    upload: publishing ? { channel: channelName, destination: publish.destination, privacy: publish.privacy, schedule: scheduling ? describeSchedule(dates, settings) : '' } : null,
+    upload: publishing ? { channel: channelName, destination: hasYouTube ? 'youtube' : 'tiktok', privacy: publish.privacy, schedule: scheduling ? describeSchedule(dates, settings) : '' } : null,
   })
   const actions: Actions = {
-    onRetry: publish.onRetry, onOpenSettings: publish.onOpenSettings, onShowFolder, onAddCaptions, publishOnly: publish.publishOnly, service,
+    onRetry: publish.onRetry, onOpenSettings: publish.onOpenSettings, onShowFolder, onAddCaptions, publishOnly: publish.publishOnly,
     onCancelExport: onCancelClip, onCancelUpload: publish.onCancelClip,
   }
   const problems = (summary?.failed ?? 0) + sent.failed
@@ -238,9 +243,9 @@ export function ExportDialog({
       <div className="xd-body">
         <div className="xd-main">
           {publish.interrupted && !running && !uploading && <div className="xd-resume" role="status">
-            {publish.interrupted.channel && <ChannelAvatar channel={publish.interrupted.channel} size={28} />}
+            {publish.interrupted.accounts[0] && <ChannelAvatar channel={asChannel(publish.interrupted.accounts[0])} size={28} />}
             <div className="xd-resume-text"><strong>{publish.interrupted.count} upload{publish.interrupted.count === 1 ? '' : 's'} didn’t finish last time</strong>
-              <small>{tiktok ? 'Resuming sends them to TikTok again from the start.' : 'Resuming continues from where YouTube left off, so nothing already sent is sent again.'}</small></div>
+              <small>Resuming sends only what hasn’t reached its account yet. A YouTube upload carries on from where it stopped.</small></div>
             <button className="button primary small" onClick={publish.onResume}>Resume</button>
             <button className="button ghost small" onClick={publish.onDiscardInterrupted}>Discard</button>
           </div>}
@@ -252,9 +257,9 @@ export function ExportDialog({
               detail={`${summary.saved} of ${summary.total} ${publish.publishOnly ? 'ready' : 'saved'}${summary.failed ? ` · ${summary.failed} failed` : ''}${someCanceled ? ` · ${summary.canceled} canceled` : ''}${!running && summary.bytes && !publish.publishOnly ? ` · ${fileSize(summary.bytes)}` : ''}`}
               percent={running || allCanceled ? summary.percent : 100} problems={summary.failed > 0} />}
             {sent.total > 0 && <ProgressRow
-              label={uploading ? `Uploading to ${publish.batchChannel?.title || service}` : sent.failed ? 'Upload paused or finished with errors' : 'Upload complete'}
-              detail={`${sent.published} of ${sent.total} ${tiktok ? 'in TikTok drafts' : 'on YouTube'}${sent.failed ? ` · ${sent.failed} not done` : ''}`}
-              percent={uploadPercent} problems={sent.failed > 0} channel={publish.batchChannel} />}
+              label={uploading ? `Uploading to ${publish.batchAccounts.length === 1 ? publish.batchAccounts[0].title : publish.batchAccounts.length > 1 ? `${publish.batchAccounts.length} accounts` : service}` : sent.failed ? 'Upload paused or finished with errors' : 'Upload complete'}
+              detail={`${sent.published} of ${sent.total} ${arrived}${sent.failed ? ` · ${sent.failed} not done` : ''}`}
+              percent={uploadPercent} problems={sent.failed > 0} channel={publish.batchAccounts[0] ? asChannel(publish.batchAccounts[0]) : undefined} />}
             {(running || uploading) && <small className="xd-hint">You can close this window and keep editing. Progress stays in the top bar.</small>}
           </div>}
 
@@ -274,7 +279,7 @@ export function ExportDialog({
             const text = resolveClipText(item.publishTitle, publish.description, edit)
             const custom = text.customTitle || text.customDescription
             const open = editing.has(item.id)
-            const canEdit = publishing && !tiktok && !running && !uploading && !finished
+            const canEdit = publishing && hasYouTube && !running && !uploading && !finished
             const goesPublic = on ? when.get(item.id) : undefined
             return <li key={item.id} className={`xd-row${on ? '' : ' off'}`}>
               <input type="checkbox" className="check" checked={on} disabled={running} aria-label={`Export ${item.title}`} onChange={() => onToggle(item.id)} />
@@ -286,7 +291,7 @@ export function ExportDialog({
                 </div>
                 <Status item={item} actions={actions} />
                 {goesPublic && !item.publish && <small className="xd-when"><CalendarClock size={12} /> Goes public {formatWhen(goesPublic)}</small>}
-                {publishing && !tiktok && !canEdit && <small className="xd-yt-line" title={text.title}>YouTube title: {text.title}</small>}
+                {publishing && hasYouTube && !canEdit && <small className="xd-yt-line" title={text.title}>YouTube title: {text.title}</small>}
                 {canEdit && <button type="button" className="xd-yt-line xd-yt-toggle" aria-expanded={open} onClick={() => toggleEditing(item.id)}>
                   {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                   <span>YouTube title: <b>{text.title}</b>{custom && <em>Edited</em>}</span></button>}
@@ -345,24 +350,30 @@ export function ExportDialog({
             <label className={`choice publish-toggle${publish.configured ? '' : ' off'}`}>
               <input type="checkbox" className="check" checked={publish.enabled && publish.configured} disabled={running || uploading || !publish.configured || (publish.enabled && !publish.keepCopy)}
                 onChange={event => publish.onEnabled(event.target.checked)} />
-              <span><b>Publish to {service}</b>
-                <small>{publish.configured ? publish.enabled && !publish.keepCopy ? 'Turn “Save to this PC” back on to switch this off.' : tiktok ? 'Each clip is sent to your TikTok drafts when it is ready.' : 'Each clip goes up as soon as it is ready.' : 'YouTube publishing isn’t set up in this build.'}</small></span>
+              <span><b>Publish to {publish.accounts.length ? service : 'YouTube or TikTok'}</b>
+                <small>{publish.configured ? publish.enabled && !publish.keepCopy ? 'Turn “Save to this PC” back on to switch this off.' : 'Each clip goes to every account you pick below as soon as it is ready.' : 'Publishing isn’t set up in this build of MiniVidCut.'}</small></span>
             </label>
-            {publish.enabled && publish.destinations.youtube && publish.destinations.tiktok && <div className="xd-field"><span className="xd-label">Publish to</span>
-              <div className="seg" role="group" aria-label="Where to publish">
-                <button aria-pressed={!tiktok} disabled={running || uploading} onClick={() => publish.onDestination('youtube')}>YouTube</button>
-                <button aria-pressed={tiktok} disabled={running || uploading} onClick={() => publish.onDestination('tiktok')}>TikTok</button>
-              </div>
-            </div>}
-            {publish.enabled && publish.configured && (publish.channels.length === 0
-              ? <div className="choice folder"><span>{tiktok ? 'No account connected yet.' : 'No channel connected yet.'}</span>
+            {publish.enabled && publish.configured && (publish.accounts.length === 0
+              ? <div className="choice folder"><span>No account connected yet.</span>
                 <button className="link-button" onClick={publish.onOpenSettings}>Connect one</button></div>
               : <div className="publish-fields">
-                <div className="xd-field"><span className="xd-label">{tiktok ? 'Account' : 'Channel'}</span>
-                  <ChannelPicker channels={publish.channels} value={publish.channelId} disabled={running || uploading} onChange={publish.onChannel} label={tiktok ? 'TikTok account' : 'YouTube channel'} />
+                <div className="xd-field"><span className="xd-label">Publish to</span>
+                  <div className="xd-targets" role="group" aria-label="Accounts to publish to">
+                    {publish.accounts.map(account => {
+                      const on = publish.selected.includes(account.key)
+                      return <label key={account.key} className={`xd-target${on ? ' on' : ''}`}>
+                        <input type="checkbox" className="check" checked={on} disabled={running || uploading || (on && publish.selected.length === 1)}
+                          onChange={() => publish.onToggleTarget(account.key)} />
+                        <ChannelAvatar channel={asChannel(account)} size={26} />
+                        <span><b>{account.title}</b><small>{account.destination === 'tiktok' ? 'TikTok' : 'YouTube'}</small></span>
+                      </label>
+                    })}
+                  </div>
                 </div>
-                {tiktok && <small className="xd-hint">Videos arrive in your TikTok drafts. Open TikTok to add a caption and post them. TikTok only lets a few videos wait there at a time, and it can’t schedule posts.</small>}
-                {!tiktok && <>
+                {hasTikTok && <small className="xd-hint">{hasYouTube
+                  ? 'Titles, descriptions, privacy and the schedule apply to YouTube. TikTok gets each clip as a draft: open TikTok to add a caption and post it.'
+                  : 'Clips arrive in your TikTok drafts. Open TikTok to add a caption and post them. TikTok only lets a few videos wait there at a time, and it can’t take a title, privacy or schedule.'}</small>}
+                {hasYouTube && <>
                 <div className="xd-field"><span className="xd-label">When</span>
                   <div className="seg" role="group" aria-label="When it goes public">
                     <button aria-pressed={publish.schedule.when === 'now'} disabled={running || uploading} onClick={() => publish.schedule.onWhen('now')}>Right away</button>
@@ -416,14 +427,15 @@ export function ExportDialog({
       </div>
 
       <footer className="xd-foot">
-        {publishing && selectedChannel && <ChannelAvatar channel={selectedChannel} size={34} />}
+        {publishing && <div className="xd-faces">{(publish.busy || finished ? publish.batchAccounts : targetAccounts).slice(0, 3).map(account =>
+          <ChannelAvatar key={account.key} channel={asChannel(account)} size={34} />)}</div>}
         <div className="xd-plan" aria-live="polite">
           <strong>{finished ? problems ? 'Finished with some problems' : allCanceled ? 'Canceled' : 'All done' : plan.headline}</strong>
           <span title={plan.detail}>{finished
             ? publish.publishOnly || (!saves && sent.total)
-              ? `${sent.published} of ${sent.total} ${tiktok ? 'in TikTok drafts' : 'on YouTube'}${problems ? ` · ${problems} not done` : ''}`
-              : `${summary?.saved ?? 0} exported${sent.total ? ` · ${sent.published} of ${sent.total} ${tiktok ? 'in TikTok drafts' : 'on YouTube'}` : ''}${problems ? ` · ${problems} failed` : ''}${someCanceled ? ` · ${summary?.canceled} canceled` : ''}`
-            : needsChannel ? `Connect a ${tiktok ? 'TikTok account' : 'YouTube channel'}, or turn off publishing, to continue.` : problem ?? plan.detail}</span>
+              ? `${sent.published} of ${sent.total} ${arrived}${problems ? ` · ${problems} not done` : ''}`
+              : `${summary?.saved ?? 0} exported${sent.total ? ` · ${sent.published} of ${sent.total} ${arrived}` : ''}${problems ? ` · ${problems} failed` : ''}${someCanceled ? ` · ${summary?.canceled} canceled` : ''}`
+            : needsChannel ? 'Connect a YouTube channel or TikTok account, or turn off publishing, to continue.' : problem ?? plan.detail}</span>
         </div>
         <div className="xd-actions">
           {running && <button className="button outline" disabled={canceling} onClick={onCancel}>{canceling ? 'Canceling…' : 'Cancel'}</button>}

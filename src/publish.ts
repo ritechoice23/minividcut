@@ -1,14 +1,21 @@
-// Sends exported clips to YouTube, one file at a time, while later clips are
+// Sends exported clips to YouTube and TikTok accounts, one upload at a time, while later clips are
 // still encoding. This file is the pure part: the state of every upload and how
 // it changes. The hook in usePublisher.ts does the talking to the app.
 //
-// An upload "unit" is one exported file. A clip made of several separate pieces
-// exports as several files, and each becomes its own video.
+// An upload "unit" is one exported file going to one account. A clip made of several
+// separate pieces exports as several files, and each becomes its own video. Choosing
+// several accounts sends every file to each of them, with the same title, description
+// and schedule wherever the service supports them.
 
 import type { Destination, Privacy } from './preferences'
 import type { UploadFailure } from './youtube'
 
 export type { Destination, Privacy }
+
+const SERVICES: readonly Destination[] = ['youtube', 'tiktok']
+
+/** The saved form of an account: "youtube:<channel id>" or "tiktok:<account id>". */
+export const targetKey = (target: { destination: Destination; channelId: string }) => `${target.destination}:${target.channelId}`
 
 export const PRIVACY_OPTIONS: { value: Privacy; label: string; detail: string }[] = [
   { value: 'private', label: 'Private', detail: 'Only you can watch it, until you change it in YouTube Studio.' },
@@ -25,20 +32,26 @@ export type PublishState =
   /** The file was never made (the export failed or was canceled), so nothing was uploaded. */
   | { status: 'skipped' }
 
+/** One place clips go: a YouTube channel or a TikTok account. */
+export type PublishTarget = { destination: Destination; channelId: string }
+
 export type PublishUnit = {
   title: string; description: string
-  /** When it goes public, as UTC, or null to publish as soon as it is uploaded. */
+  /** When it goes public, as UTC, or null to publish as soon as it is uploaded. TikTok has no schedule. */
   publishAt: string | null
+  /** Which exported file this sends. Uploads to different accounts share one file. */
+  file: number
+  destination: Destination
+  /** The YouTube channel or TikTok account this goes to. */
+  channelId: string
   path?: string; state: PublishState
   /** Set while the clip is still being made and can already be uploaded as it is written. */
   stream?: string
 }
 
 export type PublishBatch = {
-  /** Where the files go. Older saved queues have none, and were YouTube. */
-  destination: Destination
-  /** The YouTube channel or TikTok account. */
-  channelId: string
+  /** Every account the files go to. */
+  targets: PublishTarget[]
   privacy: Privacy
   madeForKids: boolean
   units: PublishUnit[]
@@ -47,34 +60,34 @@ export type PublishBatch = {
   exportDone: boolean
   /** The files are temporary copies made only to be uploaded, and are deleted once YouTube has them. */
   staged: boolean
-  /** Set when YouTube's daily allowance ran out: nothing more is sent until the person retries. */
-  pause: string | null
+  /** Set per service when its daily allowance ran out: nothing more is sent there until the person retries. */
+  pauses: Partial<Record<Destination, string>>
   /** Which clip (index into clipIds) each unit belongs to. */
   owners: number[]
   clipIds: number[]
 }
 
 export type PublishPlan = {
-  destination: Destination
-  channelId: string
+  targets: PublishTarget[]
   privacy: Privacy
   madeForKids: boolean
   /** One title per clip, already including any the user changed. */
   clipTitles: string[]
   /** One description per clip: its own, or the one shared by all. */
   clipDescriptions: string[]
-  /** When each clip goes public (UTC), or null for as soon as it is uploaded. */
+  /** When each clip goes public on YouTube (UTC), or null for as soon as it is uploaded. */
   clipPublishAt: (string | null)[]
   staged: boolean
-  /** Which clip each exported file belongs to, in export order. */
+  /** Which clip each exported file belongs to, in export order (one entry per file, not per account). */
   owners: number[]
   clipIds: number[]
 }
 
 export type PublishAction =
   | { type: 'begin'; plan: PublishPlan }
+  /** `index` is the exported file; every upload of that file gets the path. */
   | { type: 'saved'; index: number; path: string }
-  /** The clip started being written in a form that can be uploaded as it goes. */
+  /** The file started being written in a form that can be uploaded as it goes. */
   | { type: 'streamReady'; index: number; id: string }
   | { type: 'exportEnded' }
   | { type: 'start'; index: number }
@@ -151,13 +164,20 @@ export function defaultPublishTitle(clip: { title?: string; whole: boolean }, vi
 
 export function beginBatch(plan: PublishPlan): PublishBatch {
   const titles = unitTitles(plan.owners, plan.clipTitles)
+  const units: PublishUnit[] = []
+  const owners: number[] = []
+  titles.forEach((title, file) => plan.targets.forEach(target => {
+    owners.push(plan.owners[file])
+    units.push({
+      title, description: cleanDescription(plan.clipDescriptions[plan.owners[file]] ?? ''),
+      // TikTok cannot schedule, so only YouTube uploads carry a time.
+      publishAt: target.destination === 'youtube' ? plan.clipPublishAt[plan.owners[file]] ?? null : null,
+      file, destination: target.destination, channelId: target.channelId, state: { status: 'waiting' },
+    })
+  }))
   return {
-    destination: plan.destination, channelId: plan.channelId, privacy: plan.privacy, madeForKids: plan.madeForKids,
-    units: titles.map((title, index) => ({
-      title, description: cleanDescription(plan.clipDescriptions[plan.owners[index]] ?? ''),
-      publishAt: plan.clipPublishAt[plan.owners[index]] ?? null, state: { status: 'waiting' },
-    })),
-    active: null, exportDone: false, staged: plan.staged, pause: null, owners: [...plan.owners], clipIds: [...plan.clipIds],
+    targets: plan.targets.map(target => ({ ...target })), privacy: plan.privacy, madeForKids: plan.madeForKids,
+    units, active: null, exportDone: false, staged: plan.staged, pauses: {}, owners, clipIds: [...plan.clipIds],
   }
 }
 
@@ -173,14 +193,15 @@ export function publishReducer(batch: PublishBatch | null, action: PublishAction
   if (!batch) return batch
   switch (action.type) {
     case 'saved': {
-      const unit = batch.units[action.index]
       // A clip uploaded while it was made learns its file only at the end, so it may be uploading or have failed by then.
-      const open = unit && ['waiting', 'uploading', 'failed'].includes(unit.state.status)
-      return unit && open && !unit.path ? patch(batch, action.index, { path: action.path }) : batch
+      const open = (unit: PublishUnit) => !unit.path && ['waiting', 'uploading', 'failed'].includes(unit.state.status)
+      if (!batch.units.some(unit => unit.file === action.index && open(unit))) return batch
+      return { ...batch, units: batch.units.map(unit => unit.file === action.index && open(unit) ? { ...unit, path: action.path } : unit) }
     }
     case 'streamReady': {
-      const unit = batch.units[action.index]
-      return unit && !unit.path && !unit.stream && unit.state.status === 'waiting' ? patch(batch, action.index, { stream: action.id }) : batch
+      const ready = (unit: PublishUnit) => unit.file === action.index && !unit.path && !unit.stream && unit.state.status === 'waiting'
+      if (!batch.units.some(ready)) return batch
+      return { ...batch, units: batch.units.map(unit => ready(unit) ? { ...unit, stream: action.id } : unit) }
     }
     case 'exportEnded':
       return {
@@ -213,15 +234,16 @@ export function publishReducer(batch: PublishBatch | null, action: PublishAction
       // A copy made only for uploading is deleted when its upload is canceled, so it cannot be retried.
       const dropFile = failure.kind === 'canceled' && batch.staged ? { path: undefined } : {}
       const next = { ...patch(batch, action.index, { state, stream: undefined, ...dropFile }), active: batch.active === action.index ? null : batch.active }
-      // Every other upload would hit the same wall, so hold them instead of failing each in turn.
-      return failure.kind === 'quota' ? { ...next, pause: failure.message } : next
+      // Every other upload to that service would hit the same wall, so hold them instead of failing each in turn.
+      const service = batch.units[action.index]?.destination
+      return failure.kind === 'quota' && service ? { ...next, pauses: { ...next.pauses, [service]: failure.message } } : next
     }
     case 'cancel': {
       const only = action.indices ? new Set(action.indices) : null
       return {
         ...batch,
         // Canceling one clip is not a decision about the daily limit.
-        pause: only ? batch.pause : null,
+        pauses: only ? batch.pauses : {},
         units: batch.units.map((unit, index) => {
           if ((only && !only.has(index)) || unit.state.status !== 'waiting') return unit
           // A kept file can be uploaded later; a temporary one is deleted by the app, so it cannot.
@@ -233,8 +255,9 @@ export function publishReducer(batch: PublishBatch | null, action: PublishAction
       const retry = new Set(action.indices)
       return {
         ...batch,
-        // Trying again is the person saying the limit has passed.
-        pause: null,
+        // Trying again is the person saying the limit has passed, for the services being retried.
+        pauses: Object.fromEntries(Object.entries(batch.pauses).filter(([service]) =>
+          !batch.units.some((unit, index) => retry.has(index) && unit.destination === service))),
         units: batch.units.map((unit, index) => retry.has(index) && unit.path && (unit.state.status === 'failed' || unit.state.status === 'canceled')
           ? { ...unit, state: { status: 'waiting' } } : unit),
       }
@@ -244,8 +267,8 @@ export function publishReducer(batch: PublishBatch | null, action: PublishAction
 
 /** The next file to upload, or null while one is going up or nothing is ready. */
 export function nextUpload(batch: PublishBatch | null): number | null {
-  if (!batch || batch.active !== null || batch.pause) return null
-  const index = batch.units.findIndex(unit => (unit.path || unit.stream) && unit.state.status === 'waiting')
+  if (!batch || batch.active !== null) return null
+  const index = batch.units.findIndex(unit => (unit.path || unit.stream) && unit.state.status === 'waiting' && !batch.pauses[unit.destination])
   return index < 0 ? null : index
 }
 
@@ -253,16 +276,16 @@ export function nextUpload(batch: PublishBatch | null): number | null {
 export function publishBusy(batch: PublishBatch | null): boolean {
   if (!batch) return false
   if (batch.active !== null) return true
-  // On hold at the daily limit: nothing is happening, so the person is free to act.
-  return !batch.pause && batch.units.some(unit => unit.state.status === 'waiting' && (unit.path || unit.stream || !batch.exportDone))
+  // On hold at the daily limit: nothing is happening there, so the person is free to act.
+  return batch.units.some(unit => unit.state.status === 'waiting' && !batch.pauses[unit.destination] && (unit.path || unit.stream || !batch.exportDone))
 }
 
 /** What one clip shows: its files' uploads folded into a single status. */
 export type ClipPublish =
   | { status: 'waiting' }
-  /** `live` is true while a file is uploading although it is still being made. */
-  | { status: 'uploading'; fraction: number; done: number; total: number; live: boolean }
-  | { status: 'published'; url: string; count: number; publishAt: string | null }
+  /** `live` is true while a file is uploading although it is still being made. `files` and `filesDone` count exported files, not accounts. */
+  | { status: 'uploading'; fraction: number; files: number; filesDone: number; live: boolean }
+  | { status: 'published'; places: { destination: Destination; url: string }[]; files: number; publishAt: string | null }
   | { status: 'failed'; error: string; reconnect: boolean }
   | { status: 'canceled'; retryable: boolean }
   | { status: 'skipped' }
@@ -277,30 +300,34 @@ export function clipPublishStates(batch: PublishBatch | null): Map<number, ClipP
   const result = new Map<number, ClipPublish>()
   if (!batch) return result
   batch.clipIds.forEach((clipId, clip) => {
-    const states = batch.units.filter((_, index) => batch.owners[index] === clip).map(unit => unit.state)
+    const mine = batch.units.filter((_, index) => batch.owners[index] === clip)
+    const states = mine.map(unit => unit.state)
     if (!states.length) return
     const failure = states.find(state => state.status === 'failed')
     if (failure && failure.status === 'failed') return void result.set(clipId, failure)
-    const published = states.filter(state => state.status === 'published')
+    const published = mine.filter(unit => unit.state.status === 'published')
     const uploading = states.some(state => state.status === 'uploading')
-    const waiting = states.some(state => state.status === 'waiting')
-    if (uploading || (waiting && published.length)) {
+    const waiting = mine.filter(unit => unit.state.status === 'waiting')
+    const files = new Set(mine.map(unit => unit.file))
+    if (uploading || (waiting.length && published.length)) {
       const progress = states.reduce((sum, state) => sum + (state.status === 'published' ? 1 : state.status === 'uploading' ? state.fraction : 0), 0)
-      const live = batch.units.some((unit, index) => batch.owners[index] === clip && unit.state.status === 'uploading' && !unit.path)
-      return void result.set(clipId, { status: 'uploading', fraction: progress / states.length, done: published.length, total: states.length, live })
+      const filesDone = [...files].filter(file => mine.filter(unit => unit.file === file).every(unit => unit.state.status === 'published')).length
+      const live = mine.some(unit => unit.state.status === 'uploading' && !unit.path)
+      return void result.set(clipId, { status: 'uploading', fraction: progress / states.length, files: files.size, filesDone, live })
     }
-    // Held at the daily limit: the clip shows why, with a way to try again.
-    if (waiting && batch.pause) return void result.set(clipId, { status: 'failed', error: batch.pause, reconnect: false })
-    if (waiting) return void result.set(clipId, { status: 'waiting' })
-    if (published.length === states.length) {
-      const first = published[0]
-      const firstUnit = batch.units.find((_, index) => batch.owners[index] === clip)
-      return void result.set(clipId, {
-        status: 'published', url: first.status === 'published' ? first.url : '', count: published.length, publishAt: firstUnit?.publishAt ?? null,
-      })
+    // Held at a daily limit: the clip shows why, with a way to try again.
+    const held = waiting.find(unit => batch.pauses[unit.destination])
+    if (held) return void result.set(clipId, { status: 'failed', error: batch.pauses[held.destination] ?? '', reconnect: false })
+    if (waiting.length) return void result.set(clipId, { status: 'waiting' })
+    if (published.length === mine.length) {
+      const places: { destination: Destination; url: string }[] = []
+      for (const unit of published) {
+        if (unit.state.status === 'published' && !places.some(place => place.destination === unit.destination)) places.push({ destination: unit.destination, url: unit.state.url })
+      }
+      return void result.set(clipId, { status: 'published', places, files: files.size, publishAt: mine.find(unit => unit.publishAt)?.publishAt ?? null })
     }
     if (states.some(state => state.status === 'canceled')) {
-      const retryable = batch.units.some((unit, index) => batch.owners[index] === clip && unit.state.status === 'canceled' && Boolean(unit.path))
+      const retryable = mine.some(unit => unit.state.status === 'canceled' && Boolean(unit.path))
       return void result.set(clipId, { status: 'canceled', retryable })
     }
     result.set(clipId, { status: 'skipped' })
@@ -312,8 +339,8 @@ export function publishCounts(batch: PublishBatch | null) {
   // A file that was never made (its export failed or was canceled) was never going to be uploaded.
   const units = (batch?.units ?? []).filter(unit => unit.state.status !== 'skipped')
   const count = (status: PublishState['status']) => units.filter(unit => unit.state.status === status).length
-  // Files held back at the daily limit count as not done, so they are shown with the failures.
-  const held = batch?.pause ? count('waiting') : 0
+  // Files held back at a daily limit count as not done, so they are shown with the failures.
+  const held = units.filter(unit => unit.state.status === 'waiting' && batch?.pauses[unit.destination]).length
   return { total: units.length, published: count('published'), failed: count('failed') + held, uploading: count('uploading'), waiting: count('waiting') - held }
 }
 
@@ -367,10 +394,12 @@ export function restorableBatch(raw: string | null): PublishBatch | null {
   if (!Array.isArray(units) || units.length < 1 || units.length > 2000) return null
   if (!Array.isArray(owners) || owners.length !== units.length || !owners.every(owner => Number.isInteger(owner) && owner >= 0)) return null
   if (!Array.isArray(clipIds) || clipIds.length > 2000 || !clipIds.every(id => Number.isInteger(id))) return null
-  if (!text(saved.channelId, 64) || !SAFE_ID.test(saved.channelId)) return null
+  // Queues saved before several accounts could be chosen name one account for the whole batch.
+  const legacyDestination: Destination = saved.destination === 'tiktok' ? 'tiktok' : 'youtube'
+  const legacyChannel = typeof saved.channelId === 'string' && SAFE_ID.test(saved.channelId) ? saved.channelId : null
   if (saved.privacy !== 'private' && saved.privacy !== 'unlisted' && saved.privacy !== 'public') return null
   const restored: PublishUnit[] = []
-  for (const entry of units) {
+  for (const [position, entry] of units.entries()) {
     if (!entry || typeof entry !== 'object') return null
     const unit = entry as Record<string, unknown>
     const state = unit.state as Record<string, unknown> | undefined
@@ -378,7 +407,11 @@ export function restorableBatch(raw: string | null): PublishBatch | null {
     const publishAt = unit.publishAt === null || unit.publishAt === undefined ? null : unit.publishAt
     if (publishAt !== null && !(text(publishAt, 40) && ISO_UTC.test(publishAt))) return null
     const path = typeof unit.path === 'string' && unit.path.length > 0 && unit.path.length <= 1000 ? unit.path : undefined
-    const base = { title: unit.title, description: unit.description, publishAt, path }
+    const destination = SERVICES.find(item => item === unit.destination) ?? (unit.destination === undefined ? legacyDestination : null)
+    const channelId = typeof unit.channelId === 'string' && SAFE_ID.test(unit.channelId) ? unit.channelId : unit.channelId === undefined ? legacyChannel : null
+    if (!destination || !channelId) return null
+    const file = Number.isInteger(unit.file) && (unit.file as number) >= 0 ? unit.file as number : position
+    const base = { title: unit.title, description: unit.description, publishAt, path, file, destination, channelId }
     if (state.status === 'published' && text(state.videoId, 64) && text(state.url, 200)) {
       restored.push({ ...base, state: { status: 'published', videoId: state.videoId, url: state.url } })
     } else if (!path) {
@@ -393,10 +426,13 @@ export function restorableBatch(raw: string | null): PublishBatch | null {
       restored.push({ ...base, state: { status: 'skipped' } })
     }
   }
+  const targets: PublishTarget[] = []
+  for (const unit of restored) {
+    if (!targets.some(target => target.destination === unit.destination && target.channelId === unit.channelId)) targets.push({ destination: unit.destination, channelId: unit.channelId })
+  }
   const batch: PublishBatch = {
-    destination: saved.destination === 'tiktok' ? 'tiktok' : 'youtube',
-    channelId: saved.channelId, privacy: saved.privacy, madeForKids: saved.madeForKids === true,
-    units: restored, active: null, exportDone: true, staged: saved.staged === true, pause: null,
+    targets, privacy: saved.privacy, madeForKids: saved.madeForKids === true,
+    units: restored, active: null, exportDone: true, staged: saved.staged === true, pauses: {},
     owners: owners as number[], clipIds: clipIds as number[],
   }
   return interruptedCount(batch) > 0 ? batch : null

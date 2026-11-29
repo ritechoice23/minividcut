@@ -37,20 +37,24 @@ test('a TikTok plan says the clips arrive as drafts, with no privacy or schedule
   assert.equal(plan.action, 'Publish 2 clips')
 })
 
-test('the destination is remembered, safely, and starts as YouTube', () => {
-  assert.equal(DEFAULT_PREFERENCES.publishTo, 'youtube')
-  assert.equal(parsePreferences(JSON.stringify({ publishTo: 'tiktok' })).publishTo, 'tiktok')
-  assert.equal(parsePreferences(JSON.stringify({ publishTo: 'myspace' })).publishTo, 'youtube')
-  assert.equal(parsePreferences(JSON.stringify({ tiktokAccountId: '-000abc' })).tiktokAccountId, '-000abc')
-  assert.equal(parsePreferences(JSON.stringify({ tiktokAccountId: '../evil' })).tiktokAccountId, '')
+test('the chosen accounts are remembered, safely, and older settings carry over', () => {
+  assert.deepEqual(DEFAULT_PREFERENCES.publishTargets, [])
+  assert.deepEqual(parsePreferences(JSON.stringify({ publishTargets: ['tiktok:-000abc', 'youtube:UCone', 'youtube:UCone'] })).publishTargets, ['tiktok:-000abc', 'youtube:UCone'])
+  assert.deepEqual(parsePreferences(JSON.stringify({ publishTargets: ['myspace:x', 'tiktok:../evil', 7] })).publishTargets, [])
+  assert.deepEqual(parsePreferences(JSON.stringify({ youtubeChannelId: 'UCold' })).publishTargets, ['youtube:UCold'], 'settings saved before several accounts could be chosen')
 })
 
 test('a queue remembers where it was going, and an older one was YouTube', () => {
-  const plan = { destination: 'tiktok', channelId: '-000abc', privacy: 'private', madeForKids: false, clipTitles: ['A'], clipDescriptions: [''], clipPublishAt: [null], staged: true, owners: [0], clipIds: [1] }
+  const plan = { targets: [{ destination: 'tiktok', channelId: '-000abc' }], privacy: 'private', madeForKids: false, clipTitles: ['A'], clipDescriptions: [''], clipPublishAt: [null], staged: true, owners: [0], clipIds: [1] }
   const batch = publishReducer(beginBatch(plan), { type: 'saved', index: 0, path: 'C:\stage\a.mp4' })
-  assert.equal(batch.destination, 'tiktok')
-  assert.equal(restorableBatch(serializeBatch(batch)).destination, 'tiktok')
+  assert.equal(batch.units[0].destination, 'tiktok')
+  assert.equal(restorableBatch(serializeBatch(batch)).units[0].destination, 'tiktok')
   const legacy = JSON.parse(serializeBatch(batch))
-  delete legacy.destination
-  assert.equal(restorableBatch(JSON.stringify(legacy)).destination, 'youtube')
+  delete legacy.units[0].destination
+  delete legacy.units[0].channelId
+  delete legacy.units[0].file
+  legacy.channelId = 'UCold'
+  const restored = restorableBatch(JSON.stringify(legacy))
+  assert.equal(restored.units[0].destination, 'youtube')
+  assert.equal(restored.units[0].channelId, 'UCold')
 })

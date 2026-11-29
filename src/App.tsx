@@ -977,8 +977,10 @@ export function App() {
     }
   }, [recovery, hasEdits, setPlaybackTime, preferences.defaultFormat, preferences.defaultQuality])
 
+  // The whole video and the current range are exported too, so they need a picture as well.
+  const wholeStart = hasKeptEdit ? keptRanges[0]?.start ?? 0 : range.start
   const clipStarts = [...new Set([...clips.flatMap(clip => clipSegments(clip).map(segment => segment.start)),
-    ...moments.map(moment => moment.start)])].join(',')
+    ...moments.map(moment => moment.start), ...(source ? [wholeStart] : [])])].join(',')
   useEffect(() => {
     if (!source || !clipStarts) return
     let cancelled = false
@@ -2270,6 +2272,19 @@ export function App() {
     publisher.cancel()
   }
 
+  // Links inside the window open in the person's own browser. The window itself cannot show other sites.
+  useEffect(() => {
+    const open = (event: MouseEvent) => {
+      const link = (event.target as Element | null)?.closest?.('a[href]')
+      const address = link?.getAttribute('href') ?? ''
+      if (!link || !address.startsWith('https://')) return
+      event.preventDefault()
+      void invoke('open_external', { url: address }).catch(() => {})
+    }
+    document.addEventListener('click', open)
+    return () => document.removeEventListener('click', open)
+  }, [])
+
   // State used by the global shortcuts is read through a ref so the listeners
   // are attached once instead of being replaced on every render.
   const shortcutState = useRef({
@@ -2656,8 +2671,8 @@ export function App() {
   const startExport = () => {
     const chosen = exportItems.filter(item => checkedExports.has(item.id))
     if (!chosen.length) return
-    if (publisher.enabled && !publisher.channelId) {
-      setNotice(`Connect a ${publisher.destination === 'tiktok' ? 'TikTok account' : 'YouTube channel'} first, or turn off publishing.`)
+    if (publisher.enabled && publisher.accounts.length === 0) {
+      setNotice('Connect a YouTube channel or TikTok account first, or turn off publishing.')
       return
     }
     const scheduleIssue = publisher.ready ? publisher.scheduleIssue(chosen.length) : null
@@ -3575,12 +3590,12 @@ export function App() {
         selectedId={selectedClip?.id ?? null} format={draftFormat} quality={draftQuality} folder={exportFolder}
         fileNameParts={preferences.fileNameParts} running={busy} canceling={cancelingExport} summary={summary ?? null}
         publish={{
-          configured: publisher.configured, channels: publisher.channels, channelId: publisher.channelId,
-          destination: publisher.destination, destinations: publisher.destinations, onDestination: publisher.selectDestination,
+          configured: publisher.configured, accounts: publisher.accounts, selected: publisher.selectedKeys, onToggleTarget: publisher.toggleTarget,
+          hasYouTube: publisher.hasYouTube, hasTikTok: publisher.hasTikTok,
           enabled: publisher.enabled, privacy: publisher.privacy, description: publisher.description, madeForKids: publisher.madeForKids,
           edits: publisher.edits, onEdit: publisher.editClip,
-          busy: publisher.busy, counts: publisher.counts, batchChannel: publisher.channel,
-          onEnabled: publisher.setEnabled, onChannel: publisher.selectChannel, onPrivacy: publisher.selectPrivacy,
+          busy: publisher.busy, counts: publisher.counts, batchAccounts: publisher.batchAccounts,
+          onEnabled: publisher.setEnabled, onPrivacy: publisher.selectPrivacy,
           onDescription: publisher.setDescription, onMadeForKids: publisher.setMadeForKids,
           interrupted: publisher.interrupted, onResume: publisher.resume, onDiscardInterrupted: publisher.discardInterrupted,
           onRetry: publisher.retry, onCancelClip: publisher.cancelClip, onCancelUploads: publisher.cancel,
@@ -3589,7 +3604,7 @@ export function App() {
             when: publisher.when, settings: publisher.settings, onWhen: publisher.setWhen, onFirstDate: publisher.setFirstDate,
             onPerDay: publisher.changePerDay, onTime: publisher.changeTime, onShuffle: publisher.setShuffle, onShuffleAgain: publisher.shuffleAgain,
           },
-          onOpenSettings: () => { setSettingsSection(publisher.destination); setExportOpen(false); setSettingsOpen(true) },
+          onOpenSettings: () => { setSettingsSection(publisher.youtube.configured ? 'youtube' : 'tiktok'); setExportOpen(false); setSettingsOpen(true) },
         }}
         onClose={() => setExportOpen(false)}
         onToggle={id => setExportChecked(() => {

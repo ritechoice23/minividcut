@@ -86,7 +86,14 @@ test('clips whose export failed are skipped once the export ends, not left waiti
   assert.equal(publishBusy(batch), true, 'the saved file still has to go up')
   batch = run([{ type: 'start', index: 0 }, { type: 'finished', index: 0, videoId: 'v', url: 'u' }], batch)
   assert.equal(publishBusy(batch), false)
-  assert.deepEqual(publishCounts(batch), { total: 2, published: 1, failed: 0, uploading: 0, waiting: 0 })
+  assert.deepEqual(publishCounts(batch), { total: 1, published: 1, failed: 0, uploading: 0, waiting: 0 }, 'a file that was never made is not counted as an upload')
+})
+
+test('a video exported as one file shows one upload with no "part" in its title', () => {
+  // An edited video with several kept ranges is still a single exported file.
+  const batch = run([{ type: 'begin', plan: plan({ clipTitles: ['Edited video'], clipDescriptions: [''], clipPublishAt: [null], owners: [0], clipIds: [0] }) }])
+  assert.equal(batch.units.length, 1)
+  assert.equal(batch.units[0].title, 'Edited video')
 })
 
 test('a file reported saved twice, or late, does not restart or reopen anything', () => {

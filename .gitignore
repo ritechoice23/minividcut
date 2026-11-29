@@ -8,3 +8,8 @@ src-tauri/binaries/
 
 # Local YouTube sign-in credentials (see src-tauri/src/youtube/api.rs)
 src-tauri/.cargo/config.toml
+
+# Review demo video notes, recorder and recordings (local only)
+docs/demo-video.md
+scripts/record-demo.ps1
+docs/demo-*.mp4

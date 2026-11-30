@@ -152,7 +152,7 @@ export const ClipRow = memo(function ClipRow({
         <Sparkles size={15} /> {clip.title ? 'Retitle with AI' : 'Title with AI'}
       </button>
       <button onClick={() => { actions.closeMenu(); actions.captions(clip) }}>
-        <Subtitles size={15} /> {needsCaptions ? 'Generate captions' : 'Edit captions'}
+        <Subtitles size={15} /> Edit captions
       </button>
       <button disabled={!canUpdate} onClick={() => { actions.closeMenu(); actions.update(clip) }}>
         <Check size={14} /> Update from timeline range</button>

@@ -28,7 +28,6 @@ export type Preferences = {
   defaultQuality: Quality
   fileNameParts: FileNameParts
   openFolderAfterExport: boolean
-  autoCaption: boolean
   backgroundUpdates: boolean
   snapDefault: boolean
   /** What finds clips: the on-device model or an installed assistant. */
@@ -61,7 +60,6 @@ export const DEFAULT_PREFERENCES: Preferences = {
   defaultQuality: 'compact',
   fileNameParts: { video: false, number: false, title: true },
   openFolderAfterExport: false,
-  autoCaption: false,
   backgroundUpdates: true,
   snapDefault: true,
   aiProvider: 'local',
@@ -147,7 +145,6 @@ export function parsePreferences(raw: string | null): Preferences {
     defaultQuality: pick(saved.defaultQuality, QUALITIES, base.defaultQuality),
     fileNameParts: parseFileNameParts(saved),
     openFolderAfterExport: flag(saved.openFolderAfterExport, base.openFolderAfterExport),
-    autoCaption: flag(saved.autoCaption, base.autoCaption),
     backgroundUpdates: flag(saved.backgroundUpdates, base.backgroundUpdates),
     snapDefault: flag(saved.snapDefault, base.snapDefault),
     youtubeChannelId: typeof saved.youtubeChannelId === 'string' && CHANNEL_ID.test(saved.youtubeChannelId) ? saved.youtubeChannelId : base.youtubeChannelId,

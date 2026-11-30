@@ -17,13 +17,12 @@ test('new projects default to vertical shorts with compact quality', () => {
 test('valid saved values are kept and invalid ones are replaced individually', () => {
   const parsed = parsePreferences(JSON.stringify({
     defaultFormat: 'landscape', defaultQuality: 'ultra', fileNames: 'numbered',
-    openFolderAfterExport: true, autoCaption: 'yes', backgroundUpdates: false,
+    openFolderAfterExport: true, backgroundUpdates: false,
   }))
   assert.equal(parsed.defaultFormat, 'landscape')
   assert.equal(parsed.defaultQuality, DEFAULT_PREFERENCES.defaultQuality)
   assert.deepEqual(parsed.fileNameParts, { video: true, number: true, title: false })
   assert.equal(parsed.openFolderAfterExport, true)
-  assert.equal(parsed.autoCaption, DEFAULT_PREFERENCES.autoCaption)
   assert.equal(parsed.backgroundUpdates, false)
   assert.equal(parsed.snapDefault, DEFAULT_PREFERENCES.snapDefault)
 })
@@ -31,7 +30,7 @@ test('valid saved values are kept and invalid ones are replaced individually', (
 test('preferences round-trip through storage and survive unavailable storage', () => {
   const values = new Map()
   const storage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) }
-  const next = { ...DEFAULT_PREFERENCES, defaultQuality: 'lossless', autoCaption: true }
+  const next = { ...DEFAULT_PREFERENCES, defaultQuality: 'lossless' }
   assert.equal(writePreferences(storage, next), true)
   assert.ok(values.has(PREFERENCES_KEY))
   assert.deepEqual(readPreferences(storage), next)

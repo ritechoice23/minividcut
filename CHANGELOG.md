@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.15.0 — 2026-11-30
+
+- **Descriptions are written for you.** When your AI assistant writes a clip's title it now writes a short description too, ending with one or two relevant hashtags. Opening the Export window fills in a description for any clip that still has none.
+- **Yours still win.** A description you type for a clip, or one shared by all clips, is used instead; the assistant's description is the default shown in the clip's description box.
+- **Assistant only.** Descriptions need an assistant chosen in Settings → AI; the on-device model still writes titles only.
+
 ## 1.14.0 — 2026-11-30
 
 - **Publish to TikTok.** Connect TikTok accounts in Settings and send clips to their drafts from the Export window, alongside YouTube. The app says where the drafts are and checks on TikTok whether a sent video arrived, waiting longer for TikTok's answer.

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  AgentFormatError, agentMessage, buildAgentPrompt, buildTitlePrompt, parseAgentClips, parseAgentTitle, pickBest, rowState, transcriptLines, windowCues,
+  AgentFormatError, agentMessage, buildAgentPrompt, buildTitlePrompt, parseAgentClips, parseAgentDescription, parseAgentTitle, pickBest, rowState, transcriptLines, windowCues,
 } from '../src/agents.ts'
 
 const cue = (start, end, text) => ({ start, end, text })
@@ -178,4 +178,18 @@ test('growing keeps the ranking order the assistant gave', () => {
     { start: 1, end: 1, score: 9, reason: 'late wins' }, { start: 0, end: 0, score: 4, reason: 'early second' },
   ] }), spaced, 10, 2)
   assert.deepEqual(clips.map(clip => clip.start), [40, 0])
+})
+
+test('the title prompt also asks for a description with hashtags', () => {
+  assert.match(buildTitlePrompt('Sleep beats grinding.'), /"description":""/)
+})
+
+test('a description keeps its sentences and at most two hashtags', () => {
+  const raw = description => JSON.stringify({ titles: [{ id: 0, title: 'Sleep Beats Grinding', description }] })
+  assert.equal(parseAgentDescription(raw('Rest <b>wins</b> every time. #sleep #health #focus')), 'Rest bwins/b every time.\n\n#sleep #health')
+  assert.equal(parseAgentDescription(raw('No tags here.')), 'No tags here.')
+  assert.equal(parseAgentDescription(raw('x '.repeat(400))).length <= 300, true)
+  assert.equal(parseAgentDescription(raw('#only #tags')), '')
+  assert.equal(parseAgentDescription('{"titles":[{"id":0,"title":"A B"}]}'), '', 'no description is not an error')
+  assert.equal(parseAgentDescription('not json'), '')
 })

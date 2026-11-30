@@ -13,6 +13,8 @@ export type Clip = Range & {
   segments?: Range[]
   title?: string
   titleManuallyEdited?: boolean
+  /** Written by the AI assistant with the title; used when publishing unless the person wrote their own. */
+  description?: string
   captions?: CaptionTrack
   /** Multiple independent text blocks on this clip. */
   texts?: TextOverlay[]

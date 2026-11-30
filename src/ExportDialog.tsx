@@ -22,6 +22,8 @@ export type ExportItem = {
   thumbnail?: string; needsCaptions: boolean; state?: ExportState; publish?: ClipPublishInfo
   /** The title this clip gets on YouTube unless the person changes it. */
   publishTitle: string
+  /** The description the assistant wrote for the clip, if any. */
+  publishDescription?: string
 }
 export type ExportSummary = { percent: number; saved: number; total: number; active: number; failed: number; bytes: number; canceled: number }
 
@@ -345,7 +347,7 @@ export function ExportDialog({
           <ol className="xd-list">{items.map(item => {
             const on = checked.has(item.id)
             const edit = publish.edits[item.id]
-            const text = resolveClipText(item.publishTitle, publish.description, edit)
+            const text = resolveClipText(item.publishTitle, publish.description, edit, item.publishDescription)
             const custom = text.customTitle || text.customDescription
             const open = editing.has(item.id)
             const canEdit = publishing && hasYouTube && !running && !uploading && !finished
@@ -371,7 +373,7 @@ export function ExportDialog({
                   </label>
                   <label>Description
                     <textarea rows={3} maxLength={5000} value={edit?.description ?? ''} spellCheck
-                      placeholder={publish.description ? 'Leave empty to use the description for all clips' : 'Optional'}
+                      placeholder={publish.description ? 'Leave empty to use the description for all clips' : item.publishDescription || 'Optional'}
                       onChange={event => publish.onEdit(item.id, { description: event.target.value })} />
                   </label>
                   {custom && <button type="button" className="link-button" onClick={() => publish.onEdit(item.id, { title: '', description: '' })}>Reset to default</button>}
@@ -484,7 +486,7 @@ export function ExportDialog({
                 <label className="xd-field"><span className="xd-label">Description for all clips</span>
                   <textarea className="publish-description" rows={3} maxLength={5000} placeholder="Optional" value={publish.description}
                     disabled={running || uploading} onChange={event => publish.onDescription(event.target.value)} />
-                  <small>Titles come from your clip titles. Use “YouTube title” on a clip to change its title or give it its own description.</small>
+                  <small>Titles come from your clip titles, and each clip’s description is written for it by your AI assistant unless you type one here. Use “YouTube title” on a clip to change its title or give it its own description.</small>
                 </label>
                 <label className="publish-kids"><input type="checkbox" className="check" checked={publish.madeForKids} disabled={running || uploading}
                   onChange={event => publish.onMadeForKids(event.target.checked)} /> Made for kids <small>YouTube asks for this on every video.</small></label>

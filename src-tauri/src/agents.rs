@@ -60,8 +60,8 @@ const PING: &str =
 /// model cannot invent a boundary that is not in the transcript.
 const SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["clips"],"properties":{"clips":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["start","end","score","reason"],"properties":{"start":{"type":"integer"},"end":{"type":"integer"},"score":{"type":"number"},"reason":{"type":"string"}}}}}}"#;
 
-/// Clip titles come back as a list too, so one call can title several clips.
-const TITLE_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["titles"],"properties":{"titles":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","title"],"properties":{"id":{"type":"integer"},"title":{"type":"string"}}}}}}"#;
+/// Clip titles (with a short description each) come back as a list too, so one call can title several clips.
+const TITLE_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["titles"],"properties":{"titles":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","title","description"],"properties":{"id":{"type":"integer"},"title":{"type":"string"},"description":{"type":"string"}}}}}}"#;
 
 /// OpenCode cannot enforce a schema or disable tools by flag, so each call
 /// runs as an agent that denies every permission. An unlocked OpenCode agent
@@ -1205,7 +1205,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len(),
-            2
+            3
         );
         let clips: Value = serde_json::from_str(Task::Clips.schema()).unwrap();
         assert_eq!(clips["required"][0], "clips");

@@ -32,7 +32,7 @@ import { Settings } from './Settings'
 import type { Section } from './Settings'
 import { AgentSetup } from './AgentSetup'
 import { PercentInput } from './PercentInput'
-import { AGENT_CANCELED, AGENT_SIGNED_OUT, AgentFormatError, agentMessage, agentMeta, buildAgentPrompt, buildTitlePrompt, parseAgentClips, parseAgentTitle, pickBest, windowCues, AGENT_CHUNK_SECONDS } from './agents'
+import { AGENT_CANCELED, AGENT_SIGNED_OUT, AgentFormatError, agentMessage, agentMeta, buildAgentPrompt, buildTitlePrompt, parseAgentClips, parseAgentDescription, parseAgentTitle, pickBest, windowCues, AGENT_CHUNK_SECONDS } from './agents'
 import { UpdateIndicator, UpdatePrompt } from './UpdatePrompt'
 import { useAppUpdate } from './useAppUpdate'
 import { exportFileName, readPreferences, writePreferences } from './preferences'
@@ -266,6 +266,8 @@ export function App() {
   const [maximized, setMaximized] = useState(false)
   const titleJob = useRef(false)
   const titledClips = useRef(new Set<string>())
+  /** Clips whose description was already asked for, so an answer without one is not asked for again. */
+  const describedClips = useRef(new Set<string>())
   const [exportBatch, setExportBatch] = useState<ExportBatch | null>(null)
   // Uploads exported clips to YouTube while later clips are still encoding.
   const publisher = usePublisher({ active: exportOpen, preferences, onPreferences: setPreferences })
@@ -1169,19 +1171,28 @@ export function App() {
   }
 
   useEffect(() => {
-    if (settingsOpen || !source || (!autoTitles && !requestedTitle) || !isTauri() || loading ||
+    // Descriptions are written with the titles, and when the export window opens for clips that have none.
+    const describing = Boolean(titleAgent) && (autoTitles || exportOpen)
+    if (settingsOpen || !source || (!autoTitles && !requestedTitle && !describing) || !isTauri() || loading ||
       titleJob.current || importLock.current || titleError) return
     const revision = sourceRequest.current
+    const keyOf = (clip: Clip) => `${revision}:${clip.id}:${clip.start}:${clip.end}`
+    const needsTitle = (clip: Clip) => autoTitles && !clip.title && !clip.titleManuallyEdited && clip.id !== renaming &&
+      !titledClips.current.has(keyOf(clip))
+    const needsDescription = (clip: Clip) => describing && !clip.description && !describedClips.current.has(keyOf(clip))
     const clip = requestedTitle
       ? clips.find(clip => requestedTitle.sourceRevision === revision && clip.id === requestedTitle.id)
-      : clips.find(clip => !clip.title && !clip.titleManuallyEdited && clip.id !== renaming && !clipLocked(clip.id) &&
-        !titledClips.current.has(`${revision}:${clip.id}:${clip.start}:${clip.end}`))
+      : clips.find(clip => !clipLocked(clip.id) && (needsTitle(clip) || needsDescription(clip)))
     if (requestedTitle) setRequestedTitle(null)
     if (!clip) return
-    const key = `${revision}:${clip.id}:${clip.start}:${clip.end}`
+    const key = keyOf(clip)
+    const wasRequested = Boolean(requestedTitle)
+    const titleWanted = wasRequested || needsTitle(clip)
     titledClips.current.add(key)
+    describedClips.current.add(key)
     titleJob.current = true
-    const stale = () => revision !== sourceRequest.current || (!requestedTitle && localStorage.getItem(AUTO_TITLES_KEY) !== 'on')
+    const stale = () => revision !== sourceRequest.current ||
+      (!wasRequested && !describing && localStorage.getItem(AUTO_TITLES_KEY) !== 'on')
     const generate = async () => {
       setTitleProgress('Preparing clip title…')
       let transcript = clip.captions?.cues.map(cue => cue.text).join(' ').trim()
@@ -1205,6 +1216,7 @@ export function App() {
         return
       }
       let title: string | undefined
+      let description = ''
       if (titleAgent) {
         setTitleProgress('Writing a title…')
         // An answer in the wrong shape gets one more try.
@@ -1216,6 +1228,7 @@ export function App() {
           if (stale()) return
           try {
             title = parseAgentTitle(raw)
+            description = parseAgentDescription(raw)
           } catch (error) {
             if (!(error instanceof AgentFormatError) || attempt) throw error
           }
@@ -1227,10 +1240,16 @@ export function App() {
       }
       if (stale() || !title) return
       const finalTitle = title
+      const finalDescription = description
+      // A clip that already has a title only gets its description.
       setClips(items => items.map(item =>
         item.id === clip.id && item.start === clip.start && item.end === clip.end &&
         item.title === clip.title && item.titleManuallyEdited === clip.titleManuallyEdited
-        ? { ...item, title: finalTitle, titleManuallyEdited: undefined } : item))
+        ? {
+          ...item,
+          ...(titleWanted ? { title: finalTitle, titleManuallyEdited: undefined } : {}),
+          ...(finalDescription && !item.description ? { description: finalDescription } : {}),
+        } : item))
     }
     void generate().catch(error => {
       const text = titleAgent ? agentMessage(error, agentMeta(titleAgent).name) : message(error)
@@ -1245,7 +1264,7 @@ export function App() {
       setTitleProgress('')
       if (!stale()) void refreshCaptionModel().catch(() => {})
     })
-  }, [autoTitles, busy, captionsRunning, clips, loading, momentRunning, renaming, requestedTitle, settingsOpen, source, titleError, titleProgress, refreshCaptionModel, titleAgent, preferences.aiQuality, preferences.aiModel])
+  }, [autoTitles, exportOpen, busy, captionsRunning, clips, loading, momentRunning, renaming, requestedTitle, settingsOpen, source, titleError, titleProgress, refreshCaptionModel, titleAgent, preferences.aiQuality, preferences.aiModel])
 
   const openCaptions = (key = captionKey) => {
     setRenaming(null)
@@ -2151,6 +2170,7 @@ export function App() {
         // The same default titles the export window shows. Anything edited there wins.
         clipTitles: batch.map(clip => defaultPublishTitle(
           { title: clip.title, whole: clip.id === 0 }, baseName, Math.max(0, clips.findIndex(item => item.id === clip.id)) + 1)),
+        clipSuggestions: batch.map(clip => clip.description ?? ''),
       })
       if (!publishing) {
         publisher.reset()
@@ -2671,6 +2691,7 @@ export function App() {
       thumbnail: clipFrames[clip.start], needsCaptions: clipsNeedingCaptions([clip]).length > 0,
       state: states.get(clip.id), publish: publisher.byClip.get(clip.id),
       publishTitle: defaultPublishTitle({ title: clip.title, whole: false }, titleBase, index + 1),
+      publishDescription: clip.description ?? '',
     }))
     // Clips are what gets exported. With no clips at all there is one row for the whole thing: the
     // edited video (what is left after deleting parts) or the current range.

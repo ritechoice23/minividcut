@@ -134,13 +134,14 @@ export type ClipEdit = { title?: string; description?: string }
 
 /**
  * The title and description one clip goes up with: its own when the person wrote
- * one, otherwise the default title and the description shared by every clip.
+ * one, otherwise the default title and the description shared by every clip, and
+ * with no shared description the one the assistant wrote for the clip.
  */
-export function resolveClipText(defaultTitle: string, sharedDescription: string, edit?: ClipEdit) {
+export function resolveClipText(defaultTitle: string, sharedDescription: string, edit?: ClipEdit, suggestedDescription = '') {
   const title = edit?.title?.trim() || defaultTitle
   const own = edit?.description?.trim() ?? ''
   return {
-    title, description: own || sharedDescription,
+    title, description: own || (sharedDescription.trim() ? sharedDescription : suggestedDescription),
     customTitle: Boolean(edit?.title?.trim()) && edit?.title?.trim() !== defaultTitle,
     customDescription: Boolean(own),
   }

@@ -522,3 +522,10 @@ test('canceling stops every upload in flight, not just one', () => {
   assert.deepEqual(batch.active, [])
   assert.deepEqual(batch.units.slice(0, 2).map(unit => unit.state.status), ['canceled', 'canceled'])
 })
+
+test('the assistant description is the default, below anything the person wrote', () => {
+  assert.equal(resolveClipText('Moon', '', undefined, 'Rest wins. #sleep').description, 'Rest wins. #sleep')
+  assert.equal(resolveClipText('Moon', 'Shared', undefined, 'Rest wins. #sleep').description, 'Shared')
+  assert.equal(resolveClipText('Moon', '', { description: 'Mine' }, 'Rest wins. #sleep').description, 'Mine')
+  assert.equal(resolveClipText('Moon', '  ', undefined, 'Rest wins.').customDescription, false)
+})

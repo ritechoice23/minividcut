@@ -193,9 +193,9 @@ export function usePublisher({ active, preferences, onPreferences }: {
    * Starts a new batch for the files an export is about to make. `clipTitles` are
    * the default titles; anything the person changed for a clip wins over them.
    */
-  const begin = useCallback((plan: { clipTitles: string[]; owners: number[]; clipIds: number[] }): boolean => {
+  const begin = useCallback((plan: { clipTitles: string[]; clipSuggestions?: string[]; owners: number[]; clipIds: number[] }): boolean => {
     if (!ready || publishBusy(batch)) return false
-    const text = plan.clipIds.map((id, index) => resolveClipText(plan.clipTitles[index] ?? '', description, edits[id]))
+    const text = plan.clipIds.map((id, index) => resolveClipText(plan.clipTitles[index] ?? '', description, edits[id], plan.clipSuggestions?.[index] ?? ''))
     const dates = scheduling ? buildSchedule(plan.clipIds.length, settings) : []
     if (scheduling && scheduleProblem(dates, settings, new Date())) return false
     files.current.clear()

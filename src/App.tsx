@@ -2013,20 +2013,11 @@ export function App() {
     setSelectedTextId(textId)
   }
 
+  // Captions are written automatically; this only opens them for editing, where the one
+  // Regenerate action lives.
   const captionClip = (clip: Clip) => {
     selectClip(clip)
     openCaptions(`clip-${clip.id}`)
-    if (clipsNeedingCaptions([clip]).length) {
-      void runCaptionJob([{ key: `clip-${clip.id}`, range: clip, clip, track: clip.captions }], 'clip')
-    }
-  }
-
-  const captionStack = () => {
-    const missing = clipsNeedingCaptions(clips)
-    if (!missing.length) return
-    selectClip(missing[0])
-    openCaptions(`clip-${missing[0].id}`)
-    void runCaptionJob(missing.map(clip => ({ key: `clip-${clip.id}`, range: clip, clip, track: clip.captions })), 'stack')
   }
 
   const trimSection = () => {
@@ -2550,11 +2541,11 @@ export function App() {
     void getCurrentWindow()[action]().catch(error => setNotice(message(error)))
   }
 
-  // Settings → AI: caption each new clip in the background once the speech
-  // model is on this device. Each clip is attempted once per source.
+  // Every clip is captioned in the background once the speech model is on this device
+  // (the Captions panel offers the one-time download). Each clip is attempted once per source.
   const autoCaptioned = useRef(new Set<string>())
   useEffect(() => {
-    if (!preferences.autoCaption || !source || settingsOpen || loading || captionsRunning || !captionModel?.installed ||
+    if (!source || settingsOpen || loading || captionsRunning || !captionModel?.installed ||
       captionJob.current || importLock.current) return
     const revision = sourceRequest.current
     const clip = clipsNeedingCaptions(clips).find(item => !clipLocked(item.id) && !autoCaptioned.current.has(`${revision}:${item.id}:${item.start}:${item.end}`))
@@ -2737,8 +2728,6 @@ export function App() {
     void exportVideos(choice.includeWhole, clips.filter(clip => choice.clipIds.includes(clip.id)))
   }
 
-  const toggleAutoCaptionPreference = () => setPreferences({ ...preferences, autoCaption: !preferences.autoCaption })
-
   const baseName = source ? source.name.replace(/\.[^.]+$/, '') : ''
   const totalClipSeconds = clips.reduce((sum, clip) => sum + clipSegments(clip).reduce((part, segment) => part + segment.end - segment.start, 0), 0)
   const captionStyle = activeCaptions?.style
@@ -2868,7 +2857,7 @@ export function App() {
       { label: 'Play this clip', icon: <Play size={14} />, run: () => previewClip(clip) },
       { label: 'Rename', icon: <Pencil size={14} />, shortcut: 'F2', disabled: locked, run: () => { selectClip(clip); setRenaming(clip.id) } },
       { label: clip.title ? 'Retitle with AI' : 'Title with AI', icon: <Sparkles size={14} />, disabled: locked, run: () => void titleClip(clip) },
-      { label: clipsNeedingCaptions([clip]).length ? 'Generate captions' : 'Edit captions', icon: <Subtitles size={14} />, disabled: locked, run: () => captionClip(clip) },
+      { label: 'Edit captions', icon: <Subtitles size={14} />, disabled: locked, run: () => captionClip(clip) },
       { label: 'Music for this clip', icon: <Music2 size={14} />, disabled: locked, run: () => { selectClip(clip); togglePanel('music') } },
       'separator',
       { label: 'Update from timeline range', icon: <Check size={14} />, disabled: locked || busy || !validRange(range, duration), run: () => updateClip(clip) },
@@ -2986,10 +2975,8 @@ export function App() {
       { id: 'update-range', group: 'Clips', label: 'Update selected clip from trim range', icon: <Check size={16} />, disabled: busy || !canSaveRange, run: () => updateClip(selectedClip) },
       { id: 'remove', group: 'Clips', label: 'Remove selected clip', icon: <Trash2 size={16} />, disabled: selectedLocked, run: () => removeClip(selectedClip) },
     ] : []),
-    { id: 'captions', group: 'Captions', label: 'Captions — generate, edit, style', icon: <Subtitles size={16} />, disabled: !canOpenPanels, run: () => togglePanel('captions') },
-    { id: 'caption-all', group: 'Captions', label: 'Caption all clips', icon: <Subtitles size={16} />, disabled: busy || captionsRunning || Boolean(titleProgress) || !clipsNeedingCaptions(clips).length, run: captionStack },
+    { id: 'captions', group: 'Captions', label: 'Captions — edit, regenerate, style', icon: <Subtitles size={16} />, disabled: !canOpenPanels, run: () => togglePanel('captions') },
     { id: 'caption-style-all', group: 'Captions', label: 'Apply caption style to all clips', icon: <Copy size={16} />, disabled: !captionStyle || busy || captionsRunning, run: () => { if (captionStyle) applyCaptionStyle(captionStyle) } },
-    { id: 'caption-auto', group: 'Captions', label: preferences.autoCaption ? 'Stop captioning new clips automatically' : 'Caption new clips automatically', icon: <Subtitles size={16} />, run: toggleAutoCaptionPreference },
     { id: 'text', group: 'Add', label: 'Text on picture', icon: <Type size={16} />, disabled: !canOpenPanels || busy, run: () => togglePanel('text') },
     { id: 'add-text', group: 'Add', label: 'Add a text block', icon: <Plus size={16} />, disabled: !canOpenPanels || busy, run: () => { setPanel('text'); addText() } },
     { id: 'music', group: 'Add', label: 'Background music', icon: <Music2 size={16} />, disabled: !canOpenPanels, run: () => togglePanel('music') },
@@ -3318,8 +3305,6 @@ export function App() {
           {clips.length > 0 && <div className="bulk-actions">
             <button className="button outline small" aria-pressed={autoTitles} disabled={disabled}
               title="Name every clip from what is said in it" onClick={() => void toggleAutoTitles()}><Sparkles size={14} /> Auto-title all</button>
-            <button className="button outline small" disabled={disabled || captionsRunning || !clipsNeedingCaptions(clips).length}
-              onClick={captionStack}><Subtitles size={14} /> Caption all{clipsNeedingCaptions(clips).length ? ` (${clipsNeedingCaptions(clips).length} missing)` : ''}</button>
             <button className="button outline small" disabled={!captionStyle || busy} title="Use the selected clip's caption look on every clip"
               onClick={() => { if (captionStyle) applyCaptionStyle(captionStyle) }}><Copy size={14} /> Apply look to all</button>
           </div>}

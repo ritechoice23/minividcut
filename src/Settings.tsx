@@ -161,7 +161,6 @@ export function Settings({
     models: match('ai assistant claude code codex opencode sign in connect models speech language download remove parakeet lfm captions find titles storage'),
     autoTitles: match('auto title new clips ai name'),
     gpu: match('graphics card gpu faster speed acceleration'),
-    autoCaption: match('caption new clips automatically'),
     shortcuts: match('shortcuts keyboard keys', ...SHORTCUTS.flat()),
     updates: match('updates check version'),
     background: match('download updates background'),
@@ -171,7 +170,7 @@ export function Settings({
     exporting: show.folder || show.format || show.quality || show.names || show.openFolder,
     youtube: show.youtube,
     tiktok: show.tiktok,
-    ai: show.models || show.gpu || show.autoTitles || show.autoCaption,
+    ai: show.models || show.gpu || show.autoTitles,
     shortcuts: show.shortcuts,
     updates: show.updates || show.background,
     about: show.about,
@@ -275,9 +274,6 @@ export function Settings({
             </Row>
             <Row hidden={!show.autoTitles} title="Auto-title new clips" detail="Name each clip from what is said in it">
               <Switch label="Auto-title new clips" checked={autoTitles} onChange={onToggleAutoTitles} />
-            </Row>
-            <Row hidden={!show.autoCaption} title="Caption new clips automatically" detail="Runs in the background after a clip is added, once the speech model is downloaded">
-              <Switch label="Caption new clips automatically" checked={preferences.autoCaption} onChange={() => set('autoCaption', !preferences.autoCaption)} />
             </Row>
             {show.models && <p className="settings-foot">Using {megabytes(used)} on this device</p>}
           </section>}

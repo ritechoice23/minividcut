@@ -7,9 +7,10 @@ export const VERSION = "1.15.0";
 export const RELEASED = "2026-11-30";
 export const INSTALLER_SIZE = "about 100 MB";
 
-// Where the installer comes from. Every download button links here, so when
-// releases move off GitHub only this line changes.
-export const DOWNLOAD_URL = "https://github.com/ritechoice23/minividcut/releases/latest";
+// Direct link to the installer, so the button downloads the file instead of
+// opening a web page. Bump VERSION with each release (the file name includes it);
+// when releases move off GitHub only this line changes.
+export const DOWNLOAD_URL = `https://github.com/ritechoice23/minividcut/releases/download/v${VERSION}/MiniVidCut_${VERSION}_x64-setup.exe`;
 export const ISSUES_URL = "https://github.com/ritechoice23/minividcut/issues";
 export const SOURCE_URL = "https://github.com/ritechoice23/minividcut";
 export const AUTHOR = "Daramola Babatunde";

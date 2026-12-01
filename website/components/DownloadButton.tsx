@@ -16,7 +16,7 @@ export function DownloadButton({
   size?: "sm" | "md" | "lg";
 }) {
   return (
-    <a className={`btn btn-primary btn-${size}`} href={DOWNLOAD_URL} rel="noopener">
+    <a className={`btn btn-primary btn-${size}`} href={DOWNLOAD_URL} rel="noopener" download>
       <WindowsIcon />
       {label}
     </a>

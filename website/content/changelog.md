@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.16.0 — 2026-12-01
+
+- **Faster publishing.** Each YouTube channel or TikTok account now sends up to three clips at the same time instead of one after another, so a long export reaches your accounts sooner.
+- **One account's problem stays its own.** When TikTok's inbox is full, only that account waits; your other TikTok accounts and every YouTube channel carry on. YouTube's daily limit still pauses all channels, since it is shared.
+- **Clearer results for several accounts.** A clip that reached YouTube but failed on TikTok now says "Failed on 1 of 2 accounts" with each account's own result below, and Try again resends only the one that failed.
+
 ## 1.15.0 — 2026-11-30
 
 - **Descriptions are written for you.** When your AI assistant writes a clip's title it now writes a short description too, ending with one or two relevant hashtags. Opening the Export window fills in a description for any clip that still has none.

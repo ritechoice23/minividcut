@@ -58,6 +58,7 @@ export default function Home() {
               "Automatic clip titles and descriptions",
               "Vertical 9:16 and landscape 16:9 export",
               "Publish to YouTube and TikTok",
+              "Local AI that works 100% offline after a one-time download",
               "Runs on your own PC",
             ],
           },
@@ -74,7 +75,7 @@ export default function Home() {
       />
 
       <section className="hero wrap">
-        <p className="eyebrow">100% free video clipper for Windows</p>
+        <p className="eyebrow">100% free · Local AI · Works offline</p>
         <h1>
           Long videos in.
           <br />
@@ -82,7 +83,7 @@ export default function Home() {
         </h1>
         <p className="lede">
           MiniVidCut finds the best moments in your recordings, adds captions and titles, and exports them as vertical
-          shorts. It is 100% free, with no watermark, no account and no limits, and it all happens on your own PC.
+          shorts. It is 100% free, with no watermark and no account, and the AI runs on your own PC, so it works offline.
         </p>
 
         <div className="hero-cta">
@@ -254,21 +255,23 @@ export default function Home() {
       <section className="section wrap" aria-labelledby="private">
         <div className="panel">
           <div>
-            <p className="eyebrow">Private by default</p>
-            <h2 id="private">Your videos never leave your PC</h2>
+            <p className="eyebrow">Local AI</p>
+            <h2 id="private">
+              Works <em>100% offline</em> on your PC
+            </h2>
             <p>
-              Speech recognition and the default clip finder run on your computer after a one-time model download.
-              There is no account, no ads and no analytics.
+              The AI lives on your computer. After a one-time model download of about 1 GB, speech recognition,
+              captions, clip finding and titles all run with the internet switched off. Your videos never leave your PC.
             </p>
             <p>
-              <Link href="/privacy/">Read the privacy policy</Link>
+              <Link href="/free-ai-clip-maker/">How the local AI works</Link> · <Link href="/privacy/">Privacy policy</Link>
             </p>
           </div>
-          <div className="flow" aria-label="What stays on your PC and what is sent">
-            <div className="stay"><b>On your PC</b> Editing, transcripts, captions, clip finding</div>
-            <div className="stay"><b>On your PC</b> Sign-in tokens, in Windows Credential Manager</div>
-            <div><b>Sent</b> A clip, only when you publish it to your own account</div>
-            <div><b>Sent</b> Transcript text, only if you pick an assistant in Settings</div>
+          <div className="flow" aria-label="What works offline and what needs a connection">
+            <div className="stay"><b>Offline</b> Speech recognition and captions</div>
+            <div className="stay"><b>Offline</b> Smart Split clip finding and titles</div>
+            <div className="stay"><b>Offline</b> Editing, music you imported, export</div>
+            <div><b>Online</b> Only to publish, update, or use an assistant you chose</div>
           </div>
         </div>
       </section>

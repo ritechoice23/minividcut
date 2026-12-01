@@ -1,0 +1,33 @@
+# MiniVidCut
+
+> MiniVidCut is a 100% free Windows app that turns long videos into short clips. It finds the best moments from the transcript, adds automatic captions and titles, and exports vertical (9:16) or landscape (16:9) clips. It runs on your own PC, has no watermark, no account and no usage limits, and can publish to YouTube and TikTok. Open source under the MIT license.
+
+Facts:
+- Price: free. No trial, no subscription, no credits, no Pro plan.
+- Platform: Windows 10 and 11 (x64). FFmpeg is included.
+- Privacy: videos and transcripts stay on the PC. No account, ads or analytics.
+- Author: Daramola Babatunde (https://github.com/ritechoice23)
+
+## Key pages
+- [Home](https://minividcut.vercel.app/): overview and download
+- [100% free, explained](https://minividcut.vercel.app/free/): what is free and what is not
+- [Features](https://minividcut.vercel.app/features/): everything the app does
+- [Download](https://minividcut.vercel.app/download/): installer and install steps
+- [FAQ](https://minividcut.vercel.app/faq/)
+- [Changelog](https://minividcut.vercel.app/changelog/)
+- [Privacy Policy](https://minividcut.vercel.app/privacy/)
+
+## Use cases
+- [Free video clipper](https://minividcut.vercel.app/free-video-clipper/)
+- [Long video to shorts](https://minividcut.vercel.app/long-video-to-shorts/)
+- [Free automatic captions](https://minividcut.vercel.app/free-auto-captions/)
+- [Podcast clip maker](https://minividcut.vercel.app/podcast-clip-maker/)
+- [YouTube Shorts maker](https://minividcut.vercel.app/youtube-shorts-maker/)
+- [TikTok clip maker](https://minividcut.vercel.app/tiktok-clip-maker/)
+- [Free AI clip maker](https://minividcut.vercel.app/free-ai-clip-maker/)
+
+## Guides
+- [How to turn a long video into shorts](https://minividcut.vercel.app/guides/how-to-turn-a-long-video-into-shorts/)
+- [How to add captions to a video for free](https://minividcut.vercel.app/guides/how-to-add-captions-to-a-video-for-free/)
+- [How to clip a podcast for YouTube Shorts and TikTok](https://minividcut.vercel.app/guides/how-to-clip-a-podcast-for-youtube-shorts-and-tiktok/)
+- [How to pick the best moments from a long video](https://minividcut.vercel.app/guides/how-to-pick-the-best-moments-from-a-long-video/)

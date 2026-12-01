@@ -19,6 +19,7 @@ const GROUPS: { id: string; title: string; intro: string; items: [string, string
     title: "Find the moments",
     intro: "Start from what you want, not from scrubbing through an hour of footage.",
     items: [
+      ["Local AI, fully offline", "Speech recognition, Smart Split and titles run on your PC. After a one-time model download of about 1 GB, they work with no internet at all."],
       ["Smart Split", "Describe the clips you want, such as “the funniest moments under 30 seconds.” MiniVidCut reads your video’s transcript and ranks matching moments."],
       ["Quick searches", "One-click searches for key takeaways, motivational lines, funny moments, tips, stories and more. Click the sparkle or type / in the search box."],
       ["Reasons and previews", "Every suggestion explains why it was picked and appears on the timeline so you can preview it before adding it."],

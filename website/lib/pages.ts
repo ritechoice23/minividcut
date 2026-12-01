@@ -29,7 +29,7 @@ export type ContentPage = {
   updated?: string;
 };
 
-export const FREE_POINTS = ["100% free", "No watermark", "No account", "No limits"];
+export const FREE_POINTS = ["100% free", "Local AI, works offline", "No watermark", "No account"];
 
 export const LANDING: ContentPage[] = [
   {
@@ -341,19 +341,38 @@ export const LANDING: ContentPage[] = [
   {
     slug: "free-ai-clip-maker",
     kind: "landing",
-    h1: "A free AI clip maker that runs on your PC",
-    title: "Free AI Clip Maker That Runs Offline on Windows | MiniVidCut",
+    h1: "Free local AI that works 100% offline on your PC",
+    title: "Free Offline AI Video Clipper, Local AI for Windows | MiniVidCut",
     description:
-      "Find the best moments in any video with AI that runs on your own PC. No cloud upload, no credits, no subscription, no watermark. 100% free for Windows.",
-    keywords: ["free ai clip maker", "offline ai video clipper", "ai video clipper free", "ai highlights from video", "local ai video editor"],
-    eyebrow: "Free AI clip maker",
+      "Local AI that finds clips, writes captions and titles with no internet needed after a one-time download. 100% free, no cloud upload, no watermark.",
+    keywords: ["offline ai video clipper", "local ai video editor", "free ai clip maker", "offline auto captions", "ai video clipper no internet", "private ai video editor"],
+    eyebrow: "Local AI, 100% offline",
     intro:
-      "AI that finds highlights without sending your video to the cloud. The speech recognition and the default clip finder run on your computer, for free.",
+      "The AI runs on your own computer. Once the models are downloaded, MiniVidCut finds clips, writes captions and names them with the internet switched off. Free, private, and nothing leaves your PC.",
     sections: [
       {
         h: "On-device by default",
         p: [
           "After a one-time model download, MiniVidCut transcribes your video and finds clips entirely on your PC. There is no account, no credit meter and no upload.",
+        ],
+      },
+      {
+        h: "What works with no internet",
+        bullets: [
+          "**Speech recognition and captions**, using an on-device speech model.",
+          "**Smart Split**, searching the transcript for the clips you describe.",
+          "**Clip titles**, written by a small on-device language model.",
+          "**Editing and export**: the timeline, text, music you imported, intro and outro, reframing and bulk export, with FFmpeg included.",
+        ],
+      },
+      {
+        h: "What needs a connection, and when",
+        bullets: [
+          "**A one-time model download**, about 1 GB in total for the speech and language models. You start it from Settings, and you can delete the models there too.",
+          "**Publishing** to YouTube or TikTok, because the clip has to reach them.",
+          "**Update checks**, which you can turn off in Settings → Updates.",
+          "**The online music library**, if you search and download free tracks. Music you already imported works offline.",
+          "**An external assistant**, only if you choose Claude Code, Codex or OpenCode instead of the on-device AI.",
         ],
       },
       {
@@ -372,7 +391,9 @@ export const LANDING: ContentPage[] = [
       },
     ],
     faqs: [
-      { q: "Does the AI need the internet?", a: "Not for the default on-device mode, apart from the one-time model download. Choosing an external assistant needs a connection." },
+      { q: "Does the AI really work offline?", a: "Yes. After the one-time model download, speech recognition, captions, Smart Split and titles run on your PC with no internet. You only need a connection to publish, check for updates, use the online music library or choose an external assistant." },
+      { q: "How big is the download?", a: "About 1 GB in total for the speech and language models. It happens once, from Settings, and you can remove the models there at any time." },
+      { q: "Does the on-device AI write descriptions too?", a: "The on-device model writes titles. Descriptions with hashtags need an assistant chosen in Settings → AI." },
       { q: "Is anything sent to the developer?", a: "No. There is no account system or analytics, and the developer does not receive your videos, transcripts or usage." },
     ],
     related: ["free-auto-captions", "free-video-clipper", "podcast-clip-maker"],

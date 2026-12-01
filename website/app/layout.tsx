@@ -19,7 +19,7 @@ const serif = Instrument_Serif({
 export const metadata: Metadata = {
   metadataBase: new URL(abs("/")),
   title: {
-    default: "100% Free Long Video to Shorts Maker for Windows | MiniVidCut",
+    default: "100% Free Long Video to Shorts Maker, Offline AI | MiniVidCut",
     template: `%s | ${SITE_NAME}`,
   },
   description: DESCRIPTION,
@@ -31,6 +31,8 @@ export const metadata: Metadata = {
     "100% free video editor",
     "long video to shorts",
     "free AI clip maker",
+    "offline AI video editor",
+    "local AI video clipper",
     "free auto captions",
     "YouTube Shorts maker",
     "TikTok clip maker",
@@ -42,7 +44,7 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     siteName: SITE_NAME,
-    title: "MiniVidCut: 100% free long video to shorts maker for Windows",
+    title: "MiniVidCut: 100% free long video to shorts maker with local AI that works offline",
     description: DESCRIPTION,
     url: abs("/"),
     images: [{ url: abs("/og.png"), width: 1200, height: 630, alt: `${SITE_NAME} editor with captions and clips` }],

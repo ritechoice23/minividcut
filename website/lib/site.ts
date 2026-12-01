@@ -24,7 +24,7 @@ export const SITE_NAME = "MiniVidCut";
 export const TAGLINE = "Long videos in. Shorts out.";
 export const FREE_LINE = "100% free. No watermark, no account, no limits.";
 export const DESCRIPTION =
-  "100% free Windows app that turns long videos into shorts: finds the best moments, adds captions, exports vertical clips. No watermark, no account.";
+  "100% free Windows app with local AI that works offline. Finds the best moments in long videos, adds captions, exports vertical shorts. No watermark, no account.";
 
 export type Faq = { q: string; a: string };
 
@@ -48,6 +48,10 @@ export const FAQS: Faq[] = [
   {
     q: "Which computers does it run on?",
     a: "Windows 10 and 11 on 64-bit (x64) PCs. FFmpeg and FFprobe are included, so you do not need to install anything else. There is no Mac or Linux version yet.",
+  },
+  {
+    q: "Does the AI work offline?",
+    a: "Yes. The AI runs on your own PC. After a one-time model download of about 1 GB, speech recognition, captions, Smart Split and clip titles work with no internet. You only need a connection to publish, check for updates, use the online music library or pick an external assistant.",
   },
   {
     q: "Do my videos get uploaded anywhere?",

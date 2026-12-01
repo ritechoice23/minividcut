@@ -27,7 +27,7 @@ export type PublishAccount = {
 
 /**
  * Publishing exports to YouTube channels and TikTok accounts: which of them to
- * use, and a queue that uploads each clip to each, one at a time, as soon as its
+ * use, and a queue that uploads each clip to each, several at a time, as soon as its
  * file is written. Titles, descriptions and the schedule are chosen once and used
  * wherever the service supports them. The
  * rules of the queue live in publish.ts; this connects them to the app.

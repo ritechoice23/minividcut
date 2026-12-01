@@ -1,4 +1,4 @@
-// Sends exported clips to YouTube and TikTok accounts, one upload at a time, while later clips are
+// Sends exported clips to YouTube and TikTok accounts, a few uploads at a time per account, while later clips are
 // still encoding. This file is the pure part: the state of every upload and how
 // it changes. The hook in usePublisher.ts does the talking to the app.
 //
@@ -55,13 +55,13 @@ export type PublishBatch = {
   privacy: Privacy
   madeForKids: boolean
   units: PublishUnit[]
-  /** The uploads going right now. Different accounts upload at the same time; one account takes its files one after another. */
+  /** The uploads going right now. Different accounts upload at the same time, and one account sends a few of its files side by side. */
   active: number[]
   exportDone: boolean
   /** The files are temporary copies made only to be uploaded, and are deleted once YouTube has them. */
   staged: boolean
-  /** Set per service when its daily allowance ran out: nothing more is sent there until the person retries. */
-  pauses: Partial<Record<Destination, string>>
+  /** Set when an allowance ran out: nothing more is sent there until the person retries. See `pauseKey` for what each hold covers. */
+  pauses: Record<string, string>
   /** Which clip (index into clipIds) each unit belongs to. */
   owners: number[]
   clipIds: number[]
@@ -102,6 +102,16 @@ export type PublishAction =
   | { type: 'reset' }
 
 const TITLE_LIMIT = 100
+
+/** How many files one account sends at the same time. */
+export const UPLOADS_PER_ACCOUNT = 3
+
+/**
+ * What a limit holds. YouTube's daily allowance belongs to MiniVidCut as a whole, so it holds
+ * every channel; TikTok's full inbox belongs to one account, so the others carry on.
+ */
+export const pauseKey = (unit: { destination: Destination; channelId: string }) =>
+  unit.destination === 'tiktok' ? targetKey(unit) : unit.destination
 
 /** YouTube refuses < and > and line breaks in titles, and counts 100 characters. */
 export function cleanTitle(text: string, room = TITLE_LIMIT): string {
@@ -211,7 +221,7 @@ export function publishReducer(batch: PublishBatch | null, action: PublishAction
       }
     case 'start': {
       const unit = batch.units[action.index]
-      if (!(unit?.path || unit?.stream) || unit.state.status !== 'waiting' || accountBusy(batch, unit)) return batch
+      if (!(unit?.path || unit?.stream) || unit.state.status !== 'waiting' || accountBusy(batch, unit, 0)) return batch
       return { ...patch(batch, action.index, { state: { status: 'uploading', fraction: 0 } }), active: [...batch.active, action.index] }
     }
     case 'progress': {
@@ -235,9 +245,9 @@ export function publishReducer(batch: PublishBatch | null, action: PublishAction
       // A copy made only for uploading is deleted when its upload is canceled, so it cannot be retried.
       const dropFile = failure.kind === 'canceled' && batch.staged ? { path: undefined } : {}
       const next = { ...patch(batch, action.index, { state, stream: undefined, ...dropFile }), active: without(batch.active, action.index) }
-      // Every other upload to that service would hit the same wall, so hold them instead of failing each in turn.
-      const service = batch.units[action.index]?.destination
-      return failure.kind === 'quota' && service ? { ...next, pauses: { ...next.pauses, [service]: failure.message } } : next
+      // Every other upload behind the same limit would hit the same wall, so hold them instead of failing each in turn.
+      const hit = batch.units[action.index]
+      return failure.kind === 'quota' && hit ? { ...next, pauses: { ...next.pauses, [pauseKey(hit)]: failure.message } } : next
     }
     case 'cancel': {
       const only = action.indices ? new Set(action.indices) : null
@@ -257,8 +267,8 @@ export function publishReducer(batch: PublishBatch | null, action: PublishAction
       return {
         ...batch,
         // Trying again is the person saying the limit has passed, for the services being retried.
-        pauses: Object.fromEntries(Object.entries(batch.pauses).filter(([service]) =>
-          !batch.units.some((unit, index) => retry.has(index) && unit.destination === service))),
+        pauses: Object.fromEntries(Object.entries(batch.pauses).filter(([key]) =>
+          !batch.units.some((unit, index) => retry.has(index) && pauseKey(unit) === key))),
         units: batch.units.map((unit, index) => retry.has(index) && unit.path && (unit.state.status === 'failed' || unit.state.status === 'canceled')
           ? { ...unit, state: { status: 'waiting' } } : unit),
       }
@@ -270,13 +280,14 @@ const without = (list: readonly number[], index: number) => list.filter(item => 
 
 const sameAccount = (first: PublishUnit, second: PublishUnit) => first.destination === second.destination && first.channelId === second.channelId
 
-/** True while this unit's account is already sending a file. */
-function accountBusy(batch: PublishBatch, unit: PublishUnit): boolean {
-  return batch.active.some(index => batch.units[index] && sameAccount(batch.units[index], unit))
+/** True once this unit's account is sending as many files as it may (`extra` counts uploads about to start). */
+function accountBusy(batch: PublishBatch, unit: PublishUnit, extra: number): boolean {
+  const sending = batch.active.filter(index => batch.units[index] && sameAccount(batch.units[index], unit)).length
+  return sending + extra >= UPLOADS_PER_ACCOUNT
 }
 
 /**
- * Every upload that can start now. Each account sends one file at a time, but
+ * Every upload that can start now. Each account sends a few files at a time, and
  * different accounts do not wait for each other: as soon as a file is ready,
  * every account picks it up.
  */
@@ -285,8 +296,8 @@ export function nextUploads(batch: PublishBatch | null): number[] {
   const starting: PublishUnit[] = []
   const picked: number[] = []
   batch.units.forEach((unit, index) => {
-    if (!(unit.path || unit.stream) || unit.state.status !== 'waiting' || batch.pauses[unit.destination]) return
-    if (accountBusy(batch, unit) || starting.some(other => sameAccount(other, unit))) return
+    if (!(unit.path || unit.stream) || unit.state.status !== 'waiting' || batch.pauses[pauseKey(unit)]) return
+    if (accountBusy(batch, unit, starting.filter(other => sameAccount(other, unit)).length)) return
     starting.push(unit)
     picked.push(index)
   })
@@ -303,7 +314,7 @@ export function publishBusy(batch: PublishBatch | null): boolean {
   if (!batch) return false
   if (batch.active.length > 0) return true
   // On hold at the daily limit: nothing is happening there, so the person is free to act.
-  return batch.units.some(unit => unit.state.status === 'waiting' && !batch.pauses[unit.destination] && (unit.path || unit.stream || !batch.exportDone))
+  return batch.units.some(unit => unit.state.status === 'waiting' && !batch.pauses[pauseKey(unit)] && (unit.path || unit.stream || !batch.exportDone))
 }
 
 /** What one clip shows: its files' uploads folded into a single status. */
@@ -342,8 +353,8 @@ function foldUnits(batch: PublishBatch, mine: PublishUnit[]): ClipPublish | null
     return { status: 'uploading', fraction: progress / states.length, files: files.size, filesDone, live }
   }
   // Held at a daily limit: the clip shows why, with a way to try again.
-  const held = waiting.find(unit => batch.pauses[unit.destination])
-  if (held) return { status: 'failed', error: batch.pauses[held.destination] ?? '', reconnect: false }
+  const held = waiting.find(unit => batch.pauses[pauseKey(unit)])
+  if (held) return { status: 'failed', error: batch.pauses[pauseKey(held)] ?? '', reconnect: false }
   if (waiting.length) return { status: 'waiting' }
   if (published.length === mine.length) {
     // One entry per account, so each can be checked on its own.
@@ -389,7 +400,7 @@ export function publishCounts(batch: PublishBatch | null) {
   const units = (batch?.units ?? []).filter(unit => unit.state.status !== 'skipped')
   const count = (status: PublishState['status']) => units.filter(unit => unit.state.status === status).length
   // Files held back at a daily limit count as not done, so they are shown with the failures.
-  const held = units.filter(unit => unit.state.status === 'waiting' && batch?.pauses[unit.destination]).length
+  const held = units.filter(unit => unit.state.status === 'waiting' && batch?.pauses[pauseKey(unit)]).length
   return { total: units.length, published: count('published'), failed: count('failed') + held, uploading: count('uploading'), waiting: count('waiting') - held }
 }
 

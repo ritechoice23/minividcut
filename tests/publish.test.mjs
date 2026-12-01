@@ -22,19 +22,19 @@ test('titles get a part suffix only when a clip made several files, and stay wit
   assert.equal(cleanDescription(' a <script> b '), 'a script b')
 })
 
-test('uploads start only once their file exists, one at a time and in order', () => {
+test('uploads start only once their file exists, and one account sends several at once', () => {
   let batch = run([{ type: 'begin', plan: plan() }])
   assert.equal(nextUpload(batch), null, 'nothing is ready before a file is saved')
   batch = run([{ type: 'saved', index: 1, path: 'C:\\clips\\lava.mp4' }], batch)
   assert.equal(nextUpload(batch), 1, 'clip 2 finished first and goes first')
   batch = run([{ type: 'saved', index: 0, path: 'C:\\clips\\moon.mp4' }, { type: 'start', index: 1 }], batch)
   assert.deepEqual(batch.active, [1])
-  assert.equal(nextUpload(batch), null, 'never two uploads at once')
+  assert.equal(nextUpload(batch), 0, 'the second file does not wait for the first to finish')
   batch = run([{ type: 'start', index: 0 }], batch)
-  assert.equal(batch.units[0].state.status, 'waiting', 'a second start is ignored')
+  assert.deepEqual(batch.active, [1, 0])
   batch = run([{ type: 'finished', index: 1, videoId: 'v1', url: 'https://youtu.be/v1' }], batch)
-  assert.deepEqual(batch.active, [])
-  assert.equal(nextUpload(batch), 0)
+  assert.deepEqual(batch.active, [0])
+  assert.equal(nextUpload(batch), null)
 })
 
 test('progress only moves forward and only for the file being uploaded', () => {
@@ -494,16 +494,30 @@ test('as soon as a file is ready, every account starts uploading it without wait
   assert.equal(publishBusy(batch), true)
 })
 
-test('one account sends its files one after another while the other accounts carry on', () => {
-  let batch = run([{ type: 'begin', plan: both() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'saved', index: 1, path: 'b.mp4' }])
-  assert.deepEqual(nextUploads(batch), [0, 1], 'file 1 to YouTube and to TikTok; file 2 waits behind it for each')
-  batch = run([{ type: 'start', index: 0 }, { type: 'start', index: 1 }], batch)
-  assert.deepEqual(nextUploads(batch), [], 'both accounts are busy')
-  assert.deepEqual(run([{ type: 'start', index: 2 }], batch), batch, 'YouTube cannot take a second file yet')
-  // TikTok finishes first and moves on to the next file while YouTube is still sending the first.
+test('one account sends a few files side by side and queues the rest, while the other accounts carry on', () => {
+  const files = [0, 1, 2, 3, 4]
+  const many = () => both({ owners: files, clipIds: files.map(id => 10 + id), clipTitles: files.map(String), clipDescriptions: files.map(() => ''), clipPublishAt: files.map(() => null) })
+  let batch = run([{ type: 'begin', plan: many() }, ...files.map(index => ({ type: 'saved', index, path: `${index}.mp4` }))])
+  // Units alternate YouTube, TikTok per file: 0,2,4,6,8 are YouTube; 1,3,5,7,9 are TikTok.
+  assert.deepEqual(nextUploads(batch), [0, 1, 2, 3, 4, 5], 'three files at once to each account')
+  batch = run(nextUploads(batch).map(index => ({ type: 'start', index })), batch)
+  assert.deepEqual(nextUploads(batch), [], 'both accounts are full')
+  assert.deepEqual(run([{ type: 'start', index: 6 }], batch), batch, 'YouTube cannot take a fourth file yet')
+  // TikTok finishes one and takes the next while YouTube is still sending.
   batch = run([{ type: 'finished', index: 1, videoId: 'p', url: 'u' }], batch)
-  assert.deepEqual(batch.active, [0])
-  assert.deepEqual(nextUploads(batch), [3])
+  assert.deepEqual(nextUploads(batch), [7])
+})
+
+test('TikTok’s full inbox holds only that account, and one failing account never stops the others', () => {
+  const twoTikTok = plan({ targets: [{ destination: 'tiktok', channelId: '-000abc' }, { destination: 'tiktok', channelId: '-000def' }, { destination: 'youtube', channelId: 'UCone' }], clipPublishAt: [null, null] })
+  let batch = run([{ type: 'begin', plan: twoTikTok }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'saved', index: 1, path: 'b.mp4' },
+    { type: 'start', index: 0 }, { type: 'start', index: 1 }, { type: 'start', index: 2 }, { type: 'failed', index: 0, failure: uploadFailure('quota', 'tiktok') }])
+  assert.deepEqual(Object.keys(batch.pauses), ['tiktok:-000abc'])
+  assert.deepEqual(batch.active, [1, 2], 'the other TikTok account and YouTube keep uploading')
+  // The next file reaches the second TikTok account and YouTube, but not the full inbox.
+  assert.deepEqual(nextUploads(batch), [4, 5])
+  batch = run([{ type: 'retry', indices: [0] }], batch)
+  assert.deepEqual(batch.pauses, {}, 'trying again lifts the hold')
 })
 
 test('a failure or a daily limit for one account does not stop the others that are uploading', () => {

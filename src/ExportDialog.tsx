@@ -176,9 +176,16 @@ function Status({ item, actions }: { item: ExportItem; actions: Actions }) {
         {up.files > 1 ? ` · ${up.files} videos` : ''}
         {up.places.filter(place => place.destination === 'youtube' && place.url).map(place => <a key={place.url} className="link-button" href={place.url} target="_blank" rel="noopener noreferrer">Watch</a>)}
         {up.places.filter(place => place.destination === 'tiktok').map(place => <TikTokCheck key={`${place.channelId}:${place.id}`} accountId={place.channelId} id={place.id} />)}</span>
-      case 'failed': return <span className="xd-status error"><TriangleAlert size={13} /> Upload failed: {up.error}
-        {up.reconnect && <button className="link-button" onClick={actions.onOpenSettings}>Open Settings</button>}
+      case 'failed': {
+        // With several accounts, each one's own line says what happened; here only say how many were affected.
+        const failed = up.perTarget?.filter(place => place.state.status === 'failed') ?? []
+        const reconnect = up.reconnect || failed.some(place => place.state.status === 'failed' && place.state.reconnect)
+        return <span className="xd-status error"><TriangleAlert size={13} /> {up.perTarget
+          ? `Failed on ${failed.length} of ${up.perTarget.length} accounts · the others are not affected`
+          : `Upload failed: ${up.error}`}
+        {reconnect && <button className="link-button" onClick={actions.onOpenSettings}>Open Settings</button>}
         <button className="link-button" onClick={() => actions.onRetry(item.id)}>Try again</button></span>
+      }
       case 'canceled': return up.retryable
         ? <span className="xd-status">Saved · upload canceled <button className="link-button" onClick={() => actions.onRetry(item.id)}>Upload now</button></span>
         : <span className="xd-status">Canceled</span>

@@ -1,3 +1,4 @@
+import { LatestRelease } from "@/components/LatestRelease";
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import { Header } from "@/components/Header";
@@ -74,6 +75,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <a className="skip" href="#main">Skip to content</a>
         <Header />
         <main id="main">{children}</main>
+        <LatestRelease />
         <Footer />
         <JsonLd
           data={[

@@ -3,14 +3,14 @@
 export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://minividcut.vercel.app").replace(/\/$/, "");
 export const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
-export const VERSION = "1.15.0";
-export const RELEASED = "2026-11-30";
-export const INSTALLER_SIZE = "about 100 MB";
+import release from "./release.json";
 
-// Direct link to the installer, so the button downloads the file instead of
-// opening a web page. Bump VERSION with each release (the file name includes it);
-// when releases move off GitHub only this line changes.
-export const DOWNLOAD_URL = `https://github.com/ritechoice23/minividcut/releases/download/v${VERSION}/MiniVidCut_${VERSION}_x64-setup.exe`;
+// Version, date, size and installer link come from lib/release.json, which
+// scripts/sync-release.mjs refreshes from the latest GitHub release on every build.
+export const VERSION: string = release.version;
+export const RELEASED: string = release.released;
+export const INSTALLER_SIZE = `about ${release.sizeMB} MB`;
+export const DOWNLOAD_URL: string = release.url;
 export const ISSUES_URL = "https://github.com/ritechoice23/minividcut/issues";
 export const SOURCE_URL = "https://github.com/ritechoice23/minividcut";
 export const AUTHOR = "Daramola Babatunde";

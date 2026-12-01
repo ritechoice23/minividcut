@@ -1,0 +1,28 @@
+name: Redeploy website on release
+
+# Rebuilds and redeploys the Vercel site whenever a release is published, so the
+# version, date, size and installer link on the site always match the latest release.
+# One-time setup: add repository secret VERCEL_TOKEN (vercel.com/account/tokens).
+on:
+  release:
+    types: [published, released]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_ORG_ID: team_nQx5k59Q8CByl1YBeWT5m6r4
+      VERCEL_PROJECT_ID: prj_plpEi0a6viqfUX2p6WlRJnlXfcMy
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Deploy to Vercel
+        working-directory: website
+        run: |
+          npx vercel pull --yes --environment=production --token=${{ secrets.VERCEL_TOKEN }}
+          npx vercel build --prod --token=${{ secrets.VERCEL_TOKEN }}
+          npx vercel deploy --prebuilt --prod --token=${{ secrets.VERCEL_TOKEN }}

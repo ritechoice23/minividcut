@@ -9,7 +9,8 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "sync:content": "node scripts/sync-content.mjs",
-    "prebuild": "node scripts/sync-content.mjs"
+    "prebuild": "node scripts/sync-content.mjs && node scripts/sync-release.mjs",
+    "sync:release": "node scripts/sync-release.mjs"
   },
   "dependencies": {
     "next": "16.4.6",

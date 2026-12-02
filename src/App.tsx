@@ -3302,12 +3302,6 @@ export function App() {
               <p>{clips.length} {clips.length === 1 ? 'clip' : 'clips'} · {clipDuration(totalClipSeconds)} total</p></div>
             <button className="button outline small" disabled={disabled} onClick={() => { setMomentsOpen(true); askInput.current?.focus() }}><Sparkles size={14} /> Find more</button>
           </header>
-          {clips.length > 0 && <div className="bulk-actions">
-            <button className="button outline small" aria-pressed={autoTitles} disabled={disabled}
-              title="Name every clip from what is said in it" onClick={() => void toggleAutoTitles()}><Sparkles size={14} /> Auto-title all</button>
-            <button className="button outline small" disabled={!captionStyle || busy} title="Use the selected clip's caption look on every clip"
-              onClick={() => { if (captionStyle) applyCaptionStyle(captionStyle) }}><Copy size={14} /> Apply look to all</button>
-          </div>}
           {(titleProgress || titleError) && <div className="sheet-status" role="status">{titleProgress || titleError}
             {titleError && autoTitles && <button className="link-button" onClick={() => { titledClips.current.clear(); setTitleError('') }}>Retry</button>}
           </div>}

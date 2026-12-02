@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.16.1 — 2026-12-02
+
+- **Cleaner Clips panel.** Manage automatic clip titles in Settings → AI and apply a shared caption look in Captions → Style.
+- **Automatic captions.** MiniVidCut generates captions as clips are added when the speech model is installed. Use Regenerate in the caption controls to redo a clip.
+- **Faster publishing.** Each account can upload up to three clips at once. If one account fails, retry just that account.
+
 ## 1.16.0 — 2026-12-01
 
 - **Faster publishing.** Each YouTube channel or TikTok account now sends up to three clips at the same time instead of one after another, so a long export reaches your accounts sooner.

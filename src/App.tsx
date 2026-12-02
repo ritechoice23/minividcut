@@ -48,8 +48,8 @@ import type { TextOverlay } from './text-overlay'
 import type { CaptionModel, CaptionProgress } from './CaptionEditor'
 import { captionCut, captionSlice, captionsForKept, clipsNeedingCaptions, DEFAULT_CAPTION_STYLE, offsetCaption, restyleCaptionedClip } from './captions'
 import type { CaptionCue, CaptionStyle, CaptionTrack } from './captions'
-import { DEFAULT_MOMENT_QUERY, missingTranscriptRanges, MOMENT_BATCH_SECONDS, MOMENT_PRESETS, momentCandidates, momentLimit, momentRequest, momentWorthy } from './moments'
-import type { Moment } from './moments'
+import { DEFAULT_MOMENT_QUERY, missingTranscriptRanges, MOMENT_BATCH_SECONDS, MOMENT_PRESETS, momentCandidates, momentLimit, momentRequest, momentStatusText, momentWorthy } from './moments'
+import type { Moment, MomentSearchStatus } from './moments'
 import { MusicMenu } from './MusicMenu'
 import { Waveform } from './Waveform'
 import { SoundLane } from './SoundLane'
@@ -327,7 +327,7 @@ export function App() {
   }, [presetMenu])
   useEffect(() => { if (momentsOpen) askInput.current?.focus() }, [momentsOpen])
   const [moments, setMoments] = useState<Moment[]>([])
-  const [momentStatus, setMomentStatus] = useState('')
+  const [momentStatus, setMomentStatus] = useState<MomentSearchStatus>('')
   const [momentRunning, setMomentRunning] = useState(false)
   const [momentProgress, setMomentProgress] = useState<number | null>(null)
   const [momentStopping, setMomentStopping] = useState(false)
@@ -1651,8 +1651,7 @@ export function App() {
     let fresh = false
     let chain: Promise<void> = Promise.resolve()
     const picked: Moment[] = []
-    const agentLine = (where: string) =>
-      `${where} · ${Math.min(maxResults, found.length)} of ${maxResults} found${thinking ? ' · picking the best' : ''}`
+    const agentStatus = (phase: string) => ({ phase, target: maxResults, detail: thinking ? 'picking the best' : undefined })
     const askChunk = async (id: AgentId, cues: CaptionCue[]) => {
       if (!active() || agentError !== null) return
       thinking = true
@@ -1721,8 +1720,8 @@ export function App() {
       for (let start = 0; start < source.duration && active() && agentError === null && (agentId ? true : !enough()); start += MOMENT_BATCH_SECONDS) {
         const batch = { start, end: Math.min(start + MOMENT_BATCH_SECONDS, source.duration) }
         const status = () => agentId
-          ? agentLine(`Reading ${stamp(batch.start)}–${stamp(batch.end)} of ${stamp(source.duration)}`)
-          : `Searching ${stamp(batch.start)}–${stamp(batch.end)} · ${Math.min(maxResults, found.length + likely.length)} of ${maxResults} found`
+          ? agentStatus(`Reading ${stamp(batch.start)}–${stamp(batch.end)} of ${stamp(source.duration)}`)
+          : { phase: `Searching ${stamp(batch.start)}–${stamp(batch.end)}`, target: maxResults }
         setMomentStatus(status())
         setMomentProgress(start / source.duration)
         const cues = known.filter(item => item.range.start >= batch.start && item.range.start < batch.end).flatMap(item => item.cues)
@@ -1739,14 +1738,14 @@ export function App() {
         for (const gap of gaps) {
           if (!active()) break
           job.transcribing = true
-          setMomentStatus(agentId ? agentLine(`Listening ${stamp(gap.start)}–${stamp(gap.end)}`) : 'Listening for moments in this part of the video…')
+          setMomentStatus(agentId ? agentStatus(`Listening ${stamp(gap.start)}–${stamp(gap.end)}`) : 'Listening for moments in this part of the video…')
           try {
             const progress = new Channel<CaptionProgress>()
             progress.onmessage = update => {
               if (!active()) return
               if (update.stage === 'downloading') setMomentStatus(`Downloading speech tools · ${Math.round(update.fraction * 100)}%`)
               else if (update.stage === 'transcribing') {
-                setMomentStatus(agentId ? agentLine(`Listening ${stamp(gap.start)}–${stamp(gap.end)}`) : 'Listening for moments in this part of the video…')
+                setMomentStatus(agentId ? agentStatus(`Listening ${stamp(gap.start)}–${stamp(gap.end)}`) : 'Listening for moments in this part of the video…')
                 const scanned = gap.start - batch.start + (gap.end - gap.start) * update.fraction
                 setMomentProgress(previous => Math.max(previous ?? 0, (batch.start + scanned * (agentId ? 1 : 0.8)) / source.duration))
               }
@@ -1791,7 +1790,7 @@ export function App() {
       if (agentId) {
         if (fresh && active() && agentError === null) dispatchChunk(agentId, source.duration)
         setMomentProgress(1)
-        setMomentStatus(agentLine('Finishing'))
+        setMomentStatus(agentStatus('Finishing'))
         await chain
       }
       // The model picks one excerpt per group of four, so a short video can
@@ -1801,7 +1800,7 @@ export function App() {
         const remaining = leftovers.filter(item => ![...found, ...likely].some(chosen => rangesOverlap(chosen, item)))
         leftovers.length = 0
         if (remaining.length < 2) break
-        setMomentStatus(`Looking for more · ${found.length + likely.length} of ${maxResults} found`)
+        setMomentStatus({ phase: 'Looking for more', target: maxResults })
         for (let index = 0; index < remaining.length && active() && found.length + likely.length < maxResults; index += 4) {
           await askGroup(remaining.slice(index, index + 4))
         }
@@ -2525,13 +2524,14 @@ export function App() {
   const closePanel = (closed: Exclude<Panel, null>) => {
     requestAnimationFrame(() => document.getElementById(`rail-${closed}`)?.focus())
   }
+  const momentMessage = momentStatusText(momentStatus, moments.length)
   const backgroundStatus = [
     loading ? 'Opening video…' : preview === 'preparing' ? 'Preparing video preview…' : '',
     busy ? cancelingExport ? 'Canceling export…' : notice === 'Preparing caption artwork…'
       ? notice : `Exporting clips · ${summary?.percent ?? 0}%` : '',
     captionProgress ? progressLabel(captionProgress) + ('fraction' in captionProgress ? ` ${Math.round(captionProgress.fraction * 100)}%` : '') : '',
     titleProgress,
-    momentRunning ? momentStatus || 'Preparing Smart Split…' : '',
+    momentRunning ? momentMessage || 'Preparing Smart Split…' : '',
   ].filter(Boolean).join('  ·  ')
   const status = backgroundStatus || notice || editStatus || (summary
     ? `Saved ${summary.saved} of ${summary.total} clips` : hasSource
@@ -3131,10 +3131,10 @@ export function App() {
               </div>
             </div>
             {momentRunning ? <div className="find-progress">
-              <p role="status">{momentStatus}</p>
+              <p role="status">{momentMessage}</p>
               <button className="button outline small" onClick={stopMomentSearch} disabled={momentStopping}>{momentStopping ? 'Stopping…' : 'Stop'}</button>
               <div className="thin-bar"><i style={{ width: `${Math.round((momentProgress ?? 0) * 100)}%` }} /></div>
-            </div> : momentStatus ? <p className="find-status" role="status">{momentStatus}</p>
+            </div> : momentMessage ? <p className="find-status" role="status">{momentMessage}</p>
               : !moments.length && <p className="find-status">Describe what you want in plain words, like “the funniest moments”, or type / for ideas. {preferences.aiProvider === 'local'
                 ? <>The transcript is searched on this device. <button type="button" className="link-button" onClick={openAiSettings}>Use Claude Code, Codex or OpenCode instead</button></>
                 : `The transcript text is sent to ${agentMeta(preferences.aiProvider).name} to pick the clips.`}</p>}

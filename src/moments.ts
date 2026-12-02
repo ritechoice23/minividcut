@@ -6,6 +6,13 @@ export const DEFAULT_MOMENT_QUERY = 'The most important takeaway or memorable mo
 /** `reason` and `score` are only set when an installed assistant picked the clip. */
 export type Moment = Range & { text: string; cues: CaptionCue[]; reason?: string; score?: number }
 
+export type MomentSearchStatus = string | { phase: string; target: number; detail?: string }
+
+export function momentStatusText(status: MomentSearchStatus, resultCount: number) {
+  if (typeof status === 'string') return status
+  return `${status.phase} · ${resultCount} of ${status.target} found${status.detail ? ` · ${status.detail}` : ''}`
+}
+
 /**
  * One-click searches. Each request is short and concrete because the
  * on-device model matches plain descriptions far better than long prompts.

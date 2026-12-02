@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.16.2 — 2026-12-02
+
+- **Live Smart Split progress.** The number of suggestions found updates as results arrive, including while assistants finish searching.
+
 ## 1.16.1 — 2026-12-02
 
 - **Cleaner Clips panel.** Manage automatic clip titles in Settings → AI and apply a shared caption look in Captions → Style.

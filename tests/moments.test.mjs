@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { DEFAULT_MOMENT_QUERY, missingTranscriptRanges, MOMENT_PRESETS, momentCandidates, momentLimit, momentRequest, momentWorthy } from '../src/moments.ts'
+import { DEFAULT_MOMENT_QUERY, missingTranscriptRanges, MOMENT_PRESETS, momentCandidates, momentLimit, momentRequest, momentStatusText, momentWorthy } from '../src/moments.ts'
+
+test('formats the same finishing phase as suggestions arrive', () => {
+  const status = { phase: 'Finishing', target: 3 }
+  assert.equal(momentStatusText(status, 0), 'Finishing · 0 of 3 found')
+  assert.equal(momentStatusText(status, 2), 'Finishing · 2 of 3 found')
+  assert.equal(momentStatusText(status, 3), 'Finishing · 3 of 3 found')
+})
+
+test('keeps search status messages without a count', () => {
+  assert.equal(momentStatusText('Stopping Smart Split…', 3), 'Stopping Smart Split…')
+})
 
 test('uses the stricter maximum from the prompt or the duration field', () => {
   assert.equal(momentLimit('Funny moments, no more than 30 seconds', 60), 30)

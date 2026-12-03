@@ -17,7 +17,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
 tempfile = "3"
-reqwest = "0.13"
+reqwest = { version = "0.13", features = ["stream"] }
+futures-util = "0.3"
 tokio = { version = "1", features = ["time"] }
 sha2 = "0.10"
 # The native speech runtime is a prebuilt package with CPU and Vulkan backends

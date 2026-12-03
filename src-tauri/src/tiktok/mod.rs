@@ -51,7 +51,7 @@ impl Default for TikTokState {
 }
 
 /// Clears a flag when dropped, so a failed sign-in never leaves the next one blocked.
-struct Release(Arc<AtomicBool>);
+pub(crate) struct Release(pub(crate) Arc<AtomicBool>);
 
 impl Drop for Release {
     fn drop(&mut self) {
@@ -162,9 +162,15 @@ pub struct UploadProgress {
     total: u64,
 }
 
-struct JobDone {
+pub(crate) struct JobDone {
     jobs: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     id: String,
+}
+
+impl JobDone {
+    pub(crate) fn new(jobs: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>, id: String) -> Self {
+        Self { jobs, id }
+    }
 }
 
 impl Drop for JobDone {

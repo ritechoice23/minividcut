@@ -6,8 +6,8 @@ import { exportPlan } from './export-plan'
 import { fileSize } from './export-progress'
 import type { ExportState } from './export-progress'
 import { fileNameExample, QUALITY_OPTIONS } from './preferences'
-import type { FileNameParts, Format, Quality } from './preferences'
-import { PRIVACY_OPTIONS, resolveClipText } from './publish'
+import type { Destination, FileNameParts, Format, Quality } from './preferences'
+import { arrivedText, DESTINATION_NAME, PRIVACY_OPTIONS, resolveClipText, serviceNames } from './publish'
 import type { ClipEdit, ClipPublish, Privacy } from './publish'
 import { buildSchedule, dateString, describeSchedule, formatWhen, MAX_PER_DAY, scheduleProblem } from './schedule'
 import type { ScheduleSettings } from './schedule'
@@ -29,16 +29,18 @@ export type ExportSummary = { percent: number; saved: number; total: number; act
 
 /** Everything the export window needs to publish to YouTube. */
 export type PublishPanel = {
-  /** False when this build has no credentials for YouTube or TikTok. */
+  /** False when this build has no credentials for any of the services. */
   configured: boolean
-  /** Every connected YouTube channel and TikTok account. */
+  /** Every connected YouTube channel, TikTok account, Facebook Page and Instagram account. */
   accounts: PublishAccount[]
   /** The accounts clips go to, by key. Every clip is sent to each of them. */
   selected: string[]
   onToggleTarget: (key: string) => void
-  /** TikTok takes drafts only: no title, privacy or schedule. Those apply to the YouTube uploads. */
+  /** TikTok takes drafts only, and Facebook and Instagram take a caption: no privacy or schedule. Those apply to the YouTube uploads. */
   hasYouTube: boolean
   hasTikTok: boolean
+  /** Which services the chosen accounts belong to. */
+  destinations: Destination[]
   enabled: boolean
   privacy: Privacy
   /** The description shared by every clip that has none of its own. */
@@ -86,7 +88,7 @@ export type PublishPanel = {
 
 type Actions = {
   /** Looks up a connected account, to show its picture and name beside its own progress. */
-  accountOf: (destination: 'youtube' | 'tiktok', channelId: string) => PublishAccount | undefined
+  accountOf: (destination: Destination, channelId: string) => PublishAccount | undefined
   onRetry: (clipId: number) => void; onOpenSettings: () => void; onShowFolder: () => void; onAddCaptions: (id: number) => void
   /** Clips exist only to be uploaded, so there is no folder to show. */
   publishOnly: boolean
@@ -127,11 +129,11 @@ function TikTokCheck({ accountId, id }: { accountId: string; id: string }) {
 }
 
 /** How one account's uploads of a clip are going, in a few words. */
-function placeText(state: ClipPublish, destination: 'youtube' | 'tiktok'): string {
+function placeText(state: ClipPublish, destination: Destination): string {
   switch (state.status) {
     case 'waiting': return 'Waiting'
     case 'uploading': return `Uploading ${Math.floor(state.fraction * 100)}%`
-    case 'published': return destination === 'tiktok' ? 'Sent to your TikTok drafts · open the TikTok app and check Inbox' : state.publishAt ? `Scheduled · public ${formatWhen(new Date(state.publishAt))}` : 'On YouTube'
+    case 'published': return destination === 'tiktok' ? 'Sent to your TikTok drafts · open the TikTok app and check Inbox' : state.publishAt && destination === 'youtube' ? `Scheduled · public ${formatWhen(new Date(state.publishAt))}` : `On ${DESTINATION_NAME[destination]}`
     case 'failed': return `Failed: ${state.error}`
     case 'canceled': return 'Canceled'
     case 'skipped': return ''
@@ -148,7 +150,7 @@ function StatusBlock({ item, actions }: { item: ExportItem; actions: Actions }) 
       const account = actions.accountOf(place.destination, place.channelId)
       return <li key={`${place.destination}:${place.channelId}`} className={place.state.status === 'failed' ? 'error' : ''}>
         {account && <ChannelAvatar channel={asChannel(account)} size={18} />}
-        <span>{account?.title ?? (place.destination === 'tiktok' ? 'TikTok' : 'YouTube')} · {placeText(place.state, place.destination)}</span>
+        <span>{account?.title ?? DESTINATION_NAME[place.destination]} · {placeText(place.state, place.destination)}</span>
         {place.state.status === 'uploading' && <Meter label={`${account?.title ?? 'Account'} upload progress`} percent={Math.floor(place.state.fraction * 100)} />}
       </li>
     })}</ul>}
@@ -171,10 +173,10 @@ function Status({ item, actions }: { item: ExportItem; actions: Actions }) {
           <Meter label={`${item.title} upload progress`} percent={percent} /></span>
       }
       case 'published': return <span className="xd-status ok">
-        {up.publishAt ? <><CalendarClock size={13} /> Scheduled · public {formatWhen(new Date(up.publishAt))}</> : <><Check size={13} /> {up.places.map(place => place.destination === 'tiktok' ? 'Sent to your TikTok drafts · open the TikTok app and check Inbox' : 'On YouTube').join(' · ')}</>}
+        {up.publishAt ? <><CalendarClock size={13} /> Scheduled · public {formatWhen(new Date(up.publishAt))}</> : <><Check size={13} /> {up.places.map(place => place.destination === 'tiktok' ? 'Sent to your TikTok drafts · open the TikTok app and check Inbox' : `On ${DESTINATION_NAME[place.destination]}`).join(' · ')}</>}
         {up.publishAt && up.places.some(place => place.destination === 'tiktok') ? ' · TikTok draft' : ''}
         {up.files > 1 ? ` · ${up.files} videos` : ''}
-        {up.places.filter(place => place.destination === 'youtube' && place.url).map(place => <a key={place.url} className="link-button" href={place.url} target="_blank" rel="noopener noreferrer">Watch</a>)}
+        {up.places.filter(place => place.destination !== 'tiktok' && place.url).map(place => <a key={place.url} className="link-button" href={place.url} target="_blank" rel="noopener noreferrer">Watch</a>)}
         {up.places.filter(place => place.destination === 'tiktok').map(place => <TikTokCheck key={`${place.channelId}:${place.id}`} accountId={place.channelId} id={place.id} />)}</span>
       case 'failed': {
         // With several accounts, each one's own line says what happened; here only say how many were affected.
@@ -263,10 +265,11 @@ export function ExportDialog({
   const publishing = publish.enabled && publish.configured && publish.accounts.length > 0
   const targetAccounts = publish.accounts.filter(account => publish.selected.includes(account.key))
   const channelName = targetAccounts.length === 1 ? targetAccounts[0].title : targetAccounts.length > 1 ? `${targetAccounts.length} accounts` : ''
-  const { hasYouTube, hasTikTok } = publish
-  // Where the clips end up, for wording: "YouTube", "TikTok" or both.
-  const service = hasYouTube && hasTikTok ? 'YouTube and TikTok' : hasTikTok ? 'TikTok' : 'YouTube'
-  const arrived = hasTikTok && !hasYouTube ? 'in TikTok drafts' : hasYouTube && !hasTikTok ? 'on YouTube' : 'sent'
+  const { hasYouTube, hasTikTok, destinations } = publish
+  const hasMeta = destinations.includes('facebook') || destinations.includes('instagram')
+  // Where the clips end up, for wording: "YouTube", "YouTube and TikTok", and so on.
+  const service = serviceNames(destinations) || 'YouTube'
+  const arrived = destinations.length === 1 ? arrivedText(destinations[0]) : 'sent'
   const sent = publish.counts
   const finished = Boolean(summary) && !running && !uploading && !again
   // Everything was canceled, as opposed to a few clips being left out of an otherwise finished export.
@@ -283,7 +286,7 @@ export function ExportDialog({
   const saves = !publishing || publish.keepCopy
   const plan = exportPlan({
     clips: chosen.length, duration: clipDuration(total), format, quality, folder: saves ? folder : null,
-    upload: publishing ? { channel: channelName, destination: hasYouTube ? 'youtube' : 'tiktok', privacy: publish.privacy, schedule: scheduling ? describeSchedule(dates, settings) : '' } : null,
+    upload: publishing ? { channel: channelName, destination: hasYouTube ? 'youtube' : destinations[0], privacy: publish.privacy, schedule: scheduling ? describeSchedule(dates, settings) : '' } : null,
   })
   const actions: Actions = {
     accountOf: (destination, channelId) => publish.accounts.find(account => account.destination === destination && account.id === channelId),
@@ -331,7 +334,7 @@ export function ExportDialog({
                 const n = entry.counts
                 const here = n.uploading > 0 || (uploading && n.waiting > 0)
                 return <ProgressRow key={entry.key} label={`${here ? 'Uploading to ' : ''}${account?.title ?? 'Account'}`}
-                  detail={`${n.published} of ${n.total} ${account?.destination === 'tiktok' ? 'in TikTok drafts' : 'on YouTube'}${n.failed ? ` · ${n.failed} not done` : ''}`}
+                  detail={`${n.published} of ${n.total} ${account ? arrivedText(account.destination) : 'sent'}${n.failed ? ` · ${n.failed} not done` : ''}`}
                   percent={n.total ? Math.floor(100 * n.published / n.total) : 0} problems={n.failed > 0} channel={account ? asChannel(account) : undefined} />
               })
               : <ProgressRow
@@ -428,7 +431,7 @@ export function ExportDialog({
             <label className={`choice publish-toggle${publish.configured ? '' : ' off'}`}>
               <input type="checkbox" className="check" checked={publish.enabled && publish.configured} disabled={running || uploading || !publish.configured || (publish.enabled && !publish.keepCopy)}
                 onChange={event => publish.onEnabled(event.target.checked)} />
-              <span><b>Publish to {publish.accounts.length ? service : 'YouTube or TikTok'}</b>
+              <span><b>Publish to {publish.accounts.length ? service : 'your accounts'}</b>
                 <small>{publish.configured ? publish.enabled && !publish.keepCopy ? 'Turn “Save to this PC” back on to switch this off.' : 'Each clip goes to every account you pick below as soon as it is ready.' : 'Publishing isn’t set up in this build of MiniVidCut.'}</small></span>
             </label>
             {publish.enabled && publish.configured && (publish.accounts.length === 0
@@ -443,14 +446,16 @@ export function ExportDialog({
                         <input type="checkbox" className="check" checked={on} disabled={running || uploading || (on && publish.selected.length === 1)}
                           onChange={() => publish.onToggleTarget(account.key)} />
                         <ChannelAvatar channel={asChannel(account)} size={26} />
-                        <span><b>{account.title}</b><small>{account.destination === 'tiktok' ? 'TikTok' : 'YouTube'}</small></span>
+                        <span><b>{account.title}</b><small>{DESTINATION_NAME[account.destination]}</small></span>
                       </label>
                     })}
                   </div>
                 </div>
-                {hasTikTok && <small className="xd-hint">{hasYouTube
-                  ? 'Titles, descriptions, privacy and the schedule apply to YouTube. TikTok gets each clip as a draft: open TikTok to add a caption and post it.'
+                {hasTikTok && <small className="xd-hint">{hasYouTube || hasMeta
+                  ? 'TikTok gets each clip as a draft: open TikTok to add a caption and post it.'
                   : 'Clips arrive in your TikTok drafts. Open TikTok to add a caption and post them. TikTok only lets a few videos wait there at a time, and it can’t take a title, privacy or schedule.'}</small>}
+                {hasMeta && <small className="xd-hint">Facebook and Instagram publish each clip as a Reel straight away, with the title and description as the caption. They have no privacy or schedule options here, and a Reel has to be short enough for them to accept.</small>}
+                {hasYouTube && (hasTikTok || hasMeta) && <small className="xd-hint">Privacy and the schedule apply to YouTube only.</small>}
                 {hasYouTube && <>
                 <div className="xd-field"><span className="xd-label">When</span>
                   <div className="seg" role="group" aria-label="When it goes public">
@@ -513,7 +518,7 @@ export function ExportDialog({
             ? publish.publishOnly || (!saves && sent.total)
               ? `${sent.published} of ${sent.total} ${arrived}${problems ? ` · ${problems} not done` : ''}`
               : `${summary?.saved ?? 0} exported${sent.total ? ` · ${sent.published} of ${sent.total} ${arrived}` : ''}${problems ? ` · ${problems} failed` : ''}${someCanceled ? ` · ${summary?.canceled} canceled` : ''}`
-            : needsChannel ? 'Connect a YouTube channel or TikTok account, or turn off publishing, to continue.' : problem ?? plan.detail}</span>
+            : needsChannel ? 'Connect an account, or turn off publishing, to continue.' : problem ?? plan.detail}</span>
         </div>
         <div className="xd-actions">
           {running && <button className="button outline" disabled={canceling} onClick={onCancel}>{canceling ? 'Canceling…' : 'Cancel'}</button>}

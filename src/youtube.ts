@@ -53,13 +53,27 @@ export function tiktokMessage(error: unknown): string {
   return text ? text.slice(0, 300) : TIKTOK_FALLBACK
 }
 
+const META_NAME = { facebook: 'Facebook', instagram: 'Instagram' } as const
+
+/** The text to show for an error from Facebook or Instagram, or an empty string when nothing should show. */
+export function metaMessage(error: unknown, destination: 'facebook' | 'instagram' = 'facebook'): string {
+  const name = META_NAME[destination]
+  if (typeof error !== 'string') return `Couldn’t reach ${name}. Check your connection and try again.`
+  const text = error.trim()
+  if (text === 'canceled') return ''
+  if (text === 'quota') return `${name} has reached the daily limit for posting from apps on this account. Uploads there are on hold. Try again tomorrow.`
+  if (text === 'reconnect') return `The Facebook sign-in for this ${name} account stopped working. Connect it again in Settings.`
+  return text ? text.slice(0, 300) : `Couldn’t reach ${name}. Check your connection and try again.`
+}
+
 /** How an upload ended badly: stopped by the user, needs a new sign-in, or failed with a reason. */
 export type UploadFailure = { kind: 'canceled' } | { kind: 'streamLost' } | { kind: 'reconnect'; message: string } | { kind: 'quota'; message: string } | { kind: 'failed'; message: string }
 
 export function uploadFailure(error: unknown, destination: Destination = 'youtube'): UploadFailure {
   if (typeof error === 'string' && error.trim() === YOUTUBE_CANCELED) return { kind: 'canceled' }
   if (typeof error === 'string' && error.trim() === YOUTUBE_STREAM_LOST) return { kind: 'streamLost' }
-  const message = destination === 'tiktok' ? tiktokMessage(error) : youtubeMessage(error)
+  const message = destination === 'tiktok' ? tiktokMessage(error)
+    : destination === 'facebook' || destination === 'instagram' ? metaMessage(error, destination) : youtubeMessage(error)
   const code = typeof error === 'string' ? error.trim() : ''
   if (code === YOUTUBE_RECONNECT) return { kind: 'reconnect', message }
   return code === YOUTUBE_QUOTA ? { kind: 'quota', message } : { kind: 'failed', message }

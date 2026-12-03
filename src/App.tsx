@@ -2707,7 +2707,7 @@ export function App() {
     const chosen = exportItems.filter(item => checkedExports.has(item.id))
     if (!chosen.length) return
     if (publisher.enabled && publisher.accounts.length === 0) {
-      setNotice('Connect a YouTube channel or TikTok account first, or turn off publishing.')
+      setNotice('Connect an account first, or turn off publishing.')
       return
     }
     const scheduleIssue = publisher.ready ? publisher.scheduleIssue(chosen.length) : null
@@ -3615,7 +3615,7 @@ export function App() {
         fileNameParts={preferences.fileNameParts} running={busy} canceling={cancelingExport} summary={summary ?? null}
         publish={{
           configured: publisher.configured, accounts: publisher.accounts, selected: publisher.selectedKeys, onToggleTarget: publisher.toggleTarget,
-          hasYouTube: publisher.hasYouTube, hasTikTok: publisher.hasTikTok,
+          hasYouTube: publisher.hasYouTube, hasTikTok: publisher.hasTikTok, destinations: publisher.destinations,
           enabled: publisher.enabled, privacy: publisher.privacy, description: publisher.description, madeForKids: publisher.madeForKids,
           edits: publisher.edits, onEdit: publisher.editClip,
           busy: publisher.busy, counts: publisher.counts, targetCounts: publisher.targetCounts, batchAccounts: publisher.batchAccounts,
@@ -3628,7 +3628,7 @@ export function App() {
             when: publisher.when, settings: publisher.settings, onWhen: publisher.setWhen, onFirstDate: publisher.setFirstDate,
             onPerDay: publisher.changePerDay, onTime: publisher.changeTime, onShuffle: publisher.setShuffle, onShuffleAgain: publisher.shuffleAgain,
           },
-          onOpenSettings: () => { setSettingsSection(publisher.youtube.configured ? 'youtube' : 'tiktok'); setExportOpen(false); setSettingsOpen(true) },
+          onOpenSettings: () => { setSettingsSection(publisher.youtube.configured ? 'youtube' : publisher.tiktok.configured ? 'tiktok' : 'meta'); setExportOpen(false); setSettingsOpen(true) },
         }}
         onClose={() => setExportOpen(false)}
         onToggle={id => setExportChecked(() => {

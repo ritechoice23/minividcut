@@ -1,4 +1,4 @@
-// Sends exported clips to YouTube and TikTok accounts, a few uploads at a time per account, while later clips are
+// Sends exported clips to YouTube, TikTok, Facebook and Instagram accounts, a few uploads at a time per account, while later clips are
 // still encoding. This file is the pure part: the state of every upload and how
 // it changes. The hook in usePublisher.ts does the talking to the app.
 //
@@ -12,9 +12,34 @@ import type { UploadFailure } from './youtube'
 
 export type { Destination, Privacy }
 
-const SERVICES: readonly Destination[] = ['youtube', 'tiktok']
+// Listed here, in display order, rather than imported: these modules only import each other's types.
+const SERVICES: readonly Destination[] = ['youtube', 'tiktok', 'facebook', 'instagram']
 
-/** The saved form of an account: "youtube:<channel id>" or "tiktok:<account id>". */
+export const DESTINATION_NAME: Record<Destination, string> = { youtube: 'YouTube', tiktok: 'TikTok', facebook: 'Facebook', instagram: 'Instagram' }
+
+/** "YouTube", "YouTube and TikTok", "YouTube, TikTok and Instagram": the services in the order they are always listed. */
+export function serviceNames(destinations: readonly Destination[]): string {
+  const names = SERVICES.filter(destination => destinations.includes(destination)).map(destination => DESTINATION_NAME[destination])
+  return names.length < 2 ? names[0] ?? '' : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
+/** Where a published clip is, for the line under it. TikTok clips wait in the drafts; the others are live. */
+export function arrivedText(destination: Destination): string {
+  return destination === 'tiktok' ? 'in TikTok drafts' : `on ${DESTINATION_NAME[destination]}`
+}
+
+/** Instagram stops captions at 2,200 characters. */
+const CAPTION_LIMIT = 2200
+
+/**
+ * The caption Facebook and Instagram show under a Reel: the title, then the description.
+ * A Reel is mostly its caption, so the title leads it.
+ */
+export function postCaption(title: string, description: string): string {
+  return Array.from([title.trim(), description.trim()].filter(Boolean).join('\n\n')).slice(0, CAPTION_LIMIT).join('').trim()
+}
+
+/** The saved form of an account: "<destination>:<account id>", e.g. "youtube:<channel id>". */
 export const targetKey = (target: { destination: Destination; channelId: string }) => `${target.destination}:${target.channelId}`
 
 export const PRIVACY_OPTIONS: { value: Privacy; label: string; detail: string }[] = [
@@ -32,17 +57,17 @@ export type PublishState =
   /** The file was never made (the export failed or was canceled), so nothing was uploaded. */
   | { status: 'skipped' }
 
-/** One place clips go: a YouTube channel or a TikTok account. */
+/** One place clips go: a YouTube channel, a TikTok account, a Facebook Page or an Instagram account. */
 export type PublishTarget = { destination: Destination; channelId: string }
 
 export type PublishUnit = {
   title: string; description: string
-  /** When it goes public, as UTC, or null to publish as soon as it is uploaded. TikTok has no schedule. */
+  /** When it goes public, as UTC, or null to publish as soon as it is uploaded. Only YouTube takes a schedule. */
   publishAt: string | null
   /** Which exported file this sends. Uploads to different accounts share one file. */
   file: number
   destination: Destination
-  /** The YouTube channel or TikTok account this goes to. */
+  /** The YouTube channel, TikTok account, Facebook Page or Instagram account this goes to. */
   channelId: string
   path?: string; state: PublishState
   /** Set while the clip is still being made and can already be uploaded as it is written. */
@@ -108,10 +133,11 @@ export const UPLOADS_PER_ACCOUNT = 3
 
 /**
  * What a limit holds. YouTube's daily allowance belongs to MiniVidCut as a whole, so it holds
- * every channel; TikTok's full inbox belongs to one account, so the others carry on.
+ * every channel; TikTok's full inbox and the daily posting limits of Facebook and
+ * Instagram belong to one account, so the others carry on.
  */
 export const pauseKey = (unit: { destination: Destination; channelId: string }) =>
-  unit.destination === 'tiktok' ? targetKey(unit) : unit.destination
+  unit.destination === 'youtube' ? unit.destination : targetKey(unit)
 
 /** YouTube refuses < and > and line breaks in titles, and counts 100 characters. */
 export function cleanTitle(text: string, room = TITLE_LIMIT): string {
@@ -181,7 +207,7 @@ export function beginBatch(plan: PublishPlan): PublishBatch {
     owners.push(plan.owners[file])
     units.push({
       title, description: cleanDescription(plan.clipDescriptions[plan.owners[file]] ?? ''),
-      // TikTok cannot schedule, so only YouTube uploads carry a time.
+      // Only YouTube can schedule, so only YouTube uploads carry a time.
       publishAt: target.destination === 'youtube' ? plan.clipPublishAt[plan.owners[file]] ?? null : null,
       file, destination: target.destination, channelId: target.channelId, state: { status: 'waiting' },
     })

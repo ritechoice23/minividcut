@@ -13,3 +13,6 @@ src-tauri/.cargo/config.toml
 docs/demo-video.md
 scripts/record-demo.ps1
 docs/demo-*.mp4
+
+# screen recordings for Meta review (private)
+.review/

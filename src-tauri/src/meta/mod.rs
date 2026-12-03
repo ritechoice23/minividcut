@@ -87,8 +87,16 @@ pub fn meta_status(app: AppHandle, state: State<'_, MetaState>) -> Result<Status
 pub async fn meta_connect(app: AppHandle, state: State<'_, MetaState>) -> Result<Vec<Account>> {
     let broker = state.broker.clone();
     let credentials = broker.credentials.clone().ok_or_else(|| NOT_CONFIGURED.to_string())?;
-    if state.connecting.swap(true, Ordering::SeqCst) {
-        return Err("A Facebook sign-in is already open.".into());
+    // A sign-in the page that started it has since forgotten (it can be reopened
+    // while the browser is still waiting) is ended so this one can take over.
+    let mut waited = 0;
+    while state.connecting.swap(true, Ordering::SeqCst) {
+        waited += 1;
+        if waited > 60 {
+            return Err("A Facebook sign-in is already open.".into());
+        }
+        state.cancel_connect.store(true, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
     let _release = Release(state.connecting.clone());
     state.cancel_connect.store(false, Ordering::SeqCst);

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.17.0 — 2026-12-03
+
+- **Publish to Facebook and Instagram.** Connect your Facebook Pages in Settings, and the Instagram accounts linked to them, then send clips as Reels from the Export window with the title and description as the caption.
+- **Safe sign-in.** You sign in on Facebook's own page in your browser, so MiniVidCut never sees your password. Each Page's sign-in stays in Windows Credential Manager on this PC.
+- **Still in review.** Meta has not yet approved MiniVidCut for the public, so for now only accounts added to the app by its developer can connect. Instagram publishing is not yet tested end to end.
+
 ## 1.16.2 — 2026-12-02
 
 - **Live Smart Split progress.** The number of suggestions found updates as results arrive, including while assistants finish searching.

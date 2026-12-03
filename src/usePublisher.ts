@@ -3,19 +3,19 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { buildSchedule, publishAtIso, resizeTimes, scheduleProblem, tomorrow } from './schedule'
 import type { ScheduleSettings } from './schedule'
 import {
-  changeEdit, clipPublishStates, interruptedCount, nextUploads, PUBLISH_STORAGE_KEY, publishBusy, publishCounts, publishCountsFor, publishReducer, resolveClipText,
+  changeEdit, clipPublishStates, interruptedCount, nextUploads, postCaption, PUBLISH_STORAGE_KEY, publishBusy, publishCounts, publishCountsFor, publishReducer, resolveClipText,
   restorableBatch, targetKey, serializeBatch, unitsOfClip, uploadMetadata, withoutMissingFiles,
 } from './publish'
 import type { ClipEdit, Privacy, PublishBatch, PublishTarget } from './publish'
 import type { Destination, Preferences } from './preferences'
 import { uploadFailure } from './youtube'
 import { useYouTube } from './useYouTube'
-import { accountAsChannel } from './tiktok'
 import { useTikTok } from './useTikTok'
+import { useMeta } from './useMeta'
 
 type Published = { videoId: string; url: string }
 
-/** A connected YouTube channel or TikTok account clips can be sent to. */
+/** A connected YouTube channel, TikTok account, Facebook Page or Instagram account clips can be sent to. */
 export type PublishAccount = {
   key: string
   destination: Destination
@@ -26,7 +26,7 @@ export type PublishAccount = {
 }
 
 /**
- * Publishing exports to YouTube channels and TikTok accounts: which of them to
+ * Publishing exports to YouTube channels, TikTok accounts, Facebook Pages and Instagram accounts: which of them to
  * use, and a queue that uploads each clip to each, several at a time, as soon as its
  * file is written. Titles, descriptions and the schedule are chosen once and used
  * wherever the service supports them. The
@@ -40,6 +40,7 @@ export function usePublisher({ active, preferences, onPreferences }: {
 }) {
   const youtube = useYouTube(active)
   const tiktok = useTikTok(active)
+  const meta = useMeta(active)
   const [description, setDescription] = useState('')
   const [madeForKids, setMadeForKids] = useState(false)
   /** Titles and descriptions the person wrote for single clips, by clip id. */
@@ -77,7 +78,8 @@ export function usePublisher({ active, preferences, onPreferences }: {
   const accounts = useMemo<PublishAccount[]>(() => [
     ...youtube.channels.map(channel => ({ key: `youtube:${channel.id}`, destination: 'youtube' as const, id: channel.id, title: channel.title, handle: channel.handle, avatar: channel.avatar })),
     ...tiktok.accounts.map(account => ({ key: `tiktok:${account.id}`, destination: 'tiktok' as const, id: account.id, title: account.name, handle: null, avatar: account.avatar })),
-  ], [youtube.channels, tiktok.accounts])
+    ...meta.accounts.map(account => ({ key: `${account.kind}:${account.id}`, destination: account.kind, id: account.id, title: account.name, handle: account.handle, avatar: account.avatar })),
+  ], [youtube.channels, tiktok.accounts, meta.accounts])
   // Accounts disconnected since last time are dropped. With nothing left chosen, the first one is used.
   const chosen = preferences.publishTargets.filter(key => accounts.some(account => account.key === key))
   const selectedKeys = chosen.length ? chosen : accounts[0] ? [accounts[0].key] : []
@@ -85,15 +87,17 @@ export function usePublisher({ active, preferences, onPreferences }: {
   const targets: PublishTarget[] = selected.map(account => ({ destination: account.destination, channelId: account.id }))
   const hasYouTube = targets.some(target => target.destination === 'youtube')
   const hasTikTok = targets.some(target => target.destination === 'tiktok')
+  /** Which services the chosen accounts belong to, for wording. */
+  const destinations = [...new Set(targets.map(target => target.destination))]
   const privacy = preferences.youtubePrivacy
   // Without credentials in this build nothing can upload, whatever was ticked.
-  const configured = youtube.configured || tiktok.configured
+  const configured = youtube.configured || tiktok.configured || meta.configured
   const enabled = preferences.youtubeEnabled && configured
   const ready = enabled && targets.length > 0
   /** Clips are made only to be uploaded, and deleted afterwards. */
   const keepCopy = preferences.youtubeKeepCopy
   const publishOnly = ready && !keepCopy
-  // TikTok has no scheduled posting, so a schedule only applies to the YouTube uploads.
+  // Only YouTube schedules posts, so a schedule only applies to the YouTube uploads.
   const scheduling = ready && hasYouTube && when === 'schedule'
   /** Clips are uploaded while they are still being encoded: only when they go to a single YouTube channel. */
   const streams = publishOnly && targets.length === 1 && hasYouTube
@@ -165,9 +169,13 @@ export function usePublisher({ active, preferences, onPreferences }: {
       progress.onmessage = ({ sent, total }) => dispatch({ type: 'progress', index, fraction: total > 0 ? sent / total : 0 })
       const request = unit.destination === 'tiktok'
         ? invoke<Published>('tiktok_upload', { accountId: unit.channelId, path: path ?? '', progress, jobId })
-        : invoke<Published>('youtube_upload', {
-          channelId: unit.channelId, path: path ?? '', metadata: uploadMetadata(batch, index), progress, jobId, stream: stream ?? null,
-        })
+        : unit.destination === 'facebook' || unit.destination === 'instagram'
+          ? invoke<Published>('meta_upload', {
+            accountId: unit.channelId, path: path ?? '', title: unit.title, caption: postCaption(unit.title, unit.description), progress, jobId,
+          })
+          : invoke<Published>('youtube_upload', {
+            channelId: unit.channelId, path: path ?? '', metadata: uploadMetadata(batch, index), progress, jobId, stream: stream ?? null,
+          })
       void request.then(
         result => {
           running.current.delete(index)
@@ -264,7 +272,9 @@ export function usePublisher({ active, preferences, onPreferences }: {
     // Every upload being stopped is told so, whichever account it is going to.
     for (const index of batch.active.filter(item => which.includes(item))) {
       const jobId = running.current.get(index)
-      if (jobId) void invoke(batch.units[index]?.destination === 'tiktok' ? 'tiktok_cancel_upload' : 'youtube_cancel_upload', { jobId }).catch(() => {})
+      const destination = batch.units[index]?.destination
+      const command = destination === 'tiktok' ? 'tiktok_cancel_upload' : destination === 'facebook' || destination === 'instagram' ? 'meta_cancel_upload' : 'youtube_cancel_upload'
+      if (jobId) void invoke(command, { jobId }).catch(() => {})
     }
   }, [batch, settle])
   const cancel = useCallback(() => stop(), [stop])
@@ -287,7 +297,7 @@ export function usePublisher({ active, preferences, onPreferences }: {
   const batchAccounts = accountsOf(batch?.targets ?? targets)
 
   return {
-    youtube, tiktok, accounts, selectedKeys, hasYouTube, hasTikTok, configured, streams, batchAccounts, privacy, enabled, ready, description, madeForKids, edits, batch, byClip, counts, targetCounts,
+    youtube, tiktok, meta, accounts, selectedKeys, hasYouTube, hasTikTok, destinations, configured, streams, batchAccounts, privacy, enabled, ready, description, madeForKids, edits, batch, byClip, counts, targetCounts,
     busy: publishBusy(batch), keepCopy, publishOnly, when, settings,
     setEnabled, setKeepCopy, toggleTarget, selectPrivacy, setDescription, setMadeForKids, editClip,
     setWhen, setFirstDate, changePerDay, changeTime, setShuffle, shuffleAgain: () => setSeed(current => current + 1), scheduleIssue,

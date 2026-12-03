@@ -19,9 +19,13 @@ export const AGENT_IDS: readonly AgentId[] = ['claude', 'codex', 'opencode']
 /** Who can watch a video published to YouTube. */
 export type Privacy = 'private' | 'unlisted' | 'public'
 export const PRIVACIES: readonly Privacy[] = ['private', 'unlisted', 'public']
-/** Where published clips go: a YouTube channel, or the inbox of a TikTok account. */
-export type Destination = 'youtube' | 'tiktok'
-export const DESTINATIONS: readonly Destination[] = ['youtube', 'tiktok']
+/**
+ * Where published clips go: a YouTube channel, the inbox of a TikTok account, a
+ * Facebook Page, or an Instagram account. Facebook and Instagram come from one sign-in
+ * but are separate places to publish.
+ */
+export type Destination = 'youtube' | 'tiktok' | 'facebook' | 'instagram'
+export const DESTINATIONS: readonly Destination[] = ['youtube', 'tiktok', 'facebook', 'instagram']
 
 export type Preferences = {
   defaultFormat: Format
@@ -41,7 +45,7 @@ export type Preferences = {
   aiModel: string
   /** The connected YouTube channel exports are published to. Empty until one is chosen. */
   youtubeChannelId: string
-  /** The accounts exports are published to, as "youtube:<channel id>" or "tiktok:<account id>". Empty until chosen. */
+  /** The accounts exports are published to, as "<destination>:<account id>", e.g. "youtube:<channel id>". Empty until chosen. */
   publishTargets: string[]
   /** Starts private so nothing goes public by accident. */
   youtubePrivacy: Privacy
@@ -76,7 +80,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
 }
 
 const CHANNEL_ID = /^[A-Za-z0-9_-]{1,64}$/
-const TARGET_KEY = /^(youtube|tiktok):[A-Za-z0-9_-]{1,64}$/
+const TARGET_KEY = /^(youtube|tiktok|facebook|instagram):[A-Za-z0-9_-]{1,64}$/
 const MAX_TARGETS = 12
 
 /** The chosen accounts. Settings saved before several could be chosen named one YouTube channel. */

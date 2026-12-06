@@ -8,6 +8,7 @@ mod kaino;
 mod meta;
 mod models;
 mod music_library;
+mod speaker;
 mod streams;
 mod tiktok;
 mod titles;
@@ -66,6 +67,7 @@ pub fn run() {
             models::cancel_model_download,
             caption_overlay::prepare_caption_overlay,
             caption_overlay::discard_caption_overlays,
+            speaker::find_speaker,
             video::open_video,
             video::audio_peaks,
             video::allow_asset,

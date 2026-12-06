@@ -1,6 +1,6 @@
 [package]
 name = "minividcut"
-version = "1.18.0"
+version = "1.19.0"
 description = "A lightweight local video cutter"
 edition = "2021"
 license = "MIT"
@@ -31,6 +31,7 @@ keyring-core = "1.1.0"
 windows-native-keyring-store = "1.1.0"
 url = "2"
 getrandom = "0.4"
+rustface = "0.1.7"
 
 
 [features]

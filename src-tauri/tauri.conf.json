@@ -1,6 +1,6 @@
 {
   "productName": "MiniVidCut",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "identifier": "com.minividcut.editor",
   "build": {
     "beforeDevCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File src-tauri/prepare-speech.ps1 && npm run dev",
@@ -43,6 +43,7 @@
       "../LICENSE": "licenses/MiniVidCut-LICENSE.txt",
       "../docs/third-party-notices.txt": "licenses/third-party-notices.txt",
       "binaries/ffmpeg-COPYING.txt": "licenses/ffmpeg-COPYING.txt",
+      "models/seeta-LICENSE.txt": "licenses/seeta-LICENSE.txt",
       "binaries/speech-native/install/bin/*.dll": "./",
       "binaries/speech-native/install/licenses/LICENSE": "licenses/transcribe-cpp-LICENSE.txt",
       "binaries/speech-native/install/licenses/ggml/LICENSE": "licenses/ggml-LICENSE.txt"

@@ -7,7 +7,7 @@ import { confirm, open } from '@tauri-apps/plugin-dialog'
 import {
   ArrowDownToLine, AudioLines, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Crop, FastForward, Film, FolderOpen,
   Keyboard, LoaderCircle, Minus, Monitor, Move, Music2, Pause, Pencil, Play, Plus, Redo2, Rewind, RotateCcw,
-  Scissors, ScissorsLineDashed, Search, Settings as SettingsIcon, SlidersHorizontal, Smartphone, Sparkles, Split, Square, Subtitles, Trash2, Type,
+  Scissors, ScissorsLineDashed, ScanFace, Search, Settings as SettingsIcon, SlidersHorizontal, Smartphone, Sparkles, Split, Square, Subtitles, Trash2, Type,
   Undo2, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut,
   BookOpen, Flame, Heart, Laugh, Lightbulb, ListChecks, Quote, Rocket, Sun, Zap,
 } from 'lucide-react'
@@ -18,7 +18,7 @@ import {
 } from './clip'
 import type { Clip, ExportUnit, Range } from './clip'
 import { labelRows, MAX_TIMELINE_ZOOM, panTimeline, timelineFrames, timelineOverlaps, timelineTime, timelineWindow, ZOOM_STEPS, zoomAround, zoomTimeline } from './timeline'
-import { CENTER, frameTravel, panPosition } from './framing'
+import { CENTER, frameTravel, panPosition, positionOnFace } from './framing'
 import type { FramePosition, Framing } from './framing'
 import { cutTotal, findCuts, removeCuts, wordsIn } from './tighten'
 import { groupExportStates, summarizeExport } from './export-progress'
@@ -254,6 +254,7 @@ export function App() {
   const [draftFraming, setFraming] = useState<Framing>('fill')
   const [positions, setPositions] = useState({ landscape: CENTER, portrait: CENTER })
   const [previewAspect, setPreviewAspect] = useState(0)
+  const [findingSpeaker, setFindingSpeaker] = useState(false)
   const [panning, setPanning] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [exportChecked, setExportChecked] = useState<Set<number> | null>(null)
@@ -1867,6 +1868,35 @@ export function App() {
     setPositions(current => ({ ...current, [format]: next }))
   }
 
+  // Moves the picture so the speaker's face is in the middle of the frame. The position is
+  // shared by every clip, so it looks at the selected clip, or the video's range if none is selected.
+  const centerOnSpeaker = async () => {
+    if (!source || !canPosition || findingSpeaker) return
+    const span = selectedClip ? { start: selectedClip.start, end: selectedClip.end }
+      : validRange(range, duration) ? { ...range } : { start: 0, end: duration }
+    setFindingSpeaker(true)
+    setNotice('')
+    try {
+      const face = await invoke<{ x: number; y: number } | null>('find_speaker', { path: source.path, span })
+      if (!face) {
+        setNotice('No face was found to center on. Drag the picture to place it yourself.')
+        return
+      }
+      recordEdit()
+      // Following a face only means something when the picture is cropped, so Fit becomes Fill.
+      if (framing !== 'fill') setFraming('fill')
+      setPositions(current => ({
+        ...current,
+        [format]: positionOnFace(face, activeFormat.aspect, previewAspect, 'fill', current[format]),
+      }))
+      setEditStatus('Centered the frame on the speaker for every clip.')
+    } catch (error) {
+      setNotice(message(error))
+    } finally {
+      setFindingSpeaker(false)
+    }
+  }
+
   const startPan = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!canPosition || event.button !== 0) return
     const { width, height } = event.currentTarget.getBoundingClientRect()
@@ -3011,6 +3041,7 @@ export function App() {
     { id: 'bookends', group: 'Add', label: 'Intro / outro', icon: <Clapperboard size={16} />, disabled: !canOpenPanels || busy, run: () => togglePanel('bookends') },
     { id: 'frame', group: 'Output', label: 'Frame — fill, fit and position', icon: <Crop size={16} />, disabled: !canOpenPanels, run: () => togglePanel('frame') },
     { id: 'format', group: 'Output', label: format === 'portrait' ? 'Switch to Landscape 16:9' : 'Switch to Vertical 9:16', icon: format === 'portrait' ? <Monitor size={16} /> : <Smartphone size={16} />, disabled: selectedLocked, run: () => setFormat(format === 'portrait' ? 'landscape' : 'portrait') },
+    { id: 'center-speaker', group: 'Output', label: 'Center the frame on the speaker', icon: <ScanFace size={16} />, keywords: 'face reframe crop vertical track', disabled: !canPosition || findingSpeaker, run: () => void centerOnSpeaker() },
     { id: 'framing', group: 'Output', label: framing === 'fill' ? 'Fit the whole picture' : 'Fill the frame', icon: <Crop size={16} />, disabled: selectedLocked, run: () => setFraming(framing === 'fill' ? 'fit' : 'fill') },
     { id: 'center', group: 'Output', label: 'Center picture in frame', icon: <Move size={16} />, disabled: !canPosition, run: () => setFramePosition(CENTER) },
     { id: 'export', group: 'Output', label: 'Export clips…', icon: <ArrowDownToLine size={16} />, shortcut: 'Ctrl E', disabled: noVideo, run: openExport },
@@ -3442,6 +3473,8 @@ export function App() {
                   label={positionAxis === 'x' ? 'Horizontal frame position' : 'Vertical frame position'}
                   onCommit={value => setFramePosition({ ...position, [positionAxis]: value })} /></label>
               <button className="button outline small" onClick={() => setFramePosition(CENTER)}><Move size={14} /> Center picture</button>
+              <button className="button outline small" disabled={findingSpeaker} onClick={() => void centerOnSpeaker()}>
+                {findingSpeaker ? <LoaderCircle size={14} className="spin" /> : <ScanFace size={14} />} Center on speaker</button>
               <p className="sheet-note">You can also drag the picture in the preview.</p>
             </> : <p className="sheet-note">The whole picture already fits this frame, so there is nothing to move.</p>}
             <p className="sheet-note mono">{activeFormat.ratio} · {activeFormat.size}</p>

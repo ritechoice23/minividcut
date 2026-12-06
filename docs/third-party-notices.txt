@@ -46,3 +46,9 @@ Caption generation uses transcribe.cpp 0.4.2 (MIT) and ggml (MIT), bundled as DL
 next to the app, including the optional Vulkan graphics-card backend. Their
 licences are in the licenses folder (transcribe-cpp-LICENSE.txt, ggml-LICENSE.txt).
 https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.4.2
+
+Face detection
+Center on speaker uses the SeetaFace detection model and its Rust port, rustface 0.1.7,
+both BSD 2-Clause (Copyright 2016 VIPL group, Institute of Computing Technology, Chinese
+Academy of Sciences). The model file is built into MiniVidCut, so nothing is downloaded and
+nothing leaves your PC. The license text is installed as seeta-LICENSE.txt in the licenses folder.

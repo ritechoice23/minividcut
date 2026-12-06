@@ -56,7 +56,7 @@ export const FAQS: Faq[] = [
   },
   {
     q: "Do my videos get uploaded anywhere?",
-    a: "No. Editing, speech recognition and the default clip finder run on your computer. A clip leaves your PC only when you choose to publish it to a YouTube channel or TikTok account you connected yourself.",
+    a: "No. Editing, speech recognition, finding the speaker's face and the default clip finder run on your computer. A clip leaves your PC only when you choose to publish it to a YouTube channel or TikTok account you connected yourself.",
   },
   {
     q: "How does Smart Split find clips?",

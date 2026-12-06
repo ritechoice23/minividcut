@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { groupCommands, searchCommands } from '../src/command-search.ts'
+import { groupCommands, recentCommands, searchCommands } from '../src/command-search.ts'
 
 const commands = [
   { id: 'find', label: 'Find clips with AI', group: 'Find', keywords: 'smart split moments' },
@@ -28,4 +28,9 @@ test('labels starting with the query rank first', () => {
 test('groups keep their first-seen order', () => {
   assert.deepEqual(groupCommands(commands).map(item => item.group), ['Find', 'Captions', 'Output'])
   assert.equal(groupCommands(commands)[1].items.length, 2)
+})
+
+test('recents keep execution order and skip commands unavailable for this video', () => {
+  const available = commands.map(command => ({ ...command, disabled: command.id === 'caption' }))
+  assert.deepEqual(recentCommands(available, ['missing', 'export', 'caption', 'find']).map(command => command.id), ['export', 'find'])
 })

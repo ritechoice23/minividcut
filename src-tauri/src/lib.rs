@@ -37,6 +37,7 @@ pub fn run() {
         .manage(video::Exports::default())
         .manage(captions::CaptionEngine::default())
         .manage(titles::TitleEngine::default())
+        .manage(speaker::SpeakerSearch::default())
         .manage(agents::AgentEngine::default())
         .manage(caption_overlay::CaptionOverlays::default())
         .manage(kaino::DownloadCancels::default())
@@ -68,6 +69,7 @@ pub fn run() {
             caption_overlay::prepare_caption_overlay,
             caption_overlay::discard_caption_overlays,
             speaker::find_speaker,
+            speaker::cancel_speaker_search,
             video::open_video,
             video::audio_peaks,
             video::allow_asset,

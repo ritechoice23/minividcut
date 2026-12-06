@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.20.0 — 2026-12-06
+
+- **See what's running.** Activity shows progress and cancellation for exports, uploads, transcription, speaker search, and Smart Split.
+- **Follow the next step.** The editor highlights Import, Transcribe, Split, Tighten, or Export as you work. Inline hints explain what edits will do, and Ctrl K keeps your recent commands nearby.
+- **Undo right from the timeline.** Readable notices and progress stay in view. Undo and Redo can restore crop changes from Center on speaker.
+
 ## 1.19.0 — 2026-12-06
 
 - **Center on speaker.** In Frame, click Center on speaker to crop a wide video around the speaker's face instead of the middle. It looks at the selected clip (or the whole video), and you can still drag the picture afterwards.

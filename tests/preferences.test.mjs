@@ -1,6 +1,24 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { DEFAULT_PREFERENCES, exportFileName, fileNameExample, parsePreferences, PREFERENCES_KEY, readPreferences, writePreferences } from '../src/preferences.ts'
+import { DEFAULT_PREFERENCES, exportFileName, fileNameExample, parsePreferences, PREFERENCES_KEY, readEditorGuidance, readPreferences, writeEditorGuidance, writePreferences } from '../src/preferences.ts'
+
+test('editor guidance preferences retain only known hints and a bounded list of commands', () => {
+  const preferences = readEditorGuidance({ getItem: () => JSON.stringify({
+    seenEditorHints: ['import', 'bad', 'import', 'export'],
+    recentCommandIds: ['open', 'bad id', 'open', 'export', 'play', 'caption-all', 'find', 'undo', 'redo'],
+  }) })
+  assert.deepEqual(preferences.seenEditorHints, ['import', 'export'])
+  assert.deepEqual(preferences.recentCommandIds, ['open', 'export', 'play', 'caption-all', 'find', 'undo'])
+})
+
+test('dismissed hints and recent commands persist independently of editing preferences', () => {
+  const values = new Map([[PREFERENCES_KEY, '{"defaultFormat":"landscape"}']])
+  const storage = { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) }
+  const guidance = { seenEditorHints: ['import'], recentCommandIds: ['open'] }
+  writeEditorGuidance(storage, guidance)
+  assert.deepEqual(readEditorGuidance(storage), guidance)
+  assert.equal(readPreferences(storage).defaultFormat, 'landscape')
+})
 
 test('missing or malformed preferences fall back to defaults', () => {
   assert.deepEqual(parsePreferences(null), DEFAULT_PREFERENCES)

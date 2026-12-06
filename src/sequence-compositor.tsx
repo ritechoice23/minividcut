@@ -45,7 +45,7 @@ export type SequenceController = {
 
 type BookendInfo = { image: boolean; path: string; name: string; duration?: number }
 
-export function useSequenceCompositor(key: string, onError: (message: string) => void) {
+export function useSequenceCompositor(key: string, onError: (message: string) => void, design?: ReactNode) {
   const [shown, setShown] = useState<string | null>(null)
   const [plan, setPlan] = useState<CompositionPlan | null>(null)
   const planRef = useRef<CompositionPlan | null>(null)
@@ -57,6 +57,7 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
   const lastFrame = useRef(0)
   const lastClock = useRef(0)
   const mainRef = useRef<HTMLVideoElement>(null)
+  const mainLayerRef = useRef<HTMLDivElement>(null)
   const introRef = useRef<HTMLMediaElement>(null)
   const outroRef = useRef<HTMLMediaElement>(null)
   const musicRef = useRef<HTMLAudioElement>(null)
@@ -88,9 +89,10 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
   })
 
   const applyLayer = (element: HTMLMediaElement | null, state: LayerState, local: number,
-    flag: 'intro' | 'main' | 'outro', image: boolean) => {
+    flag: 'intro' | 'main' | 'outro', image: boolean, compositeLayer?: HTMLElement | null) => {
     if (!element) return
-    element.hidden = !state.active
+    const visual = compositeLayer ?? element
+    visual.hidden = !state.active
     if (!state.active) {
       // Always stop inactive layers. With autoPlay removed they would otherwise
       // keep advancing (and playing audio) in the background, leaving the
@@ -99,8 +101,8 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
       visible.current[flag] = false
       return
     }
-    element.style.opacity = String(state.alpha)
-    element.style.transform = state.slide ? `translateX(${state.slide}%)` : ''
+    visual.style.opacity = String(state.alpha)
+    visual.style.transform = state.slide ? `translateX(${state.slide}%)` : ''
     if (image) return
     if (!visible.current[flag] || Math.abs(element.currentTime - local) > 0.25) element.currentTime = local
     element.volume = state.alpha * player.current.volume
@@ -112,7 +114,7 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
 
   const update = useCallback((current: CompositionPlan, time: number) => {
     const main = layerState('main', current, time)
-    applyLayer(mainRef.current, main, main.local, 'main', false)
+    applyLayer(mainRef.current, main, main.local, 'main', false, mainLayerRef.current)
     if (current.intro) {
       const state = layerState(current.intro, current, time)
       applyLayer(introRef.current, state, state.local, 'intro', current.intro.image)
@@ -431,9 +433,12 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
           : <video ref={introRef as Ref<HTMLVideoElement>} className="fit" style={{ objectPosition: layerPosition(plan) }}
               src={convertFileSrc(plan.intro.path)} playsInline preload="auto" />}
       </div>}
-      <div className="composite-layer">
+      <div className="composite-layer" ref={mainLayerRef}>
         <video ref={mainRef} className={plan.main.framing} style={{ objectPosition: `${plan.main.position.x}% ${plan.main.position.y}%` }}
           src={convertFileSrc(plan.main.path)} playsInline preload="auto" />
+        <canvas ref={captionRef} className="caption-artwork" width={plan.main.format === 'portrait' ? 1080 : 1920}
+          height={plan.main.format === 'portrait' ? 1920 : 1080} aria-hidden="true" />
+        {design}
       </div>
       {plan.outro && <div className="composite-layer">
         {plan.outro.image
@@ -443,8 +448,6 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
               src={convertFileSrc(plan.outro.path)} playsInline preload="auto" />}
       </div>}
       {plan.musicPath && <audio ref={musicRef} src={convertFileSrc(plan.musicPath)} preload="auto" loop />}
-      <canvas ref={captionRef} className="caption-artwork" width={plan.main.format === 'portrait' ? 1080 : 1920}
-        height={plan.main.format === 'portrait' ? 1920 : 1080} aria-hidden="true" />
     </div>
   ) : null
 

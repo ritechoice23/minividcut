@@ -124,6 +124,10 @@ pub struct ExportClip {
     overlay_id: Option<String>,
     #[serde(skip)]
     overlay: Option<Overlay>,
+    #[serde(rename = "designOverlay")]
+    design_overlay_id: Option<String>,
+    #[serde(skip)]
+    design_overlay: Option<Arc<Overlay>>,
     music: Option<MusicSettings>,
     #[serde(default)]
     bookends: Bookends,
@@ -1251,6 +1255,7 @@ pub(crate) fn filter(format: Format, framing: Framing, position: FramePosition) 
 struct CaptionLayers<'a> {
     legacy: Option<(&'a crate::caption_render::CaptionTrack, Format)>,
     overlay: Option<&'a Overlay>,
+    design: Option<&'a Overlay>,
 }
 
 #[cfg(test)]
@@ -1449,6 +1454,7 @@ fn encode_with_threads(
     } else {
         ("[0:V:0]", "[0:a:0]")
     };
+    let mut artwork_video = None;
     if let Some(overlay) = captions.overlay {
         let overlay_input = next_input;
         next_input += 1;
@@ -1463,6 +1469,22 @@ fn encode_with_threads(
             "-i",
             "captions.ffconcat",
         ]);
+        artwork_video = Some("[captioned]");
+    }
+    if let Some(design) = captions.design {
+        let overlay_input = next_input;
+        next_input += 1;
+        let base = artwork_video.unwrap_or_else(|| {
+            graph.push(format!("{main_video_label}{filter}[design_base]"));
+            "[design_base]"
+        });
+        cmd.args(["-f", "png_pipe"]);
+        input(&mut cmd, &design.directory.path().join("0.png"));
+        graph.push(format!(
+            "{base}[{overlay_input}:v]overlay=x={}:y={}:eof_action=repeat:repeatlast=1[designed]",
+            design.x, design.y
+        ));
+        artwork_video = Some("[designed]");
     }
     if let Some(music) = music {
         let index = next_input;
@@ -1487,12 +1509,10 @@ fn encode_with_threads(
         }
     }
     let duration = if let Some((assembly, preview_scale)) = assembly {
-        let main_video = if captions.overlay.is_some() {
-            "[captioned]"
-        } else {
+        let main_video = artwork_video.unwrap_or_else(|| {
             graph.push(format!("{main_video_label}{filter}[framed]"));
             "[framed]"
-        };
+        });
         let assembled_duration = assembly.append(
             &mut cmd,
             &mut graph,
@@ -1509,7 +1529,7 @@ fn encode_with_threads(
     } else {
         duration
     };
-    if assembly.is_none() && captions.overlay.is_none() && parts.is_some() {
+    if assembly.is_none() && artwork_video.is_none() && parts.is_some() {
         graph.push(format!("{main_video_label}{filter}[framed]"));
     }
     let final_audio = if assembly.is_some() {
@@ -1546,8 +1566,8 @@ fn encode_with_threads(
                 "[final_v]"
             },
         ]);
-    } else if captions.overlay.is_some() {
-        cmd.args(["-map", "[captioned]"]);
+    } else if let Some(video) = artwork_video {
+        cmd.args(["-map", video]);
     } else if parts.is_some() {
         cmd.args(["-map", "[framed]"]);
     } else {
@@ -1832,6 +1852,7 @@ fn encode_batch(
             let captions = CaptionLayers {
                 legacy: clip.captions.as_ref().map(|track| (track, options.format)),
                 overlay: clip.overlay.as_ref(),
+                design: clip.design_overlay.as_deref(),
             };
             // A clip that is uploaded while it is made is shared with the uploader from the start.
             let growth = control.stream.map(|announce| {
@@ -2017,6 +2038,7 @@ pub async fn export_clips(
             Format::Landscape => (1920, 1080),
             Format::Portrait => (1080, 1920),
         };
+        let mut designs = HashMap::<String, Arc<Overlay>>::new();
         for clip in &mut clips {
             if let Some(id) = &clip.overlay_id {
                 let overlay = overlays.take(id)?;
@@ -2024,6 +2046,21 @@ pub async fn export_clips(
                     return Err("Caption artwork falls outside the output frame.".into());
                 }
                 clip.overlay = Some(overlay);
+            }
+            if let Some(id) = clip.design_overlay_id.take() {
+                let design = match designs.get(&id) {
+                    Some(prepared) => Arc::clone(prepared),
+                    None => {
+                        let prepared = overlays.take(&id)?;
+                        if !prepared.fits(width, height) {
+                            return Err("Design artwork falls outside the output frame.".into());
+                        }
+                        let prepared = Arc::new(prepared);
+                        designs.insert(id, Arc::clone(&prepared));
+                        prepared
+                    }
+                };
+                clip.design_overlay = Some(design);
             }
         }
         if !folder.is_absolute() || !folder.is_dir() {
@@ -2317,7 +2354,7 @@ mod tests {
     }
 
     #[test]
-    fn composites_timed_caption_artwork_at_its_exact_position() {
+    fn composites_timed_captions_and_holds_design_until_the_end() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("source.mp4");
         output(
@@ -2336,7 +2373,7 @@ mod tests {
         )
         .unwrap();
         let mut images = Vec::new();
-        for color in ["black@0", "red", "blue"] {
+        for color in ["black@0", "red", "blue", "lime@0.5"] {
             images.push(
                 output(
                     ffmpeg().args([
@@ -2361,6 +2398,16 @@ mod tests {
                 .stdout,
             );
         }
+        let design_image = images.pop().unwrap();
+        let design_header = serde_json::to_vec(&serde_json::json!({
+            "x": 440, "y": 320, "width": 80, "height": 40,
+            "sizes": [design_image.len()],
+            "frames": [{ "at": 0, "image": 0 }, { "at": 1, "image": 0 }],
+        })).unwrap();
+        let mut design_payload = (design_header.len() as u32).to_le_bytes().to_vec();
+        design_payload.extend(design_header);
+        design_payload.extend(design_image);
+        let design = crate::caption_overlay::prepare(&design_payload).unwrap();
         let header = serde_json::to_vec(&serde_json::json!({
             "x": 240, "y": 320, "width": 80, "height": 40,
             "sizes": images.iter().map(Vec::len).collect::<Vec<_>>(),
@@ -2406,6 +2453,7 @@ mod tests {
             CaptionLayers {
                 legacy: None,
                 overlay: Some(&overlay),
+                design: Some(&design),
             },
             Some(&music),
             None,
@@ -2436,6 +2484,11 @@ mod tests {
         assert!(sample("0.10", "280")[0] < 20);
         assert!(sample("0.20", "280")[0] > 200);
         assert!(sample("0.20", "420")[0] < 20);
+        for time in ["0.10", "0.20", "0.92"] {
+            let pixel = sample(time, "480");
+            assert!((90..160).contains(&pixel[1]), "design opacity at {time}: {pixel:?}");
+            assert!(pixel[0] < 20 && pixel[2] < 20);
+        }
         assert!(sample("0.40", "280")[2] > 200);
         assert!(sample("0.70", "280")[2] < 20);
     }
@@ -2480,6 +2533,7 @@ mod tests {
                 CaptionLayers {
                     legacy: Some((&track, format)),
                     overlay: None,
+                    design: None,
                 },
                 |_| {},
             )
@@ -2722,6 +2776,7 @@ mod tests {
                 CaptionLayers {
                     legacy: None,
                     overlay: None,
+                    design: None,
                 },
                 Some(&MusicMix {
                     path: music.clone(),
@@ -2813,7 +2868,7 @@ mod tests {
                 "null",
                 Quality::Compatible.args(),
                 &destination,
-                CaptionLayers { legacy: None, overlay: None },
+                CaptionLayers::default(),
                 Some(&MusicMix { path: music.clone(), volume: 25, source_audio, start: 0.0, fade: false }),
                 None,
                 &AtomicBool::new(false),
@@ -2951,6 +3006,8 @@ mod tests {
             captions: None,
             overlay_id: None,
             overlay: None,
+            design_overlay_id: None,
+            design_overlay: None,
             music: None,
             bookends: Bookends::default(),
             segments: None,
@@ -3182,6 +3239,7 @@ mod tests {
                 CaptionLayers {
                     legacy: None,
                     overlay: None,
+                    design: None,
                 },
                 None,
                 Some((&assembly, None)),
@@ -3270,6 +3328,7 @@ mod tests {
             CaptionLayers {
                 legacy: None,
                 overlay: None,
+                design: None,
             },
             None,
             Some((&assembly, Some("scale=960:540"))),
@@ -3338,6 +3397,8 @@ mod tests {
                     captions: None,
                     overlay_id: None,
                     overlay: None,
+                    design_overlay_id: None,
+                    design_overlay: None,
                     music: None,
                     bookends: Bookends::default(),
                     segments: None,
@@ -3462,6 +3523,8 @@ mod tests {
             captions: None,
             overlay_id: None,
             overlay: None,
+            design_overlay_id: None,
+            design_overlay: None,
             music: None,
             bookends: Bookends::default(),
             // Delete 2–4s: keep the first and last two seconds.
@@ -3696,6 +3759,8 @@ mod tests {
                 captions: None,
                 overlay_id: None,
                 overlay: None,
+                design_overlay_id: None,
+                design_overlay: None,
                 music: None,
                 bookends: Bookends::default(),
                 segments: None,
@@ -3784,6 +3849,7 @@ mod tests {
             CaptionLayers {
                 legacy: None,
                 overlay: None,
+                design: None,
             },
             None,
             None,
@@ -3885,6 +3951,8 @@ mod tests {
                 captions: None,
                 overlay_id: None,
                 overlay: None,
+                design_overlay_id: None,
+                design_overlay: None,
                 music: None,
                 bookends: Bookends::default(),
                 segments: None,

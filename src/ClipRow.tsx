@@ -1,7 +1,7 @@
 import { memo } from 'react'
 import type { CSSProperties } from 'react'
 import {
-  ArrowDownToLine, Check, Clapperboard, Copy, Ellipsis, Film, GripVertical, Music2, Pencil, Play, Sparkles, Subtitles, Trash2, Type, WandSparkles, X,
+  ArrowDownToLine, Check, Clapperboard, Copy, Ellipsis, Film, GripVertical, Layers, Music2, Pencil, Play, Sparkles, Subtitles, Trash2, WandSparkles, X,
 } from 'lucide-react'
 import { clipDuration, stamp } from './clip'
 import type { Clip } from './clip'
@@ -72,7 +72,7 @@ export type ClipRowProps = {
   objectPosition: string
   thumbnail: string | undefined
   hasMusic: boolean
-  hasText: boolean
+  hasDesign: boolean
   hasBookends: boolean
   needsCaptions: boolean
   state: ExportState | undefined
@@ -85,7 +85,7 @@ export type ClipRowProps = {
 
 export const ClipRow = memo(function ClipRow({
   clip, position, savedIndex, title, selected, locked, editing, disabled, busy, reorderable, aspect, fit, objectPosition,
-  thumbnail, hasMusic, hasText, hasBookends, needsCaptions, state, menuOpen, canUpdate, canDuplicate, canRemove, actions,
+  thumbnail, hasMusic, hasDesign, hasBookends, needsCaptions, state, menuOpen, canUpdate, canDuplicate, canRemove, actions,
 }: ClipRowProps) {
   const captioned = !needsCaptions
   return <li data-clip-id={clip.id} className={selected ? 'selected' : ''}
@@ -137,7 +137,7 @@ export const ClipRow = memo(function ClipRow({
         <span className="clip-flags">
           <span className={`clip-flag${captioned ? ' on' : ' warn'}`} title={captioned ? 'Has captions' : 'No captions yet'}><Subtitles size={12} /></span>
           <span className={`clip-flag${hasMusic ? ' on' : ''}`} title={hasMusic ? 'Has music' : 'No music'}><Music2 size={12} /></span>
-          <span className={`clip-flag${hasText ? ' on' : ''}`} title={hasText ? 'Has text on picture' : 'No text'}><Type size={12} /></span>
+          <span className={`clip-flag${hasDesign ? ' on' : ''}`} title={hasDesign ? 'Has design layers' : 'No design layers'}><Layers size={12} /></span>
           <span className={`clip-flag${hasBookends ? ' on' : ''}`} title={hasBookends ? 'Has intro or outro' : 'No intro or outro'}><Clapperboard size={12} /></span>
         </span>
       </span>

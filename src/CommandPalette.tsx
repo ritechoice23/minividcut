@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Search } from 'lucide-react'
-import { groupCommands, searchCommands } from './command-search'
+import { groupCommands, recentCommands, searchCommands } from './command-search'
 
 export type PaletteCommand = {
   id: string
   label: string
   group: string
   keywords?: string
+  detail?: string
   icon?: ReactNode
   shortcut?: string
   disabled?: boolean
@@ -16,15 +17,19 @@ export type PaletteCommand = {
 
 // Ctrl+K: every action in the app, searchable. Disabled commands stay listed
 // so the user learns where a feature lives even before it applies.
-export function CommandPalette({ open, commands, onClose }: {
-  open: boolean; commands: PaletteCommand[]; onClose: () => void
+export function CommandPalette({ open, commands, recentIds, onRun, onClose }: {
+  open: boolean; commands: PaletteCommand[]; recentIds: readonly string[]; onRun: (id: string) => void; onClose: () => void
 }) {
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const results = useMemo(() => searchCommands(commands, query), [commands, query])
-  const runnable = results.filter(command => !command.disabled)
+  const recent = query.trim() ? [] : recentCommands(commands, recentIds)
+  const recentSet = new Set(recent)
+  const groups = groupCommands(results.filter(command => !recentSet.has(command)))
+  if (recent.length) groups.unshift({ group: 'Recent', items: recent })
+  const runnable = groups.flatMap(({ items }) => items.filter(command => !command.disabled))
   const current = runnable[Math.min(active, runnable.length - 1)]
 
   useEffect(() => {
@@ -41,6 +46,7 @@ export function CommandPalette({ open, commands, onClose }: {
   if (!open) return null
   const run = (command?: PaletteCommand) => {
     if (!command || command.disabled) return
+    onRun(command.id)
     onClose()
     // Let the palette close first so a command that opens a dialog gets focus.
     requestAnimationFrame(() => command.run())
@@ -66,7 +72,7 @@ export function CommandPalette({ open, commands, onClose }: {
           aria-activedescendant={current ? `palette-${current.id}` : undefined} />
       </label>
       <div className="palette-results" id="palette-results" role="listbox" ref={list}>
-        {groupCommands(results).map(({ group, items }) => <div className="palette-group" key={group} role="group" aria-label={group}>
+        {groups.map(({ group, items }) => <div className="palette-group" key={group} role="group" aria-label={group}>
           <h4>{group}</h4>
           {items.map(command => <button type="button" key={command.id} id={`palette-${command.id}`} role="option"
             className="palette-item" aria-selected={command === current} data-active={command === current}
@@ -75,15 +81,14 @@ export function CommandPalette({ open, commands, onClose }: {
               if (index >= 0 && index !== active) setActive(index)
             }} onClick={() => run(command)}>
             <span className="palette-icon" aria-hidden="true">{command.icon}</span>
-            <span className="palette-label">{command.label}</span>
-            {command.shortcut && <kbd>{command.shortcut}</kbd>}
+            <span className="palette-label">{command.label}{command.detail && <small>{command.detail}</small>}</span>
+            {command.shortcut ? <kbd>{command.shortcut}</kbd> : <span className="palette-no-shortcut">No shortcut</span>}
           </button>)}
         </div>)}
         {!results.length && <p className="palette-empty">No action matches “{query}”.</p>}
       </div>
       <footer className="palette-footer">
         <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>Enter</kbd> run</span><span><kbd>Esc</kbd> close</span>
-        <span className="palette-hint">Every action in MiniVidCut is searchable here</span>
       </footer>
     </section>
   </div>

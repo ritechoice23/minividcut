@@ -344,7 +344,7 @@ export function ExportDialog({
               label={uploading ? `Uploading to ${publish.batchAccounts.length === 1 ? publish.batchAccounts[0].title : publish.batchAccounts.length > 1 ? `${publish.batchAccounts.length} accounts` : service}` : sent.failed ? 'Upload paused or finished with errors' : 'Upload complete'}
               detail={`${sent.published} of ${sent.total} ${arrived}${sent.failed ? ` · ${sent.failed} not done` : ''}`}
               percent={uploadPercent} problems={sent.failed > 0} channel={publish.batchAccounts[0] ? asChannel(publish.batchAccounts[0]) : undefined} />)}
-            {(running || uploading) && <small className="xd-hint">You can close this window and keep editing. Progress stays in the top bar.</small>}
+            {(running || uploading) && <small className="xd-hint">You can close this window and keep editing. Follow progress in Activity below the timeline.</small>}
           </div>}
 
           <div className="xd-list-head">

@@ -18,6 +18,14 @@ export function searchCommands<T extends SearchableCommand>(commands: readonly T
     .map(({ command }) => command)
 }
 
+export function recentCommands<T extends SearchableCommand & { disabled?: boolean }>(commands: readonly T[], ids: readonly string[]) {
+  const available = new Map(commands.filter(command => !command.disabled).map(command => [command.id, command]))
+  return ids.flatMap(id => {
+    const command = available.get(id)
+    return command ? [command] : []
+  })
+}
+
 /** Groups in first-seen order, for rendering section headings. */
 export function groupCommands<T extends SearchableCommand>(commands: readonly T[]) {
   const groups = new Map<string, T[]>()

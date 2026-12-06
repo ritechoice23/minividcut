@@ -36,8 +36,9 @@ import { PercentInput } from './PercentInput'
 import { AGENT_CANCELED, AGENT_SIGNED_OUT, AgentFormatError, agentMessage, agentMeta, buildAgentPrompt, buildTitlePrompt, parseAgentClips, parseAgentDescription, parseAgentTitle, pickBest, windowCues, AGENT_CHUNK_SECONDS } from './agents'
 import { UpdateIndicator, UpdatePrompt } from './UpdatePrompt'
 import { useAppUpdate } from './useAppUpdate'
-import { exportFileName, readPreferences, writePreferences } from './preferences'
-import type { AgentId, Format, Preferences, Quality } from './preferences'
+import { exportFileName, readEditorGuidance, readPreferences, RECENT_COMMAND_LIMIT, writeEditorGuidance, writePreferences } from './preferences'
+import type { AgentId, EditorStep, Format, Preferences, Quality } from './preferences'
+import { CENTER_OUTCOME, EDITOR_HINTS, editorStep, splitOutcome, TIGHTEN_OUTCOME } from './editor-guidance'
 import { CaptionEditor, CaptionStylePanel, progressLabel } from './CaptionEditor'
 import { CaptionPreview } from './CaptionPreview'
 import { prepareCaptionOverlay } from './caption-export'
@@ -57,6 +58,8 @@ import { SoundLane } from './SoundLane'
 import { WordsLane } from './WordsLane'
 import { CommandPalette } from './CommandPalette'
 import type { PaletteCommand } from './CommandPalette'
+import { ActivityPanel } from './ActivityPanel'
+import type { ActivityJob } from './ActivityPanel'
 import { ExportDialog } from './ExportDialog'
 import { usePublisher } from './usePublisher'
 import { defaultPublishTitle } from './publish'
@@ -198,6 +201,7 @@ export function App() {
   const openAiSettings = () => { setSettingsSection('ai'); setSettingsOpen(true) }
   const [recovery, setRecovery] = useState(readDraft)
   const [cancelingExport, setCancelingExport] = useState(false)
+  const [preparingExportArtwork, setPreparingExportArtwork] = useState(false)
   const cancelRequested = useRef(false)
   const exportReady = useRef<string | null>(null)
   /** For canceling single clips: which clip each exported file belongs to, and the clips' ids. */
@@ -245,6 +249,14 @@ export function App() {
   const importMusicRef = useRef<(path: string, scope: 'project' | 'clip') => Promise<void>>(async () => {})
   const [previewMusic, setPreviewMusic] = useState<{ key: string; path: string } | null>(null)
   const [preferences, setPreferencesState] = useState(() => readPreferences(localStorage))
+  const [guidance, setGuidance] = useState(() => readEditorGuidance(localStorage))
+  const seenHints = useRef(new Set(guidance.seenEditorHints))
+  const [visibleHint, setVisibleHint] = useState<EditorStep | null>(null)
+  useEffect(() => { writeEditorGuidance(localStorage, guidance) }, [guidance])
+  const rememberCommand = (id: string) => setGuidance(current => ({
+    ...current,
+    recentCommandIds: [id, ...current.recentCommandIds.filter(recent => recent !== id)].slice(0, RECENT_COMMAND_LIMIT),
+  }))
   const setPreferences = useCallback((next: Preferences) => {
     setPreferencesState(next)
     writePreferences(localStorage, next)
@@ -254,13 +266,25 @@ export function App() {
   const [draftFraming, setFraming] = useState<Framing>('fill')
   const [positions, setPositions] = useState({ landscape: CENTER, portrait: CENTER })
   const [previewAspect, setPreviewAspect] = useState(0)
-  const [findingSpeaker, setFindingSpeaker] = useState(false)
+  const [speakerProgress, setSpeakerProgress] = useState<{ percent: number; canceling: boolean } | null>(null)
+  const findingSpeaker = speakerProgress !== null
+  const speakerJob = useRef<{ id: string; ready: boolean; canceled: boolean } | null>(null)
   const [panning, setPanning] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [exportChecked, setExportChecked] = useState<Set<number> | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [notice, setNotice] = useState('')
   const [editStatus, setEditStatus] = useState('')
+  const sendSpeakerCancellation = useCallback((jobId: string) => {
+    void invoke('cancel_speaker_search', { jobId }).catch(error => setNotice(message(error)))
+  }, [])
+  const cancelSpeakerSearch = useCallback(() => {
+    const job = speakerJob.current
+    if (!job || job.canceled) return
+    job.canceled = true
+    setSpeakerProgress(current => current && { ...current, canceling: true })
+    if (job.ready) sendSpeakerCancellation(job.id)
+  }, [sendSpeakerCancellation])
   const [autoTitles, setAutoTitles] = useState(() => localStorage.getItem(AUTO_TITLES_KEY) === 'on')
   const [titleProgress, setTitleProgress] = useState('')
   const [titleError, setTitleError] = useState('')
@@ -302,6 +326,8 @@ export function App() {
   const closeContextMenu = useCallback(() => setContextMenu(null), [])
   const [transcriptRevision, setTranscriptRevision] = useState(0)
   const [listening, setListening] = useState<number | null>(null)
+  const [listeningCanceling, setListeningCanceling] = useState(false)
+  const [sourceHasNoAudio, setSourceHasNoAudio] = useState(false)
   const askInput = useRef<HTMLInputElement>(null)
   const [findTab, setFindTab] = useState<'find' | 'time'>('find')
   // Quick searches live in a menu opened from the search box (or by typing /).
@@ -579,6 +605,7 @@ export function App() {
     draftTexts: TextOverlay[]
     selectedTextId: string | null
     selectedId: number | null; reviewIndex: number | null
+    frame?: { framing: Framing; positions: Record<Format, FramePosition> }
   }
   const past = useRef<EditSnapshot[]>([])
   const future = useRef<EditSnapshot[]>([])
@@ -588,11 +615,17 @@ export function App() {
   // Read through a ref so memoized callbacks always snapshot the latest state.
   const editorState = useRef({ range, clips, sections, keptRanges, draftCaptions, draftTexts, selectedTextId, selectedId, reviewIndex })
   editorState.current = { range, clips, sections, keptRanges, draftCaptions, draftTexts, selectedTextId, selectedId, reviewIndex }
-  const takeSnapshot = (): EditSnapshot => ({ ...editorState.current })
-  const recordEdit = () => {
-    past.current.push(takeSnapshot())
+  const editorFrame = useRef({ framing: draftFraming, positions })
+  editorFrame.current = { framing: draftFraming, positions }
+  const takeSnapshot = (includeFrame: boolean): EditSnapshot => ({
+    ...editorState.current,
+    frame: includeFrame ? editorFrame.current : undefined,
+  })
+  const recordEdit = (includeFrame = false) => {
+    past.current.push(takeSnapshot(includeFrame))
     if (past.current.length > 100) past.current.shift()
     future.current = []
+    setEditStatus('Edit applied.')
     setHistoryRevision(revision => revision + 1)
   }
   const recordRapidEdit = () => {
@@ -617,11 +650,15 @@ export function App() {
     setSelectedTextId(state.selectedTextId)
     setSelectedId(state.selectedId)
     setReviewIndex(state.reviewIndex)
+    if (state.frame) {
+      setFraming(state.frame.framing)
+      setPositions(state.frame.positions)
+    }
   }
   const undoEdit = () => {
     const previous = past.current.pop()
     if (!previous) return
-    future.current.push(takeSnapshot())
+    future.current.push(takeSnapshot(Boolean(previous.frame)))
     applySnapshot(previous)
     setNotice('')
     setEditStatus('Undone.')
@@ -630,7 +667,7 @@ export function App() {
   const redoEdit = () => {
     const next = future.current.pop()
     if (!next) return
-    past.current.push(takeSnapshot())
+    past.current.push(takeSnapshot(Boolean(next.frame)))
     applySnapshot(next)
     setNotice('')
     setEditStatus('Redone.')
@@ -913,6 +950,11 @@ export function App() {
       setEditStatus('')
       const info = await invoke<VideoInfo>('open_video', { path, expected: draft?.source })
       ++sourceRequest.current
+      cancelSpeakerSearch()
+      past.current = []
+      future.current = []
+      captionEditAt.current = 0
+      textEditAt.current = 0
       stopMomentSearch()
       setMoments([])
       setMomentStatus('')
@@ -931,6 +973,7 @@ export function App() {
         if (video.current.readyState > 0) video.current.currentTime = 0
       }
       setSource(info)
+      setSourceHasNoAudio(false)
       setPreviewPath(info.path)
       setPreview('direct')
       setPreviewAspect(0)
@@ -980,7 +1023,7 @@ export function App() {
       importLock.current = false
       setLoading(false)
     }
-  }, [recovery, hasEdits, setPlaybackTime, preferences.defaultFormat, preferences.defaultQuality])
+  }, [recovery, hasEdits, setPlaybackTime, preferences.defaultFormat, preferences.defaultQuality, cancelSpeakerSearch])
 
   // The whole video and the current range are exported too, so they need a picture as well.
   const wholeStart = hasKeptEdit ? keptRanges[0]?.start ?? 0 : range.start
@@ -1349,7 +1392,8 @@ export function App() {
       return { ...rest, texts: updated[index] }
     }))
     setDraftTexts(updated[clips.length])
-    setNotice(`Applied “${selectedText.text.trim() || 'text'}” to all ${clips.length} clip${clips.length === 1 ? '' : 's'}.`)
+    setNotice('')
+    setEditStatus(`Applied “${selectedText.text.trim() || 'text'}” to all ${clips.length} clip${clips.length === 1 ? '' : 's'}.`)
   }, [clips, draftTexts, selectedText])
 
   const applyCaptionStyle = useCallback((style: CaptionStyle) => {
@@ -1871,29 +1915,43 @@ export function App() {
   // Moves the picture so the speaker's face is in the middle of the frame. The position is
   // shared by every clip, so it looks at the selected clip, or the video's range if none is selected.
   const centerOnSpeaker = async () => {
-    if (!source || !canPosition || findingSpeaker) return
+    if (!source || !canPosition || speakerJob.current) return
     const span = selectedClip ? { start: selectedClip.start, end: selectedClip.end }
       : validRange(range, duration) ? { ...range } : { start: 0, end: duration }
-    setFindingSpeaker(true)
+    const revision = sourceRequest.current
+    const job = { id: crypto.randomUUID(), ready: false, canceled: false }
+    speakerJob.current = job
+    setSpeakerProgress({ percent: 0, canceling: false })
     setNotice('')
+    const progress = new Channel<number>()
+    progress.onmessage = percent => {
+      if (speakerJob.current !== job) return
+      if (!job.ready) {
+        job.ready = true
+        if (job.canceled) sendSpeakerCancellation(job.id)
+      }
+      if (!job.canceled) setSpeakerProgress({ percent, canceling: false })
+    }
     try {
-      const face = await invoke<{ x: number; y: number } | null>('find_speaker', { path: source.path, span })
+      const face = await invoke<{ x: number; y: number } | null>('find_speaker', { path: source.path, span, jobId: job.id, progress })
+      if (job.canceled || revision !== sourceRequest.current) return
       if (!face) {
         setNotice('No face was found to center on. Drag the picture to place it yourself.')
         return
       }
-      recordEdit()
+      recordEdit(true)
       // Following a face only means something when the picture is cropped, so Fit becomes Fill.
-      if (framing !== 'fill') setFraming('fill')
+      setFraming('fill')
       setPositions(current => ({
         ...current,
         [format]: positionOnFace(face, activeFormat.aspect, previewAspect, 'fill', current[format]),
       }))
       setEditStatus('Centered the frame on the speaker for every clip.')
     } catch (error) {
-      setNotice(message(error))
+      if (!job.canceled && revision === sourceRequest.current) setNotice(message(error))
     } finally {
-      setFindingSpeaker(false)
+      speakerJob.current = null
+      setSpeakerProgress(null)
     }
   }
 
@@ -1944,6 +2002,7 @@ export function App() {
     setSelectedId(null)
     setReviewIndex(null)
     setNotice('')
+    setEditStatus('Added clip.')
   }
 
   // Explicit update lives in the clip's actions menu, so the main commit
@@ -2223,7 +2282,7 @@ export function App() {
       }
       const hasCaptionArtwork = batch.some(clip => clip.captions?.cues.some(cue => cue.text.trim())
         || normalizeTexts(clip.texts ?? clip.text).some(textActive))
-      if (hasCaptionArtwork) setNotice('Preparing caption artwork…')
+      if (hasCaptionArtwork) setPreparingExportArtwork(true)
       const jobId = crypto.randomUUID()
       const channel = new Channel<ExportProgress | null>()
       channel.onmessage = event => {
@@ -2289,7 +2348,7 @@ export function App() {
           })
         })
       }
-      if (hasCaptionArtwork) setNotice('')
+      if (hasCaptionArtwork) setPreparingExportArtwork(false)
       const rawStates = cancelRequested.current
         ? units.map(() => ({ status: 'canceled' as const }))
         : await invoke<ExportState[]>('export_clips', {
@@ -2324,6 +2383,7 @@ export function App() {
       if (started) setSelectedId(current => current === 0 ? null : current)
       exportReady.current = null
       setCancelingExport(false)
+      setPreparingExportArtwork(false)
       exportLock.current = false
     }
   }
@@ -2393,6 +2453,7 @@ export function App() {
       if (document.querySelector('.settings-page:not([hidden])') || state.paletteOpen || state.exportOpen) return
 
       if (event.key === 'Escape') {
+        if (document.querySelector('.activity-panel:popover-open')) return
         if (state.captionsOpen && target?.closest('#caption-editor') && !target.closest('input, select, textarea')) state.closeCaptions()
         setShortcuts(false)
         setMomentsOpen(false)
@@ -2579,18 +2640,6 @@ export function App() {
     requestAnimationFrame(() => document.getElementById(`rail-${closed}`)?.focus())
   }
   const momentMessage = momentStatusText(momentStatus, moments.length)
-  const backgroundStatus = [
-    loading ? 'Opening video…' : preview === 'preparing' ? 'Preparing video preview…' : '',
-    busy ? cancelingExport ? 'Canceling export…' : notice === 'Preparing caption artwork…'
-      ? notice : `Exporting clips · ${summary?.percent ?? 0}%` : '',
-    captionProgress ? progressLabel(captionProgress) + ('fraction' in captionProgress ? ` ${Math.round(captionProgress.fraction * 100)}%` : '') : '',
-    titleProgress,
-    momentRunning ? momentMessage || 'Preparing Smart Split…' : '',
-  ].filter(Boolean).join('  ·  ')
-  const status = backgroundStatus || notice || editStatus || (summary
-    ? `Saved ${summary.saved} of ${summary.total} clips` : hasSource
-      ? `${clips.length} ${clips.length === 1 ? 'clip' : 'clips'} · ${stamp(duration)} source`
-      : 'Ready to open a video')
   const runWindowAction = (action: 'minimize' | 'toggleMaximize' | 'close') => {
     void getCurrentWindow()[action]().catch(error => setNotice(message(error)))
   }
@@ -2647,6 +2696,8 @@ export function App() {
     merged.push(...edited.values())
     return merged.sort((a, b) => a.start - b.start)
   }, [clips, draftCaptions, heardCues])
+  const canTighten = useMemo(() => Boolean(transcript.length && clips.some(clip =>
+    clipSegments(clip).some(segment => findCuts(transcript, segment).length))), [clips, transcript])
 
   // Listen to the parts of the video without a transcript so the Words lane
   // can show what is said everywhere. Reuses the Smart Split transcript cache.
@@ -2658,10 +2709,17 @@ export function App() {
     const missing = missingTranscriptRanges({ start: 0, end: source.duration },
       [...known, ...momentCache.current.batches.map(batch => batch.range)])
     if (!missing.length) return
-    const model = await refreshCaptionModel()
-    if (!model.installed && !await confirm(
-      `Download the ${Math.round(model.bytes / 1_000_000)} MB speech model to show the words on the timeline?`,
-      { title: 'Show words on the timeline?', okLabel: 'Download & listen' })) return
+    try {
+      const model = await refreshCaptionModel()
+      if (sourceRequest.current !== revision) return
+      if (!model.installed && !await confirm(
+        `Download the ${Math.round(model.bytes / 1_000_000)} MB speech model to show the words on the timeline?`,
+        { title: 'Show words on the timeline?', okLabel: 'Download & listen' })) return
+    } catch (error) {
+      if (sourceRequest.current === revision) setNotice(message(error))
+      return
+    }
+    if (listenJob.current || sourceRequest.current !== revision) return
     const job = { canceled: false }
     listenJob.current = job
     const total = missing.reduce((sum, gap) => sum + gap.end - gap.start, 0)
@@ -2672,7 +2730,9 @@ export function App() {
         if (job.canceled || sourceRequest.current !== revision) break
         const progress = new Channel<CaptionProgress>()
         progress.onmessage = update => {
-          if (update.stage === 'transcribing') setListening((done + (gap.end - gap.start) * update.fraction) / total)
+          if (!job.canceled && sourceRequest.current === revision && update.stage === 'transcribing') {
+            setListening((done + (gap.end - gap.start) * update.fraction) / total)
+          }
         }
         const result = await withSpeech('listen', () => job.canceled || sourceRequest.current !== revision
           ? Promise.resolve([] as CaptionCue[])
@@ -2685,12 +2745,25 @@ export function App() {
         done += gap.end - gap.start
       }
     } catch (error) {
-      if (sourceRequest.current === revision && !job.canceled) setNotice(message(error))
+      if (sourceRequest.current === revision && !job.canceled) {
+        const detail = message(error)
+        if (detail === 'This video has no audio track to caption.') setSourceHasNoAudio(true)
+        setNotice(detail)
+      }
     } finally {
       if (listenJob.current === job) listenJob.current = null
       setListening(null)
+      setListeningCanceling(false)
       void refreshCaptionModel().catch(() => {})
     }
+  }
+
+  const cancelListening = () => {
+    const job = listenJob.current
+    if (!job || job.canceled) return
+    job.canceled = true
+    setListeningCanceling(true)
+    cancelSpeech('listen')
   }
 
   // A stable handle on the latest listenToVideo, so the memoized Words lane is
@@ -2799,6 +2872,50 @@ export function App() {
     }))
   })
   const hint = hasSource ? 'Drag edges to trim · I / O mark in and out · Space plays · Ctrl K for every action' : 'Open a video to start'
+  const activityJobs: ActivityJob[] = []
+  if (busy) activityJobs.push({
+    id: 'export', label: 'Export',
+    detail: cancelingExport ? 'Canceling export…' : preparingExportArtwork ? 'Preparing caption artwork…' : 'Exporting clips…',
+    percent: preparingExportArtwork ? undefined : summary?.percent,
+    cancel: cancelExport, canceling: cancelingExport,
+  })
+  if (publisher.busy) {
+    const { published, total, uploading } = publisher.counts
+    const sent = publisher.batch?.units.reduce((amount, unit) =>
+      amount + (unit.state.status === 'uploading' ? unit.state.fraction : 0), 0) ?? 0
+    activityJobs.push({ id: 'uploads', label: 'Uploads',
+      detail: uploading ? `${published} of ${total} uploaded` : 'Waiting for clips…',
+      percent: total ? Math.round((published + sent) * 100 / total) : undefined, cancel: publisher.cancel })
+  }
+  if (loading) activityJobs.push({ id: 'import', label: 'Import video', detail: 'Opening video…' })
+  if (preview === 'preparing') activityJobs.push({ id: 'preview', label: 'Video preview', detail: 'Preparing video preview…' })
+  if (captionProgress) {
+    const { index, total } = captionProgress
+    const clip = index !== undefined && total && total > 1 ? ` Clip ${index + 1} of ${total}.` : ''
+    activityJobs.push({ id: 'captions', label: 'Caption transcription', detail: progressLabel(captionProgress) + clip,
+      percent: 'fraction' in captionProgress ? Math.round(captionProgress.fraction * 100) : undefined,
+      cancel: cancelCaptions, canceling: captionProgress.stage === 'canceling' })
+  }
+  if (listening !== null) activityJobs.push({
+    id: 'words', label: 'Timeline transcription', detail: listeningCanceling ? 'Canceling…' : 'Listening to the video…',
+    percent: Math.round(listening * 100), cancel: cancelListening, canceling: listeningCanceling,
+  })
+  if (titleProgress) activityJobs.push({ id: 'titles', label: 'Clip titles', detail: titleProgress })
+  if (speakerProgress) activityJobs.push({
+    id: 'speaker', label: 'Speaker search',
+    detail: speakerProgress.canceling ? 'Canceling…' : speakerProgress.percent ? 'Checking faces…' : 'Reading video frames…',
+    percent: speakerProgress.percent || undefined, cancel: cancelSpeakerSearch, canceling: speakerProgress.canceling,
+  })
+  if (momentRunning) activityJobs.push({ id: 'split', label: 'Smart Split', detail: momentMessage || 'Preparing Smart Split…',
+    percent: momentProgress === null ? undefined : Math.round(momentProgress * 100), cancel: stopMomentSearch, canceling: momentStopping })
+  const activeJob = activityJobs[0]
+  const exportResult = summary && (summary.canceled === summary.total ? 'Export canceled.'
+    : [`Saved ${summary.saved} of ${summary.total} clips`, summary.failed && `${summary.failed} failed`,
+      summary.canceled && `${summary.canceled} canceled`].filter(Boolean).join(' · '))
+  const jobStatus = activeJob && `${activeJob.detail}${activeJob.percent === undefined || activeJob.canceling ? '' : ` ${activeJob.percent}%`}`
+  const status = editStatus || jobStatus || exportResult || hint
+  const footerRedo = editStatus === 'Undone.' && canRedo
+  const footerUndo = Boolean(editStatus) && !footerRedo && canUndo
   const canOpenPanels = hasSource && !loading
   const pickedCount = [...momentPicks].filter(key => !clips.some(clip => momentKey(clip) === key)).length
 
@@ -2998,18 +3115,50 @@ export function App() {
   ]
 
   const noVideo = !hasSource || loading
+  const canExport = hasSource && !loading && (clips.length > 0 || !sections.length || hasKeptEdit)
+  const nextStep = busy || publisher.busy ? 'export' : editorStep({
+    hasSource,
+    readyToSplit: sourceHasNoAudio || transcript.length > 0 || sections.length > 0 ||
+      (momentCache.current.revision === sourceRequest.current && momentCache.current.batches.length > 0),
+    canExportEdits: clips.length > 0 || hasKeptEdit,
+    canTighten: canTighten && !captionsRunning,
+  })
+  const showHint = !settingsOpen && !loading && !busy && visibleHint === nextStep
+  useEffect(() => {
+    if (settingsOpen || loading || busy || publisher.busy) return
+    if (seenHints.current.has(nextStep)) {
+      setVisibleHint(null)
+      return
+    }
+    seenHints.current.add(nextStep)
+    setVisibleHint(nextStep)
+    setGuidance(current => ({ ...current, seenEditorHints: [...current.seenEditorHints, nextStep] }))
+  }, [nextStep, settingsOpen, loading, busy, publisher.busy])
+  const splitDetail = splitOutcome(splitMode, Boolean(selectedClip))
+  const showSplit = (tab: 'find' | 'time' = 'find') => {
+    setFindTab(tab)
+    setMomentsOpen(true)
+    if (tab === 'find') requestAnimationFrame(() => askInput.current?.focus())
+  }
+  const stepButton = nextStep === 'export' ? null : {
+    import: { label: 'Import', icon: <FolderOpen size={15} />, run: () => void chooseVideo(), disabled: loading },
+    transcribe: { label: listening === null ? 'Transcribe' : 'Transcribing…', icon: listening === null ? <AudioLines size={15} /> : <LoaderCircle size={15} className="spin" />,
+      run: () => void listenToVideo(), disabled: loading || listening !== null },
+    split: { label: 'Split', icon: <Split size={15} />, run: () => showSplit(sourceHasNoAudio ? 'time' : 'find'), disabled: loading },
+    tighten: { label: 'Tighten', icon: <WandSparkles size={15} />, run: () => tightenClips(clips), disabled: loading },
+  }[nextStep]
   const commands: PaletteCommand[] = [
     { id: 'open', group: 'Video', label: 'Open video…', icon: <FolderOpen size={16} />, shortcut: 'Ctrl O', keywords: 'import file', run: () => void chooseVideo() },
     { id: 'play', group: 'Video', label: playerPlaying ? 'Pause' : 'Play', icon: <Play size={16} />, shortcut: 'Space', disabled: noVideo, run: togglePlay },
     { id: 'mute', group: 'Video', label: muted ? 'Unmute preview' : 'Mute preview', icon: <Volume2 size={16} />, disabled: noVideo, run: () => setMuted(value => !value) },
-    { id: 'find', group: 'Find', label: 'Find clips with AI…', icon: <Sparkles size={16} />, shortcut: '/', keywords: 'smart split moments search', disabled: noVideo, run: () => { setMomentsOpen(true); askInput.current?.focus() } },
+    { id: 'find', group: 'Find', label: 'Find clips with AI…', icon: <Sparkles size={16} />, shortcut: '/', keywords: 'smart split moments search', disabled: noVideo, run: () => showSplit() },
     { id: 'clear-find', group: 'Find', label: 'Clear clip suggestions', icon: <Trash2 size={16} />, disabled: !moments.length || momentRunning, run: clearMoments },
     { id: 'listen', group: 'Find', label: 'Show what is said on the timeline', icon: <AudioLines size={16} />, keywords: 'transcript words listen', disabled: noVideo || listening !== null, run: () => void listenToVideo() },
     { id: 'add', group: 'Edit', label: selectedLocked ? 'New clip' : 'Add current range as clip', icon: <Plus size={16} />, shortcut: 'Enter', disabled: trimDisabled || !canSaveRange, run: addClip },
     { id: 'mark-in', group: 'Edit', label: 'Mark In at playhead', icon: <ChevronLeft size={16} />, shortcut: 'I', disabled: trimDisabled, run: () => editBoundary('start', activeTime()) },
     { id: 'mark-out', group: 'Edit', label: 'Mark Out at playhead', icon: <ChevronRight size={16} />, shortcut: 'O', disabled: trimDisabled, run: () => editBoundary('end', activeTime()) },
     { id: 'reset-range', group: 'Edit', label: 'Reset trim range', icon: <RotateCcw size={16} />, disabled: trimDisabled, run: resetRange },
-    { id: 'split-playhead', group: 'Edit', label: 'Split range at playhead', icon: <Split size={16} />, disabled: trimDisabled || !canSaveRange, run: splitAtPlayhead },
+    { id: 'split-playhead', group: 'Edit', label: 'Split range at playhead', detail: splitDetail, icon: <Split size={16} />, disabled: trimDisabled || !canSaveRange, run: splitAtPlayhead },
     ...[15, 30, 60, 120, 300].map(seconds => ({ id: `split-${seconds}`, group: 'Edit', label: `Split range every ${seconds < 60 ? `${seconds} seconds` : `${seconds / 60} min`}`,
       icon: <Split size={16} />, keywords: splitMode === 'add' ? 'split and add clips' : 'mark sections', disabled: trimDisabled || !canSaveRange, run: () => splitParts(splitRange(range, seconds)) })),
     { id: 'split-mode', group: 'Edit', label: splitMode === 'mark' ? 'Splits add clips instead of marking' : 'Splits only mark sections', icon: <Split size={16} />, run: () => setSplitMode(mode => mode === 'mark' ? 'add' : 'mark') },
@@ -3024,9 +3173,9 @@ export function App() {
       { id: 'clear-sections', group: 'Timeline', label: 'Clear section marks', icon: <X size={16} />, run: () => { setSections([]); setReviewIndex(null) } },
     ] : []),
     { id: 'auto-title', group: 'Clips', label: autoTitles ? 'Turn off automatic clip titles' : 'Name new clips automatically with AI', icon: <Sparkles size={16} />, keywords: 'auto title', disabled: busy, run: () => void toggleAutoTitles() },
-    { id: 'tighten-all', group: 'Clips', label: 'Remove pauses and ums from all clips', icon: <WandSparkles size={16} />, keywords: 'silence filler tighten dead air um uh', disabled: busy || !clips.length, run: () => tightenClips(clips) },
+    { id: 'tighten-all', group: 'Clips', label: 'Remove pauses and ums from all clips', detail: TIGHTEN_OUTCOME, icon: <WandSparkles size={16} />, keywords: 'silence filler tighten dead air um uh', disabled: busy || !clips.length, run: () => tightenClips(clips) },
     ...(selectedClip ? [
-      { id: 'tighten', group: 'Clips', label: 'Remove pauses and ums from selected clip', icon: <WandSparkles size={16} />, keywords: 'silence filler tighten dead air um uh', disabled: busy, run: () => tightenClips([selectedClip]) },
+      { id: 'tighten', group: 'Clips', label: 'Remove pauses and ums from selected clip', detail: TIGHTEN_OUTCOME, icon: <WandSparkles size={16} />, keywords: 'silence filler tighten dead air um uh', disabled: busy, run: () => tightenClips([selectedClip]) },
       { id: 'retitle', group: 'Clips', label: selectedClip.title ? 'Retitle selected clip with AI' : 'Title selected clip with AI', icon: <Sparkles size={16} />, disabled: busy || captionsRunning || Boolean(titleProgress), run: () => void titleClip(selectedClip) },
       { id: 'rename', group: 'Clips', label: 'Rename selected clip', icon: <Pencil size={16} />, shortcut: 'F2', disabled: selectedLocked, run: () => setRenaming(selectedClip.id) },
       { id: 'duplicate', group: 'Clips', label: 'Duplicate selected clip', icon: <Copy size={16} />, disabled: busy, run: () => duplicateClip(selectedClip) },
@@ -3041,7 +3190,7 @@ export function App() {
     { id: 'bookends', group: 'Add', label: 'Intro / outro', icon: <Clapperboard size={16} />, disabled: !canOpenPanels || busy, run: () => togglePanel('bookends') },
     { id: 'frame', group: 'Output', label: 'Frame — fill, fit and position', icon: <Crop size={16} />, disabled: !canOpenPanels, run: () => togglePanel('frame') },
     { id: 'format', group: 'Output', label: format === 'portrait' ? 'Switch to Landscape 16:9' : 'Switch to Vertical 9:16', icon: format === 'portrait' ? <Monitor size={16} /> : <Smartphone size={16} />, disabled: selectedLocked, run: () => setFormat(format === 'portrait' ? 'landscape' : 'portrait') },
-    { id: 'center-speaker', group: 'Output', label: 'Center the frame on the speaker', icon: <ScanFace size={16} />, keywords: 'face reframe crop vertical track', disabled: !canPosition || findingSpeaker, run: () => void centerOnSpeaker() },
+    { id: 'center-speaker', group: 'Output', label: 'Center the frame on the speaker', detail: CENTER_OUTCOME, icon: <ScanFace size={16} />, keywords: 'face reframe crop vertical track', disabled: !canPosition || findingSpeaker, run: () => void centerOnSpeaker() },
     { id: 'framing', group: 'Output', label: framing === 'fill' ? 'Fit the whole picture' : 'Fill the frame', icon: <Crop size={16} />, disabled: selectedLocked, run: () => setFraming(framing === 'fill' ? 'fit' : 'fill') },
     { id: 'center', group: 'Output', label: 'Center picture in frame', icon: <Move size={16} />, disabled: !canPosition, run: () => setFramePosition(CENTER) },
     { id: 'export', group: 'Output', label: 'Export clips…', icon: <ArrowDownToLine size={16} />, shortcut: 'Ctrl E', disabled: noVideo, run: openExport },
@@ -3062,7 +3211,7 @@ export function App() {
           <strong title={source?.name}>{source ? baseName : 'MiniVidCut'}</strong>
           {source && <small>{stamp(duration)} · {clips.length} {clips.length === 1 ? 'clip' : 'clips'}</small>}
         </div>
-        <button className="icon-button" title="Open video (Ctrl O)" aria-label="Open video" disabled={busy || loading} onClick={() => void chooseVideo()}><FolderOpen size={16} /></button>
+        {hasSource && <button className="icon-button" title="Open video (Ctrl O)" aria-label="Open video" disabled={busy || loading} onClick={() => void chooseVideo()}><FolderOpen size={16} /></button>}
         <div className="titlebar-space" data-tauri-drag-region />
         <button type="button" className="ask" onClick={() => setPaletteOpen(true)} aria-haspopup="dialog" title="Search every action (Ctrl K)">
           <Search size={16} aria-hidden="true" />
@@ -3074,14 +3223,19 @@ export function App() {
           <UpdateIndicator update={updates} />
           <button className="icon-button pill-icon settings-trigger" aria-label="Settings" title="Settings"
             aria-pressed={settingsOpen} onClick={() => { setMomentsOpen(false); setSettingsOpen(open => !open) }}><SettingsIcon size={16} /></button>
-          <button type="button" className="button primary export-trigger" aria-haspopup="dialog"
-            disabled={!hasSource || loading || (!clips.length && sections.length > 0 && !hasKeptEdit)} onClick={openExport}>
+          {hasSource && <button type="button" className={`button ${nextStep === 'export' ? 'primary' : 'outline'} export-trigger`} aria-haspopup="dialog"
+            aria-describedby={showHint && nextStep === 'export' ? 'editor-guidance' : undefined}
+            disabled={!canExport} onClick={() => { setVisibleHint(null); openExport() }}>
             {busy ? <span className="export-ring" role="progressbar" aria-label="Export progress" aria-valuenow={summary?.percent ?? 0}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" />
                 <circle cx="12" cy="12" r="9" pathLength="100" strokeDasharray={`${summary?.percent ?? 0} 100`} /></svg>
             </span> : <ArrowDownToLine size={15} />}
             {busy ? `Exporting ${summary?.percent ?? 0}%` : `Export${clips.length ? ` ${clips.length}` : ''}`}
-          </button>
+          </button>}
+          {stepButton && <button type="button" className="button primary next-step" disabled={stepButton.disabled}
+            title={nextStep === 'tighten' ? TIGHTEN_OUTCOME : undefined}
+            aria-describedby={showHint ? 'editor-guidance' : undefined}
+            onClick={() => { setVisibleHint(null); stepButton.run() }}>{stepButton.icon} {stepButton.label}</button>}
         </div>
         {isTauri() && <div className="window-controls" role="group" aria-label="Window controls">
           <button aria-label="Minimize" title="Minimize" onClick={() => runWindowAction('minimize')}><Minus size={15} /></button>
@@ -3231,7 +3385,8 @@ export function App() {
                 <button type="button" aria-pressed={splitMode === 'add'} onClick={() => setSplitMode('add')}>Split &amp; add</button>
               </div>
             </div>
-            <div className="find-presets" role="group" aria-label="Split the trim range">
+            <p className="find-status" id="split-outcome">{splitDetail}</p>
+            <div className="find-presets" role="group" aria-label="Split the trim range" aria-describedby="split-outcome">
               <button type="button" className="find-preset" disabled={trimDisabled || !canSaveRange || editingCaptionJob} onClick={splitAtPlayhead}><Split size={13} /> At playhead</button>
               {[15, 30, 60, 120, 300].map(seconds => <button key={seconds} type="button" className="find-preset" disabled={trimDisabled || !canSaveRange || editingCaptionJob}
                 onClick={() => splitParts(splitRange(range, seconds))}><Split size={13} /> {seconds < 60 ? `Every ${seconds}s` : `Every ${seconds / 60} min`}</button>)}
@@ -3308,7 +3463,7 @@ export function App() {
                 <div className="import-graphic" aria-hidden="true"><div /><div /><span><Clapperboard size={31} strokeWidth={1.5} /></span></div>
                 <h1>Drop a long video here</h1>
                 <p>Then describe the clips you want, or mark them by hand.</p>
-                <button className="button primary browse" onClick={() => void chooseVideo()} disabled={loading}>
+                <button className="button outline browse" onClick={() => { setVisibleHint(null); void chooseVideo() }} disabled={loading}>
                   {loading ? <LoaderCircle size={17} className="spin" /> : <FolderOpen size={17} />} {loading ? 'Opening video…' : 'Browse files'}
                 </button>
                 {recovery && <div className="draft-recovery">
@@ -3473,9 +3628,9 @@ export function App() {
                   label={positionAxis === 'x' ? 'Horizontal frame position' : 'Vertical frame position'}
                   onCommit={value => setFramePosition({ ...position, [positionAxis]: value })} /></label>
               <button className="button outline small" onClick={() => setFramePosition(CENTER)}><Move size={14} /> Center picture</button>
-              <button className="button outline small" disabled={findingSpeaker} onClick={() => void centerOnSpeaker()}>
+              <button className="button outline small" aria-describedby="center-speaker-outcome" disabled={findingSpeaker} onClick={() => void centerOnSpeaker()}>
                 {findingSpeaker ? <LoaderCircle size={14} className="spin" /> : <ScanFace size={14} />} Center on speaker</button>
-              <p className="sheet-note">You can also drag the picture in the preview.</p>
+              <p className="sheet-note" id="center-speaker-outcome">{CENTER_OUTCOME} You can also drag the picture in the preview.</p>
             </> : <p className="sheet-note">The whole picture already fits this frame, so there is nothing to move.</p>}
             <p className="sheet-note mono">{activeFormat.ratio} · {activeFormat.size}</p>
           </div>
@@ -3511,7 +3666,7 @@ export function App() {
               <TimeField label="Out" value={range.end} disabled={trimDisabled} onChange={value => editBoundary('end', value)} onMark={() => editBoundary('end', activeTime())} />
               <span className="range-duration">{canSaveRange ? clipDuration(range.end - range.start) : ''}</span>
               <button className="icon-button compact" title="Reset trim range" aria-label="Reset trim range" onClick={resetRange} disabled={trimDisabled}><RotateCcw size={14} /></button>
-              <button className="button primary small" disabled={!selectedLocked && (trimDisabled || !canSaveRange || editingCaptionJob)}
+              <button className="button outline small" disabled={!selectedLocked && (trimDisabled || !canSaveRange || editingCaptionJob)}
                 title={selectedLocked ? 'New clip' : 'Add clip (Enter)'}
                 onClick={selectedLocked ? resetRange : addClip}><Plus size={14} /> {selectedLocked ? 'New clip' : 'Add clip'}</button>
             </div>
@@ -3661,22 +3816,31 @@ export function App() {
             <button className="button outline small" disabled={disabled || reviewIndex === sections.length - 1} onClick={() => reviewSection(sections, reviewIndex === null ? 0 : reviewIndex + 1)}>Next</button>
             <button className="text-button" disabled={disabled} onClick={() => { setSections([]); setReviewIndex(null) }}>Clear marks</button>
           </div>}
-          <footer className={`timeline-status${notice && !backgroundStatus ? ' is-error' : ''}`} role={notice && !backgroundStatus ? 'alert' : 'status'}>
-            <span aria-hidden="true" className={`status-dot ${backgroundStatus ? 'active' : notice ? 'error' : ''}`} />
-            <span className={`status-text${notice && !backgroundStatus ? ' error' : ''}`} title={status}>{backgroundStatus || notice || editStatus || hint}</span>
-            {busy && !backgroundStatus.includes('Canceling') && <span aria-hidden="true" className="status-progress"><i style={{ width: `${summary?.percent ?? 0}%` }} /></span>}
-            {!backgroundStatus && !notice && editStatus && (
-              editStatus === 'Undone.'
-                ? future.current.length > 0 && <button className="status-action" onClick={redoEdit}>Redo <kbd>Ctrl Shift Z</kbd></button>
-                : editStatus !== 'Redone.' && canUndo && <button className="status-action" onClick={undoEdit}>Undo <kbd>Ctrl Z</kbd></button>
-            )}
-            {notice && !backgroundStatus && <button className="icon-button compact" aria-label="Dismiss message" onClick={() => setNotice('')}><X size={13} /></button>}
+          <footer className="timeline-status">
+            {showHint && <div className="editor-guidance">
+              <p id="editor-guidance">{nextStep === 'split' && sourceHasNoAudio ? 'Split this video by time or at the playhead.' : EDITOR_HINTS[nextStep]}</p>
+              <button className="icon-button compact" aria-label="Dismiss editing hint" onClick={() => setVisibleHint(null)}><X size={13} /></button>
+            </div>}
+            {notice && <div className="status-notice">
+              <span aria-hidden="true" className="status-dot error" />
+              <span role="alert">{notice}</span>
+              <button className="icon-button compact" aria-label="Dismiss message" onClick={() => setNotice('')}><X size={13} /></button>
+            </div>}
+            <div className="status-row">
+              <span aria-hidden="true" className={`status-dot${activeJob ? ' active' : ''}`} />
+              <span className="status-text" role="status" title={status}>{status}</span>
+              {busy && !cancelingExport && <progress className="activity-progress status-progress" aria-label="Export progress in timeline" max={100}
+                value={preparingExportArtwork ? undefined : summary?.percent} />}
+              {footerRedo && <button type="button" className="status-action" onClick={redoEdit}>Redo <kbd>Ctrl Shift Z</kbd></button>}
+              {footerUndo && <button type="button" className="status-action" onClick={undoEdit}>Undo <kbd>Ctrl Z</kbd></button>}
+              <ActivityPanel jobs={activityJobs} />
+            </div>
           </footer>
         </section>
       </main>
 
       <ContextMenu menu={contextMenu} onClose={closeContextMenu} />
-      <CommandPalette open={paletteOpen} commands={commands} onClose={() => setPaletteOpen(false)} />
+      <CommandPalette open={paletteOpen} commands={commands} recentIds={guidance.recentCommandIds} onRun={rememberCommand} onClose={() => setPaletteOpen(false)} />
       <ExportDialog open={exportOpen} items={exportItems} checked={checkedExports} aspect={activeFormat.aspect}
         selectedId={selectedClip?.id ?? null} format={draftFormat} quality={draftQuality} folder={exportFolder}
         fileNameParts={preferences.fileNameParts} running={busy} canceling={cancelingExport} summary={summary ?? null}

@@ -60,6 +60,30 @@ export type Preferences = {
 }
 
 export const PREFERENCES_KEY = 'minividcut.preferences'
+const EDITOR_GUIDANCE_KEY = 'minividcut.editor-guidance'
+const EDITOR_STEPS = ['import', 'transcribe', 'split', 'tighten', 'export'] as const
+export type EditorStep = typeof EDITOR_STEPS[number]
+export const RECENT_COMMAND_LIMIT = 6
+export type EditorGuidance = { seenEditorHints: EditorStep[]; recentCommandIds: string[] }
+
+export function readEditorGuidance(storage: Pick<Storage, 'getItem'>): EditorGuidance {
+  try {
+    const saved = JSON.parse(storage.getItem(EDITOR_GUIDANCE_KEY) ?? '{}')
+    const hints: unknown[] = Array.isArray(saved?.seenEditorHints) ? saved.seenEditorHints : []
+    const commands: unknown[] = Array.isArray(saved?.recentCommandIds) ? saved.recentCommandIds : []
+    return {
+      seenEditorHints: Array.from(new Set(hints.filter((value): value is EditorStep => EDITOR_STEPS.includes(value as EditorStep)))),
+      recentCommandIds: Array.from(new Set(commands.filter((value): value is string =>
+        typeof value === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(value)))).slice(0, RECENT_COMMAND_LIMIT),
+    }
+  } catch {
+    return { seenEditorHints: [], recentCommandIds: [] }
+  }
+}
+
+export function writeEditorGuidance(storage: Pick<Storage, 'setItem'>, guidance: EditorGuidance) {
+  try { storage.setItem(EDITOR_GUIDANCE_KEY, JSON.stringify(guidance)) } catch { /* Editing can continue without storage. */ }
+}
 
 export const DEFAULT_PREFERENCES: Preferences = {
   defaultFormat: 'portrait',

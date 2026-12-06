@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.19.0 — 2026-12-06
+
+- **Center on speaker.** In Frame, click Center on speaker to crop a wide video around the speaker's face instead of the middle. It looks at the selected clip (or the whole video), and you can still drag the picture afterwards.
+- **Nothing to download.** The face finder is built into MiniVidCut and runs on your PC, so no model is fetched and nothing is sent anywhere.
+
+## 1.18.0 — 2026-12-06
+
+- **Remove pauses and ums.** Cut dead air and filler words out of a clip from its menu, or from Ctrl K for the selected clip or all of them. It uses the words already heard, and Undo brings them back.
+- **Even loudness.** Every exported clip is brought to the level social apps play at, so none is much quieter than the rest. Turn it off in Settings → Even out loudness.
+- **Schedule Facebook Reels.** The schedule in the Export window now works for Facebook Pages as well as YouTube. Instagram and TikTok still publish or send right away.
+
+## 1.17.0 — 2026-12-03
+
+- **Publish to Facebook and Instagram.** Connect your Facebook Pages in Settings, and the Instagram accounts linked to them, then send clips as Reels from the Export window with the title and description as the caption.
+- **Safe sign-in.** You sign in on Facebook's own page in your browser, so MiniVidCut never sees your password. Each Page's sign-in stays in Windows Credential Manager on this PC.
+- **Still in review.** Meta has not yet approved MiniVidCut for the public, so for now only accounts added to the app by its developer can connect. Instagram publishing is not yet tested end to end.
+
+## 1.16.2 — 2026-12-02
+
+- **Live Smart Split progress.** The number of suggestions found updates as results arrive, including while assistants finish searching.
+
+## 1.16.1 — 2026-12-02
+
+- **Cleaner Clips panel.** Manage automatic clip titles in Settings → AI and apply a shared caption look in Captions → Style.
+- **Automatic captions.** MiniVidCut generates captions as clips are added when the speech model is installed. Use Regenerate in the caption controls to redo a clip.
+- **Faster publishing.** Each account can upload up to three clips at once. If one account fails, retry just that account.
+
 ## 1.16.0 — 2026-12-01
 
 - **Faster publishing.** Each YouTube channel or TikTok account now sends up to three clips at the same time instead of one after another, so a long export reaches your accounts sooner.

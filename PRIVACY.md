@@ -6,7 +6,7 @@ MiniVidCut is a free desktop app for turning long videos into short clips. It ru
 
 ## The short version
 
-- Your videos stay on your PC. Editing, speech recognition and the default clip finder run on your computer.
+- Your videos stay on your PC. Editing, speech recognition, finding the speaker's face and the default clip finder run on your computer.
 - MiniVidCut has no account system, no ads and no analytics. The developer does not receive your videos, your transcripts or your usage.
 - A clip leaves your PC only when **you** choose to publish it to a YouTube channel, TikTok account, Facebook Page or Instagram account that you connected yourself.
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.19.0 — 2026-12-06
+
+- **Center on speaker.** In Frame, click Center on speaker to crop a wide video around the speaker's face instead of the middle. It looks at the selected clip (or the whole video), and you can still drag the picture afterwards.
+- **Nothing to download.** The face finder is built into MiniVidCut and runs on your PC, so no model is fetched and nothing is sent anywhere.
+
 ## 1.18.0 — 2026-12-06
 
 - **Remove pauses and ums.** Cut dead air and filler words out of a clip from its menu, or from Ctrl K for the selected clip or all of them. It uses the words already heard, and Undo brings them back.

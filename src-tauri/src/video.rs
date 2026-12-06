@@ -394,7 +394,7 @@ pub(crate) fn command(tool: &str) -> Command {
     command
 }
 
-fn launch_error(tool: &str, error: std::io::Error) -> String {
+pub(crate) fn launch_error(tool: &str, error: std::io::Error) -> String {
     if error.kind() == std::io::ErrorKind::NotFound {
         return format!(
             "MiniVidCut could not find its bundled {tool}. Reinstall MiniVidCut and try again."
@@ -613,7 +613,7 @@ fn draft_identity_allows_relocation_and_rejects_a_different_file_size() {
     assert!(!expected.matches(&video));
 }
 
-fn ffmpeg() -> Command {
+pub(crate) fn ffmpeg() -> Command {
     let mut cmd = command("ffmpeg");
     cmd.args(["-hide_banner", "-nostdin", "-loglevel", "error", "-y"]);
     cmd

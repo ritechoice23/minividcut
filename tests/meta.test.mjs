@@ -73,7 +73,7 @@ test('one account’s daily limit holds only that account, but YouTube’s holds
 
   const plan = { targets: [{ destination: 'instagram', channelId: '900' }, { destination: 'facebook', channelId: '100' }], privacy: 'private', madeForKids: false, clipTitles: ['A'], clipDescriptions: ['d'], clipPublishAt: ['2030-01-01T10:00:00Z'], staged: false, owners: [0], clipIds: [1] }
   let batch = beginBatch(plan)
-  assert.deepEqual(batch.units.map(unit => unit.publishAt), [null, null], 'only YouTube takes a schedule')
+  assert.deepEqual(batch.units.map(unit => unit.publishAt), [null, '2030-01-01T10:00:00Z'], 'Instagram cannot schedule, but a Facebook Page can')
   batch = publishReducer(batch, { type: 'saved', index: 0, path: 'C:\\clips\\a.mp4' })
   assert.deepEqual(nextUploads(batch), [0, 1], 'both accounts pick the file up at once')
   batch = publishReducer(batch, { type: 'start', index: 0 })

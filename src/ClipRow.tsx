@@ -1,7 +1,7 @@
 import { memo } from 'react'
 import type { CSSProperties } from 'react'
 import {
-  ArrowDownToLine, Check, Clapperboard, Copy, Ellipsis, Film, GripVertical, Music2, Pencil, Play, Sparkles, Subtitles, Trash2, Type, X,
+  ArrowDownToLine, Check, Clapperboard, Copy, Ellipsis, Film, GripVertical, Music2, Pencil, Play, Sparkles, Subtitles, Trash2, Type, WandSparkles, X,
 } from 'lucide-react'
 import { clipDuration, stamp } from './clip'
 import type { Clip } from './clip'
@@ -47,6 +47,7 @@ export type ClipRowActions = {
   preview: (clip: Clip) => void
   retitle: (clip: Clip) => void
   captions: (clip: Clip) => void
+  tighten: (clip: Clip) => void
   update: (clip: Clip) => void
   duplicate: (clip: Clip) => void
   exportOnly: (clip: Clip) => void
@@ -153,6 +154,9 @@ export const ClipRow = memo(function ClipRow({
       </button>
       <button onClick={() => { actions.closeMenu(); actions.captions(clip) }}>
         <Subtitles size={15} /> Edit captions
+      </button>
+      <button disabled={busy} onClick={() => { actions.closeMenu(); actions.tighten(clip) }}>
+        <WandSparkles size={15} /> Remove pauses &amp; ums
       </button>
       <button disabled={!canUpdate} onClick={() => { actions.closeMenu(); actions.update(clip) }}>
         <Check size={14} /> Update from timeline range</button>

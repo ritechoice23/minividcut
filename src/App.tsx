@@ -8,7 +8,7 @@ import {
   ArrowDownToLine, AudioLines, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Crop, FastForward, Film, FolderOpen,
   Keyboard, LoaderCircle, Minus, Monitor, Move, Music2, Pause, Pencil, Play, Plus, Redo2, Rewind, RotateCcw,
   Scissors, ScissorsLineDashed, Search, Settings as SettingsIcon, SlidersHorizontal, Smartphone, Sparkles, Split, Square, Subtitles, Trash2, Type,
-  Undo2, Volume2, VolumeX, X, ZoomIn, ZoomOut,
+  Undo2, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut,
   BookOpen, Flame, Heart, Laugh, Lightbulb, ListChecks, Quote, Rocket, Sun, Zap,
 } from 'lucide-react'
 import {
@@ -20,6 +20,7 @@ import type { Clip, ExportUnit, Range } from './clip'
 import { labelRows, MAX_TIMELINE_ZOOM, panTimeline, timelineFrames, timelineOverlaps, timelineTime, timelineWindow, ZOOM_STEPS, zoomAround, zoomTimeline } from './timeline'
 import { CENTER, frameTravel, panPosition } from './framing'
 import type { FramePosition, Framing } from './framing'
+import { cutTotal, findCuts, removeCuts, wordsIn } from './tighten'
 import { groupExportStates, summarizeExport } from './export-progress'
 import { exportChoice } from './export-selection'
 import type { ExportProgress, ExportState } from './export-progress'
@@ -1927,6 +1928,29 @@ export function App() {
     setNotice('')
   }
 
+  // Cuts the dead air and filler words out of clips, using the words already heard.
+  // The clip stays one object: what remains becomes its segments, so it exports joined.
+  const tightenClips = (targets: Clip[]) => {
+    const planned = targets.filter(clip => !clipLocked(clip.id)).map(clip => {
+      const cuts = clipSegments(clip).flatMap(segment => findCuts(transcript, segment))
+      return { clip, cuts, next: cuts.length ? withSegments(clip, removeCuts(clipSegments(clip), cuts), duration) : null }
+    })
+    const changed = planned.filter((plan): plan is typeof plan & { next: Clip } => plan.next !== null)
+    if (!changed.length) {
+      setNotice(planned.some(plan => wordsIn(transcript, plan.clip).length)
+        ? 'No long pauses or filler words to remove.'
+        : 'MiniVidCut needs to hear the words first. Show what is said on the timeline, or let captions finish, then try again.')
+      return
+    }
+    recordEdit()
+    const byId = new Map(changed.map(plan => [plan.clip.id, plan.next]))
+    setClips(items => items.map(item => byId.get(item.id) ?? item))
+    setSelectedId(null)
+    setNotice('')
+    const removed = changed.reduce((total, plan) => total + cutTotal(plan.cuts), 0)
+    setEditStatus(`Removed ${removed.toFixed(1)}s of pauses and fillers from ${changed.length} ${changed.length === 1 ? 'clip' : 'clips'}. Undo brings them back.`)
+  }
+
   const reviewSection = (parts: Range[], index: number) => {
     const section = parts[index]
     if (!section) return
@@ -2115,7 +2139,7 @@ export function App() {
     if (!batch.length) return
     /** One file made of several ranges joined together, rather than one file per range. */
     const isJoined = (clip: Clip) => (hasKeptEdit && !clips.length && clip.id === 0) || closedUp.has(clip.id)
-    const options = { format: draftFormat, framing: draftFraming, position: positions[draftFormat], quality: draftQuality }
+    const options = { format: draftFormat, framing: draftFraming, position: positions[draftFormat], quality: draftQuality, levelAudio: preferences.levelAudio }
     if (!batch.every(clip => validRange(clip, duration))) return
     exportLock.current = true
     setNotice(skipped.length ? `${skipped.join(', ')} ${skipped.length === 1 ? 'is' : 'are'} entirely inside deleted video, so ${skipped.length === 1 ? 'it was' : 'they were'} left out.` : '')
@@ -2819,6 +2843,7 @@ export function App() {
     preview: previewClip,
     retitle: clip => void titleClip(clip),
     captions: captionClip,
+    tighten: clip => tightenClips([clip]),
     update: updateClip,
     duplicate: duplicateClip,
     exportOnly,
@@ -2844,6 +2869,7 @@ export function App() {
       preview: clip => latest().preview(clip),
       retitle: clip => latest().retitle(clip),
       captions: clip => latest().captions(clip),
+      tighten: clip => latest().tighten(clip),
       update: clip => latest().update(clip),
       duplicate: clip => latest().duplicate(clip),
       exportOnly: clip => latest().exportOnly(clip),
@@ -2968,7 +2994,9 @@ export function App() {
       { id: 'clear-sections', group: 'Timeline', label: 'Clear section marks', icon: <X size={16} />, run: () => { setSections([]); setReviewIndex(null) } },
     ] : []),
     { id: 'auto-title', group: 'Clips', label: autoTitles ? 'Turn off automatic clip titles' : 'Name new clips automatically with AI', icon: <Sparkles size={16} />, keywords: 'auto title', disabled: busy, run: () => void toggleAutoTitles() },
+    { id: 'tighten-all', group: 'Clips', label: 'Remove pauses and ums from all clips', icon: <WandSparkles size={16} />, keywords: 'silence filler tighten dead air um uh', disabled: busy || !clips.length, run: () => tightenClips(clips) },
     ...(selectedClip ? [
+      { id: 'tighten', group: 'Clips', label: 'Remove pauses and ums from selected clip', icon: <WandSparkles size={16} />, keywords: 'silence filler tighten dead air um uh', disabled: busy, run: () => tightenClips([selectedClip]) },
       { id: 'retitle', group: 'Clips', label: selectedClip.title ? 'Retitle selected clip with AI' : 'Title selected clip with AI', icon: <Sparkles size={16} />, disabled: busy || captionsRunning || Boolean(titleProgress), run: () => void titleClip(selectedClip) },
       { id: 'rename', group: 'Clips', label: 'Rename selected clip', icon: <Pencil size={16} />, shortcut: 'F2', disabled: selectedLocked, run: () => setRenaming(selectedClip.id) },
       { id: 'duplicate', group: 'Clips', label: 'Duplicate selected clip', icon: <Copy size={16} />, disabled: busy, run: () => duplicateClip(selectedClip) },
@@ -3615,7 +3643,7 @@ export function App() {
         fileNameParts={preferences.fileNameParts} running={busy} canceling={cancelingExport} summary={summary ?? null}
         publish={{
           configured: publisher.configured, accounts: publisher.accounts, selected: publisher.selectedKeys, onToggleTarget: publisher.toggleTarget,
-          hasYouTube: publisher.hasYouTube, hasTikTok: publisher.hasTikTok, destinations: publisher.destinations,
+          hasYouTube: publisher.hasYouTube, hasTikTok: publisher.hasTikTok, hasFacebook: publisher.hasFacebook, destinations: publisher.destinations,
           enabled: publisher.enabled, privacy: publisher.privacy, description: publisher.description, madeForKids: publisher.madeForKids,
           edits: publisher.edits, onEdit: publisher.editClip,
           busy: publisher.busy, counts: publisher.counts, targetCounts: publisher.targetCounts, batchAccounts: publisher.batchAccounts,

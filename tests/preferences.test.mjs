@@ -75,3 +75,9 @@ test('the graphics card is used for on-device AI unless turned off', () => {
   assert.equal(parsePreferences(JSON.stringify({ aiUseGpu: false })).aiUseGpu, false)
   assert.equal(parsePreferences(JSON.stringify({ aiUseGpu: 'no' })).aiUseGpu, true)
 })
+
+test('loudness leveling is on unless the person turned it off', () => {
+  assert.equal(parsePreferences(null).levelAudio, true)
+  assert.equal(parsePreferences('{"levelAudio":false}').levelAudio, false)
+  assert.equal(parsePreferences('{"levelAudio":"no"}').levelAudio, true)
+})

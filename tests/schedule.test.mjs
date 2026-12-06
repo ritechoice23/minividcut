@@ -114,3 +114,12 @@ test('two videos in a day cannot share a time', () => {
   const all = { ...base, perDay: 'all', times: ['18:00', '18:00'] }
   assert.equal(scheduleProblem(buildSchedule(4, all), all, now), null, 'only the first time matters for "all at once"')
 })
+
+test('a schedule that includes Facebook has to fit the days Facebook will hold a Reel', () => {
+  const now = local(11, 30, 12)
+  const within = buildSchedule(3, { ...base, firstDate: '2026-12-02' })
+  assert.equal(scheduleProblem(within, { ...base, firstDate: '2026-12-02' }, now, true), null)
+  const far = buildSchedule(40, { ...base, firstDate: '2026-12-02' })
+  assert.match(scheduleProblem(far, { ...base, firstDate: '2026-12-02' }, now, true), /Facebook can only hold a Reel/)
+  assert.equal(scheduleProblem(far, { ...base, firstDate: '2026-12-02' }, now), null, 'YouTube alone has no such limit')
+})

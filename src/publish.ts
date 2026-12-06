@@ -62,7 +62,7 @@ export type PublishTarget = { destination: Destination; channelId: string }
 
 export type PublishUnit = {
   title: string; description: string
-  /** When it goes public, as UTC, or null to publish as soon as it is uploaded. Only YouTube takes a schedule. */
+  /** When it goes public, as UTC, or null to publish as soon as it is uploaded. Only YouTube and Facebook take a schedule. */
   publishAt: string | null
   /** Which exported file this sends. Uploads to different accounts share one file. */
   file: number
@@ -207,8 +207,8 @@ export function beginBatch(plan: PublishPlan): PublishBatch {
     owners.push(plan.owners[file])
     units.push({
       title, description: cleanDescription(plan.clipDescriptions[plan.owners[file]] ?? ''),
-      // Only YouTube can schedule, so only YouTube uploads carry a time.
-      publishAt: target.destination === 'youtube' ? plan.clipPublishAt[plan.owners[file]] ?? null : null,
+      // Only YouTube and Facebook can hold a video until later, so only their uploads carry a time.
+      publishAt: target.destination === 'youtube' || target.destination === 'facebook' ? plan.clipPublishAt[plan.owners[file]] ?? null : null,
       file, destination: target.destination, channelId: target.channelId, state: { status: 'waiting' },
     })
   }))

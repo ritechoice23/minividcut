@@ -42,7 +42,7 @@ export function exportPlan(input: ExportPlanInput) {
     const channel = upload.channel || SERVICE_LABEL[upload.destination ?? 'youtube']
     const lead = input.folder === null ? 'uploaded' : 'then uploaded'
     steps.push(upload.destination === 'tiktok' ? `${lead} to ${channel} as a draft`
-      : upload.destination === 'facebook' || upload.destination === 'instagram' ? `${lead} to ${channel} as a Reel`
+      : upload.destination === 'facebook' || upload.destination === 'instagram' ? `${lead} to ${channel} as a Reel${upload.schedule ? `, ${upload.schedule}` : ''}`
       : upload.schedule ? `${lead} to ${channel}, ${upload.schedule}` : `${lead} to ${channel} as ${PRIVACY_LABEL[upload.privacy]}`)
     if (input.folder === null) steps.push('no copy kept on this PC')
   }

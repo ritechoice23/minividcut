@@ -1,0 +1,105 @@
+// Finds the dead air and filler words ("um", "uh") in a clip so they can be cut
+// out, using the words the speech engine already heard. Everything is in source
+// time. Nothing here touches the video: it only says which ranges to remove.
+
+import type { CaptionCue, CaptionWord } from './captions'
+import type { Range } from './clip'
+
+export type TightenOptions = {
+  /** A pause longer than this is shortened. */
+  minPause: number
+  /** How much of a shortened pause is left, so speech still breathes. */
+  keepPause: number
+  /** Also remove "um", "uh" and similar. */
+  fillers: boolean
+}
+
+export const DEFAULT_TIGHTEN: TightenOptions = { minPause: 0.7, keepPause: 0.25, fillers: true }
+/** Cuts shorter than this are not worth a jump in the picture. */
+export const MIN_CUT = 0.15
+/** Each kept stretch is read from the file on its own, so one clip is only cut this many times. */
+export const MAX_CUTS = 60
+
+const FILLER = /^(?:u+h+|u+m+|e+r+m*|a+h+m*|h+m+|m+h*m+)$/i
+
+export function isFiller(text: string) {
+  return FILLER.test(text.trim().replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ''))
+}
+
+/** Every word heard in `range`, in order. A cue without word timings counts as one word. */
+export function wordsIn(cues: readonly CaptionCue[], range: Range): CaptionWord[] {
+  const words: CaptionWord[] = []
+  for (const cue of cues) {
+    if (cue.end <= range.start || cue.start >= range.end) continue
+    for (const word of cue.words?.length ? cue.words : [cue]) {
+      if (word.text.trim() && word.end > range.start && word.start < range.end) words.push(word)
+    }
+  }
+  return words.sort((a, b) => a.start - b.start)
+}
+
+function merge(ranges: Range[]) {
+  const merged: Range[] = []
+  for (const range of ranges.sort((a, b) => a.start - b.start)) {
+    const last = merged[merged.length - 1]
+    if (last && range.start <= last.end + 1e-6) last.end = Math.max(last.end, range.end)
+    else merged.push({ ...range })
+  }
+  return merged
+}
+
+/**
+ * The parts of `range` to remove. A pause is cut down to `keepPause` (half on
+ * each side of the cut), the silence before the first word and after the last is
+ * trimmed the same way, and filler words are cut with the pauses around them.
+ * Returns nothing when no words are known, because without them silence cannot
+ * be told apart from speech the engine missed.
+ */
+export function findCuts(cues: readonly CaptionCue[], range: Range, options: TightenOptions = DEFAULT_TIGHTEN): Range[] {
+  const words = wordsIn(cues, range)
+  if (!words.length) return []
+  const { minPause, keepPause } = options
+  const edge = keepPause / 2
+  const cuts: Range[] = []
+  // Words are never allowed to be cut, so pauses are measured between the ones kept.
+  const kept = options.fillers ? words.filter(word => !isFiller(word.text)) : words
+  if (options.fillers) {
+    for (const word of words) if (isFiller(word.text)) cuts.push({ start: word.start, end: word.end })
+  }
+  if (!kept.length) return []
+  const lead = kept[0].start - range.start
+  if (lead > minPause) cuts.push({ start: range.start, end: kept[0].start - edge })
+  const tail = range.end - kept[kept.length - 1].end
+  if (tail > minPause) cuts.push({ start: kept[kept.length - 1].end + edge, end: range.end })
+  for (let index = 1; index < kept.length; index++) {
+    const gap = kept[index].start - kept[index - 1].end
+    if (gap > minPause) cuts.push({ start: kept[index - 1].end + edge, end: kept[index].start - edge })
+  }
+  return merge(cuts.map(cut => ({
+    start: Math.max(range.start, cut.start), end: Math.min(range.end, cut.end),
+  })).filter(cut => cut.end > cut.start))
+    .filter(cut => cut.end - cut.start >= MIN_CUT)
+    // When there are more, the longest ones save the most time.
+    .sort((a, b) => (b.end - b.start) - (a.end - a.start))
+    .slice(0, MAX_CUTS)
+    .sort((a, b) => a.start - b.start)
+}
+
+/** Takes the cuts out of a list of ranges, keeping the rest in order. */
+export function removeCuts(ranges: readonly Range[], cuts: readonly Range[]): Range[] {
+  let remaining = ranges.map(range => ({ ...range }))
+  for (const cut of cuts) {
+    remaining = remaining.flatMap(range => {
+      if (cut.end <= range.start || cut.start >= range.end) return [range]
+      return [
+        { start: range.start, end: Math.min(range.end, cut.start) },
+        { start: Math.max(range.start, cut.end), end: range.end },
+      ].filter(part => part.end - part.start > 1e-6)
+    })
+  }
+  return remaining
+}
+
+export function cutTotal(cuts: readonly Range[]) {
+  return cuts.reduce((total, cut) => total + cut.end - cut.start, 0)
+}

@@ -158,6 +158,7 @@ export function Settings({
     quality: match('default quality compact compatible lossless'),
     names: match('file names title number'),
     openFolder: match('open folder when export finishes'),
+    levelAudio: match('even out loudness volume normalize audio sound quiet loud'),
     youtube: match('youtube channel connect publish upload google account sign in disconnect shorts'),
     tiktok: match('tiktok account connect publish upload drafts sign in disconnect shorts'),
     meta: match('facebook instagram meta page account connect publish upload reels sign in disconnect'),
@@ -170,7 +171,7 @@ export function Settings({
     about: match('about version creator license notices'),
   }
   const visible = {
-    exporting: show.folder || show.format || show.quality || show.names || show.openFolder,
+    exporting: show.folder || show.format || show.quality || show.names || show.openFolder || show.levelAudio,
     youtube: show.youtube,
     tiktok: show.tiktok,
     meta: show.meta,
@@ -223,6 +224,9 @@ export function Settings({
             </Row>
             <Row hidden={!show.openFolder} title="Open folder when export finishes">
               <Switch label="Open folder when export finishes" checked={preferences.openFolderAfterExport} onChange={() => set('openFolderAfterExport', !preferences.openFolderAfterExport)} />
+            </Row>
+            <Row hidden={!show.levelAudio} title="Even out loudness" detail="Brings every clip to the level social apps play at, so none is much quieter than the rest.">
+              <Switch label="Even out loudness" checked={preferences.levelAudio} onChange={() => set('levelAudio', !preferences.levelAudio)} />
             </Row>
           </section>}
           {shown.youtube && <section className="settings-card" id="settings-youtube">

@@ -543,3 +543,14 @@ test('the assistant description is the default, below anything the person wrote'
   assert.equal(resolveClipText('Moon', '', { description: 'Mine' }, 'Rest wins. #sleep').description, 'Mine')
   assert.equal(resolveClipText('Moon', '  ', undefined, 'Rest wins.').customDescription, false)
 })
+
+test('Facebook uploads carry their go-public time, but Instagram and TikTok never do', () => {
+  const batch = beginBatch(plan({
+    clipPublishAt: ['2026-12-01T17:00:00.000Z', null], owners: [0, 1], clipTitles: ['A', 'B'], clipIds: [10, 11],
+    targets: [
+      { destination: 'facebook', channelId: 'page' }, { destination: 'instagram', channelId: 'ig' }, { destination: 'tiktok', channelId: 'tt' },
+    ],
+  }))
+  const times = Object.fromEntries(batch.units.filter(unit => unit.file === 0).map(unit => [unit.destination, unit.publishAt]))
+  assert.deepEqual(times, { facebook: '2026-12-01T17:00:00.000Z', instagram: null, tiktok: null })
+})

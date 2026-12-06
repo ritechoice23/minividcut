@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.18.0 — 2026-12-06
+
+- **Remove pauses and ums.** Cut dead air and filler words out of a clip from its menu, or from Ctrl K for the selected clip or all of them. It uses the words already heard, and Undo brings them back.
+- **Even loudness.** Every exported clip is brought to the level social apps play at, so none is much quieter than the rest. Turn it off in Settings → Even out loudness.
+- **Schedule Facebook Reels.** The schedule in the Export window now works for Facebook Pages as well as YouTube. Instagram and TikTok still publish or send right away.
+
 ## 1.17.0 — 2026-12-03
 
 - **Publish to Facebook and Instagram.** Connect your Facebook Pages in Settings, and the Instagram accounts linked to them, then send clips as Reels from the Export window with the title and description as the caption.

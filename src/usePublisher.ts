@@ -87,6 +87,7 @@ export function usePublisher({ active, preferences, onPreferences }: {
   const targets: PublishTarget[] = selected.map(account => ({ destination: account.destination, channelId: account.id }))
   const hasYouTube = targets.some(target => target.destination === 'youtube')
   const hasTikTok = targets.some(target => target.destination === 'tiktok')
+  const hasFacebook = targets.some(target => target.destination === 'facebook')
   /** Which services the chosen accounts belong to, for wording. */
   const destinations = [...new Set(targets.map(target => target.destination))]
   const privacy = preferences.youtubePrivacy
@@ -97,8 +98,8 @@ export function usePublisher({ active, preferences, onPreferences }: {
   /** Clips are made only to be uploaded, and deleted afterwards. */
   const keepCopy = preferences.youtubeKeepCopy
   const publishOnly = ready && !keepCopy
-  // Only YouTube schedules posts, so a schedule only applies to the YouTube uploads.
-  const scheduling = ready && hasYouTube && when === 'schedule'
+  // Only YouTube and Facebook can hold a post until later, so a schedule only applies to their uploads.
+  const scheduling = ready && (hasYouTube || hasFacebook) && when === 'schedule'
   /** Clips are uploaded while they are still being encoded: only when they go to a single YouTube channel. */
   const streams = publishOnly && targets.length === 1 && hasYouTube
   const settings: ScheduleSettings = {
@@ -127,8 +128,8 @@ export function usePublisher({ active, preferences, onPreferences }: {
   }, [onPreferences, perDay, preferences])
   /** Why the schedule cannot be used for `count` clips, or null when it can. */
   const scheduleIssue = useCallback((count: number) =>
-    when === 'schedule' ? scheduleProblem(buildSchedule(count, settings), settings, new Date()) : null,
-  [when, firstDate, perDay, shuffle, seed, preferences.youtubeTimes])
+    when === 'schedule' ? scheduleProblem(buildSchedule(count, settings), settings, new Date(), hasFacebook) : null,
+  [when, hasFacebook, firstDate, perDay, shuffle, seed, preferences.youtubeTimes])
 
   // Keep the queue so it can be picked up again if the app is closed before it finishes.
   useEffect(() => {
@@ -171,7 +172,8 @@ export function usePublisher({ active, preferences, onPreferences }: {
         ? invoke<Published>('tiktok_upload', { accountId: unit.channelId, path: path ?? '', progress, jobId })
         : unit.destination === 'facebook' || unit.destination === 'instagram'
           ? invoke<Published>('meta_upload', {
-            accountId: unit.channelId, path: path ?? '', title: unit.title, caption: postCaption(unit.title, unit.description), progress, jobId,
+            accountId: unit.channelId, path: path ?? '', title: unit.title, caption: postCaption(unit.title, unit.description),
+            publishAt: unit.publishAt ? Math.floor(Date.parse(unit.publishAt) / 1000) : null, progress, jobId,
           })
           : invoke<Published>('youtube_upload', {
             channelId: unit.channelId, path: path ?? '', metadata: uploadMetadata(batch, index), progress, jobId, stream: stream ?? null,
@@ -205,7 +207,7 @@ export function usePublisher({ active, preferences, onPreferences }: {
     if (!ready || publishBusy(batch)) return false
     const text = plan.clipIds.map((id, index) => resolveClipText(plan.clipTitles[index] ?? '', description, edits[id], plan.clipSuggestions?.[index] ?? ''))
     const dates = scheduling ? buildSchedule(plan.clipIds.length, settings) : []
-    if (scheduling && scheduleProblem(dates, settings, new Date())) return false
+    if (scheduling && scheduleProblem(dates, settings, new Date(), hasFacebook)) return false
     files.current.clear()
     gone.current.clear()
     // Uploads are queued file by file, one per chosen account.
@@ -297,7 +299,7 @@ export function usePublisher({ active, preferences, onPreferences }: {
   const batchAccounts = accountsOf(batch?.targets ?? targets)
 
   return {
-    youtube, tiktok, meta, accounts, selectedKeys, hasYouTube, hasTikTok, destinations, configured, streams, batchAccounts, privacy, enabled, ready, description, madeForKids, edits, batch, byClip, counts, targetCounts,
+    youtube, tiktok, meta, accounts, selectedKeys, hasYouTube, hasTikTok, hasFacebook, destinations, configured, streams, batchAccounts, privacy, enabled, ready, description, madeForKids, edits, batch, byClip, counts, targetCounts,
     busy: publishBusy(batch), keepCopy, publishOnly, when, settings,
     setEnabled, setKeepCopy, toggleTarget, selectPrivacy, setDescription, setMadeForKids, editClip,
     setWhen, setFirstDate, changePerDay, changeTime, setShuffle, shuffleAgain: () => setSeed(current => current + 1), scheduleIssue,

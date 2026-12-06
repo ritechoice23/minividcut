@@ -231,6 +231,7 @@ pub async fn meta_upload(
     path: PathBuf,
     title: String,
     caption: String,
+    publish_at: Option<i64>,
     progress: Events<UploadProgress>,
     job_id: String,
 ) -> Result<Published> {
@@ -242,6 +243,10 @@ pub async fn meta_upload(
     if !path.is_absolute() || !path.is_file() {
         return Err("The clip can’t be found.".into());
     }
+    // Instagram cannot hold a Reel until later, so it is never published early by mistake.
+    if publish_at.is_some() && account.kind != Kind::Facebook {
+        return Err("Instagram can’t schedule Reels from here. Publish it right away instead.".into());
+    }
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let mut running = state.uploads.lock().map_err(|error| error.to_string())?;
@@ -252,7 +257,7 @@ pub async fn meta_upload(
     }
     let _done = JobDone::new(state.uploads.clone(), job_id);
 
-    let post = Post { caption: clip_text(&caption, CAPTION_LIMIT), title: clip_text(&title, TITLE_LIMIT) };
+    let post = Post { caption: clip_text(&caption, CAPTION_LIMIT), title: clip_text(&title, TITLE_LIMIT), publish_at };
     let published = state
         .broker
         .publish(&account, &post, &path, &cancel, Arc::new(move |sent, total| {

@@ -112,7 +112,10 @@ export function buildSchedule(count: number, settings: ScheduleSettings): Date[]
 }
 
 /** Why the schedule cannot be used, or null when it is fine. */
-export function scheduleProblem(dates: readonly Date[], settings: ScheduleSettings, now: Date): string | null {
+/** Facebook refuses to hold a Reel for longer than this, so a schedule has to stay inside it. */
+export const FACEBOOK_MAX_DAYS = 29
+
+export function scheduleProblem(dates: readonly Date[], settings: ScheduleSettings, now: Date, facebook = false): string | null {
   if (!parseDate(settings.firstDate)) return 'Pick the first day.'
   if (!sortedTimes(settings.times).length) return 'Pick a time of day.'
   if (settings.perDay !== 'all' && sortedTimes(settings.times).length < Math.min(MAX_PER_DAY, Math.floor(settings.perDay))) return 'Pick a time for each video of the day.'
@@ -121,6 +124,9 @@ export function scheduleProblem(dates: readonly Date[], settings: ScheduleSettin
   if (!dates.length) return null
   const earliest = Math.min(...dates.map(date => date.getTime()))
   if (earliest < now.getTime() + MIN_LEAD_MINUTES * 60_000) return `The first video has to go public at least ${MIN_LEAD_MINUTES} minutes from now. Pick a later day or time.`
+  if (facebook && Math.max(...dates.map(date => date.getTime())) > now.getTime() + FACEBOOK_MAX_DAYS * 86_400_000) {
+    return `Facebook can only hold a Reel for up to ${FACEBOOK_MAX_DAYS} days. Pick fewer clips a day or an earlier last day.`
+  }
   return null
 }
 

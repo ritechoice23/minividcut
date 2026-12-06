@@ -32,6 +32,8 @@ export type Preferences = {
   defaultQuality: Quality
   fileNameParts: FileNameParts
   openFolderAfterExport: boolean
+  /** Brings every exported clip to the same loudness so none is much quieter than the rest. */
+  levelAudio: boolean
   backgroundUpdates: boolean
   snapDefault: boolean
   /** What finds clips: the on-device model or an installed assistant. */
@@ -64,6 +66,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   defaultQuality: 'compact',
   fileNameParts: { video: false, number: false, title: true },
   openFolderAfterExport: false,
+  levelAudio: true,
   backgroundUpdates: true,
   snapDefault: true,
   aiProvider: 'local',
@@ -149,6 +152,7 @@ export function parsePreferences(raw: string | null): Preferences {
     defaultQuality: pick(saved.defaultQuality, QUALITIES, base.defaultQuality),
     fileNameParts: parseFileNameParts(saved),
     openFolderAfterExport: flag(saved.openFolderAfterExport, base.openFolderAfterExport),
+    levelAudio: flag(saved.levelAudio, base.levelAudio),
     backgroundUpdates: flag(saved.backgroundUpdates, base.backgroundUpdates),
     snapDefault: flag(saved.snapDefault, base.snapDefault),
     youtubeChannelId: typeof saved.youtubeChannelId === 'string' && CHANNEL_ID.test(saved.youtubeChannelId) ? saved.youtubeChannelId : base.youtubeChannelId,

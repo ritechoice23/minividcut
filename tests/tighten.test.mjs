@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { cutTotal, DEFAULT_TIGHTEN, findCuts, isFiller, MAX_CUTS, removeCuts, wordsIn } from '../src/tighten.ts'
+
+const cue = (words) => ({
+  start: words[0][1], end: words.at(-1)[2], text: words.map(w => w[0]).join(' '),
+  words: words.map(([text, start, end]) => ({ text, start, end })),
+})
+const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`)
+
+test('fillers are recognised but real words are not', () => {
+  for (const word of ['um', 'Umm', 'uh', 'uhh,', 'er', 'erm', 'ah', 'hmm', 'mm', '…um…']) assert.equal(isFiller(word), true, word)
+  for (const word of ['I', 'umbrella', 'her', 'ahead', 'mother', 'hum', 'human']) assert.equal(isFiller(word), false, word)
+})
+
+test('a long pause is cut down, leaving a short breath on both sides', () => {
+  const cues = [cue([['Hello', 0, 0.4], ['there', 0.5, 0.9], ['friends', 3.0, 3.5]])]
+  const cuts = findCuts(cues, { start: 0, end: 3.5 })
+  assert.equal(cuts.length, 1)
+  near(cuts[0].start, 0.9 + 0.125)
+  near(cuts[0].end, 3.0 - 0.125)
+})
+
+test('ordinary pauses between words stay', () => {
+  const cues = [cue([['one', 0, 0.3], ['two', 0.8, 1.1], ['three', 1.6, 2.0]])]
+  assert.deepEqual(findCuts(cues, { start: 0, end: 2.0 }), [])
+})
+
+test('silence at the start and end of a clip is trimmed', () => {
+  const cues = [cue([['Right', 2.0, 2.4], ['now', 2.5, 2.9]])]
+  const cuts = findCuts(cues, { start: 0, end: 5 })
+  assert.equal(cuts.length, 2)
+  assert.deepEqual(cuts[0].start, 0)
+  near(cuts[0].end, 2.0 - 0.125)
+  near(cuts[1].start, 2.9 + 0.125)
+  assert.equal(cuts[1].end, 5)
+})
+
+test('a filler word is cut, and its neighbours stay', () => {
+  const cues = [cue([['So', 0, 0.2], ['um', 0.3, 0.7], ['yes', 0.8, 1.1]])]
+  const cuts = findCuts(cues, { start: 0, end: 1.1 })
+  assert.deepEqual(cuts, [{ start: 0.3, end: 0.7 }])
+  assert.deepEqual(findCuts(cues, { start: 0, end: 1.1 }, { ...DEFAULT_TIGHTEN, fillers: false }), [])
+})
+
+test('a filler beside a pause becomes one cut', () => {
+  const cues = [cue([['Well', 0, 0.3], ['uh', 1.2, 1.5], ['okay', 2.5, 2.9]])]
+  const cuts = findCuts(cues, { start: 0, end: 2.9 })
+  assert.equal(cuts.length, 1)
+  near(cuts[0].start, 0.3 + 0.125)
+  near(cuts[0].end, 2.5 - 0.125)
+})
+
+test('without heard words nothing is cut, and only words inside the range count', () => {
+  assert.deepEqual(findCuts([], { start: 0, end: 10 }), [])
+  const cues = [cue([['a', 0, 0.2], ['b', 5, 5.2]])]
+  assert.deepEqual(wordsIn(cues, { start: 4, end: 6 }).map(word => word.text), ['b'])
+  assert.deepEqual(findCuts(cues, { start: 4.9, end: 5.4 }), [])
+})
+
+test('cuts shorter than a visible jump are dropped', () => {
+  const cues = [cue([['a', 0, 0.3], ['b', 1.0, 1.3]])]
+  assert.deepEqual(findCuts(cues, { start: 0, end: 1.3 }, { minPause: 0.5, keepPause: 0.6, fillers: false }), [])
+})
+
+test('cuts come out of a clip’s ranges, even one made of several', () => {
+  const ranges = removeCuts([{ start: 0, end: 4 }, { start: 10, end: 12 }], [{ start: 1, end: 2 }, { start: 3.5, end: 11 }])
+  assert.deepEqual(ranges, [{ start: 0, end: 1 }, { start: 2, end: 3.5 }, { start: 11, end: 12 }])
+  near(cutTotal([{ start: 1, end: 2 }, { start: 3, end: 3.5 }]), 1.5)
+})
+
+test('a clip is never cut into more pieces than the exporter should open at once', () => {
+  const words = Array.from({ length: 100 }, (_, index) => ['w', index * 2, index * 2 + 0.2])
+  const cuts = findCuts([cue(words)], { start: 0, end: 200 })
+  assert.equal(cuts.length, MAX_CUTS)
+  assert.ok(cuts.every((cut, index) => index === 0 || cuts[index - 1].start < cut.start))
+})

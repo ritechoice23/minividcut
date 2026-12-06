@@ -367,7 +367,13 @@ pub struct ExportOptions {
     framing: Framing,
     position: FramePosition,
     quality: Quality,
+    /// Evens out the loudness of every clip. Off for files from older drafts.
+    #[serde(default)]
+    level_audio: bool,
 }
+
+/// Social platforms play at about -14 LUFS, so clips are brought to that.
+const LOUDNESS_FILTER: &str = "loudnorm=I=-14:TP=-1.5:LRA=11";
 
 pub(crate) fn command(tool: &str) -> Command {
     let executable = std::env::current_exe().expect("Could not locate the MiniVidCut executable");
@@ -1307,6 +1313,7 @@ fn encode_with(
         cancel,
         DEFAULT_JOB_THREADS,
         false,
+        false,
         on_progress,
     )
 }
@@ -1328,6 +1335,8 @@ fn encode_with_threads(
     threads: usize,
     // Written so it can be read while still being made: pieces are only ever appended.
     fragmented: bool,
+    // Evens out the loudness so clips from quiet and loud parts sound alike.
+    level_audio: bool,
     on_progress: impl Fn(f64),
 ) -> Result<()> {
     check_export(cancel)?;
@@ -1503,6 +1512,23 @@ fn encode_with_threads(
     if assembly.is_none() && captions.overlay.is_none() && parts.is_some() {
         graph.push(format!("{main_video_label}{filter}[framed]"));
     }
+    let final_audio = if assembly.is_some() {
+        Some("[final_a]")
+    } else if music.is_some() {
+        Some("[mixed]")
+    } else if parts.is_some() {
+        Some("[src_a]")
+    } else {
+        None
+    };
+    // A sound made inside the graph is leveled there; the source's own sound is leveled on output.
+    let final_audio = match final_audio {
+        Some(label) if level_audio => {
+            graph.push(format!("{label}{LOUDNESS_FILTER}[leveled]"));
+            Some("[leveled]")
+        }
+        other => other,
+    };
     if !graph.is_empty() {
         cmd.args([
             "-filter_complex_threads",
@@ -1531,15 +1557,7 @@ fn encode_with_threads(
         "-t",
         &format!("{duration:.6}"),
         "-map",
-        if assembly.is_some() {
-            "[final_a]"
-        } else if music.is_some() {
-            "[mixed]"
-        } else if parts.is_some() {
-            "[src_a]"
-        } else {
-            "0:a:0?"
-        },
+        final_audio.unwrap_or("0:a:0?"),
         "-sn",
         "-dn",
         "-map_metadata",
@@ -1547,8 +1565,11 @@ fn encode_with_threads(
         "-map_chapters",
         "-1",
     ])
-    .args(&encoder)
-    .args([
+    .args(&encoder);
+    if level_audio && final_audio.is_none() {
+        cmd.args(["-af", LOUDNESS_FILTER]);
+    }
+    cmd.args([
         "-threads:v",
         &threads.to_string(),
         "-pix_fmt",
@@ -1841,6 +1862,7 @@ fn encode_batch(
                     stop,
                     job_threads,
                     growth.is_some(),
+                    options.level_audio,
                     |fraction| {
                         if fraction > furthest.get() {
                             furthest.set(fraction);
@@ -2797,6 +2819,7 @@ mod tests {
                 &AtomicBool::new(false),
                 DEFAULT_JOB_THREADS,
                 false,
+                false,
                 |_| {},
             )
             .unwrap();
@@ -2830,6 +2853,34 @@ mod tests {
     }
 
     #[test]
+    fn leveling_the_loudness_keeps_the_sound_whether_it_is_joined_or_straight_from_the_source() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = joined_test_source(folder.path(), "160x90", 4, true);
+        let parts = [Clip { start: 0.0, end: 1.0 }, Clip { start: 2.0, end: 3.0 }];
+        for joined in [false, true] {
+            let destination = folder.path().join("leveled.mp4");
+            encode_with_threads(
+                &source,
+                Clip { start: 0.0, end: if joined { 2.0 } else { 1.5 } },
+                joined.then_some(&parts[..]),
+                "scale=320:180",
+                Quality::Compatible.args(),
+                &destination,
+                CaptionLayers::default(),
+                None,
+                None,
+                &AtomicBool::new(false),
+                DEFAULT_JOB_THREADS,
+                false,
+                true,
+                |_| {},
+            )
+            .unwrap();
+            assert!(audio_stream(&destination, None).unwrap(), "joined: {joined}");
+        }
+    }
+
+    #[test]
     fn a_joined_export_without_music_or_bookends_has_picture_and_sound_for_the_whole_length() {
         let folder = tempfile::tempdir().unwrap();
         let parts = [Clip { start: 0.0, end: 1.0 }, Clip { start: 2.0, end: 3.5 }];
@@ -2848,6 +2899,7 @@ mod tests {
                 None,
                 &AtomicBool::new(false),
                 DEFAULT_JOB_THREADS,
+                false,
                 false,
                 |_| {},
             )
@@ -2880,6 +2932,7 @@ mod tests {
             &cancel,
             DEFAULT_JOB_THREADS,
             false,
+            false,
             |fraction| {
                 seen.borrow_mut().push(fraction);
                 cancel.store(true, Ordering::Relaxed);
@@ -2910,6 +2963,7 @@ mod tests {
             framing: Framing::Fill,
             position: FramePosition { x: 50, y: 50 },
             quality: Quality::Compatible,
+            level_audio: false,
         }
     }
 
@@ -3300,6 +3354,7 @@ mod tests {
                 framing: Framing::Fill,
                 position: FramePosition { x: 50, y: 50 },
                 quality: Quality::Compact,
+                level_audio: false,
             },
             None,
             &EncoderCache::default(),
@@ -3430,6 +3485,7 @@ mod tests {
                 framing: Framing::Fill,
                 position: FramePosition { x: 50, y: 50 },
                 quality: Quality::Compact,
+                level_audio: false,
             },
             None,
             &EncoderCache::default(),
@@ -3557,6 +3613,7 @@ mod tests {
             &AtomicBool::new(false),
             DEFAULT_JOB_THREADS,
             false,
+            false,
             |_| {},
         )
         .unwrap();
@@ -3658,6 +3715,7 @@ mod tests {
                 framing: Framing::Fit,
                 position: FramePosition { x: 50, y: 50 },
                 quality: Quality::Compatible,
+                level_audio: false,
             },
             None,
             &cache,
@@ -3836,6 +3894,7 @@ mod tests {
                 framing: Framing::Fit,
                 position: FramePosition { x: 50, y: 50 },
                 quality: Quality::Lossless,
+                level_audio: false,
             },
             None,
             &EncoderCache::default(),

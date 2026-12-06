@@ -3661,9 +3661,15 @@ export function App() {
             <button className="button outline small" disabled={disabled || reviewIndex === sections.length - 1} onClick={() => reviewSection(sections, reviewIndex === null ? 0 : reviewIndex + 1)}>Next</button>
             <button className="text-button" disabled={disabled} onClick={() => { setSections([]); setReviewIndex(null) }}>Clear marks</button>
           </div>}
-          <footer className="timeline-status" role="status">
+          <footer className={`timeline-status${notice && !backgroundStatus ? ' is-error' : ''}`} role={notice && !backgroundStatus ? 'alert' : 'status'}>
             <span aria-hidden="true" className={`status-dot ${backgroundStatus ? 'active' : notice ? 'error' : ''}`} />
             <span className={`status-text${notice && !backgroundStatus ? ' error' : ''}`} title={status}>{backgroundStatus || notice || editStatus || hint}</span>
+            {busy && !backgroundStatus.includes('Canceling') && <span aria-hidden="true" className="status-progress"><i style={{ width: `${summary?.percent ?? 0}%` }} /></span>}
+            {!backgroundStatus && !notice && editStatus && (
+              editStatus === 'Undone.'
+                ? future.current.length > 0 && <button className="status-action" onClick={redoEdit}>Redo <kbd>Ctrl Shift Z</kbd></button>
+                : editStatus !== 'Redone.' && canUndo && <button className="status-action" onClick={undoEdit}>Undo <kbd>Ctrl Z</kbd></button>
+            )}
             {notice && !backgroundStatus && <button className="icon-button compact" aria-label="Dismiss message" onClick={() => setNotice('')}><X size={13} /></button>}
           </footer>
         </section>

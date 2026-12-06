@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.21.0 — 2026-12-06
+
+- **Design your clips.** Add text, images, rectangles, and ellipses in Design. Drag layers on the preview and adjust size, opacity, and position right beneath the selected layer.
+- **Brand every clip.** Turn on Apply to all before adding a logo or text. Shared layers appear on clips you create later, too. Lower the opacity for a watermark.
+- **Keep editing your drafts.** Existing text opens in Design. Imported images stay with the local draft, and design layers appear in portrait and landscape exports.
+
 ## 1.20.0 — 2026-12-06
 
 - **See what's running.** Activity shows progress and cancellation for exports, uploads, transcription, speaker search, and Smart Split.

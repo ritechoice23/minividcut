@@ -82,7 +82,7 @@ export const LANDING: ContentPage[] = [
     ],
     faqs: [
       { q: "Is there a free trial that ends?", a: "No. There is no trial. The app is free from the first launch and stays that way." },
-      { q: "Are there watermarks on exported clips?", a: "No. Clips export without any watermark, logo or branded outro unless you add your own intro or outro." },
+      { q: "Are there watermarks on exported clips?", a: "MiniVidCut exports clean video by default. Use Design to add your own logo or text watermark." },
       { q: "Is there a paid version or Pro plan?", a: "No. There is one version of MiniVidCut and every feature is free." },
       { q: "Can I use it for client or commercial videos?", a: "Yes. The app is MIT licensed and you keep the rights to your clips. Make sure you have the right to use the footage and music you edit." },
     ],
@@ -315,7 +315,7 @@ export const LANDING: ContentPage[] = [
       {
         h: "Made for the tall frame",
         p: [
-          "Export clips in 9:16 with captions burned in, a title, text blocks and music you control. Fill the frame or fit the whole shot, and check the result live in the preview before exporting.",
+          "Export clips in 9:16 with captions, design layers, and music you control. Fill the frame or fit the whole shot, and check the result live in the preview before exporting.",
         ],
       },
       {

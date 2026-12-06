@@ -8,7 +8,7 @@ import { abs } from "@/lib/site";
 export const metadata: Metadata = {
   title: "Features: Free Clip Finder, Captions & Export",
   description:
-    "Every feature of MiniVidCut, all 100% free: Smart Split clip finding, automatic captions in six looks, titles, text, music, intro and outro, bulk export, and publishing to YouTube and TikTok.",
+    "MiniVidCut features include Smart Split, automatic captions, text, image and shape layers, music, intro and outro, bulk export, and publishing to YouTube and TikTok.",
   alternates: { canonical: abs("/features/") },
   openGraph: { url: abs("/features/"), title: "MiniVidCut features" },
 };
@@ -45,7 +45,8 @@ const GROUPS: { id: string; title: string; intro: string; items: [string, string
     title: "Finish each clip",
     intro: "The details that make a short feel made.",
     items: [
-      ["Text on the picture", "Up to 50 text blocks per clip, each with its own words, size, font, colour and position. Drag them right on the preview."],
+      ["Design layers", "Add text, import an image, or place a shape behind a title. Drag layers on the preview and adjust size, opacity, and position in Design."],
+      ["Shared branding", "Turn on Apply to all to add a logo or text across every clip in the video, including clips you create later. Lower the layer’s opacity for a watermark."],
       ["Music", "Import your own tracks with their own volume, start point and fades, or search a free CC0 library of music and sound effects."],
       ["Intro and outro", "Add an opening or closing card, then preview the composited result live."],
       ["Reframe", "Fill a vertical frame or fit the whole picture."],

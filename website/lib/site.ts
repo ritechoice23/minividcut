@@ -36,7 +36,7 @@ export const FAQS: Faq[] = [
   },
   {
     q: "Is there a catch, a watermark or a paid version?",
-    a: "No catch. Exports have no watermark, there are no export limits set by MiniVidCut, and there is no Pro plan. The only costs outside the app are optional: if you choose your own AI assistant such as Claude Code, usage counts toward your plan with them.",
+    a: "MiniVidCut keeps exports free of app branding. You can add your own logo or text watermark in Design. Every export option is free, and an optional external AI assistant uses your plan with that provider.",
   },
   {
     q: "How can it be free?",

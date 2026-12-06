@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 
 const MORE = [
   ["Titles that fit", "Each clip is named from what is said in it. Edit any title, or let the Auto-title button fill them all in."],
-  ["Text on the picture", "Layer up to 50 text blocks on a clip, each with its own words, size, font, colour and position."],
+  ["Design your clips", "Layer text, images, and shapes on one clip or share them across all clips. Adjust opacity to make a logo or text watermark."],
   ["Music, your way", "Import your own tracks, or search a library of free CC0 music and sound effects. Set volume, start point and fades."],
   ["Intro and outro", "Add a short opening or closing card to every clip, and preview the finished cut right in the player."],
   ["Reframe the picture", "Fill a vertical frame or fit the whole shot, then check the result live before you export."],
@@ -56,6 +56,7 @@ export default function Home() {
               "Find clips by describing them",
               "Automatic captions in six looks",
               "Automatic clip titles and descriptions",
+              "Text, image, and shape layers for one clip or all clips",
               "Vertical 9:16 and landscape 16:9 export",
               "Publish to YouTube and TikTok",
               "Local AI that works 100% offline after a one-time download",

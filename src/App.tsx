@@ -6,8 +6,8 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { confirm, open } from '@tauri-apps/plugin-dialog'
 import {
   ArrowDownToLine, AudioLines, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Crop, FastForward, Film, FolderOpen,
-  Keyboard, LoaderCircle, Minus, Monitor, Move, Music2, Pause, Pencil, Play, Plus, Redo2, Rewind, RotateCcw,
-  Scissors, ScissorsLineDashed, ScanFace, Search, Settings as SettingsIcon, SlidersHorizontal, Smartphone, Sparkles, Split, Square, Subtitles, Trash2, Type,
+  Keyboard, Layers, LoaderCircle, Minus, Monitor, Move, Music2, Pause, Pencil, Play, Plus, Redo2, Rewind, RotateCcw,
+  Scissors, ScissorsLineDashed, ScanFace, Search, Settings as SettingsIcon, SlidersHorizontal, Smartphone, Sparkles, Split, Square, Subtitles, Trash2,
   Undo2, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut,
   BookOpen, Flame, Heart, Laugh, Lightbulb, ListChecks, Quote, Rocket, Sun, Zap,
 } from 'lucide-react'
@@ -41,11 +41,13 @@ import type { AgentId, EditorStep, Format, Preferences, Quality } from './prefer
 import { CENTER_OUTCOME, EDITOR_HINTS, editorStep, splitOutcome, TIGHTEN_OUTCOME } from './editor-guidance'
 import { CaptionEditor, CaptionStylePanel, progressLabel } from './CaptionEditor'
 import { CaptionPreview } from './CaptionPreview'
-import { prepareCaptionOverlay } from './caption-export'
-import { TextMenu } from './TextMenu'
-import type { TextEntry } from './TextMenu'
-import { TextOverlayPreview } from './TextOverlayPreview'
-import { createTextOverlay, migrateLegacyText, moveText, normalizeText, normalizeTexts, spreadTextToTargets, textActive, TEXT_MAX_LAYERS } from './text-overlay'
+import { prepareCaptionOverlay, prepareDesignOverlay } from './caption-export'
+import { DesignMenu } from './DesignMenu'
+import type { DesignEntry, ProjectLayerEntry } from './DesignMenu'
+import { DesignPreview, useDesignImages } from './DesignPreview'
+import { importDesignImage } from './design-assets'
+import { copyDesignText, createDesignLayer, DESIGN_MAX_LAYERS, designLayersFor, designVisible, normalizeDesignLayers, reorderDesignLayer } from './design-layers'
+import type { DesignImage, DesignLayer } from './design-layers'
 import type { TextOverlay } from './text-overlay'
 import type { CaptionModel, CaptionProgress } from './CaptionEditor'
 import { captionCut, captionSlice, captionsForKept, clipsNeedingCaptions, DEFAULT_CAPTION_STYLE, offsetCaption, restyleCaptionedClip } from './captions'
@@ -77,13 +79,15 @@ import { isPlaybackShortcut, isTextEditing } from './playback-shortcut'
 import type { Bookend, Bookends } from './bookends'
 
 type VideoInfo = { path: string; name: string; duration: number; width: number; height: number; bytes: number }
-type Panel = 'captions' | 'text' | 'music' | 'bookends' | 'frame' | null
+type Panel = 'captions' | 'design' | 'music' | 'bookends' | 'frame' | null
 type ExportSettings = { format: Format; framing: Framing; position: FramePosition; quality: Quality }
 type Draft = {
   version: 2; source: VideoInfo; range: Range; clips: Clip[]; sections: Range[]
   keptRanges?: Range[]
   format: Format; quality: Quality; framing: Framing; positions: Record<Format, FramePosition>
   captions: Record<string, CaptionTrack | undefined>; captionStyle: CaptionStyle | null
+  design?: DesignLayer[]
+  sharedDesign?: DesignLayer[]
   texts?: TextOverlay[]
   /** @deprecated v1.1.0 single-overlay draft format, read only for migration. */
   text?: TextOverlay | null
@@ -103,7 +107,9 @@ function readDraft(): Draft | null {
     const clips = Array.isArray(saved.clips)
       ? saved.clips.map((clip: Clip) => {
         const normalized = Number.isFinite(length) ? normalizeClip(clip, length) : clip
-        return normalized ? migrateLegacyText(normalized) : null
+        if (!normalized) return null
+        const { text, texts, ...rest } = normalized
+        return { ...rest, design: normalizeDesignLayers(normalized.design, texts ?? text) }
       }).filter(Boolean)
       : []
     const keptRanges = Array.isArray(saved.keptRanges) && saved.keptRanges.length
@@ -378,8 +384,10 @@ export function App() {
   const [captionProgress, setCaptionProgress] = useState<CaptionProgress | null>(null)
   const [captionStatus, setCaptionStatus] = useState<{ key: string; text: string } | null>(null)
   const [draftCaptions, setDraftCaptions] = useState<Record<string, CaptionTrack | undefined>>({})
-  const [draftTexts, setDraftTexts] = useState<TextOverlay[]>([])
-  const [selectedTextId, setSelectedTextId] = useState<string | null>(null)
+  const [draftDesign, setDraftDesign] = useState<DesignLayer[]>([])
+  const [sharedDesign, setSharedDesign] = useState<DesignLayer[]>([])
+  const [sharedAddTarget, setSharedAddTarget] = useState<string | null>(null)
+  const [selectedDesignId, setSelectedDesignId] = useState<string | null>(null)
   const sharedCaptionStyle = useRef<CaptionStyle | null>(null)
   const captionJob = useRef<{ keys: Set<string>; cancelled: boolean } | null>(null)
   const listenJob = useRef<{ canceled: boolean } | null>(null)
@@ -602,19 +610,20 @@ export function App() {
   type EditSnapshot = {
     range: Range; clips: Clip[]; sections: Range[]; keptRanges: Range[]
     draftCaptions: Record<string, CaptionTrack | undefined>
-    draftTexts: TextOverlay[]
-    selectedTextId: string | null
+    draftDesign: DesignLayer[]
+    sharedDesign: DesignLayer[]
+    selectedDesignId: string | null
     selectedId: number | null; reviewIndex: number | null
     frame?: { framing: Framing; positions: Record<Format, FramePosition> }
   }
   const past = useRef<EditSnapshot[]>([])
   const future = useRef<EditSnapshot[]>([])
   const captionEditAt = useRef(0)
-  const textEditAt = useRef(0)
+  const designTextEdit = useRef<{ id: string; at: number } | null>(null)
   const [, setHistoryRevision] = useState(0)
   // Read through a ref so memoized callbacks always snapshot the latest state.
-  const editorState = useRef({ range, clips, sections, keptRanges, draftCaptions, draftTexts, selectedTextId, selectedId, reviewIndex })
-  editorState.current = { range, clips, sections, keptRanges, draftCaptions, draftTexts, selectedTextId, selectedId, reviewIndex }
+  const editorState = useRef({ range, clips, sections, keptRanges, draftCaptions, draftDesign, sharedDesign, selectedDesignId, selectedId, reviewIndex })
+  editorState.current = { range, clips, sections, keptRanges, draftCaptions, draftDesign, sharedDesign, selectedDesignId, selectedId, reviewIndex }
   const editorFrame = useRef({ framing: draftFraming, positions })
   editorFrame.current = { framing: draftFraming, positions }
   const takeSnapshot = (includeFrame: boolean): EditSnapshot => ({
@@ -622,6 +631,7 @@ export function App() {
     frame: includeFrame ? editorFrame.current : undefined,
   })
   const recordEdit = (includeFrame = false) => {
+    designTextEdit.current = null
     past.current.push(takeSnapshot(includeFrame))
     if (past.current.length > 100) past.current.shift()
     future.current = []
@@ -633,21 +643,22 @@ export function App() {
     if (now - captionEditAt.current > 800) recordEdit()
     captionEditAt.current = now
   }
-  // Text uses its own window so a caption edit immediately before typing text
-  // stays a separate undo step.
-  const recordTextEdit = () => {
+  const recordDesignTyping = (id: string) => {
     const now = performance.now()
-    if (now - textEditAt.current > 800) recordEdit()
-    textEditAt.current = now
+    const prior = designTextEdit.current
+    if (prior?.id !== id || now - prior.at > 800) recordEdit()
+    designTextEdit.current = { id, at: now }
   }
   const applySnapshot = (state: EditSnapshot) => {
+    designTextEdit.current = null
     setRange(state.range)
     setClips(state.clips)
     setSections(state.sections)
     setKeptRanges(state.keptRanges)
     setDraftCaptions(state.draftCaptions)
-    setDraftTexts(state.draftTexts)
-    setSelectedTextId(state.selectedTextId)
+    setDraftDesign(state.draftDesign)
+    setSharedDesign(state.sharedDesign)
+    setSelectedDesignId(state.selectedDesignId)
     setSelectedId(state.selectedId)
     setReviewIndex(state.reviewIndex)
     if (state.frame) {
@@ -807,42 +818,28 @@ export function App() {
   const captionKey = selectedClip ? `clip-${selectedClip.id}` : reviewed ? `section-${reviewed.start}-${reviewed.end}` : 'range'
   const currentCaptions = selectedClip ? selectedClip.captions : draftCaptions[captionKey]
   const activeCaptions = useMemo(() => captionSlice(currentCaptions, range), [currentCaptions, range])
-  // A selected clip owns its text blocks; `draftTexts` belong only to the
-  // unsaved range. normalizeTexts also migrates v1.1.0 single-overlay drafts.
-  const activeTexts = useMemo(() => selectedClip
-    ? normalizeTexts(selectedClip.texts ?? selectedClip.text)
-    : normalizeTexts(draftTexts),
-  [selectedClip, draftTexts])
-  const selectedText = activeTexts.find(text => text.id === selectedTextId) ?? null
-  // One entry per saved block, plus the blocks in the unsaved range, so every
-  // text the user added stays reachable from the Text panel.
-  const textEntries = useMemo<TextEntry[]>(() => {
-    const entries: TextEntry[] = []
-    clips.forEach((clip, index) => {
-      for (const item of normalizeTexts(clip.texts ?? clip.text)) entries.push({
-        key: `${clip.id}:${item.id}`,
-        label: clip.title || `Clip ${index + 1}`,
-        time: `${stamp(clip.start, true)} – ${stamp(clip.end, true)}`,
-        text: item.text.trim() || 'Empty text',
-        clipId: clip.id, textId: item.id,
-        active: selectedId === clip.id && selectedTextId === item.id,
-      })
-    })
-    for (const item of normalizeTexts(draftTexts)) entries.push({
-      key: `draft:${item.id}`,
-      label: 'Unsaved range',
-      time: `${stamp(range.start, true)} – ${stamp(range.end, true)}`,
-      text: item.text.trim() || 'Empty text',
-      clipId: null, textId: item.id,
-      active: selectedId === null && selectedTextId === item.id,
-    })
-    return entries
-  }, [clips, draftTexts, selectedId, selectedTextId, range.start, range.end])
+  const localDesign = selectedClip ? selectedClip.design : draftDesign
+  const activeDesign = useMemo(() => designLayersFor(sharedDesign, localDesign ?? []), [sharedDesign, localDesign])
+  const designImages = useDesignImages(activeDesign)
+  const selectedLayerId = activeDesign.some(layer => layer.id === selectedDesignId) ? selectedDesignId : null
+  const addDesignKey = `${musicSourceRevision}:${captionKey}`
+  const addSharedDesign = sharedAddTarget === addDesignKey
+  const designEntries = useMemo<DesignEntry[]>(() => [
+    ...(localDesign ?? []).map(layer => ({ layer, scope: 'local' as const })).reverse(),
+    ...sharedDesign.map(layer => ({ layer, scope: 'shared' as const })).reverse(),
+  ], [localDesign, sharedDesign])
+  const projectDesignEntries = useMemo<ProjectLayerEntry[]>(() => [
+    ...sharedDesign.map(layer => ({ key: `shared:${layer.id}`, layer, scope: 'shared' as const, clipId: null, label: 'All clips' })),
+    ...clips.flatMap((clip, index) => (clip.design ?? []).map(layer => ({
+      key: `${clip.id}:${layer.id}`, layer, scope: 'local' as const,
+      clipId: clip.id, label: clip.title || `Clip ${index + 1}`,
+    }))),
+    ...draftDesign.map(layer => ({ key: `range:${layer.id}`, layer, scope: 'local' as const, clipId: null, label: 'Current range' })),
+  ], [clips, draftDesign, sharedDesign])
   useEffect(() => {
-    if (activeTexts.length && !activeTexts.some(text => text.id === selectedTextId)) {
-      setSelectedTextId(activeTexts[0].id)
-    } else if (!activeTexts.length && selectedTextId) setSelectedTextId(null)
-  }, [activeTexts, selectedTextId])
+    if (selectedDesignId && !selectedLayerId) setSelectedDesignId(null)
+  }, [selectedDesignId, selectedLayerId])
+  useEffect(() => { setSharedAddTarget(null) }, [addDesignKey])
   const bookends = useMemo(() => effectiveBookends(projectBookends, selectedClip?.bookends), [projectBookends, selectedClip?.bookends])
   const hasKeptEdit = keptRanges.length > 0 && (keptRanges.length > 1
     || keptRanges[0].start > 0.000001 || keptRanges[keptRanges.length - 1].end < duration - 0.000001)
@@ -863,7 +860,8 @@ export function App() {
   const sequenceKey = useMemo(() => source && (hasKeptEdit || bookends.intro || bookends.outro)
     ? JSON.stringify([musicSourceRevision, selectedId, previewSegments, format, framing, position, activeCaptions, musicStructure, bookends, musicCacheRevision])
     : '', [source, hasKeptEdit, musicSourceRevision, selectedId, previewSegments, format, framing, position, activeCaptions, musicStructure, bookends, musicCacheRevision])
-  const sequence = useSequenceCompositor(sequenceKey, setNotice)
+  const sequence = useSequenceCompositor(sequenceKey, setNotice, activeDesign.length > 0
+    ? <DesignPreview layers={activeDesign} images={designImages.images} format={format} /> : null)
   const stopSequence = sequence.stop
   const sequenceActive = Boolean(sequence.path || sequence.preparing)
   useEffect(() => { useEditor.getState().setSequenceActive(sequenceActive) }, [sequenceActive])
@@ -884,7 +882,7 @@ export function App() {
   const captionsRunning = captionProgress !== null
   const hasDraftCaptions = Object.values(draftCaptions).some(track => track?.cues.length)
 
-  const hasEdits = Boolean(source && (clips.length || sections.length || projectMusic || projectBookends.intro || projectBookends.outro || hasDraftCaptions || draftTexts.some(textActive) ||
+  const hasEdits = Boolean(source && (clips.length || sections.length || projectMusic || projectBookends.intro || projectBookends.outro || hasDraftCaptions || (draftDesign.length || sharedDesign.length) ||
     range.start !== 0 || range.end !== source.duration || draftFormat !== preferences.defaultFormat ||
     draftQuality !== preferences.defaultQuality || draftFraming !== 'fill' || Object.values(positions).some(
       position => position.x !== CENTER.x || position.y !== CENTER.y)))
@@ -898,7 +896,8 @@ export function App() {
     draftRef.current = {
       version: 2, source, range, clips, sections, keptRanges, format: draftFormat, quality: draftQuality,
       framing: draftFraming, positions, captions: draftCaptions, captionStyle: sharedCaptionStyle.current,
-      texts: draftTexts,
+      design: draftDesign,
+      sharedDesign,
       music: projectMusic,
       bookends: projectBookends,
     }
@@ -911,7 +910,7 @@ export function App() {
         setNotice('Draft recovery could not save your latest edits.')
       }
     }, 400)
-  }, [source, range, clips, sections, keptRanges, draftFormat, draftQuality, draftFraming, positions, draftCaptions, draftTexts, projectMusic, projectBookends])
+  }, [source, range, clips, sections, keptRanges, draftFormat, draftQuality, draftFraming, positions, draftCaptions, draftDesign, sharedDesign, projectMusic, projectBookends])
   useEffect(() => {
     const flush = () => {
       if (draftTimer.current === null || !draftRef.current) return
@@ -954,7 +953,7 @@ export function App() {
       past.current = []
       future.current = []
       captionEditAt.current = 0
-      textEditAt.current = 0
+      designTextEdit.current = null
       stopMomentSearch()
       setMoments([])
       setMomentStatus('')
@@ -993,8 +992,10 @@ export function App() {
       setTimelineStart(0)
       setPlaying(false)
       setClips(draft?.clips ?? [])
-      setDraftTexts(normalizeTexts(draft?.texts ?? draft?.text))
-      setSelectedTextId(null)
+      setDraftDesign(normalizeDesignLayers(draft?.design, draft?.texts ?? draft?.text))
+      setSharedDesign(normalizeDesignLayers(draft?.sharedDesign))
+      setSharedAddTarget(null)
+      setSelectedDesignId(null)
       setProjectMusic(draft?.music ?? null)
       setProjectBookends(draft?.bookends ?? {})
       setClipActions(null)
@@ -1333,68 +1334,75 @@ export function App() {
     if (currentCaptions) saveCaptions({ ...currentCaptions, style })
   }, [currentCaptions, saveCaptions])
 
-  // Text belongs to one video: a saved clip, or the current range. Every block
-  // keeps its own id, so an edit or drag can never move a different layer.
-  const updateTexts = useCallback((change: (items: TextOverlay[]) => TextOverlay[]) => {
-    if (exportLock.current || importLock.current) return false
-    recordTextEdit()
-    if (selectedId === null) setDraftTexts(current => change(current))
-    else setClips(items => items.map(clip => {
-      if (clip.id !== selectedId) return clip
-      // Migrates a v1.1.0 single-overlay clip on its first text edit.
-      const { text: _legacy, ...rest } = clip
-      void _legacy
-      return { ...rest, texts: change(normalizeTexts(clip.texts ?? clip.text)) }
-    }))
+  const updateDesign = (scope: DesignEntry['scope'], clipId: number | null,
+    change: (items: DesignLayer[]) => DesignLayer[], typing?: string) => {
+    if (musicSourceRevision !== sourceRequest.current || exportLock.current || importLock.current) return false
+    const state = editorState.current
+    const clip = state.clips.find(item => item.id === clipId)
+    if (scope === 'local' && clipId !== null && !clip) return false
+    const layers = scope === 'shared' ? state.sharedDesign : clipId === null ? state.draftDesign : clip?.design ?? []
+    const next = change(layers)
+    if (next === layers) return false
+    if (typing) recordDesignTyping(typing)
+    else recordEdit()
+    if (scope === 'shared') setSharedDesign(next)
+    else if (clipId === null) setDraftDesign(next)
+    else setClips(items => items.map(item => item.id === clipId ? { ...item, design: next } : item))
     return true
-  }, [selectedId])
-
-  const saveText = useCallback((overlay: TextOverlay) => {
-    const next = normalizeText(overlay)
-    updateTexts(items => items.map(item => item.id === next.id ? next : item))
-  }, [updateTexts])
-
-  const addText = useCallback(() => {
-    const next = createTextOverlay()
-    if (updateTexts(items => [...normalizeTexts(items), next].slice(0, TEXT_MAX_LAYERS))) setSelectedTextId(next.id)
-  }, [updateTexts])
-
-  const removeText = useCallback((id: string) => {
-    if (updateTexts(items => items.filter(item => item.id !== id))) {
-      setSelectedTextId(current => current === id ? null : current)
-    }
-  }, [updateTexts])
-
-  // Delete a block straight from the "All text" list, whichever video owns it.
-  const removeTextEntry = useCallback((clipId: number | null, textId: string) => {
-    if (exportLock.current || importLock.current) return
-    recordTextEdit()
-    if (clipId === null) setDraftTexts(current => normalizeTexts(current).filter(item => item.id !== textId))
-    else setClips(items => items.map(clip => {
-      if (clip.id !== clipId) return clip
-      const { text: _legacy, ...rest } = clip
-      void _legacy
-      return { ...rest, texts: normalizeTexts(clip.texts ?? clip.text).filter(item => item.id !== textId) }
-    }))
-    setSelectedTextId(current => current === textId ? null : current)
-  }, [])
-
-  const applyTextToAll = useCallback(() => {
-    if (exportLock.current || importLock.current || !selectedText || !clips.length) return
+  }
+  const targetDesignScope = addSharedDesign ? 'shared' : 'local'
+  const appendDesign = (layers: DesignLayer[], layer: DesignLayer) => (
+    layers.length < DESIGN_MAX_LAYERS ? [...layers, layer] : layers
+  )
+  const addDesign = (kind: 'text' | 'shape') => {
+    const layer = kind === 'text' ? createDesignLayer('text') : createDesignLayer('shape')
+    if (!updateDesign(targetDesignScope, selectedId, layers => {
+      if (layers.length >= DESIGN_MAX_LAYERS) return layers
+      const selected = layers.findIndex(item => item.id === selectedLayerId && item.kind === 'text')
+      if (kind !== 'shape' || selected < 0) return appendDesign(layers, layer)
+      const { x, y, anchor } = layers[selected]
+      return [...layers.slice(0, selected), { ...layer, x, y, anchor }, ...layers.slice(selected)]
+    })) return undefined
+    setSelectedDesignId(layer.id)
+    return layer.id
+  }
+  const changeDesign = (entry: DesignEntry, next: DesignLayer) => {
+    const typing = entry.layer.kind === 'text' && next.kind === 'text' && entry.layer.text !== next.text
+    updateDesign(entry.scope, selectedId, layers => layers.map(layer => layer.id === next.id ? next : layer),
+      typing ? `${entry.scope}:${selectedId}:${next.id}` : undefined)
+  }
+  const importImageDesign = async (file: File, replacing?: DesignImage) => {
+    if (musicSourceRevision !== sourceRequest.current || exportLock.current || importLock.current) return
+    const scope = replacing ? designEntries.find(entry => entry.layer.id === replacing.id)?.scope : targetDesignScope
+    if (!scope) return
+    const asset = await importDesignImage(file)
+    const layer = createDesignLayer('image', asset)
+    const updated = updateDesign(scope, selectedId, layers => {
+      if (!replacing) return appendDesign(layers, layer)
+      if (!layers.some(item => item.id === replacing.id && item.kind === 'image')) return layers
+      return layers.map(item => item.id === replacing.id ? { ...item, ...asset } : item)
+    })
+    if (!updated) throw new Error('The original design target is unavailable. Choose an image again.')
+    if (editorState.current.selectedId === selectedId) setSelectedDesignId(replacing?.id ?? layer.id)
+  }
+  const copyTextDesign = (entry: DesignEntry) => {
+    const layer = entry.layer
+    if (layer.kind !== 'text' || exportLock.current || importLock.current) return
+    const updatedClips = clips.map(clip => {
+      const current = clip.design ?? []
+      const next = copyDesignText(current, layer)
+      return next !== current ? { ...clip, design: next } : clip
+    })
+    const updatedRange = copyDesignText(draftDesign, layer)
+    const count = updatedClips.filter((clip, index) => clip !== clips[index]).length
+    if (!count && updatedRange === draftDesign) { setEditStatus('No new text copies were needed or could fit.'); return }
     recordEdit()
-    const updated = spreadTextToTargets(
-      [...clips.map(clip => normalizeTexts(clip.texts ?? clip.text)), normalizeTexts(draftTexts)],
-      selectedText,
-    )
-    setClips(items => items.map((clip, index) => {
-      const { text: _legacy, ...rest } = clip
-      void _legacy
-      return { ...rest, texts: updated[index] }
-    }))
-    setDraftTexts(updated[clips.length])
-    setNotice('')
-    setEditStatus(`Applied “${selectedText.text.trim() || 'text'}” to all ${clips.length} clip${clips.length === 1 ? '' : 's'}.`)
-  }, [clips, draftTexts, selectedText])
+    setClips(updatedClips)
+    setDraftDesign(updatedRange)
+    const target = count ? `${count} clip${count === 1 ? '' : 's'}` : ''
+    const rangeLabel = updatedRange !== draftDesign ? 'the current range' : ''
+    setEditStatus(`Copied text to ${[target, rangeLabel].filter(Boolean).join(' and ')}.`)
+  }
 
   const applyCaptionStyle = useCallback((style: CaptionStyle) => {
     if (exportLock.current || importLock.current) return false
@@ -1993,12 +2001,12 @@ export function App() {
     }
     recordEdit()
     const clip = { start: range.start, end: range.end, segments: [{ ...range }], id: nextId.current++,
-      captions: activeCaptions, texts: activeTexts.length ? activeTexts : undefined }
+      captions: activeCaptions, design: localDesign }
     setClips(items => [...items, clip])
     // The range's text now belongs to the saved clip; do not leak it onto the
     // next clip edited from an unrelated range.
-    setDraftTexts([])
-    setSelectedTextId(null)
+    if (selectedId === null) setDraftDesign([])
+    setSelectedDesignId(null)
     setSelectedId(null)
     setReviewIndex(null)
     setNotice('')
@@ -2079,9 +2087,10 @@ export function App() {
       const original = clips[replaced]
       const title = original?.title
       return { ...part, segments: [{ ...part }], id: nextId.current++, title: title ? `${title} - Part ${index + 1}` : undefined,
-        captions: captionSlice(activeCaptions, part), music: original?.music, bookends: original?.bookends }
+        captions: captionSlice(activeCaptions, part), design: localDesign, music: original?.music, bookends: original?.bookends }
     })
     setClips(replaced < 0 ? [...clips, ...added] : [...clips.slice(0, replaced), ...added, ...clips.slice(replaced + 1)])
+    if (replaced < 0) setDraftDesign([])
     setSections([])
     setReviewIndex(null)
     setNotice('')
@@ -2112,7 +2121,11 @@ export function App() {
     seek(clip.start)
   }
 
-  const jumpToText = (clipId: number | null, textId: string) => {
+  const jumpToDesign = ({ scope, clipId, layer }: ProjectLayerEntry) => {
+    if (scope === 'shared') {
+      setSelectedDesignId(layer.id)
+      return
+    }
     if (clipId !== null) {
       const clip = clips.find(item => item.id === clipId)
       if (!clip) return
@@ -2122,7 +2135,7 @@ export function App() {
       setSelectedId(null)
       setReviewIndex(null)
     }
-    setSelectedTextId(textId)
+    setSelectedDesignId(layer.id)
   }
 
   // Captions are written automatically; this only opens them for editing, where the one
@@ -2206,7 +2219,7 @@ export function App() {
       segments: keptRanges.map(part => ({ ...part })),
       title: 'Edited video',
       captions: captionsForKept(draftCaptions.range, keptRanges),
-      texts: activeTexts.length ? activeTexts : undefined,
+      design: draftDesign,
     }
     // Footage deleted from the video is left out of the clips too. A clip with a deletion in the
     // middle closes up into one file, with its captions moved along, like the edited video does.
@@ -2224,7 +2237,7 @@ export function App() {
       return [{ ...trimmed, start: 0, end: keptDuration(parts), captions: captionsForKept(clip.captions, parts) }]
     }) : picked
     const batch: Clip[] = clips.length ? fromClips
-      : includeWhole ? [hasKeptEdit ? editedClip : { ...range, id: 0, captions: activeCaptions, texts: activeTexts.length ? activeTexts : undefined }] : []
+      : includeWhole ? [hasKeptEdit ? editedClip : { ...range, id: 0, captions: activeCaptions, design: draftDesign }] : []
     if (!batch.length) return
     /** One file made of several ranges joined together, rather than one file per range. */
     const isJoined = (clip: Clip) => (hasKeptEdit && !clips.length && clip.id === 0) || closedUp.has(clip.id)
@@ -2280,9 +2293,9 @@ export function App() {
         // Nothing would upload them and they are not kept, so stop before encoding anything.
         if (stagedOnly) throw new Error('Could not start publishing, so nothing was exported.')
       }
-      const hasCaptionArtwork = batch.some(clip => clip.captions?.cues.some(cue => cue.text.trim())
-        || normalizeTexts(clip.texts ?? clip.text).some(textActive))
-      if (hasCaptionArtwork) setPreparingExportArtwork(true)
+      const hasArtwork = batch.some(clip => clip.captions?.cues.some(cue => cue.text.trim())
+        || clip.design?.some(designVisible)) || sharedDesign.some(designVisible)
+      if (hasArtwork) setPreparingExportArtwork(true)
       const jobId = crypto.randomUUID()
       const channel = new Channel<ExportProgress | null>()
       channel.onmessage = event => {
@@ -2309,25 +2322,37 @@ export function App() {
         if (publishing && state.status === 'saved' && state.path) publisher.saved(index, state.path)
       }
       const prepared: {
-        start: number; end: number; title?: string; captionOverlay?: string
+        start: number; end: number; title?: string; captionOverlay?: string; designOverlay?: string
         music: (Music & { start?: number }) | null; bookends: Bookends
         segments?: Range[]
       }[] = []
       const musicOffsets = new Map<number, number>()
+      const designs = new Map<string, Promise<string | undefined>>()
+      const canceled = () => cancelRequested.current
+      const trackOverlay = (id: string | undefined) => {
+        if (id) overlays.push(id)
+        return id
+      }
       const OVERLAY_CONCURRENCY = 3
       for (let index = 0; index < units.length; index += OVERLAY_CONCURRENCY) {
         if (cancelRequested.current) break
         const chunk = units.slice(index, index + OVERLAY_CONCURRENCY)
-        const rendered = await Promise.all(chunk.map(async unit => {
+        const rendered = await Promise.allSettled(chunk.map(async unit => {
           const captions = captionSlice(unit.clip.captions, unit.segment, true)
-          const texts = normalizeTexts(unit.clip.texts ?? unit.clip.text)
-          if (!captions && !texts.some(textActive)) return undefined
-          return await prepareCaptionOverlay(captions, texts, options.format,
-            unit.segment.end - unit.segment.start, () => cancelRequested.current) || undefined
+          const captionOverlay = captions ? trackOverlay(await prepareCaptionOverlay(captions, options.format,
+            unit.segment.end - unit.segment.start, canceled)) : undefined
+          const local = unit.clip.design?.filter(designVisible) ?? []
+          const key = JSON.stringify(local)
+          let design = designs.get(key)
+          if (!design) {
+            design = prepareDesignOverlay(designLayersFor(sharedDesign, local), options.format, canceled).then(trackOverlay)
+            designs.set(key, design)
+          }
+          return { captionOverlay, designOverlay: await design }
         }))
-        rendered.forEach((captionOverlay, offset) => {
+        rendered.forEach((result, offset) => {
+          if (result.status === 'rejected') throw result.reason
           const unit = chunk[offset]
-          if (captionOverlay) overlays.push(captionOverlay)
           const ends = effectiveBookends(projectBookends, unit.clip.bookends)
           const musicOffset = musicOffsets.get(unit.clip.id) ?? 0
           musicOffsets.set(unit.clip.id, musicOffset + unit.segment.end - unit.segment.start)
@@ -2338,7 +2363,7 @@ export function App() {
               title: unit.clip.title, video: baseName,
               number: Math.max(0, clips.findIndex(item => item.id === unit.clip.id)) + 1,
             }) : undefined,
-            captionOverlay,
+            ...result.value,
             music: music ? { ...music, start: musicOffset + (music.start ?? 0) } : null,
             bookends: {
               intro: unit.first ? ends.intro : null,
@@ -2348,7 +2373,7 @@ export function App() {
           })
         })
       }
-      if (hasCaptionArtwork) setPreparingExportArtwork(false)
+      if (hasArtwork) setPreparingExportArtwork(false)
       const rawStates = cancelRequested.current
         ? units.map(() => ({ status: 'canceled' as const }))
         : await invoke<ExportState[]>('export_clips', {
@@ -2875,7 +2900,7 @@ export function App() {
   const activityJobs: ActivityJob[] = []
   if (busy) activityJobs.push({
     id: 'export', label: 'Export',
-    detail: cancelingExport ? 'Canceling export…' : preparingExportArtwork ? 'Preparing caption artwork…' : 'Exporting clips…',
+    detail: cancelingExport ? 'Canceling export…' : preparingExportArtwork ? 'Preparing artwork…' : 'Exporting clips…',
     percent: preparingExportArtwork ? undefined : summary?.percent,
     cancel: cancelExport, canceling: cancelingExport,
   })
@@ -3108,7 +3133,7 @@ export function App() {
 
   const RAIL: { id: Exclude<Panel, null>; label: string; icon: ReactNode; badge?: number; busy?: boolean }[] = [
     { id: 'captions', label: 'Captions', icon: <Subtitles size={19} />, busy: captionsRunning },
-    { id: 'text', label: 'Text', icon: <Type size={19} />, badge: textEntries.length || undefined },
+    { id: 'design', label: 'Design', icon: <Layers size={19} />, badge: activeDesign.length || undefined },
     { id: 'music', label: 'Music', icon: <Music2 size={19} /> },
     { id: 'bookends', label: 'Intro/Outro', icon: <Clapperboard size={19} /> },
     { id: 'frame', label: 'Frame', icon: <Crop size={19} /> },
@@ -3184,8 +3209,8 @@ export function App() {
     ] : []),
     { id: 'captions', group: 'Captions', label: 'Captions — edit, regenerate, style', icon: <Subtitles size={16} />, disabled: !canOpenPanels, run: () => togglePanel('captions') },
     { id: 'caption-style-all', group: 'Captions', label: 'Apply caption style to all clips', icon: <Copy size={16} />, disabled: !captionStyle || busy || captionsRunning, run: () => { if (captionStyle) applyCaptionStyle(captionStyle) } },
-    { id: 'text', group: 'Add', label: 'Text on picture', icon: <Type size={16} />, disabled: !canOpenPanels || busy, run: () => togglePanel('text') },
-    { id: 'add-text', group: 'Add', label: 'Add a text block', icon: <Plus size={16} />, disabled: !canOpenPanels || busy, run: () => { setPanel('text'); addText() } },
+    { id: 'text', group: 'Add', label: 'Design overlays', keywords: 'text image shape watermark logo', icon: <Layers size={16} />, disabled: !canOpenPanels || busy, run: () => togglePanel('design') },
+    { id: 'add-text', group: 'Add', label: 'Add a text block', icon: <Plus size={16} />, disabled: !canOpenPanels || busy, run: () => { setPanel('design'); addDesign('text') } },
     { id: 'music', group: 'Add', label: 'Background music', icon: <Music2 size={16} />, disabled: !canOpenPanels, run: () => togglePanel('music') },
     { id: 'bookends', group: 'Add', label: 'Intro / outro', icon: <Clapperboard size={16} />, disabled: !canOpenPanels || busy, run: () => togglePanel('bookends') },
     { id: 'frame', group: 'Output', label: 'Frame — fill, fit and position', icon: <Crop size={16} />, disabled: !canOpenPanels, run: () => togglePanel('frame') },
@@ -3263,7 +3288,7 @@ export function App() {
       <main hidden={settingsOpen} className={`workspace${timelineZoom > 1 ? ' timeline-zoomed' : ''}${sections.length ? ' reviewing' : ''}${hasSource ? ' docked' : ''}${momentsOpen && hasSource ? ' finding' : ''}`}>
         <nav className="rail" aria-label="Tools">
           {RAIL.map(item => <button key={item.id} id={`rail-${item.id}`} className="rail-button" aria-pressed={panel === item.id}
-            aria-controls={`${item.id}-panel`} disabled={!canOpenPanels || ((item.id === 'text' || item.id === 'bookends') && busy)}
+            aria-controls={`${item.id}-panel`} disabled={!canOpenPanels || ((item.id === 'design' || item.id === 'bookends') && busy)}
             onClick={() => togglePanel(item.id)}>
             {item.busy ? <LoaderCircle size={19} className="spin" /> : item.icon}
             <span>{item.label}</span>
@@ -3442,11 +3467,11 @@ export function App() {
                     <CaptionPreview key={previewPath} track={activeCaptions} format={format} video={video}
                       editable={showCaptionEditor && !editingCaptionJob} onStyle={saveCaptionStyle} />}
                   {sequence.stage}
-                  {activeTexts.length > 0 && <TextOverlayPreview overlays={activeTexts} format={format}
-                    selectedId={selectedText?.id ?? null} draggable={panel === 'text' && !disabled}
-                    onPosition={(id, x, y) => {
-                      const layer = activeTexts.find(text => text.id === id)
-                      if (layer) saveText(moveText(layer, x, y))
+                  {!sequence.path && activeDesign.length > 0 && <DesignPreview key={`${addDesignKey}:${format}`} layers={activeDesign} images={designImages.images}
+                    format={format} selectedId={selectedLayerId} editable={panel === 'design' && !disabled && !busy}
+                    onSelect={setSelectedDesignId} onChange={next => {
+                      const entry = designEntries.find(item => item.layer.id === next.id)
+                      if (entry) changeDesign(entry, next)
                     }} />}
                 </div>
                 {!sequenceActive && (preview === 'preparing' || preview === 'unavailable') && <div className="stage-message">
@@ -3536,7 +3561,7 @@ export function App() {
                 objectPosition={`${thumbPosition.x}% ${thumbPosition.y}%`}
                 thumbnail={clipFrames[clip.start]}
                 hasMusic={Boolean(effectiveMusic(projectMusic, clip.music))}
-                hasText={normalizeTexts(clip.texts ?? clip.text).some(textActive)}
+                hasDesign={sharedDesign.some(designVisible) || Boolean(clip.design?.some(designVisible))}
                 hasBookends={Boolean(ends.intro || ends.outro)}
                 needsCaptions={!clip.captions?.cues.some(cue => cue.text.trim())}
                 state={batchIndex === undefined ? undefined : exportBatch?.states[batchIndex]}
@@ -3648,11 +3673,14 @@ export function App() {
           open={panel === 'bookends'} onClose={() => closePanel('bookends')}
           aspect={activeFormat.aspect} disabled={disabled || busy} videoExtensions={EXTENSIONS} onChange={changeBookend}
           canPreview={Boolean(sequenceKey && validRange(range, duration))} onPreview={playSequence} />
-        <TextMenu open={panel === 'text'} onClose={() => closePanel('text')}
-          label={selectedClip?.title || captionLabel} disabled={disabled || busy}
-          overlays={activeTexts} entries={textEntries} selectedId={selectedText?.id ?? null} format={format}
-          onSelect={setSelectedTextId} onJump={jumpToText} onRemoveEntry={removeTextEntry} onAdd={addText} onChange={saveText} onRemove={removeText}
-          onApplyAll={applyTextToAll} canApplyAll={clips.length > 0} />
+        <DesignMenu key={musicSourceRevision} open={panel === 'design'} onClose={() => closePanel('design')} disabled={disabled || busy}
+          shared={addSharedDesign} localLabel={selectedClip ? 'This clip' : 'Current range'}
+          layers={designEntries} projectEntries={projectDesignEntries} selectedId={selectedLayerId} missing={designImages.missing}
+          onScope={() => setSharedAddTarget(addSharedDesign ? null : addDesignKey)}
+          onSelect={setSelectedDesignId} onJump={jumpToDesign} onAdd={addDesign} onImport={importImageDesign} onChange={changeDesign}
+          onRemove={entry => updateDesign(entry.scope, selectedId, layers => layers.filter(layer => layer.id !== entry.layer.id))}
+          onReorder={(entry, offset) => updateDesign(entry.scope, selectedId, layers => reorderDesignLayer(layers, entry.layer.id, offset))}
+          onCopyText={copyTextDesign} hasClips={clips.length > 0} />
 
         <section className="timeline" aria-label="Timeline">
           <div className="timeline-heading">

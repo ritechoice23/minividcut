@@ -16,7 +16,7 @@ Installers are currently unsigned, so Windows SmartScreen may warn on download. 
 - **Find clips by describing them.** Pick a quick search such as key takeaways, funny moments or tips, or type your own. Suggestions are ranked, each with a short reason, and appear on the timeline so you can preview them before adding.
 - **Add captions that look right.** Automatic captions, editable word by word, in six looks (Classic, Highlight, Boxed, Word by word, Bold, Serif) with your choice of position, size, font and outline. Apply one look to every clip.
 - **Name clips automatically.** Titles are written from what is said in each clip, and you can edit any of them.
-- **Finish each clip.** Add up to 50 text blocks, import your own music with its own volume, start point and fades, and add an intro or outro. Reframe the picture to fill or fit, or center it on the speaker's face.
+- **Finish each clip.** Layer text, images, and shapes on one clip or share them across all clips. Adjust opacity to make a watermark. Import music with volume, start, and fade controls, add an intro or outro, and reframe to fill, fit, or center on the speaker.
 - **Export in bulk.** Save every clip in one go as vertical 9:16 or landscape 16:9, at compact, compatible or lossless quality.
 
 ## A closer look

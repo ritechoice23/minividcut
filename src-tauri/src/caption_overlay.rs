@@ -33,7 +33,7 @@ impl CaptionOverlays {
             .lock()
             .map_err(|error| error.to_string())?
             .remove(id)
-            .ok_or_else(|| "The caption artwork is missing. Export the clips again.".into())
+            .ok_or_else(|| "The export artwork is missing. Export the clips again.".into())
     }
 }
 
@@ -141,8 +141,9 @@ pub async fn prepare_caption_overlay(app: AppHandle, request: Request<'_>) -> Re
             .into_owned();
         let store = app.state::<CaptionOverlays>();
         let mut overlays = store.0.lock().map_err(|error| error.to_string())?;
-        if overlays.len() >= 100 {
-            return Err("Too many caption overlays are ready for export.".into());
+        // A batch can have a caption sequence and a static design per clip.
+        if overlays.len() >= 200 {
+            return Err("Too many overlays are ready for export.".into());
         }
         overlays.insert(id.clone(), overlay);
         Ok(id)

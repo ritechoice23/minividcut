@@ -1,5 +1,6 @@
 import type { CaptionTrack } from './captions'
 import type { TextOverlay } from './text-overlay'
+import type { DesignLayer } from './design-layers'
 import type { Music } from './music'
 import type { Bookends } from './bookends'
 
@@ -16,7 +17,8 @@ export type Clip = Range & {
   /** Written by the AI assistant with the title; used when publishing unless the person wrote their own. */
   description?: string
   captions?: CaptionTrack
-  /** Multiple independent text blocks on this clip. */
+  design?: DesignLayer[]
+  /** @deprecated Text-only drafts, read for migration. */
   texts?: TextOverlay[]
   /** @deprecated v1.1.0 single-overlay format, read only for draft migration. */
   text?: TextOverlay

@@ -1754,7 +1754,7 @@ export function App() {
     if (!job || job.canceled) return
     job.canceled = true
     setMomentStopping(true)
-    setMomentStatus('Stopping Smart Split…')
+    setMomentStatus('Stopping clip search…')
     if (job.transcribing) cancelSpeech('moments')
     if (job.agent) void invoke('cancel_agent_job').catch(() => {})
     // Wake any step still waiting in line for the speech engine.
@@ -1831,7 +1831,7 @@ export function App() {
       let match = matches.get(key)
       if (match === undefined) {
         const progress = new Channel<string>()
-        progress.onmessage = () => { if (active()) setMomentStatus('Preparing Smart Split for first use…') }
+        progress.onmessage = () => { if (active()) setMomentStatus('Preparing Find Clips for first use…') }
         match = await invoke<MomentPick>('select_moment', { request: topic, excerpts, gpu: preferences.aiUseGpu, progress })
         if (matches.size >= 500) matches.clear()
         matches.set(key, match)
@@ -2014,7 +2014,7 @@ export function App() {
       else if (active()) setMomentStatus(total ? `Review ${total} suggested ${total === 1 ? 'moment' : 'moments'}.` : 'No matching moments found. Try another quick search or a shorter description.')
     } catch (error) {
       if (active()) setMomentStatus(message(error) === 'This video has no audio track to caption.'
-        ? 'This video has no audio to search.' : 'Smart Split couldn’t finish. You can retry or review the suggestions already found.')
+        ? 'This video has no audio to search.' : 'Find Clips couldn’t finish. You can retry or review the suggestions already found.')
     } finally {
       if (current() && job.canceled) setMomentStatus('Search stopped. Suggestions found so far are kept.')
       momentJob.current = null
@@ -2875,7 +2875,7 @@ export function App() {
     clipSegments(clip).some(segment => findCuts(transcript, segment).length))), [clips, transcript])
 
   // Listen to the parts of the video without a transcript so the Words lane
-  // can show what is said everywhere. Reuses the Smart Split transcript cache.
+  // can show what is said everywhere. Reuses the clip search transcript cache.
   const listenToVideo = async () => {
     if (!source || listenJob.current || importLock.current) return
     const revision = sourceRequest.current
@@ -3090,7 +3090,7 @@ export function App() {
     detail: speakerProgress.canceling ? 'Canceling…' : speakerProgress.percent ? 'Checking faces…' : 'Reading video frames…',
     percent: speakerProgress.percent || undefined, cancel: cancelSpeakerSearch, canceling: speakerProgress.canceling,
   })
-  if (momentRunning) activityJobs.push({ id: 'split', label: 'Smart Split', detail: momentMessage || 'Preparing Smart Split…',
+  if (momentRunning) activityJobs.push({ id: 'split', label: 'Find Clips', detail: momentMessage || 'Preparing Find Clips…',
     percent: momentProgress === null ? undefined : Math.round(momentProgress * 100), cancel: stopMomentSearch, canceling: momentStopping })
   const activeJob = activityJobs[0]
   const exportResult = summary && (summary.canceled === summary.total ? 'Export canceled.'
@@ -3460,10 +3460,10 @@ export function App() {
             {item.badge !== undefined && <em className="rail-badge">{item.badge}</em>}
           </button>)}
           <button id="rail-smart-split" className="rail-button" aria-pressed={momentsOpen} aria-controls="find-panel" aria-expanded={momentsOpen}
-            disabled={!hasSource || loading} title="Smart split: find clips with AI or split by time (/)"
+            disabled={!hasSource || loading} title="Find Clips: search with AI or split by time (/)"
             onClick={() => setMomentsOpen(open => !open)}>
             {momentRunning ? <LoaderCircle size={19} className="spin" /> : <Sparkles size={19} />}
-            <span>Smart split</span>
+            <span>Find Clips</span>
           </button>
         </nav>
 
@@ -3474,9 +3474,9 @@ export function App() {
           setMomentsOpen(false)
           askInput.current?.blur()
         }}>
-          <div className="seg wide find-tabs" role="tablist" aria-label="Smart split mode">
-            <button type="button" role="tab" aria-selected={findTab === 'find'} aria-pressed={findTab === 'find'} onClick={() => setFindTab('find')}><Sparkles size={13} /> Find clips</button>
-            <button type="button" role="tab" aria-selected={findTab === 'time'} aria-pressed={findTab === 'time'} onClick={() => setFindTab('time')}><Split size={13} /> Split by time</button>
+          <div className="seg wide find-tabs" role="tablist" aria-label="Find Clips mode">
+            <button type="button" role="tab" aria-selected={findTab === 'find'} aria-pressed={findTab === 'find'} onClick={() => setFindTab('find')}><Sparkles size={13} /> Find Clips</button>
+            <button type="button" role="tab" aria-selected={findTab === 'time'} aria-pressed={findTab === 'time'} onClick={() => setFindTab('time')}><Split size={13} /> Split by Time</button>
           </div>
           {findTab === 'find' && <>
             <div className="find-ask-wrap">

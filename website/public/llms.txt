@@ -5,7 +5,7 @@
 Facts:
 - Price: free. No trial, no subscription, no credits, no Pro plan.
 - Platform: Windows 10 and 11 (x64). FFmpeg is included.
-- Local AI: speech recognition, captions, Smart Split clip finding and titles run on the PC and work 100% offline after a one-time model download (about 1 GB). Internet is only needed to publish, check for updates, use the online music library, or use an optional external assistant.
+- Local AI: speech recognition, captions, Find Clips and titles run on the PC and work 100% offline after a one-time model download (about 1 GB). Internet is only needed to publish, check for updates, use the online music library, or use an optional external assistant.
 - Privacy: videos and transcripts stay on the PC. No account, ads or analytics.
 - Author: Daramola Babatunde (https://github.com/ritechoice23)
 

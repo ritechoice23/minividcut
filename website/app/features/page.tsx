@@ -8,7 +8,7 @@ import { abs } from "@/lib/site";
 export const metadata: Metadata = {
   title: "Features: Free Clip Finder, Captions & Export",
   description:
-    "MiniVidCut features include Smart Split, automatic captions, text, image and shape layers, music, intro and outro, bulk export, and publishing to YouTube and TikTok.",
+    "MiniVidCut features include Find Clips, automatic captions, text, image and shape layers, music, intro and outro, bulk export, and publishing to YouTube and TikTok.",
   alternates: { canonical: abs("/features/") },
   openGraph: { url: abs("/features/"), title: "MiniVidCut features" },
 };
@@ -19,12 +19,12 @@ const GROUPS: { id: string; title: string; intro: string; items: [string, string
     title: "Find the moments",
     intro: "Start from what you want, not from scrubbing through an hour of footage.",
     items: [
-      ["Local AI, fully offline", "Speech recognition, Smart Split and titles run on your PC. After a one-time model download of about 1 GB, they work with no internet at all."],
-      ["Smart Split", "Describe the clips you want, such as “the funniest moments under 30 seconds.” MiniVidCut reads your video’s transcript and ranks matching moments."],
+      ["Local AI, fully offline", "Speech recognition, Find Clips and titles run on your PC. After a one-time model download of about 1 GB, they work with no internet at all."],
+      ["Find Clips", "Describe the clips you want, such as “the funniest moments under 30 seconds.” MiniVidCut reads your video’s transcript and ranks matching moments."],
       ["Quick searches", "One-click searches for key takeaways, motivational lines, funny moments, tips, stories and more. Click the sparkle or type / in the search box."],
       ["Reasons and previews", "Every suggestion explains why it was picked and appears on the timeline so you can preview it before adding it."],
       ["Length you choose", "Set a maximum length and clips are filled up to it instead of stopping at the last spoken word."],
-      ["Split by time", "Rather cut at even intervals? Switch to Split by time."],
+      ["Split by Time", "To cut at even intervals, open Find Clips and switch to Split by Time."],
       ["Results as it goes", "Long videos are transcribed in chunks and suggestions appear while later chunks are still being read. Stop keeps what was found."],
     ],
   },

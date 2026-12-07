@@ -52,14 +52,14 @@ export const FAQS: Faq[] = [
   },
   {
     q: "Does the AI work offline?",
-    a: "Yes. The AI runs on your own PC. After a one-time model download of about 1 GB, speech recognition, captions, Smart Split and clip titles work with no internet. You only need a connection to publish, check for updates, use the online music library or pick an external assistant.",
+    a: "Yes. The AI runs on your own PC. After a one-time model download of about 1 GB, speech recognition, captions, Find Clips and clip titles work with no internet. You only need a connection to publish, check for updates, use the online music library or pick an external assistant.",
   },
   {
     q: "Do my videos get uploaded anywhere?",
     a: "No. Editing, speech recognition, finding the speaker's face and the default clip finder run on your computer. A clip leaves your PC only when you choose to publish it to a YouTube channel or TikTok account you connected yourself.",
   },
   {
-    q: "How does Smart Split find clips?",
+    q: "How does Find Clips work?",
     a: "MiniVidCut transcribes your video on your PC, then looks for the moments you describe, such as “the funniest moments under 30 seconds.” Each suggestion is ranked, comes with a short reason and appears on the timeline so you can preview it before adding it.",
   },
   {

@@ -7,7 +7,7 @@ import { FAQS, abs } from "@/lib/site";
 export const metadata: Metadata = {
   title: "FAQ: Is MiniVidCut 100% Free?",
   description:
-    "Is MiniVidCut really free? Answers on price, watermarks, limits, system requirements, privacy, Smart Split, captions, publishing to YouTube and TikTok, updates and more.",
+    "Is MiniVidCut really free? Answers on price, watermarks, limits, system requirements, privacy, Find Clips, captions, publishing to YouTube and TikTok, updates and more.",
   alternates: { canonical: abs("/faq/") },
   openGraph: { url: abs("/faq/"), title: "MiniVidCut FAQ" },
 };

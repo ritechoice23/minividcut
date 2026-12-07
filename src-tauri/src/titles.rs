@@ -827,7 +827,7 @@ pub(crate) async fn manage_model(
         let mut state = engine
             .0
             .try_lock()
-            .map_err(|_| "Wait for clip titles or Smart Split to finish and try again.")?;
+            .map_err(|_| "Wait for clip titles or Find Clips to finish and try again.")?;
         if install {
             DOWNLOAD_CANCEL.store(false, Ordering::Relaxed);
             DOWNLOAD_MANAGED.store(true, Ordering::Relaxed);

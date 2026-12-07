@@ -16,7 +16,7 @@ import { agentMeta } from './agents'
 
 const MODEL_INFO = {
   speech: { name: 'Speech · Parakeet TDT 0.6B', description: 'Transcript, captions and the timeline Words lane', icon: AudioLines },
-  language: { name: 'Language · LFM2.5 350M', description: 'Find clips (Smart Split) and AI titles', icon: Sparkles },
+  language: { name: 'Language · LFM2.5 350M', description: 'Find Clips and AI titles', icon: Sparkles },
 }
 type LocalModel = { id: keyof typeof MODEL_INFO; bytes: number; installed: boolean }
 export type Section = 'exporting' | 'youtube' | 'tiktok' | 'meta' | 'ai' | 'shortcuts' | 'updates' | 'about'

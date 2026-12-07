@@ -7,7 +7,7 @@
 
 **Turn long videos into shorts with less editing.**
 
-Describe the clips you want, like “the funniest moments under 30 seconds,” and **Smart Split** finds them in your video’s transcript. Preview each suggestion, add captions and titles, then export vertical or landscape shorts.
+Describe the clips you want, like “the funniest moments under 30 seconds,” and **Find Clips** finds them in your video’s transcript. Preview each suggestion, add captions and titles, then export vertical or landscape shorts.
 
 Installers are currently unsigned, so Windows SmartScreen may warn on download. Choose **More info → Run anyway**. Installed copies update themselves in the background and ask before restarting.
 
@@ -23,7 +23,7 @@ Installers are currently unsigned, so Windows SmartScreen may warn on download. 
 
 **Find clips.** Search by what you want, set a maximum length, and review suggestions next to the player.
 
-![Smart Split showing three suggested moments with reasons, and their positions on the timeline](docs/screenshots/smart-split.png)
+![Find Clips showing three suggested moments with reasons, and their positions on the timeline](docs/screenshots/smart-split.png)
 
 **Style captions.** Choose a look, then adjust placement, size and outline. The caption in the preview updates as you go.
 

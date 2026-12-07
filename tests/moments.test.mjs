@@ -10,7 +10,7 @@ test('formats the same finishing phase as suggestions arrive', () => {
 })
 
 test('keeps search status messages without a count', () => {
-  assert.equal(momentStatusText('Stopping Smart Split…', 3), 'Stopping Smart Split…')
+  assert.equal(momentStatusText('Stopping clip search…', 3), 'Stopping clip search…')
 })
 
 test('uses the stricter maximum from the prompt or the duration field', () => {

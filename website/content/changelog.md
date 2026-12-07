@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.1 — 2026-12-07
+
+- **Find Clips is easier to spot.** Open Find Clips from the toolbar, then search the transcript or switch to Split by Time to cut at regular intervals.
+
 ## 1.23.0 — 2026-12-07
 
 - **Open a video from a link.** Choose Import link from the folder menu, then paste a supported public video link.

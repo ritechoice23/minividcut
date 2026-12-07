@@ -47,7 +47,7 @@ export const LANDING: ContentPage[] = [
       {
         h: "What you get for nothing",
         bullets: [
-          "**Every feature.** Smart Split clip finding, automatic captions in six looks, titles, text, music, intro and outro, bulk export and publishing. Nothing is held back for a paid tier.",
+          "**Every feature.** Find Clips, automatic captions in six looks, titles, text, music, intro and outro, bulk export and publishing. Nothing is held back for a paid tier.",
           "**No watermark.** Your clips export clean, with no logo or outro added.",
           "**No limits.** There are no export minutes, clip counts, video lengths or resolution caps set by MiniVidCut. Your PC is the only limit.",
           "**No account.** You do not sign up, log in or give an email address to use the app.",
@@ -360,7 +360,7 @@ export const LANDING: ContentPage[] = [
         h: "What works with no internet",
         bullets: [
           "**Speech recognition and captions**, using an on-device speech model.",
-          "**Smart Split**, searching the transcript for the clips you describe.",
+          "**Find Clips**, searching the transcript for the clips you describe.",
           "**Clip titles**, written by a small on-device language model.",
           "**Editing and export**: the timeline, text, music you imported, intro and outro, reframing and bulk export, with FFmpeg included.",
         ],
@@ -391,7 +391,7 @@ export const LANDING: ContentPage[] = [
       },
     ],
     faqs: [
-      { q: "Does the AI really work offline?", a: "Yes. After the one-time model download, speech recognition, captions, Smart Split and titles run on your PC with no internet. You only need a connection to publish, check for updates, use the online music library or choose an external assistant." },
+      { q: "Does the AI really work offline?", a: "Yes. After the one-time model download, speech recognition, captions, Find Clips and titles run on your PC with no internet. You only need a connection to publish, check for updates, use the online music library or choose an external assistant." },
       { q: "How big is the download?", a: "About 1 GB in total for the speech and language models. It happens once, from Settings, and you can remove the models there at any time." },
       { q: "Does the on-device AI write descriptions too?", a: "The on-device model writes titles. Descriptions with hashtags need an assistant chosen in Settings → AI." },
       { q: "Is anything sent to the developer?", a: "No. There is no account system or analytics, and the developer does not receive your videos, transcripts or usage." },
@@ -427,7 +427,7 @@ export const GUIDES: ContentPage[] = [
         h: "The steps",
         steps: [
           { t: "Open the video", d: "Press Ctrl O or drop the file into the window. Your video stays on your PC." },
-          { t: "Describe what you want", d: "Open Smart split and pick a quick search such as key takeaways, or type your own, like “the story about the first customer”. Set a maximum length, for example 45 seconds." },
+          { t: "Describe what you want", d: "Open Find Clips and pick a quick search such as key takeaways, or type your own, like “the story about the first customer”. Set a maximum length, for example 45 seconds." },
           { t: "Review the suggestions", d: "Each one appears on the timeline with a short reason. Click to preview. Add the ones worth keeping and ignore the rest." },
           { t: "Trim each clip", d: "Drag the clip edges so it starts on a strong first line and ends on a clean last one. Shorter usually performs better than longer." },
           { t: "Check the captions", d: "Captions are generated automatically for each clip. Open Captions to fix any wrong words, then choose a look in Style. Use Apply to all clips so every clip matches." },
@@ -475,7 +475,7 @@ export const GUIDES: ContentPage[] = [
       {
         h: "The steps",
         steps: [
-          { t: "Open your video and add a clip", d: "Open the file, mark In and Out, and press Add clip, or add clips with Smart split. Captions are made per clip." },
+          { t: "Open your video and add a clip", d: "Open the file, mark In and Out, and press Add clip, or add clips with Find Clips. Captions are made per clip." },
           { t: "Let captions generate", d: "MiniVidCut captions each clip automatically. The first time, the app downloads the speech model once. Use Regenerate in Captions to redo one." },
           { t: "Correct the words", d: "Read through and fix names and jargon, which are the usual misses. Edit timing if a caption appears early or late." },
           { t: "Choose a look", d: "Switch to the Style tab and pick Classic, Highlight, Boxed, Word by word, Bold or Serif. Adjust position, size, font and outline." },
@@ -526,7 +526,7 @@ export const GUIDES: ContentPage[] = [
         h: "The steps",
         steps: [
           { t: "Open the episode video", d: "Use the video file of the recording. For audio-only shows, put the audio over a still image or waveform first." },
-          { t: "Search by idea", d: "In Smart split, try “funny moments”, “tips” or “stories”, or describe it: “where they disagree about pricing”. Set the maximum length." },
+          { t: "Search by idea", d: "In Find Clips, try “funny moments”, “tips” or “stories”, or describe it: “where they disagree about pricing”. Set the maximum length." },
           { t: "Audition suggestions", d: "Read the reason for each and preview it on the timeline. Add the strongest." },
           { t: "Tighten", d: "Trim dead air and false starts from each clip’s edges." },
           { t: "Make it watchable", d: "Add captions in a bold look, a title text block with the guest’s name, and optional music at a low volume." },

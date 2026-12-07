@@ -70,6 +70,7 @@ export function VideoImportMenu({ disabled, openFile, openLink }: {
           if (isVideoLink(value)) { event.preventDefault(); submit(value) }
         }} />
       <button type="submit" disabled={!isVideoLink(link)}>Open</button>
+      {link.trim() && !isVideoLink(link) && <p role="status">Paste a valid HTTPS video link.</p>}
     </form>}
   </div>
 }

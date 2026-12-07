@@ -74,6 +74,8 @@ pub fn run() {
             speaker::find_speaker,
             speaker::cancel_speaker_search,
             video::open_video,
+            video::advance_linked_video,
+            video::completed_linked_video,
             video::save_linked_video,
             import_link::download_link_video,
             import_link::cancel_link_video,

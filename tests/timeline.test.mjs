@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { labelRows, panTimeline, snapTime, timelineFrames, timelineOverlaps, timelineWindow, zoomAround, zoomTimeline, timelineTime, visibleWords } from '../src/timeline.ts'
+import { extendReadyFootage } from '../src/timeline.ts'
+
+test('growing ready footage preserves cuts and gaps but extends the untouched selection', () => {
+  const selection = { start: 0, end: 10 }
+  assert.deepEqual(extendReadyFootage(selection, [selection], 10, 25), {
+    range: { start: 0, end: 25 }, keptRanges: [{ start: 0, end: 25 }],
+  })
+  const trimmed = { start: 4, end: 8 }
+  assert.deepEqual(extendReadyFootage(trimmed, [trimmed], 10, 25), {
+    range: trimmed, keptRanges: [trimmed, { start: 10, end: 25 }],
+  })
+})
 
 test('marks shared coverage without treating adjacent clips as overlapping', () => {
   assert.deepEqual(timelineOverlaps([

@@ -19,7 +19,7 @@ base64 = "0.22"
 tempfile = "3"
 reqwest = { version = "0.13", features = ["stream"] }
 futures-util = "0.3"
-tokio = { version = "1", features = ["time"] }
+tokio = { version = "1", features = ["time", "process", "io-util"] }
 sha2 = "0.10"
 # The native speech runtime is a prebuilt package with CPU and Vulkan backends
 # (see prepare-speech.ps1 and ../.cargo/config.toml). "dynamic-backends" makes

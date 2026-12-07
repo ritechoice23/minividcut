@@ -17,7 +17,7 @@ import {
   trimClips, validRange, withSegments,
 } from './clip'
 import type { Clip, ExportUnit, Range } from './clip'
-import { labelRows, MAX_TIMELINE_ZOOM, panTimeline, timelineFrames, timelineOverlaps, timelineTime, timelineWindow, ZOOM_STEPS, zoomAround, zoomTimeline } from './timeline'
+import { extendReadyFootage, labelRows, MAX_TIMELINE_ZOOM, panTimeline, timelineFrames, timelineOverlaps, timelineTime, timelineWindow, ZOOM_STEPS, zoomAround, zoomTimeline } from './timeline'
 import { CENTER, frameTravel, panPosition, positionOnFace } from './framing'
 import type { FramePosition, Framing } from './framing'
 import { cutTotal, findCuts, removeCuts, wordsIn } from './tighten'
@@ -80,11 +80,12 @@ import { isPlaybackShortcut, isTextEditing } from './playback-shortcut'
 import type { Bookend, Bookends } from './bookends'
 
 type VideoInfo = { path: string; name: string; duration: number; width: number; height: number; bytes: number; linked?: boolean; partial?: boolean }
-type LinkProgress = { received: number; total: number | null; preview?: string }
+type LinkProgress = { received: number; total: number | null; preview?: string; duration?: number }
 type Panel = 'captions' | 'design' | 'music' | 'bookends' | 'frame' | null
 type ExportSettings = { format: Format; framing: Framing; position: FramePosition; quality: Quality }
 type Draft = {
   version: 2; source: VideoInfo; range: Range; clips: Clip[]; sections: Range[]
+  playhead?: number
   keptRanges?: Range[]
   format: Format; quality: Quality; framing: Framing; positions: Record<Format, FramePosition>
   captions: Record<string, CaptionTrack | undefined>; captionStyle: CaptionStyle | null
@@ -233,7 +234,9 @@ export function App() {
   const scrollEcho = useRef<number | null>(null)
   const [loading, setLoading] = useState(false)
   const [linkProgress, setLinkProgress] = useState<LinkProgress | null>(null)
-  const [completedLink, setCompletedLink] = useState<{ path: string; preview: string } | null>(null)
+  const [pendingLinkSource, setPendingLinkSource] = useState<{ path: string; first: string } | null>(null)
+  const [swappingLinkSource, setSwappingLinkSource] = useState(false)
+  const linkSource = useRef<{ first: string; current: string } | null>(null)
   const linkImportActive = useRef(false)
   const [cancelingLink, setCancelingLink] = useState(false)
   const [savingLinkedVideo, setSavingLinkedVideo] = useState(false)
@@ -435,6 +438,7 @@ export function App() {
   const exportLock = useRef(false)
   const exportRequest = useRef(0)
   const duration = source?.duration ?? 0
+  const timelineDuration = source?.partial ? Math.max(duration, linkProgress?.duration ?? 0) : duration
   const hasSource = Boolean(source)
   const busy = exportBatch?.running ?? false
   const batchIndices = new Map(exportBatch?.ranges.map((clip, index) => [clip.id, index]))
@@ -449,8 +453,8 @@ export function App() {
   const travel = previewAspect ? frameTravel(activeFormat.aspect, 1, previewAspect, framing) : { x: 0, y: 0 }
   const positionAxis = Math.abs(travel.x) > 0.001 ? 'x' : Math.abs(travel.y) > 0.001 ? 'y' : null
   const canPosition = Boolean(positionAxis && hasSource && !loading && !selectedLocked && preview !== 'preparing' && preview !== 'unavailable')
-  const visibleTime = timelineWindow(duration, timelineZoom, timelineStart)
-  wheelView.current = { duration, zoom: timelineZoom, start: visibleTime.start, span: visibleTime.span }
+  const visibleTime = timelineWindow(timelineDuration, timelineZoom, timelineStart)
+  wheelView.current = { duration: timelineDuration, zoom: timelineZoom, start: visibleTime.start, span: visibleTime.span }
   const pct = (value: number) => visibleTime.span
     ? Math.max(0, Math.min(100, 100 * (value - visibleTime.start) / visibleTime.span)) : 0
   const [soundPeaks, setSoundPeaks] = useState<number[]>([])
@@ -465,7 +469,7 @@ export function App() {
       .catch(() => {})
     return () => { active = false }
   }, [sourcePath, duration])
-  const filmTiles = timelineFrames(duration, timelineZoom, visibleTime.start)
+  const filmTiles = timelineFrames(timelineDuration, timelineZoom, visibleTime.start).filter(tile => tile.time <= duration)
   const overviewTiles = timelineFrames(duration, 1, 0)
   const tileTimes = filmTiles.map(tile => tile.time).join(',')
   const overlaps = useMemo(() => timelineOverlaps(clips.flatMap(clipSegments)), [clips])
@@ -517,12 +521,12 @@ export function App() {
   const followPlayhead = useCallback((value: number, playingNow: boolean) => {
     if (timelinePanned.current || !Number.isFinite(value)) return
     setTimelineStart(start => {
-      const visible = timelineWindow(duration, timelineZoom, start)
+      const visible = timelineWindow(timelineDuration, timelineZoom, start)
       const right = visible.end - (playingNow ? visible.span * 0.08 : 0)
       if (value >= visible.start - 0.000001 && value <= right + 0.000001) return start
-      return zoomTimeline(duration, timelineZoom, value)
+      return zoomTimeline(timelineDuration, timelineZoom, value)
     })
-  }, [duration, timelineZoom])
+  }, [timelineDuration, timelineZoom])
   const setPlaybackTime = useCallback((value: number) => {
     playbackClock.set(value)
     followPlayhead(value, Boolean(video.current && !video.current.paused))
@@ -543,7 +547,7 @@ export function App() {
     const now = playbackClock.get()
     const anchor = inView(now) ? now : (visibleTime.start + visibleTime.end) / 2
     setTimelineZoom(zoom)
-    setTimelineStart(zoomTimeline(duration, zoom, anchor))
+    setTimelineStart(zoomTimeline(timelineDuration, zoom, anchor))
   }
   const revealTimelineTime = (point: number) => {
     timelinePanned.current = false
@@ -906,7 +910,7 @@ export function App() {
   useEffect(() => {
     if (!source) return
     draftRef.current = {
-      version: 2, source, range, clips, sections, keptRanges, format: draftFormat, quality: draftQuality,
+      version: 2, source, range, clips, sections, keptRanges, playhead: playbackClock.get(), format: draftFormat, quality: draftQuality,
       framing: draftFraming, positions, captions: draftCaptions, captionStyle: sharedCaptionStyle.current,
       design: draftDesign,
       sharedDesign,
@@ -917,7 +921,12 @@ export function App() {
     draftTimer.current = window.setTimeout(() => {
       draftTimer.current = null
       try {
-        localStorage.setItem(DRAFT_KEY, JSON.stringify(draftRef.current))
+        const draft = draftRef.current
+        if (draft) {
+          const playhead = playbackClock.get()
+          localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...draft, playhead }))
+          draft.playhead = playhead
+        }
       } catch {
         setNotice('Draft recovery could not save your latest edits.')
       }
@@ -925,11 +934,14 @@ export function App() {
   }, [source, range, clips, sections, keptRanges, draftFormat, draftQuality, draftFraming, positions, draftCaptions, draftDesign, sharedDesign, projectMusic, projectBookends])
   useEffect(() => {
     const flush = () => {
-      if (draftTimer.current === null || !draftRef.current) return
-      window.clearTimeout(draftTimer.current)
+      const draft = draftRef.current
+      const playhead = playbackClock.get()
+      if (!draft || (draftTimer.current === null && draft.playhead === playhead)) return
+      if (draftTimer.current !== null) window.clearTimeout(draftTimer.current)
       draftTimer.current = null
       try {
-        localStorage.setItem(DRAFT_KEY, JSON.stringify(draftRef.current))
+        localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...draft, playhead }))
+        draft.playhead = playhead
       } catch {
         // The user is leaving; there is no UI left to report this to.
       }
@@ -998,7 +1010,8 @@ export function App() {
         setQuality(preferences.defaultQuality)
       }
       setRange(draft?.range ?? { start: 0, end: info.duration })
-      setPlaybackTime(0)
+      const savedPlayhead = draft?.playhead ?? 0
+      setPlaybackTime(Number.isFinite(savedPlayhead) ? Math.min(info.duration, Math.max(0, savedPlayhead)) : 0)
       timelinePanned.current = false
       setTimelineZoom(1)
       setTimelineStart(0)
@@ -1030,6 +1043,12 @@ export function App() {
       framesRef.current = {}
       framesInFlight.current.clear()
       setExportBatch(null)
+      if (draft && info.partial) {
+        linkSource.current = { first: info.path, current: info.path }
+        void invoke<string | null>('completed_linked_video', { previousPath: info.path })
+          .then(path => { if (path && linkSource.current?.first === info.path) setPendingLinkSource({ path, first: info.path }) })
+          .catch(() => {})
+      }
       return true
     } catch (error) {
       setNotice(message(error))
@@ -1061,15 +1080,25 @@ export function App() {
       const progress = new Channel<LinkProgress>()
       progress.onmessage = progress => {
         if (!receivingProgress) return
-        setLinkProgress(progress)
-        if (progress.preview && !openingPreview && !exportLock.current && draftRef.current === previousDraft) {
-          previewPath = progress.preview
-          openingPreview = loadVideo(previewPath, undefined, true)
+        setLinkProgress(current => ({ ...progress, duration: progress.duration ?? current?.duration }))
+        if (!progress.preview) return
+        const ready = progress.preview
+        if (openingPreview && previewPath) {
+          const first = previewPath
+          void openingPreview.then(opened => {
+            if (opened && receivingProgress) setPendingLinkSource({ path: ready, first })
+          })
+        } else if (!exportLock.current && draftRef.current === previousDraft) {
+          previewPath = ready
+          openingPreview = loadVideo(ready, undefined, true).then(opened => {
+            if (opened) linkSource.current = { first: ready, current: ready }
+            return opened
+          })
         }
       }
       path = await invoke<string>('download_link_video', { url, progress })
       if (await openingPreview && previewPath) {
-        setCompletedLink({ path, preview: previewPath })
+        setPendingLinkSource({ path, first: previewPath })
         return
       }
       if (draftRef.current !== previousDraft && !await confirm('Replace the video and the edits made during the download?', {
@@ -1088,40 +1117,39 @@ export function App() {
   }
 
   useEffect(() => {
-    if (!completedLink || busy || loading || exportLock.current || importLock.current) return
-    setCompletedLink(null)
-    if (!source || source.path !== completedLink.preview) return
+    if (!pendingLinkSource || swappingLinkSource || busy || loading || preview === 'preparing' ||
+      exportLock.current || importLock.current) return
+    setPendingLinkSource(null)
+    const active = linkSource.current
+    if (!source || !active || active.first !== pendingLinkSource.first || source.path !== active.current ||
+      source.path === pendingLinkSource.path) return
     importLock.current = true
+    setSwappingLinkSource(true)
     const previous = source
     const confirmSource = async () => {
       try {
-        const next = await invoke<VideoInfo>('open_video', { path: completedLink.path })
-        if (next.duration < previous.duration || next.width !== previous.width || next.height !== previous.height) {
-          await invoke<VideoInfo>('open_video', { path: previous.path })
-          throw new Error('The completed video does not match the ready footage. Your edits are still available.')
-        }
+        const next = await invoke<VideoInfo>('advance_linked_video', { path: pendingLinkSource.path, previousPath: previous.path })
+        linkSource.current = next.partial ? { ...active, current: next.path } : null
         ++sourceRequest.current
         resumeAfterSourceSwap.current = video.current?.paused === false
         setPreviewPath(next.path)
         setPreview('direct')
         setSource(next)
-        setRange(current => current.start === 0 && current.end === previous.duration
-          ? { start: 0, end: next.duration } : current)
-        setKeptRanges(current => {
-          if (next.duration === previous.duration) return current
-          const last = current.at(-1)
-          return last?.end === previous.duration
-            ? [...current.slice(0, -1), { ...last, end: next.duration }]
-            : [...current, { start: previous.duration, end: next.duration }]
-        })
+        const extend = (range: Range, keptRanges: Range[]) => extendReadyFootage(range, keptRanges, previous.duration, next.duration)
+        setRange(current => extend(current, []).range)
+        setKeptRanges(current => extend({ start: 0, end: 0 }, current).keptRanges)
+        const extendHistory = (state: EditSnapshot) => ({ ...state, ...extend(state.range, state.keptRanges) })
+        past.current = past.current.map(extendHistory)
+        future.current = future.current.map(extendHistory)
       } catch (error) {
         setNotice(message(error))
       } finally {
         importLock.current = false
+        setSwappingLinkSource(false)
       }
     }
     void confirmSource()
-  }, [completedLink, busy, loading, source])
+  }, [pendingLinkSource, swappingLinkSource, busy, loading, preview, source])
 
   const saveLinkedVideo = async () => {
     if (!source?.linked || source.partial || exportLock.current || importLock.current || fileDialog.current || preview === 'preparing') return
@@ -2743,7 +2771,7 @@ export function App() {
     drag.moved = true
     setGrabbingTimeline(true)
     timelinePanned.current = true
-    setTimelineStart(panTimeline(duration, timelineZoom, drag.start, delta / drag.width))
+    setTimelineStart(panTimeline(timelineDuration, timelineZoom, drag.start, delta / drag.width))
   }
 
   const finishTrackDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -3627,9 +3655,9 @@ export function App() {
             ) : (
               <div className="import">
                 <div className="import-graphic" aria-hidden="true"><div /><div /><span><Clapperboard size={31} strokeWidth={1.5} /></span></div>
-                <h1>Drop a long video here</h1>
-                <p>Then describe the clips you want, or mark them by hand.</p>
-                <button className="button outline browse" onClick={() => { setVisibleHint(null); void chooseVideo() }} disabled={loading}>
+                <h1>{linkProgress ? 'Preparing video…' : 'Drop a long video here'}</h1>
+                <p>{linkProgress ? 'Editing opens as soon as footage is ready.' : 'Then describe the clips you want, or mark them by hand.'}</p>
+                <button className="button outline browse" onClick={() => { setVisibleHint(null); void chooseVideo() }} disabled={loading || Boolean(linkProgress)}>
                   {loading ? <LoaderCircle size={17} className="spin" /> : <FolderOpen size={17} />} {loading ? 'Opening video…' : 'Browse files'}
                 </button>
                 {recovery && <div className="draft-recovery">
@@ -3911,6 +3939,11 @@ export function App() {
                       style={{ left: `${pct(gap.start)}%`, width: `${pct(gap.end) - pct(gap.start)}%` }} />)}
                     <div className="range-shade" style={{ width: `${pct(range.start)}%` }} />
                     <div className="range-shade right" style={{ width: `${100 - pct(range.end)}%` }} />
+                    {source?.partial && pct(duration) < 100 && <div className="unready-footage"
+                      style={{ left: `${pct(duration)}%` }} role="img" aria-label={`Footage after ${stamp(duration)} is still loading`}
+                      onPointerDown={event => { event.stopPropagation(); setNotice('This footage is still loading.') }}>
+                      Still loading
+                    </div>}
                     <div className="selection" style={{ left: `${pct(range.start)}%`, width: `${pct(range.end) - pct(range.start)}%` }} />
                     {moments.filter(moment => pct(moment.end) > pct(moment.start) && !clips.some(clip => clip.start === moment.start && clip.end === moment.end)).map(moment =>
                       <div className="moment-mark" key={momentKey(moment)} aria-hidden="true"

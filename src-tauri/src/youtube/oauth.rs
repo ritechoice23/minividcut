@@ -276,6 +276,7 @@ mod tests {
         let target = target.to_owned();
         thread::spawn(move || {
             let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
             write!(stream, "GET {target} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
             let mut reply = String::new();
             stream.read_to_string(&mut reply).unwrap();
@@ -288,12 +289,15 @@ mod tests {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         let cancel = AtomicBool::new(false);
-        let stray = browser_visit(port, "/favicon.ico");
-        let real = browser_visit(port, "/?state=s1&code=the-code");
+        let browser = thread::spawn(move || {
+            let stray = browser_visit(port, "/favicon.ico").join().unwrap();
+            let real = browser_visit(port, "/?state=s1&code=the-code").join().unwrap();
+            (stray, real)
+        });
         let code = wait_for_code(&listener, "s1", &cancel, Duration::from_secs(10)).unwrap();
         assert_eq!(code, "the-code");
-        assert!(stray.join().unwrap().starts_with("HTTP/1.1 404"));
-        let reply = real.join().unwrap();
+        let (stray, reply) = browser.join().unwrap();
+        assert!(stray.starts_with("HTTP/1.1 404"));
         assert!(reply.starts_with("HTTP/1.1 200") && reply.contains("Channel connected"));
     }
 

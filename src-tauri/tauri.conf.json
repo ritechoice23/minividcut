@@ -38,12 +38,14 @@
     "externalBin": [
       "binaries/ffmpeg",
       "binaries/ffprobe",
-      "binaries/yt-dlp"
+      "binaries/yt-dlp",
+      "binaries/deno"
     ],
     "resources": {
       "../LICENSE": "licenses/MiniVidCut-LICENSE.txt",
       "../docs/third-party-notices.txt": "licenses/third-party-notices.txt",
       "binaries/ffmpeg-COPYING.txt": "licenses/ffmpeg-COPYING.txt",
+      "binaries/deno-LICENSE.txt": "licenses/deno-LICENSE.txt",
       "models/seeta-LICENSE.txt": "licenses/seeta-LICENSE.txt",
       "binaries/speech-native/install/bin/*.dll": "./",
       "binaries/speech-native/install/licenses/LICENSE": "licenses/transcribe-cpp-LICENSE.txt",

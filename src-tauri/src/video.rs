@@ -547,12 +547,18 @@ pub async fn open_video(
     expected: Option<VideoIdentity>,
 ) -> Result<VideoInfo> {
     background(move || {
-        let mut video = probe(source(&path)?)?;
-        video.linked = crate::import_link::storage_root(&app).ok()
+        let path = source(&path)?;
+        let linked = crate::import_link::storage_root(&app).ok()
             .and_then(|root| root.canonicalize().ok())
             .zip(path.canonicalize().ok())
             .is_some_and(|(root, video)| video.starts_with(root));
-        video.partial = video.linked && path.file_name().is_some_and(|name| name == "Ready footage.mp4");
+        let partial = linked && path.file_name().is_some_and(|name| name == "Ready footage.mp4");
+        let mut video = if partial { probe_ready_video(path)? } else { probe(path)? };
+        video.linked = linked;
+        video.partial = partial;
+        if partial {
+            video.name = "Imported video.mp4".into();
+        }
         if expected.is_some_and(|expected| !expected.matches(&video)) {
             return Err(
                 "This file differs from the saved draft source. Choose the original video.".into(),
@@ -576,22 +582,91 @@ pub async fn open_video(
     .await
 }
 
-pub(crate) fn verified_preview_tracks(path: &Path, duration: f64) -> bool {
+pub(crate) fn linked_import_group(path: &Path) -> Option<&str> {
+    let folder = path.parent()?.file_name()?.to_str()?;
+    if let Some(ready) = folder.strip_prefix("ready-") {
+        let (group, _) = ready.split_once("--")?;
+        group.starts_with("video-").then_some(group)
+    } else {
+        folder.starts_with("video-").then_some(folder)
+    }
+}
+
+#[tauri::command]
+pub fn completed_linked_video(app: AppHandle, previous_path: PathBuf) -> Result<Option<PathBuf>> {
+    let root = crate::import_link::storage_root(&app)?.canonicalize()
+        .map_err(|_| "Could not open the imported video folder.")?;
+    let previous = previous_path.canonicalize().map_err(|_| "Ready footage is unavailable.")?;
+    if previous.parent().and_then(Path::parent) != Some(root.as_path())
+        || previous.file_name().is_none_or(|name| name != "Ready footage.mp4") {
+        return Ok(None);
+    }
+    let Some(group) = linked_import_group(&previous) else { return Ok(None); };
+    let Ok(files) = std::fs::read_dir(root.join(group)) else { return Ok(None); };
+    Ok(files.flatten().find_map(|entry| {
+        let path = entry.path();
+        (path.file_stem().is_some_and(|name| name == "Imported video") && path.is_file()).then_some(path)
+    }))
+}
+
+#[tauri::command]
+pub async fn advance_linked_video(app: AppHandle, path: PathBuf, previous_path: PathBuf) -> Result<VideoInfo> {
+    background(move || {
+        let root = crate::import_link::storage_root(&app)?.canonicalize()
+            .map_err(|_| "Could not open the imported video folder.")?;
+        let current = previous_path.canonicalize().map_err(|_| "Ready footage is unavailable.")?;
+        let next = path.canonicalize().map_err(|_| "The downloaded footage is unavailable.")?;
+        let group = linked_import_group(&current);
+        if current.parent().and_then(Path::parent) != Some(root.as_path())
+            || next.parent().and_then(Path::parent) != Some(root.as_path())
+            || group.is_none() || group != linked_import_group(&next)
+            || current.file_name().is_none_or(|name| name != "Ready footage.mp4")
+        {
+            return Err("The downloaded video does not match the ready footage.".into());
+        }
+        let previous = probe_ready_video(current)?;
+        let partial = next.file_name().is_some_and(|name| name == "Ready footage.mp4");
+        let mut video = if partial { probe_ready_video(next)? } else { probe_downloaded_video(next)? };
+        if video.width != previous.width || video.height != previous.height || video.duration < previous.duration {
+            return Err("The downloaded video does not match the ready footage. Your edits are still available.".into());
+        }
+        let previews = app.state::<PreviewFiles>();
+        let mut preview = previews.0.lock().map_err(|_| "Could not update the editor source.")?;
+        if preview.source.as_ref() != Some(&previous_path) {
+            return Err("The active video changed before the download finished.".into());
+        }
+        app.asset_protocol_scope().allow_file(&path).map_err(|_| "Could not open the downloaded footage.")?;
+        video.linked = true;
+        video.partial = partial;
+        if video.partial { video.name = "Imported video.mp4".into(); }
+        video.path = path;
+        preview.source = Some(video.path.clone());
+        preview.frame_rate = video.frame_rate;
+        Ok(video)
+    }).await
+}
+
+pub(crate) fn probe_ready_video(path: PathBuf) -> Result<VideoInfo> {
+    let mut video = probe_downloaded_video(path)?;
     let result = output(
         command("ffprobe")
             .args(["-v", "error", "-protocol_whitelist", "file", "-format_whitelist", "mov",
                 "-show_entries", "stream=codec_type,start_time,duration", "-of", "json"])
-            .arg(path),
+            .arg(&video.path),
         "ffprobe", "Could not inspect ready footage",
-    );
-    let streams = result.ok().and_then(|output| serde_json::from_slice::<serde_json::Value>(&output.stdout).ok());
-    let Some(tracks) = streams.as_ref().and_then(|data| data["streams"].as_array()) else { return false; };
+    )?;
+    let streams = serde_json::from_slice::<serde_json::Value>(&result.stdout)
+        .map_err(|_| "No footage is ready yet.")?;
+    let tracks = streams["streams"].as_array().ok_or("No footage is ready yet.")?;
     let time = |track: &serde_json::Value, key: &str| track[key].as_str()?.parse::<f64>().ok();
-    tracks.iter().any(|track| track["codec_type"] == "video")
-        && tracks.iter().filter(|track| track["codec_type"] == "audio").all(|track| {
-            time(track, "start_time").zip(time(track, "duration"))
-                .is_some_and(|(start, length)| start.is_finite() && length.is_finite() && start <= 0.1 && start + length >= duration)
-        })
+    for track in tracks.iter().filter(|track| track["codec_type"] == "audio") {
+        let (start, length) = time(track, "start_time").zip(time(track, "duration"))
+            .filter(|(start, length)| start.is_finite() && length.is_finite() && *start <= 0.1 && *length > 0.0)
+            .ok_or("The audio for this footage is still loading.")?;
+        video.duration = video.duration.min(start + length);
+    }
+    if video.duration < 1.0 { return Err("No footage is ready yet.".into()); }
+    Ok(video)
 }
 
 #[tauri::command]
@@ -1308,6 +1383,27 @@ fn validate_clips(clips: &mut [Clip], duration: f64) -> Result<()> {
     Ok(())
 }
 
+fn validate_export_footage(clips: &mut [ExportClip], duration: f64, partial: bool) -> Result<()> {
+    let outside_ready = |range: &Clip| range.end > duration;
+    if partial && clips.iter().any(|clip| {
+        clip.segments.as_ref().filter(|parts| !parts.is_empty())
+            .map_or_else(|| outside_ready(&clip.range), |parts| parts.iter().any(outside_ready))
+    }) {
+        return Err("Part of a selected clip is still loading. Export the ready footage or wait for the rest.".into());
+    }
+    let mut ranges: Vec<_> = clips.iter().map(|clip| clip.range).collect();
+    validate_clips(&mut ranges, duration)?;
+    for (clip, range) in clips.iter_mut().zip(ranges) {
+        clip.range = range;
+        if let Some(parts) = &mut clip.segments {
+            for part in parts {
+                validate_clips(std::slice::from_mut(part), duration)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn filter(format: Format, framing: Framing, position: FramePosition) -> Result<String> {
     let FramePosition { x, y } = position;
     if x > 100 || y > 100 {
@@ -1921,6 +2017,7 @@ fn encode_batch(
                             .sum(),
                     },
                 ),
+                Some([only]) => (None, *only),
                 _ => (None, clip.range),
             };
             let output = tempfile::Builder::new()
@@ -2102,16 +2199,14 @@ pub async fn export_clips(
         }
         // The source can be replaced between opening it and exporting. Verify
         // its identity so clip ranges cannot be applied to a different file.
-        let current = probe(path.clone())?;
+        let partial = linked_import_group(&path).is_some()
+            && path.file_name().is_some_and(|name| name == "Ready footage.mp4");
+        let current = if partial { probe_ready_video(path.clone())? } else { probe(path.clone())? };
         let tolerance = (current.duration * 0.001).max(0.05);
         if (current.duration - duration).abs() > tolerance {
             return Err("The source video changed. Reopen it before exporting.".into());
         }
-        let mut ranges: Vec<_> = clips.iter().map(|clip| clip.range).collect();
-        validate_clips(&mut ranges, current.duration)?;
-        for (clip, range) in clips.iter_mut().zip(ranges) {
-            clip.range = range;
-        }
+        validate_export_footage(&mut clips, current.duration, partial)?;
         let overlays = app.state::<CaptionOverlays>();
         let (width, height) = match options.format {
             Format::Landscape => (1920, 1080),
@@ -2275,6 +2370,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_joined_clip_cannot_export_source_footage_that_is_still_loading() {
+        let clip: ExportClip = serde_json::from_value(serde_json::json!({
+            "start": 0.0, "end": 2.0,
+            "segments": [{"start": 0.0, "end": 1.0}, {"start": 5.0, "end": 6.0}]
+        })).unwrap();
+        let mut clips = [clip];
+        assert!(validate_export_footage(&mut clips, 5.99, true).unwrap_err().contains("still loading"));
+        assert!(validate_export_footage(&mut clips, 6.0, true).is_ok());
+    }
+
+    #[test]
+    fn managed_snapshots_are_bound_to_one_download_group() {
+        assert_eq!(linked_import_group(Path::new("root/ready-video-current--snapshot/Ready footage.mp4")), Some("video-current"));
+        assert_eq!(linked_import_group(Path::new("root/video-current/Imported video.mp4")), Some("video-current"));
+        assert_ne!(linked_import_group(Path::new("root/video-other/Imported video.mp4")), Some("video-current"));
+        assert!(linked_import_group(Path::new("root/ready-legacy/Ready footage.mp4")).is_none());
+    }
+
+    #[test]
     fn exports_a_ready_clip_from_a_fragmented_download_snapshot() {
         use std::io::{Read, Write};
 
@@ -2309,7 +2423,7 @@ mod tests {
         assert!(ready < received);
         let media = probe(snapshot.clone()).unwrap();
         assert!((2.0..8.0).contains(&media.duration));
-        assert!(verified_preview_tracks(&snapshot, media.duration));
+        assert!(probe_ready_video(snapshot.clone()).unwrap().duration <= media.duration);
 
         let cut = |source: &Path, title: &str| {
             let clips = [ExportClip {

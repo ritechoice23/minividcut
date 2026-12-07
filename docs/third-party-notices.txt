@@ -27,6 +27,16 @@ contains checksums for the archives, including both parts and the joined ZIP.
 The upstream build and original dependency source cache are recorded at:
 https://github.com/FFmpeg-Builds/FFmpeg-Builds/actions/runs/43422726593
 
+yt-dlp
+------
+Public YouTube links are opened with the bundled yt-dlp 2026.12.06 executable.
+The Windows build is distributed under GPL-3.0-or-later and includes components
+under other open-source licenses, listed with the release.
+Release and source: https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.06
+License details: https://github.com/yt-dlp/yt-dlp#licensing
+SHA-256 of yt-dlp.exe:
+ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5
+
 Optional background music
 -------------------------
 Music and sound effects are available as optional downloads from the Kaino Free

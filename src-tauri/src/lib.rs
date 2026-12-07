@@ -4,10 +4,12 @@ mod caption_overlay;
 mod caption_render;
 mod captions;
 mod export_batch;
+mod import_link;
 mod kaino;
 mod meta;
 mod models;
 mod music_library;
+mod progressive_video;
 mod speaker;
 mod streams;
 mod tiktok;
@@ -41,6 +43,7 @@ pub fn run() {
         .manage(agents::AgentEngine::default())
         .manage(caption_overlay::CaptionOverlays::default())
         .manage(kaino::DownloadCancels::default())
+        .manage(import_link::LinkImports::default())
         .manage(streams::Streams::default())
         .manage(meta::MetaState::default())
         .manage(tiktok::TikTokState::default())
@@ -71,6 +74,9 @@ pub fn run() {
             speaker::find_speaker,
             speaker::cancel_speaker_search,
             video::open_video,
+            video::save_linked_video,
+            import_link::download_link_video,
+            import_link::cancel_link_video,
             video::audio_peaks,
             video::allow_asset,
             video::release_asset,

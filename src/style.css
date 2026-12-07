@@ -121,6 +121,15 @@ input[type="range"] { accent-color: var(--lime); }
 .export-ring { width: 18px; height: 18px; display: inline-block; }
 .export-ring svg { display: block; width: 100%; fill: none; stroke: #ffffff55; stroke-width: 3; transform: rotate(-90deg); }
 .export-ring circle + circle { stroke: var(--lime-ink); stroke-linecap: round; transition: stroke-dasharray .18s; }
+.video-import-menu { position: relative; flex: none; }
+.video-import-trigger { display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: 42px; }
+.video-import-menu .find-menu { right: auto; min-width: 170px; }
+.video-import-form { display: flex; width: min(330px, calc(100vw - 80px)); gap: 6px; }
+.video-import-form input { min-width: 0; flex: 1; border: 1px solid var(--edge); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); padding: 6px 8px; }
+.video-import-menu .video-import-form button { width: auto; }
+.link-import-progress { flex: none; display: inline-grid; place-items: center; }
+.link-import-progress .export-ring circle + circle { stroke: var(--lime); }
+.link-import-spinning { animation: spin 1s linear infinite; }
 .window-controls { display: flex; align-self: stretch; }
 .window-controls button { display: grid; place-items: center; width: 46px; border: 0; background: transparent; color: #d6d0c5; }
 .window-controls button:hover { background: #26231f; }
@@ -292,6 +301,7 @@ input[type="range"] { accent-color: var(--lime); }
 /* Timeline ---------------------------------------------------------------- */
 .timeline { grid-column: 1 / -1; grid-row: 2; position: relative; z-index: 8; border: 1px solid var(--hair); background: #12100f; margin: 0 16px 8px; border-radius: var(--radius-lg); }
 .timeline-heading { display: flex; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--hair); gap: 4px; padding: 5px 10px; }
+.timeline-loading-range { order: 10; padding: 4px 8px; border: 1px solid var(--edge); border-radius: var(--radius-sm); color: var(--mute); background: repeating-linear-gradient(135deg, transparent 0 5px, #ffffff0c 5px 6px); font-size: var(--type-sm); }
 .divider { width: 1px; height: 22px; margin: 0 4px; background: var(--hair); }
 .trim-bar { display: flex; align-items: center; gap: 8px; margin: 0 auto; }
 .time-field { display: flex; align-items: center; gap: 6px; color: var(--mute); font-size: var(--type-sm); }

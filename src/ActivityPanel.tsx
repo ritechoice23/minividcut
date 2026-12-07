@@ -1,5 +1,6 @@
-import { useId } from 'react'
 import { Activity } from 'lucide-react'
+
+export const EDITOR_ACTIVITY_ID = 'editor-activity'
 
 export type ActivityJob = {
   id: string
@@ -11,7 +12,7 @@ export type ActivityJob = {
 }
 
 export function ActivityPanel({ jobs }: { jobs: readonly ActivityJob[] }) {
-  const id = useId()
+  const id = EDITOR_ACTIVITY_ID
   const count = jobs.length
   return <>
     <button type="button" className="status-action activity-trigger" popoverTarget={id}

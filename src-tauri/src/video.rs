@@ -106,6 +106,8 @@ pub struct VideoInfo {
     pub(crate) duration: f64,
     width: u64,
     height: u64,
+    linked: bool,
+    partial: bool,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -454,13 +456,22 @@ pub(crate) fn source(path: &Path) -> Result<PathBuf> {
 }
 
 pub(crate) fn probe(path: PathBuf) -> Result<VideoInfo> {
+    probe_with_formats(path, None)
+}
+
+pub(crate) fn probe_downloaded_video(path: PathBuf) -> Result<VideoInfo> {
+    probe_with_formats(path, Some("mov,matroska,avi,mpeg,mpegts,flv,asf,ogg"))
+}
+
+fn probe_with_formats(path: PathBuf, formats: Option<&str>) -> Result<VideoInfo> {
+    let mut probe = command("ffprobe");
+    probe.args(["-v", "error", "-protocol_whitelist", "file"]);
+    if let Some(formats) = formats {
+        probe.args(["-format_whitelist", formats]);
+    }
     let output = output(
-        command("ffprobe")
+        probe
             .args([
-                "-v",
-                "error",
-                "-protocol_whitelist",
-                "file",
                 "-select_streams",
                 "V:0",
                 "-show_entries",
@@ -516,6 +527,8 @@ pub(crate) fn probe(path: PathBuf) -> Result<VideoInfo> {
         duration,
         width,
         height,
+        linked: false,
+        partial: false,
     })
 }
 
@@ -534,7 +547,12 @@ pub async fn open_video(
     expected: Option<VideoIdentity>,
 ) -> Result<VideoInfo> {
     background(move || {
-        let video = probe(source(&path)?)?;
+        let mut video = probe(source(&path)?)?;
+        video.linked = crate::import_link::storage_root(&app).ok()
+            .and_then(|root| root.canonicalize().ok())
+            .zip(path.canonicalize().ok())
+            .is_some_and(|(root, video)| video.starts_with(root));
+        video.partial = video.linked && path.file_name().is_some_and(|name| name == "Ready footage.mp4");
         if expected.is_some_and(|expected| !expected.matches(&video)) {
             return Err(
                 "This file differs from the saved draft source. Choose the original video.".into(),
@@ -556,6 +574,65 @@ pub async fn open_video(
         Ok(video)
     })
     .await
+}
+
+pub(crate) fn verified_preview_tracks(path: &Path, duration: f64) -> bool {
+    let result = output(
+        command("ffprobe")
+            .args(["-v", "error", "-protocol_whitelist", "file", "-format_whitelist", "mov",
+                "-show_entries", "stream=codec_type,start_time,duration", "-of", "json"])
+            .arg(path),
+        "ffprobe", "Could not inspect ready footage",
+    );
+    let streams = result.ok().and_then(|output| serde_json::from_slice::<serde_json::Value>(&output.stdout).ok());
+    let Some(tracks) = streams.as_ref().and_then(|data| data["streams"].as_array()) else { return false; };
+    let time = |track: &serde_json::Value, key: &str| track[key].as_str()?.parse::<f64>().ok();
+    tracks.iter().any(|track| track["codec_type"] == "video")
+        && tracks.iter().filter(|track| track["codec_type"] == "audio").all(|track| {
+            time(track, "start_time").zip(time(track, "duration"))
+                .is_some_and(|(start, length)| start.is_finite() && length.is_finite() && start <= 0.1 && start + length >= duration)
+        })
+}
+
+#[tauri::command]
+pub async fn save_linked_video(app: AppHandle, path: PathBuf, destination: PathBuf) -> Result<VideoInfo> {
+    background(move || {
+        let root = crate::import_link::storage_root(&app)?.canonicalize()
+            .map_err(|_| "Could not open the imported video folder.")?;
+        let managed = source(&path)?.canonicalize().map_err(|_| "The imported video is unavailable.")?;
+        if !managed.starts_with(&root) || path.file_name().is_some_and(|name| name == "Ready footage.mp4") {
+            return Err("Choose a video imported from a link.".into());
+        }
+        let folder = destination.parent().filter(|folder| destination.is_absolute() && folder.is_dir())
+            .ok_or("Choose an existing folder for the video.")?;
+        if !destination.extension().zip(path.extension())
+            .is_some_and(|(left, right)| left.eq_ignore_ascii_case(right)) {
+            return Err("Keep the original video file extension.".into());
+        }
+        let destination_folder = folder.canonicalize().map_err(|_| "Could not open the destination folder.")?;
+        if destination_folder.starts_with(&root) {
+            return Err("Choose a folder outside MiniVidCut’s managed storage.".into());
+        }
+        let mut original = std::fs::File::open(&managed).map_err(|_| "The imported video is unavailable.")?;
+        let mut staged = tempfile::NamedTempFile::new_in(folder).map_err(|_| "Could not create the video copy.")?;
+        let copied = std::io::copy(&mut original, &mut staged).map_err(|_| "Could not save the video. Check your disk space.")?;
+        if copied != original.metadata().map_err(|_| "Could not verify the copy.")?.len() {
+            return Err("The video changed while it was being saved. Try again.".into());
+        }
+        staged.as_file().sync_all().map_err(|_| "Could not finish saving the video.")?;
+        let mut video = probe_downloaded_video(staged.path().to_path_buf())?;
+        let previews = app.state::<PreviewFiles>();
+        let mut preview = previews.0.lock().map_err(|_| "Could not update the editor source.")?;
+        if preview.source.as_ref() != Some(&path) {
+            return Err("The video changed before the copy could be saved.".into());
+        }
+        staged.persist_noclobber(&destination).map_err(|_| "Could not save the copy. Choose a new filename and try again.")?;
+        app.asset_protocol_scope().allow_file(&destination).map_err(|_| "The copy was saved. MiniVidCut could not switch the active source.")?;
+        video.name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        video.path = destination;
+        preview.source = Some(video.path.clone());
+        Ok(video)
+    }).await
 }
 
 /// Grant temporary asset-protocol access to a file used by the browser preview.
@@ -611,6 +688,8 @@ fn draft_identity_allows_relocation_and_rejects_a_different_file_size() {
         frame_rate: 30.0,
         path: PathBuf::from("relocated.mp4"),
         name: "relocated.mp4".into(),
+        linked: false,
+        partial: false,
     };
     assert!(expected.matches(&video));
     video.bytes += 1;
@@ -2194,6 +2273,79 @@ pub fn open_export_folder(app: AppHandle) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exports_a_ready_clip_from_a_fragmented_download_snapshot() {
+        use std::io::{Read, Write};
+
+        let folder = tempfile::tempdir().unwrap();
+        let complete = folder.path().join("complete.mp4");
+        let transfer = folder.path().join("transfer.mp4");
+        let snapshot = folder.path().join("ready.mp4");
+        output(
+            ffmpeg()
+                .args([
+                    "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=24",
+                    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+                    "-t", "8", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-pix_fmt", "yuv420p", "-g", "24", "-c:a", "aac",
+                    "-movflags", "+empty_moov+frag_keyframe+default_base_moof",
+                ])
+                .arg(&complete),
+            "ffmpeg",
+            "Could not make a fragmented test source",
+        ).unwrap();
+        let bytes = std::fs::metadata(&complete).unwrap().len();
+        let received = bytes / 2;
+        let mut origin = std::fs::File::open(&complete).unwrap();
+        let mut writer = std::fs::File::create(&transfer).unwrap();
+        assert_eq!(std::io::copy(&mut (&mut origin).take(received), &mut writer).unwrap(), received);
+        writer.flush().unwrap();
+        let mut snapshot_writer = std::fs::File::create(&snapshot).unwrap();
+        let ready = crate::progressive_video::copy_fragment_prefix(
+            std::fs::File::open(&transfer).unwrap(), received, &mut snapshot_writer,
+        ).unwrap().expect("at least one segment must be ready before EOF");
+        drop(snapshot_writer);
+        assert!(ready < received);
+        let media = probe(snapshot.clone()).unwrap();
+        assert!((2.0..8.0).contains(&media.duration));
+        assert!(verified_preview_tracks(&snapshot, media.duration));
+
+        let cut = |source: &Path, title: &str| {
+            let clips = [ExportClip {
+                range: Clip { start: 0.7, end: 1.9 },
+                title: Some(title.into()),
+                captions: None,
+                overlay_id: None,
+                overlay: None,
+                design_overlay_id: None,
+                design_overlay: None,
+                music: None,
+                bookends: Bookends::default(),
+                segments: None,
+            }];
+            let result = encode_batch(
+                source, folder.path(), &clips,
+                ExportOptions {
+                    format: Format::Landscape, framing: Framing::Fill,
+                    position: FramePosition { x: 50, y: 50 },
+                    quality: Quality::Compact, level_audio: false,
+                },
+                None, &EncoderCache::default(), &AtomicBool::new(false), &ExportControl::default(), 1, |_| {},
+            ).unwrap();
+            assert!(matches!(result[0], ClipExport::Saved { .. }));
+            let mut verify = ffmpeg();
+            input(&mut verify, &folder.path().join(format!("{title}.mp4")))
+                .args(["-map", "0:v:0", "-map", "0:a:0", "-f", "streamhash", "-"]);
+            output(&mut verify, "ffmpeg", "Could not decode export").unwrap().stdout
+        };
+        let early = cut(&snapshot, "early");
+        assert_eq!(std::fs::metadata(&transfer).unwrap().len(), received);
+        assert_eq!(std::io::copy(&mut origin, &mut writer).unwrap(), bytes - received);
+        drop(writer);
+        let full = cut(&transfer, "full");
+        assert_eq!(early, full, "ready clip must contain the same video and audio as the full-source cut");
+    }
 
     #[test]
     fn launches_bundled_media_tools_by_absolute_path() {

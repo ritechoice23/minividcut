@@ -10,7 +10,7 @@ import { captionDimensions, captionLayouts, captionSequence, renderCaptionSprite
 import type { FramePosition, Framing } from './framing'
 import type { Music } from './music'
 import { musicGain } from './music'
-import { buildCompositionPlan, layerState, outroLayerState, sourceToPlanTime } from './sequence-plan'
+import { buildCompositionPlan, layerState, outroLayerState, planSourceTime, sourceToPlanTime } from './sequence-plan'
 import type { BookendMedia, CompositionPlan, Format, LayerState } from './sequence-plan'
 
 export type Sequence = {
@@ -25,6 +25,7 @@ export type Sequence = {
   options: { format: Format; framing: Framing; position: FramePosition }
   /** Source-timeline position to start from, e.g. where the user clicked. */
   startAtSource?: number
+  onEnded?: () => void
 }
 
 export type SequenceController = {
@@ -52,6 +53,7 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
   const [preparing, setPreparing] = useState(false)
 
   const request = useRef(0)
+  const onEnded = useRef<Sequence['onEnded']>(undefined)
   const keyRef = useRef(key)
   const raf = useRef(0)
   const lastFrame = useRef(0)
@@ -154,7 +156,7 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
     const value = Math.max(0, Math.min(current.total, time))
     player.current.currentTime = value
     update(current, value)
-    useEditor.getState().setSequenceTime(value, current.total, mainTime(current, value))
+    useEditor.getState().setSequenceTime(value, current.total, planSourceTime(current, value))
   }, [update])
 
   const seekSource = useCallback((time: number) => {
@@ -223,11 +225,15 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
       }
       player.current.currentTime = time
       update(current, time)
-      if (now - lastClock.current > 100) {
+      if (time >= current.total || now - lastClock.current > 100) {
         lastClock.current = now
-        useEditor.getState().setSequenceTime(time, current.total, mainTime(current, time))
+        useEditor.getState().setSequenceTime(time, current.total, planSourceTime(current, time))
       }
-      if (!player.current.paused) raf.current = window.requestAnimationFrame(tick)
+      if (time >= current.total) {
+        const complete = onEnded.current
+        onEnded.current = undefined
+        complete?.()
+      } else if (!player.current.paused) raf.current = window.requestAnimationFrame(tick)
     }
     raf.current = window.requestAnimationFrame(tick)
   }, [update, seek])
@@ -281,9 +287,8 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
     ++request.current
     pause()
     window.cancelAnimationFrame(raf.current)
-    for (const path of grantedAssets.current) void invoke('release_asset', { path }).catch(() => {})
-    grantedAssets.current.clear()
     planRef.current = null
+    onEnded.current = undefined
     player.current.currentTime = 0
     player.current.duration = 0
     visible.current = { intro: false, main: false, outro: false, music: false }
@@ -300,10 +305,16 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
   useEffect(() => {
     if (keyRef.current !== key) {
       keyRef.current = key
-      if (shown) stop()
+      if (shown || preparing) stop()
     }
-  }, [key, shown, stop])
-  useEffect(() => stop, [stop])
+  }, [key, shown, preparing, stop])
+  useEffect(() => () => {
+    stop()
+    // A bookend can be shared by consecutive clips. Tauri's forbid_file
+    // takes precedence over future grants, so release at editor teardown.
+    for (const path of grantedAssets.current) void invoke('release_asset', { path }).catch(() => {})
+    grantedAssets.current.clear()
+  }, [stop])
   useEffect(() => {
     if (!shown) return
     let cancelled = false
@@ -321,7 +332,7 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
     }
     prime()
     return () => { cancelled = true }
-  }, [shown])
+  }, [shown, plan])
 
   const resolveMedia = async (end: NonNullable<Bookends['intro']>): Promise<BookendMedia> => {
     const cached = mediaCache.current.get(end.path)
@@ -353,8 +364,10 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
       )
       if (request.current !== job) return
       for (const path of entries.map(([path]) => path)) {
+        if (grantedAssets.current.has(path)) continue
         await invoke('allow_asset', { path })
         grantedAssets.current.add(path)
+        if (request.current !== job) return
       }
       if (request.current !== job) return
       const media = Object.fromEntries(entries)
@@ -365,7 +378,7 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
       if (sequence.music && !musicPath) {
         musicPath = await invoke<string>('open_music', { track: sequence.music.track })
       }
-      if (musicPath) grantedAssets.current.add(musicPath)
+      if (request.current !== job) return
       const next = buildCompositionPlan({
         path: sequence.path, range: sequence.range, segments: sequence.segments, bookends: sequence.bookends, media,
         format: sequence.options.format, framing: sequence.options.framing,
@@ -374,11 +387,12 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
       })
       preparePainter(captions, sequence.options.format)
       planRef.current = next
+      onEnded.current = sequence.onEnded
       const startAt = sequence.startAtSource == null ? 0 : sourceToPlanTime(next, sequence.startAtSource)
       player.current.currentTime = startAt
       player.current.duration = next.total
       player.current.muted = next.muted
-      useEditor.getState().setSequenceTime(startAt, next.total, mainTime(next, startAt))
+      useEditor.getState().setSequenceTime(startAt, next.total, planSourceTime(next, startAt))
       useEditor.getState().setSequenceActive(true)
       setPlan(next)
       // Adopt the new key here so a late cache/music revision change cannot
@@ -452,12 +466,6 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
   ) : null
 
   return { path: shown, stage, preparing, player, play: start, stop }
-}
-
-function mainTime(plan: CompositionPlan, time: number) {
-  const state = layerState('main', plan, time)
-  if (state.active) return state.local
-  return time < plan.main.start ? plan.main.sourceStart : plan.main.sourceStart + plan.main.length
 }
 
 function layerPosition(plan: CompositionPlan, outro = false) {

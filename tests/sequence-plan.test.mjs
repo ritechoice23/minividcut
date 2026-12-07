@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildCompositionPlan, layerState, outroLayerState, overlapFrames, sourceToPlanTime } from '../src/sequence-plan.ts'
+import { buildCompositionPlan, layerState, outroLayerState, overlapFrames, planSourceTime, sourceToPlanTime } from '../src/sequence-plan.ts'
 
 const base = {
   path: 'source.mp4',
@@ -56,6 +56,20 @@ test('a clip with internal cuts previews its segments back to back', () => {
   ])
   assert.equal(layerState('main', plan, 1.5).local, 11.5)
   assert.equal(layerState('main', plan, 2.5).local, 13.5, 'playback jumps over the removed middle')
+})
+
+test('the preview playhead reaches the end of the last kept segment before the outro', () => {
+  const plan = buildCompositionPlan({
+    ...base, range: { start: 10, end: 14 }, segments: [{ start: 10, end: 12 }, { start: 13, end: 14 }],
+    bookends: {
+      intro: { path: 'intro.mp4', name: 'Intro', transition: 'cut' },
+      outro: { path: 'outro.png', name: 'Outro', transition: 'cut' },
+    },
+  })
+  assert.equal(planSourceTime(plan, 0), 10)
+  assert.equal(planSourceTime(plan, 4.5), 13.5)
+  assert.equal(planSourceTime(plan, plan.outro.start), 14)
+  assert.equal(planSourceTime(plan, plan.total), 14)
 })
 
 test('seeking by source time starts at the clicked position, including bookends', () => {

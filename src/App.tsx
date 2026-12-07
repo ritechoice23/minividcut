@@ -1,11 +1,11 @@
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { Channel, convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { confirm, open, save } from '@tauri-apps/plugin-dialog'
 import {
-  ArrowDownToLine, AudioLines, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Crop, FastForward, Film, FolderOpen,
+  ArrowDownToLine, AudioLines, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Crop, Ellipsis, FastForward, Film, FolderOpen,
   Keyboard, Layers, LoaderCircle, Minus, Monitor, Move, Music2, Pause, Pencil, Play, Plus, Redo2, Rewind, RotateCcw,
   Scissors, ScissorsLineDashed, ScanFace, Search, Settings as SettingsIcon, SlidersHorizontal, Smartphone, Sparkles, Split, Square, Subtitles, Trash2,
   Undo2, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut,
@@ -26,6 +26,7 @@ import { exportChoice } from './export-selection'
 import type { ExportProgress, ExportState } from './export-progress'
 import { ClipRow, clipColor } from './ClipRow'
 import type { ClipRowActions } from './ClipRow'
+import { ClipActions } from './ClipActions'
 import { ContextMenu } from './ContextMenu'
 import type { MenuItem, MenuState } from './ContextMenu'
 type MomentPick = { index: number | null; confident: boolean }
@@ -391,6 +392,9 @@ export function App() {
   const [renaming, setRenaming] = useState<number | null>(null)
   const [clipActions, setClipActions] = useState<number | null>(null)
   const closeClipActions = useCallback(() => setClipActions(null), [])
+  const [toolbarMenu, setToolbarMenu] = useState<'clips' | 'timeline' | null>(null)
+  const closeToolbarMenu = useCallback(() => setToolbarMenu(null), [])
+  const [clipPreview, setClipPreview] = useState<{ id: number; remaining: number[] } | null>(null)
   const renameClick = useRef<number | null>(null)
   const [clipFrames, setClipFrames] = useState<Record<number, string>>({})
   const captionsOpen = panel === 'captions'
@@ -869,21 +873,32 @@ export function App() {
     if (previous < duration - 0.000001) gaps.push({ start: previous, end: duration })
     return gaps
   }, [keptRanges, duration])
-  const previewSegments = useMemo(() => hasKeptEdit ? keptRanges
-    : selectedClip ? clipSegments(selectedClip) : [{ start: range.start, end: range.end }],
-  [hasKeptEdit, keptRanges, selectedClip, range])
+  const playingSavedClip = clipPreview !== null && clipPreview.id === selectedId
+  const previewSegments = useMemo(() => {
+    if (playingSavedClip && selectedClip && hasKeptEdit) return keptParts(selectedClip, keptRanges, duration)
+    if (playingSavedClip && selectedId === 0) return keptRanges
+    if (hasKeptEdit) return keptRanges
+    return selectedClip ? clipSegments(selectedClip) : [{ start: range.start, end: range.end }]
+  }, [playingSavedClip, selectedId, hasKeptEdit, keptRanges, selectedClip, range, duration])
   const musicStructure = activeMusic ? musicTrackKey(activeMusic.track) : ''
-  const sequenceKey = useMemo(() => source && (hasKeptEdit || bookends.intro || bookends.outro)
+  const sequenceKey = useMemo(() => source && (playingSavedClip || hasKeptEdit || bookends.intro || bookends.outro)
     ? JSON.stringify([musicSourceRevision, selectedId, previewSegments, format, framing, position, activeCaptions, musicStructure, bookends, musicCacheRevision])
-    : '', [source, hasKeptEdit, musicSourceRevision, selectedId, previewSegments, format, framing, position, activeCaptions, musicStructure, bookends, musicCacheRevision])
+    : '', [source, playingSavedClip, hasKeptEdit, musicSourceRevision, selectedId, previewSegments, format, framing, position, activeCaptions, musicStructure, bookends, musicCacheRevision])
   const sequence = useSequenceCompositor(sequenceKey, setNotice, activeDesign.length > 0
     ? <DesignPreview layers={activeDesign} images={designImages.images} format={format} /> : null)
   const stopSequence = sequence.stop
+  const closeClipPreview = () => {
+    setClipPreview(null)
+    stopSequence()
+  }
   const sequenceActive = Boolean(sequence.path || sequence.preparing)
   useEffect(() => { useEditor.getState().setSequenceActive(sequenceActive) }, [sequenceActive])
   const playerPlaying = sequence.path ? sequencePlaying : playing
   useEffect(() => {
-    if (loading || settingsOpen) stopSequence()
+    if (loading || settingsOpen) {
+      setClipPreview(null)
+      stopSequence()
+    }
   }, [loading, settingsOpen, stopSequence])
   useEffect(() => {
     if (video.current) video.current.volume = previewVolume / 100
@@ -1283,7 +1298,7 @@ export function App() {
     }
   }
 
-  const seek = useCallback((position: number) => {
+  const seek = useCallback((position: number, keepSequence = true) => {
     if (!source) return
     const next = Math.min(duration, Math.max(0, position))
     const player = video.current
@@ -1291,7 +1306,7 @@ export function App() {
     // time and pull the playhead back, making it oscillate left and right.
     ignoreTimeUpdateUntil.current = performance.now() + 120
     if (player && player.readyState > 0) player.currentTime = Math.min(next, player.duration)
-    if (sequence.path) {
+    if (keepSequence && sequence.path) {
       // Keep the composite alive and move it to the clicked source position.
       // Tearing it down here made the next Play start again from zero.
       sequence.player.current.pause()
@@ -1682,7 +1697,7 @@ export function App() {
 
   const toggleSequence = () => {
     if (sequence.preparing) {
-      stopSequence()
+      closeClipPreview()
       return
     }
     const player = sequence.player.current
@@ -2141,6 +2156,27 @@ export function App() {
     setNotice('')
   }
 
+  const resetTimeline = () => {
+    if (!source || loading) return
+    if (selectedId !== null || reviewIndex !== null || range.start !== 0 || range.end !== duration) recordEdit()
+    video.current?.pause()
+    musicPlayer.current?.pause()
+    playUntil.current = null
+    playingMoment.current = null
+    setPlaying(false)
+    setClipPreview(null)
+    setClipActions(null)
+    setCaptionsOpen(false)
+    setSelectedDesignId(null)
+    resetRange()
+    seek(0, false)
+    timelinePanned.current = false
+    wheelZoomAccum.current = 0
+    setTimelineZoom(1)
+    setTimelineStart(0)
+    setEditStatus('Timeline reset.')
+  }
+
   const addClip = () => {
     if (selectedLocked) return
     if (!validRange(range, duration)) return
@@ -2261,6 +2297,7 @@ export function App() {
   }
 
   const selectClip = (clip: Clip) => {
+    setClipPreview(null)
     playingMoment.current = null
     setClipActions(null)
     video.current?.pause()
@@ -3114,9 +3151,41 @@ export function App() {
     })
   }
   const dragFrom = useRef<number | null>(null)
-  const previewClip = (clip: Clip) => {
+  const previewClip = (clip: Clip, remaining: number[] = []) => {
+    if (disabled || !canMixPreview) return
     selectClip(clip)
-    requestAnimationFrame(() => togglePlay())
+    setClipPreview({ id: clip.id, remaining })
+  }
+  const advanceClipPreview = useEffectEvent((remaining: number[]) => {
+    for (const [index, id] of remaining.entries()) {
+      const next = clips.find(clip => clip.id === id)
+      if (!next) continue
+      previewClip(next, remaining.slice(index + 1))
+      break
+    }
+  })
+  const startClipPreview = useEffectEvent((request: NonNullable<typeof clipPreview>) => {
+    if (!source || loading || selectedId !== request.id || !canMixPreview) return
+    if (!previewSegments.length) {
+      setNotice('This clip has no footage left on the timeline.')
+      advanceClipPreview(request.remaining)
+      return
+    }
+    video.current?.pause()
+    musicPlayer.current?.pause()
+    setNotice('')
+    void sequence.play({
+      path: previewPath, range, segments: previewSegments, captions: currentCaptions,
+      music: activeMusic, musicPath, muted, bookends, options: { format, framing, position },
+      onEnded: request.remaining.length ? () => advanceClipPreview(request.remaining) : undefined,
+    })
+  })
+  useEffect(() => {
+    if (clipPreview) startClipPreview(clipPreview)
+  }, [clipPreview])
+  const playAllClips = () => {
+    const [first, ...rest] = clips
+    if (first) previewClip(first, rest.map(clip => clip.id))
   }
   const exportOnly = (clip: Clip) => {
     setExportChecked(new Set([clip.id]))
@@ -3211,7 +3280,7 @@ export function App() {
   const clipMenuItems = (clip: Clip): MenuItem[] => {
     const locked = clipLocked(clip.id)
     return [
-      { label: 'Play this clip', icon: <Play size={14} />, run: () => previewClip(clip) },
+      { label: 'Play this clip', icon: <Play size={14} />, disabled: disabled || !canMixPreview, run: () => previewClip(clip) },
       { label: 'Rename', icon: <Pencil size={14} />, shortcut: 'F2', disabled: locked, run: () => { selectClip(clip); setRenaming(clip.id) } },
       { label: clip.title ? 'Retitle with AI' : 'Title with AI', icon: <Sparkles size={14} />, disabled: locked, run: () => void titleClip(clip) },
       { label: 'Edit captions', icon: <Subtitles size={14} />, disabled: locked, run: () => captionClip(clip) },
@@ -3264,6 +3333,7 @@ export function App() {
         { label: 'Zoom in', icon: <ZoomIn size={14} />, shortcut: 'Ctrl +', disabled: timelineZoom === MAX_TIMELINE_ZOOM, run: () => zoomTimelineTo(timelineZoom * 2) },
         { label: 'Zoom out', icon: <ZoomOut size={14} />, shortcut: 'Ctrl -', disabled: timelineZoom === 1, run: () => zoomTimelineTo(timelineZoom / 2) },
         { label: 'Fit whole video', icon: <Film size={14} />, shortcut: 'Ctrl 0', disabled: timelineZoom === 1, run: () => zoomTimelineTo(1) },
+        { label: 'Reset timeline', icon: <RotateCcw size={14} />, disabled, run: resetTimeline },
       ] })
       return
     }
@@ -3352,6 +3422,7 @@ export function App() {
     { id: 'zoom-in', group: 'Timeline', label: 'Zoom in', icon: <ZoomIn size={16} />, shortcut: 'Ctrl +', disabled: noVideo, run: () => zoomTimelineTo(timelineZoom * 2) },
     { id: 'zoom-out', group: 'Timeline', label: 'Zoom out', icon: <ZoomOut size={16} />, shortcut: 'Ctrl -', disabled: noVideo, run: () => zoomTimelineTo(timelineZoom / 2) },
     { id: 'zoom-fit', group: 'Timeline', label: 'Fit entire timeline', icon: <Minus size={16} />, shortcut: 'Ctrl 0', disabled: noVideo, run: () => zoomTimelineTo(1) },
+    { id: 'reset-timeline', group: 'Timeline', label: 'Reset timeline', detail: 'Rewind, fit the whole video, and reset In and Out', icon: <RotateCcw size={16} />, disabled, run: resetTimeline },
     ...(sections.length ? [
       { id: 'next-section', group: 'Timeline', label: 'Review next marked section', icon: <ChevronRight size={16} />, run: () => reviewSection(sections, reviewIndex === null ? 0 : Math.min(sections.length - 1, reviewIndex + 1)) },
       { id: 'clear-sections', group: 'Timeline', label: 'Clear section marks', icon: <X size={16} />, run: () => { setSections([]); setReviewIndex(null) } },
@@ -3684,7 +3755,7 @@ export function App() {
             <button className="icon-button compact" aria-label="Seek forward 1 second" title="Forward 1 second (→)" disabled={disabled} onClick={() => seekPlayback(1)}><ChevronRight size={16} /></button>
             <button className="icon-button compact" aria-label="Seek forward 5 seconds" title="Forward 5 seconds (Shift →)" disabled={disabled} onClick={() => seekPlayback(5)}><FastForward size={15} /></button>
             <ClockDisplay duration={duration} />
-            {sequence.path && <button className="icon-button compact" title="Return to source preview" aria-label="Return to source preview" onClick={stopSequence}><X size={16} /></button>}
+            {sequence.path && <button className="icon-button compact" title="Return to source preview" aria-label="Return to source preview" onClick={closeClipPreview}><X size={16} /></button>}
             <div className="transport-audio" role="group" aria-label="Preview audio">
               <button className="icon-button compact mute" aria-label={muted ? 'Unmute' : 'Mute'} title={muted ? 'Unmute' : 'Mute'} disabled={!source} onClick={() => {
                 const next = !muted
@@ -3709,6 +3780,19 @@ export function App() {
             <div><h2 id="clips-title" className="display-title">Clips</h2>
               <p>{clips.length} {clips.length === 1 ? 'clip' : 'clips'} · {clipDuration(totalClipSeconds)} total</p></div>
             <button className="button outline small" disabled={disabled} onClick={() => { setMomentsOpen(true); askInput.current?.focus() }}><Sparkles size={14} /> Find more</button>
+            <button type="button" className="icon-button compact boxed" title="Clips actions" aria-label="Clips actions"
+              aria-expanded={toolbarMenu === 'clips'} aria-controls={toolbarMenu === 'clips' ? 'clips-toolbar-actions' : undefined}
+              disabled={disabled} onClick={() => setToolbarMenu(current => current === 'clips' ? null : 'clips')}><Ellipsis size={17} /></button>
+            {toolbarMenu === 'clips' && <ClipActions id="clips-toolbar-actions" label="Clips actions" onClose={closeToolbarMenu}>
+              <button type="button" disabled={!selectedClip || !canMixPreview} onClick={() => {
+                closeToolbarMenu()
+                if (selectedClip) previewClip(selectedClip)
+              }}><Play size={14} /> Play selected clip</button>
+              <button type="button" disabled={!clips.length || !canMixPreview} onClick={() => {
+                closeToolbarMenu()
+                playAllClips()
+              }}><Play size={14} /> Play all clips</button>
+            </ClipActions>}
           </header>
           {source?.linked && !source.partial && <button type="button" className="button outline small"
             disabled={disabled || busy || savingLinkedVideo || preview === 'preparing'} onClick={() => void saveLinkedVideo()}>
@@ -3886,6 +3970,15 @@ export function App() {
                 disabled={disabled || timelineZoom === MAX_TIMELINE_ZOOM} onClick={() => zoomTimelineTo(timelineZoom * 2)}><ZoomIn size={15} /></button>
               <button className="button outline small" aria-label="Fit entire timeline" title="Fit entire timeline (Ctrl 0)"
                 disabled={disabled || timelineZoom === 1} onClick={() => zoomTimelineTo(1)}>Fit</button>
+              <button type="button" className="icon-button compact boxed" title="Timeline actions" aria-label="Timeline actions"
+                aria-expanded={toolbarMenu === 'timeline'} aria-controls={toolbarMenu === 'timeline' ? 'timeline-toolbar-actions' : undefined}
+                disabled={disabled} onClick={() => setToolbarMenu(current => current === 'timeline' ? null : 'timeline')}><Ellipsis size={17} /></button>
+              {toolbarMenu === 'timeline' && <ClipActions id="timeline-toolbar-actions" label="Timeline actions" onClose={closeToolbarMenu}>
+                <button type="button" title="Rewind, fit the whole video, and reset In and Out" onClick={() => {
+                  closeToolbarMenu()
+                  resetTimeline()
+                }}><RotateCcw size={14} /> Reset timeline</button>
+              </ClipActions>}
             </div>
           </div>
           <div className="timeline-grid" style={{ '--label-rows': labelRowCount } as CSSProperties}>

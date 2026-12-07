@@ -133,6 +133,15 @@ export function sourceToPlanTime(plan: CompositionPlan, sourceTime: number) {
 
 export type LayerState = { active: boolean; local: number; alpha: number; slide: number }
 
+/** Source playhead position, held at the clip boundaries during bookends. */
+export function planSourceTime(plan: CompositionPlan, time: number) {
+  const state = layerState('main', plan, time)
+  if (state.active) return state.local
+  if (time < plan.main.start) return plan.main.sourceStart
+  const last = plan.main.segments.at(-1)
+  return last ? last.sourceStart + last.length : plan.main.sourceStart + plan.main.length
+}
+
 export function layerState(layer: PlanLayer | 'main', plan: CompositionPlan, time: number): LayerState {
   if (layer === 'main') {
     const start = plan.main.start

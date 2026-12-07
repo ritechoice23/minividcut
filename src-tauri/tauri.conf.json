@@ -1,6 +1,6 @@
 {
   "productName": "MiniVidCut",
-  "version": "1.22.0",
+  "version": "1.23.0",
   "identifier": "com.minividcut.editor",
   "build": {
     "beforeDevCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File src-tauri/prepare-speech.ps1 && npm run dev",

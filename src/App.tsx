@@ -3,7 +3,7 @@ import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as Reac
 import { Channel, convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { confirm, open } from '@tauri-apps/plugin-dialog'
+import { confirm, open, save } from '@tauri-apps/plugin-dialog'
 import {
   ArrowDownToLine, AudioLines, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Crop, FastForward, Film, FolderOpen,
   Keyboard, Layers, LoaderCircle, Minus, Monitor, Move, Music2, Pause, Pencil, Play, Plus, Redo2, Rewind, RotateCcw,
@@ -60,7 +60,8 @@ import { SoundLane } from './SoundLane'
 import { WordsLane } from './WordsLane'
 import { CommandPalette } from './CommandPalette'
 import type { PaletteCommand } from './CommandPalette'
-import { ActivityPanel } from './ActivityPanel'
+import { ActivityPanel, EDITOR_ACTIVITY_ID } from './ActivityPanel'
+import { VideoImportMenu } from './VideoImportMenu'
 import type { ActivityJob } from './ActivityPanel'
 import { ExportDialog } from './ExportDialog'
 import { usePublisher } from './usePublisher'
@@ -78,7 +79,8 @@ import { activeTime, playbackClock, selectTimelineTime, useEditor, usePlaybackTi
 import { isPlaybackShortcut, isTextEditing } from './playback-shortcut'
 import type { Bookend, Bookends } from './bookends'
 
-type VideoInfo = { path: string; name: string; duration: number; width: number; height: number; bytes: number }
+type VideoInfo = { path: string; name: string; duration: number; width: number; height: number; bytes: number; linked?: boolean; partial?: boolean }
+type LinkProgress = { received: number; total: number | null; preview?: string }
 type Panel = 'captions' | 'design' | 'music' | 'bookends' | 'frame' | null
 type ExportSettings = { format: Format; framing: Framing; position: FramePosition; quality: Quality }
 type Draft = {
@@ -226,6 +228,12 @@ export function App() {
   // The scrollLeft we last wrote ourselves, so the scroll event it causes isn't mistaken for the user dragging the bar.
   const scrollEcho = useRef<number | null>(null)
   const [loading, setLoading] = useState(false)
+  const [linkProgress, setLinkProgress] = useState<LinkProgress | null>(null)
+  const [completedLink, setCompletedLink] = useState<{ path: string; preview: string } | null>(null)
+  const linkImportActive = useRef(false)
+  const [cancelingLink, setCancelingLink] = useState(false)
+  const [savingLinkedVideo, setSavingLinkedVideo] = useState(false)
+  const resumeAfterSourceSwap = useRef(false)
   const [dragging, setDragging] = useState(false)
   const [range, setRange] = useState<Range>({ start: 0, end: 0 })
   const [clips, setClips] = useState<Clip[]>([])
@@ -936,14 +944,14 @@ export function App() {
     }
   }, [])
 
-  const loadVideo = useCallback(async (path: string, draft?: Draft) => {
-    if (exportLock.current || importLock.current) return
+  const loadVideo = useCallback(async (path: string, draft?: Draft, replacementConfirmed = false) => {
+    if (exportLock.current || importLock.current || (linkImportActive.current && !replacementConfirmed)) return false
     importLock.current = true
     try {
-      if (!draft && (recovery || hasEdits) &&
+      if (!draft && !replacementConfirmed && (recovery || hasEdits) &&
         !await confirm('Opening another video replaces the current recovery draft.', {
         title: 'Replace video?', kind: 'warning', okLabel: 'Replace video',
-      })) return
+      })) return false
       setLoading(true)
       setNotice('')
       setEditStatus('')
@@ -1018,13 +1026,123 @@ export function App() {
       framesRef.current = {}
       framesInFlight.current.clear()
       setExportBatch(null)
+      return true
     } catch (error) {
       setNotice(message(error))
+      return false
     } finally {
       importLock.current = false
       setLoading(false)
     }
   }, [recovery, hasEdits, setPlaybackTime, preferences.defaultFormat, preferences.defaultQuality, cancelSpeakerSearch])
+
+  const importVideoLink = async (url: string) => {
+    if (exportLock.current || importLock.current || fileDialog.current || linkImportActive.current) return
+    if (!isTauri()) {
+      setNotice('Open the MiniVidCut desktop app to import a link.')
+      return
+    }
+    linkImportActive.current = true
+    const previousDraft = draftRef.current
+    let path: string | undefined
+    let previewPath: string | undefined
+    let openingPreview: Promise<boolean> | undefined
+    let receivingProgress = true
+    try {
+      if ((recovery || hasEdits) && !await confirm('Opening another video replaces the current recovery draft.', {
+        title: 'Replace video?', kind: 'warning', okLabel: 'Replace video',
+      })) return
+      setNotice('')
+      setLinkProgress({ received: 0, total: null })
+      const progress = new Channel<LinkProgress>()
+      progress.onmessage = progress => {
+        if (!receivingProgress) return
+        setLinkProgress(progress)
+        if (progress.preview && !openingPreview && !exportLock.current && draftRef.current === previousDraft) {
+          previewPath = progress.preview
+          openingPreview = loadVideo(previewPath, undefined, true)
+        }
+      }
+      path = await invoke<string>('download_link_video', { url, progress })
+      if (await openingPreview && previewPath) {
+        setCompletedLink({ path, preview: previewPath })
+        return
+      }
+      if (draftRef.current !== previousDraft && !await confirm('Replace the video and the edits made during the download?', {
+        title: 'Replace video?', kind: 'warning', okLabel: 'Replace video',
+      })) return
+    } catch (error) {
+      await openingPreview
+      setNotice(message(error))
+    } finally {
+      receivingProgress = false
+      setLinkProgress(null)
+      setCancelingLink(false)
+      linkImportActive.current = false
+    }
+    if (path) await loadVideo(path, undefined, true)
+  }
+
+  useEffect(() => {
+    if (!completedLink || busy || loading || exportLock.current || importLock.current) return
+    setCompletedLink(null)
+    if (!source || source.path !== completedLink.preview) return
+    importLock.current = true
+    const previous = source
+    const confirmSource = async () => {
+      try {
+        const next = await invoke<VideoInfo>('open_video', { path: completedLink.path })
+        if (next.duration < previous.duration || next.width !== previous.width || next.height !== previous.height) {
+          await invoke<VideoInfo>('open_video', { path: previous.path })
+          throw new Error('The completed video does not match the ready footage. Your edits are still available.')
+        }
+        ++sourceRequest.current
+        resumeAfterSourceSwap.current = video.current?.paused === false
+        setPreviewPath(next.path)
+        setPreview('direct')
+        setSource(next)
+        setRange(current => current.start === 0 && current.end === previous.duration
+          ? { start: 0, end: next.duration } : current)
+        setKeptRanges(current => {
+          if (next.duration === previous.duration) return current
+          const last = current.at(-1)
+          return last?.end === previous.duration
+            ? [...current.slice(0, -1), { ...last, end: next.duration }]
+            : [...current, { start: previous.duration, end: next.duration }]
+        })
+      } catch (error) {
+        setNotice(message(error))
+      } finally {
+        importLock.current = false
+      }
+    }
+    void confirmSource()
+  }, [completedLink, busy, loading, source])
+
+  const saveLinkedVideo = async () => {
+    if (!source?.linked || source.partial || exportLock.current || importLock.current || fileDialog.current || preview === 'preparing') return
+    importLock.current = true
+    setSavingLinkedVideo(true)
+    try {
+      const destination = await save({
+        title: 'Download video', defaultPath: source.name,
+        filters: [{ name: 'Video file', extensions: [source.path.split('.').at(-1) ?? 'mp4'] }],
+      })
+      if (!destination) return
+      const next = await invoke<VideoInfo>('save_linked_video', { path: source.path, destination })
+      if (preview === 'direct') {
+        resumeAfterSourceSwap.current = video.current?.paused === false
+        setPreviewPath(next.path)
+      }
+      setSource(next)
+      setNotice('Video saved. The current edit now uses the saved copy.')
+    } catch (error) {
+      setNotice(message(error))
+    } finally {
+      setSavingLinkedVideo(false)
+      importLock.current = false
+    }
+  }
 
   // The whole video and the current range are exported too, so they need a picture as well.
   const wholeStart = hasKeptEdit ? keptRanges[0]?.start ?? 0 : range.start
@@ -1075,7 +1193,7 @@ export function App() {
   }, [])
 
   const chooseVideo = useCallback(async (draft?: Draft) => {
-    if (fileDialog.current || exportLock.current || importLock.current) return
+    if (fileDialog.current || exportLock.current || importLock.current || linkImportActive.current) return
     if (!isTauri()) {
       setNotice('Open MiniVidCut as a desktop app to choose a local video.')
       return
@@ -2913,6 +3031,15 @@ export function App() {
       percent: total ? Math.round((published + sent) * 100 / total) : undefined, cancel: publisher.cancel })
   }
   if (loading) activityJobs.push({ id: 'import', label: 'Import video', detail: 'Opening video…' })
+  const linkPercent = linkProgress?.total
+    ? Math.min(99, Math.floor(linkProgress.received / linkProgress.total * 100)) : undefined
+  if (linkProgress) activityJobs.push({
+    id: 'import-link', label: 'Import video link', detail: 'Preparing video…',
+    percent: linkPercent, canceling: cancelingLink, cancel: () => {
+      setCancelingLink(true)
+      void invoke('cancel_link_video').catch(error => { setCancelingLink(false); setNotice(message(error)) })
+    },
+  })
   if (preview === 'preparing') activityJobs.push({ id: 'preview', label: 'Video preview', detail: 'Preparing video preview…' })
   if (captionProgress) {
     const { index, total } = captionProgress
@@ -3236,7 +3363,16 @@ export function App() {
           <strong title={source?.name}>{source ? baseName : 'MiniVidCut'}</strong>
           {source && <small>{stamp(duration)} · {clips.length} {clips.length === 1 ? 'clip' : 'clips'}</small>}
         </div>
-        {hasSource && <button className="icon-button" title="Open video (Ctrl O)" aria-label="Open video" disabled={busy || loading} onClick={() => void chooseVideo()}><FolderOpen size={16} /></button>}
+        <VideoImportMenu disabled={busy || loading || Boolean(linkProgress)}
+          openFile={() => void chooseVideo()} openLink={url => void importVideoLink(url)} />
+        {linkProgress && <button type="button" className="icon-button link-import-progress"
+          aria-label={linkPercent === undefined ? 'Video import in progress. Show Activity' : `Video import ${linkPercent}%. Show Activity`}
+          title="Show import progress" popoverTarget={EDITOR_ACTIVITY_ID}>
+          <span className={`export-ring${linkPercent === undefined ? ' link-import-spinning' : ''}`} aria-hidden="true">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" />
+              <circle cx="12" cy="12" r="9" pathLength="100" strokeDasharray={`${linkPercent ?? 25} 100`} /></svg>
+          </span>
+        </button>}
         <div className="titlebar-space" data-tauri-drag-region />
         <button type="button" className="ask" onClick={() => setPaletteOpen(true)} aria-haspopup="dialog" title="Search every action (Ctrl K)">
           <Search size={16} aria-hidden="true" />
@@ -3437,6 +3573,10 @@ export function App() {
                         const { videoWidth, videoHeight } = event.currentTarget
                         setPreviewAspect(videoHeight > 0 ? videoWidth / videoHeight : 0)
                         event.currentTarget.currentTime = Math.min(playbackClock.get(), event.currentTarget.duration)
+                        if (resumeAfterSourceSwap.current) {
+                          resumeAfterSourceSwap.current = false
+                          void event.currentTarget.play().catch(() => setPlaying(false))
+                        }
                       }}
                       onTimeUpdate={event => {
                         if (performance.now() < ignoreTimeUpdateUntil.current) return
@@ -3538,6 +3678,13 @@ export function App() {
               <p>{clips.length} {clips.length === 1 ? 'clip' : 'clips'} · {clipDuration(totalClipSeconds)} total</p></div>
             <button className="button outline small" disabled={disabled} onClick={() => { setMomentsOpen(true); askInput.current?.focus() }}><Sparkles size={14} /> Find more</button>
           </header>
+          {source?.linked && !source.partial && <button type="button" className="button outline small"
+            disabled={disabled || busy || savingLinkedVideo || preview === 'preparing'} onClick={() => void saveLinkedVideo()}>
+            <ArrowDownToLine size={14} /> {savingLinkedVideo ? 'Saving video…' : 'Download video'}
+          </button>}
+          {source?.partial && <div className="sheet-status" role="status">
+            {linkProgress ? 'Ready footage can be edited and exported while the rest loads.' : 'Only the downloaded portion of the video is available.'}
+          </div>}
           {(titleProgress || titleError) && <div className="sheet-status" role="status">{titleProgress || titleError}
             {titleError && autoTitles && <button className="link-button" onClick={() => { titledClips.current.clear(); setTitleError('') }}>Retry</button>}
           </div>}
@@ -3681,6 +3828,9 @@ export function App() {
 
         <section className="timeline" aria-label="Timeline">
           <div className="timeline-heading">
+            {source?.partial && <span className="timeline-loading-range">
+              {linkProgress ? `Ready to ${stamp(duration)} · still loading${linkPercent === undefined ? '' : ` (${linkPercent}%)`}` : `Footage available to ${stamp(duration)}`}
+            </span>}
             <button className="icon-button compact boxed" title="Undo (Ctrl Z)" aria-label="Undo" disabled={!canUndo} onClick={undoEdit}><Undo2 size={15} /></button>
             <button className="icon-button compact boxed" title="Redo (Ctrl Shift Z)" aria-label="Redo" disabled={!canRedo} onClick={redoEdit}><Redo2 size={15} /></button>
             <span className="divider" />

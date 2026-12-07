@@ -13,6 +13,7 @@ MiniVidCut is a free desktop app for turning long videos into short clips. It ru
 ## What is stored on your computer
 
 - **Your project and settings**, such as clips, titles, captions and preferences. These stay in the app's own data folder on your PC.
+- **Videos imported from links** are downloaded to MiniVidCut's local data folder so the editor can open the source and restore drafts after a restart.
 - **Sign-in tokens** for the YouTube channels, TikTok accounts, Facebook Pages and Instagram accounts you connect. They are kept in the Windows Credential Manager, not in a plain file. MiniVidCut never sees your Google, TikTok or Facebook password, because you sign in on the official Google, TikTok or Facebook page in your browser.
 - **Your account's public details** (channel or profile name, picture and ID), so the app can show which account is connected.
 - **Temporary copies of clips** made only to be uploaded. They are deleted once the platform has received them, or when you cancel.
@@ -23,6 +24,7 @@ You can remove all of this: disconnect an account in **Settings**, or uninstall 
 
 | Why | What is sent | To whom |
 | --- | --- | --- |
+| You import a video link | Requests to the pasted address, any download redirects it returns, and for YouTube links the requests the bundled downloader makes | The video host (such as YouTube or a file host) |
 | You publish a clip | The exported video, its title, description and publishing options | YouTube (Google), TikTok, or Facebook and Instagram (Meta), for the account you connected |
 | You connect an account | A standard sign-in request, and your account's name and picture are read back | Google, TikTok or Meta (Facebook) |
 | First use of a speech or clip-finding model | A one-time download of the model file to your PC. No personal data is sent | The model's download host |

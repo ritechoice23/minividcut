@@ -2,6 +2,27 @@ param([string]$LocalArchive)
 
 $ErrorActionPreference = 'Stop'
 
+# yt-dlp opens public YouTube links. The release and checksum are pinned.
+$ytdlpRelease = '2026.12.06'
+$ytdlpSha256 = 'ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5'
+$ytdlp = Join-Path $PSScriptRoot 'binaries\yt-dlp-x86_64-pc-windows-msvc.exe'
+$ytdlpCurrent = (Test-Path -LiteralPath $ytdlp -PathType Leaf) -and
+    ((Get-FileHash -LiteralPath $ytdlp -Algorithm SHA256).Hash -ieq $ytdlpSha256)
+if (!$ytdlpCurrent) {
+    New-Item -ItemType Directory -Path (Split-Path $ytdlp) -Force | Out-Null
+    $partial = "$ytdlp.download"
+    Write-Host "Downloading yt-dlp $ytdlpRelease..."
+    & curl.exe --fail --silent --show-error --location --retry 2 `
+        --connect-timeout 20 --speed-limit 1024 --speed-time 30 --output $partial `
+        "https://github.com/yt-dlp/yt-dlp/releases/download/$ytdlpRelease/yt-dlp.exe"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not download yt-dlp.' }
+    if ((Get-FileHash -LiteralPath $partial -Algorithm SHA256).Hash -ine $ytdlpSha256) {
+        Remove-Item -LiteralPath $partial -Force
+        throw 'The downloaded yt-dlp failed SHA-256 verification.'
+    }
+    Move-Item -LiteralPath $partial -Destination $ytdlp -Force
+}
+
 $release = 'autobuild-2026-11-13-12-43'
 $build = 'ffmpeg-n8.1.3-35-gf1acb0a266-win64-gpl-8.1'
 $sha256 = '096d0596ba87ee534c6357797dc68882e714b53aac76859fca4be9c012a6a91c'

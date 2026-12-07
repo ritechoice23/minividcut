@@ -86,6 +86,13 @@ fn download_url(raw: &str) -> Result<Url> {
             drop(query);
             url = download;
         }
+        Some("1drv.ms" | "onedrive.live.com") => {
+            // Personal OneDrive shares download from the public shares API without sign-in.
+            use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+            let token = URL_SAFE_NO_PAD.encode(url.as_str());
+            url = Url::parse(&format!("https://api.onedrive.com/v1.0/shares/u!{token}/root/content"))
+                .map_err(|_| "Paste the share link for a single video.")?;
+        }
         Some("www.dropbox.com" | "dropbox.com")
             if url.path().starts_with("/s/") || url.path().starts_with("/scl/fi/") =>
         {
@@ -250,10 +257,39 @@ pub async fn download_link_video(
         })
         .await;
     }
+    let url = resolve_archive(url, &cancel).await?;
     stage_video(url, &root, &cancel, |state| {
         let _ = progress.send(state);
     })
     .await
+}
+
+/// An Internet Archive item page lists several files, so its video file is looked up first.
+async fn resolve_archive(url: Url, cancel: &AtomicBool) -> Result<Url> {
+    let identifier = match (url.host_str(), url.path_segments().map(|parts| parts.collect::<Vec<_>>())) {
+        (Some("archive.org" | "www.archive.org"), Some(parts)) if parts.len() >= 2 && parts[0] == "details" => parts[1].to_owned(),
+        _ => return Ok(url),
+    };
+    if identifier.is_empty() || !identifier.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.')) {
+        return Err("Paste the link to a single video.".into());
+    }
+    let metadata = Url::parse(&format!("https://archive.org/metadata/{identifier}")).map_err(|_| "Paste the link to a single video.")?;
+    let body = response(metadata, cancel).await?;
+    if body.content_length().is_some_and(|length| length > 4 * 1024 * 1024) {
+        return Err("This page lists too many files. Paste a link to one video file.".into());
+    }
+    let listing: serde_json::Value = serde_json::from_slice(&body.bytes().await.map_err(|_| "Could not read this video page.")?)
+        .map_err(|_| "Could not read this video page.")?;
+    let file = listing["files"].as_array().and_then(|files| {
+        files
+            .iter()
+            .filter(|file| file["name"].as_str().is_some_and(|name| name.to_ascii_lowercase().ends_with(".mp4")))
+            .max_by_key(|file| file["size"].as_str().and_then(|size| size.parse::<u64>().ok()).unwrap_or(0))
+    });
+    let name = file.and_then(|file| file["name"].as_str()).ok_or("No downloadable video was found at this link.")?;
+    let mut download = Url::parse("https://archive.org/download/").unwrap();
+    download.path_segments_mut().map_err(|_| "Paste the link to a single video.")?.pop_if_empty().push(&identifier).extend(name.split('/'));
+    Ok(download)
 }
 
 fn is_youtube(url: &Url) -> bool {
@@ -662,6 +698,41 @@ fn make_preview(source: &Path, root: &Path, received: u64) -> Option<PathBuf> {
     Some(directory.keep().join(filename))
 }
 
+/// Removes imported videos that no saved draft needs. Folders newer than an hour stay, so an
+/// import in progress or just finished is never touched.
+fn prune_folders(root: &Path, keep: Option<&Path>, minimum_age: Duration) -> usize {
+    let keep = keep.and_then(|path| path.canonicalize().ok());
+    let Ok(entries) = std::fs::read_dir(root) else { return 0 };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !path.is_dir() || !(name.starts_with("video-") || name.starts_with("ready-")) {
+            continue;
+        }
+        let old = entry
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .is_some_and(|age| age >= minimum_age);
+        let needed = path.canonicalize().ok().zip(keep.as_ref()).is_some_and(|(path, keep)| keep.starts_with(path));
+        if old && !needed && std::fs::remove_dir_all(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+#[tauri::command]
+pub fn prune_link_videos(app: AppHandle, imports: State<'_, LinkImports>, keep: Option<PathBuf>) -> Result<usize> {
+    if imports.0.lock().map_err(|_| "Could not check imports.")?.is_some() {
+        return Ok(0);
+    }
+    Ok(prune_folders(&storage_root(&app)?, keep.as_deref(), Duration::from_secs(3600)))
+}
+
 #[tauri::command]
 pub fn cancel_link_video(imports: State<'_, LinkImports>) {
     if let Ok(active) = imports.0.lock() {
@@ -691,6 +762,60 @@ mod tests {
         .unwrap();
         assert!(started && path.starts_with(destination.path()) && path.is_file());
         assert!(crate::video::probe_downloaded_video(path).unwrap().duration > 0.0);
+    }
+
+    #[test]
+    fn a_file_indexed_at_its_end_offers_no_early_footage_until_complete() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("end-indexed.mp4");
+        crate::video::output(
+            crate::video::ffmpeg()
+                .args([
+                    "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=24",
+                    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+                    "-t", "6", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac",
+                ])
+                .arg(&source),
+            "ffmpeg",
+            "Could not make a test source",
+        )
+        .unwrap();
+        let length = std::fs::metadata(&source).unwrap().len();
+        // Half of the transfer: the index at the end has not arrived, so nothing can play yet.
+        assert!(make_preview(&source, folder.path(), length / 2).is_none());
+        // Every prefix stays unavailable, including a truncated one that ends mid-box.
+        assert!(make_preview(&source, folder.path(), length - 1).is_none());
+        assert!(crate::video::probe_downloaded_video(source).unwrap().duration > 5.0);
+    }
+
+    #[test]
+    fn maps_onedrive_personal_shares_to_the_public_download_api() {
+        let link = download_url("https://1drv.ms/v/s!AbC").unwrap();
+        assert!(link.as_str().starts_with("https://api.onedrive.com/v1.0/shares/u!"));
+        assert!(link.as_str().ends_with("/root/content"));
+    }
+
+    #[tokio::test]
+    #[ignore = "looks up a public Internet Archive item"]
+    async fn finds_the_video_file_on_an_internet_archive_page() {
+        let url = download_url("https://archive.org/details/BigBuckBunny_124").unwrap();
+        let file = resolve_archive(url, &AtomicBool::new(false)).await.unwrap();
+        assert_eq!(file.as_str(), "https://archive.org/download/BigBuckBunny_124/Content/big_buck_bunny_720p_surround.mp4");
+    }
+
+    #[test]
+    fn pruning_keeps_the_draft_source_and_recent_imports() {
+        let root = tempfile::tempdir().unwrap();
+        for name in ["video-a", "video-b", "ready-c", "other"] {
+            std::fs::create_dir(root.path().join(name)).unwrap();
+            std::fs::write(root.path().join(name).join("f.mp4"), b"x").unwrap();
+        }
+        let keep = root.path().join("video-a").join("f.mp4");
+        assert_eq!(prune_folders(root.path(), Some(&keep), Duration::from_secs(3600)), 0);
+        assert_eq!(prune_folders(root.path(), Some(&keep), Duration::ZERO), 2);
+        assert!(root.path().join("video-a").exists() && root.path().join("other").exists());
+        assert!(!root.path().join("video-b").exists() && !root.path().join("ready-c").exists());
     }
 
     #[test]

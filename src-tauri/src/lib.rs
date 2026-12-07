@@ -77,6 +77,7 @@ pub fn run() {
             video::save_linked_video,
             import_link::download_link_video,
             import_link::cancel_link_video,
+            import_link::prune_link_videos,
             video::audio_peaks,
             video::allow_asset,
             video::release_asset,

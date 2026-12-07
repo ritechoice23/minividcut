@@ -208,6 +208,10 @@ export function App() {
   const [agentIssue, setAgentIssue] = useState<AgentId | null>(null)
   const openAiSettings = () => { setSettingsSection('ai'); setSettingsOpen(true) }
   const [recovery, setRecovery] = useState(readDraft)
+  // Videos imported from links are kept only for the saved draft. Folders newer than an hour are left alone.
+  useEffect(() => {
+    if (isTauri()) void invoke('prune_link_videos', { keep: readDraft()?.source.path ?? null }).catch(() => {})
+  }, [])
   const [cancelingExport, setCancelingExport] = useState(false)
   const [preparingExportArtwork, setPreparingExportArtwork] = useState(false)
   const cancelRequested = useRef(false)

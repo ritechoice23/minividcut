@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.26.0 — 2026-12-07
+
+- **Edit video by selecting words.** Open Transcript to cut an intro or tangent from the video, or select a clip and keep only the words you want. Preview the cut in the player before applying it. The remaining footage exports as one joined clip.
+
 ## 1.25.0 — 2026-12-07
 
 - **Link a Short to its full episode.** When you import an episode from a link, copy its original URL from the clip’s row in Publish. After upload, select **Set related video** to open the Short in YouTube Studio and choose the full episode.

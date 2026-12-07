@@ -1,13 +1,16 @@
 # In-app updates
 
 MiniVidCut checks GitHub Releases shortly after launch. When a newer signed
-version is published it downloads in the background (Settings → Updates can
-turn that off, in which case a small corner card offers **Download**). Nothing
-ever blocks the editor: progress shows in the top bar, and when the download
-finishes a corner card says the update installs automatically when you close
-MiniVidCut. **Restart now** installs immediately with a small passive Windows
-installer window. **Not now** snoozes that version until the next release.
-Settings → Updates can check manually at any time.
+version is published, it downloads in the background if enabled in Settings →
+Updates. Otherwise a corner card offers **Download update** and **What’s new**.
+The title-bar indicator opens and closes the card throughout the update. During
+the download it shows the percentage when the package size is known, and the card
+adds the downloaded size, speed, and estimated time remaining as available.
+
+Once the update is ready, **Restart now** installs it and reopens MiniVidCut.
+**Later** hides the card and the update installs when you close the app. For an
+available update, **Skip this version** snoozes that release until a newer one
+appears or you check manually from Settings → Updates.
 
 ## Why signing is required
 
@@ -39,7 +42,8 @@ Upload everything to a draft first, check it, then publish.
 
 1. Bump the version in `package.json`, `src-tauri/tauri.conf.json` and
    `src-tauri/Cargo.toml`, and add the release notes to `CHANGELOG.md`. The
-   first three lines of the release notes are what the in-app update card shows.
+   manifest generator takes notes for the matching version from the changelog.
+   Use `--notes` to override them. The in-app card shows up to eight lines.
 2. Build with the signing key (see *Building locally*).
 3. Check the artifacts:
 
@@ -82,11 +86,12 @@ not need the key and never checks for updates.
 
 To verify the full path, publish a release with a version higher than the
 installed app and with `latest.json` attached, then launch the installed app.
-Confirm the download dialog appears, that editing stays usable while progress
-is shown in the top bar (including after hiding and re-showing the detail
-toast), that a **Restart to update** button stays in the top bar once the
-download finishes, and that installing waits for the restart prompt. A
-development browser session intentionally skips the update check.
+With background downloads off, open **What’s new**, then start a download.
+Confirm the editor stays usable and the title-bar control still shows progress
+after hiding the card. Reopen it from the title bar and check that it shows the
+same transfer. Once the download is ready, confirm that selecting **Later**
+leaves **Update ready** in the title bar. Test both **Restart now** and installing
+on close. A development browser session skips the native update check.
 
 The manifest generator can also be run on its own:
 

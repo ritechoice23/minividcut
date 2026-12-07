@@ -55,6 +55,24 @@ export function buildUpdateManifest({
   }
 }
 
+function changelogNotes(version) {
+  let changelog
+  try {
+    changelog = readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8')
+  } catch (error) {
+    if (error.code === 'ENOENT') return undefined
+    throw error
+  }
+  const heading = version.replace(/^v/, '')
+  for (const section of changelog.split(/^##[ \t]+/m).slice(1)) {
+    const endOfHeading = section.indexOf('\n')
+    if (endOfHeading < 0) continue
+    if (section.slice(0, endOfHeading).trim().split(/\s+/, 1)[0] === heading) {
+      return section.slice(endOfHeading + 1).trim()
+    }
+  }
+}
+
 function main() {
   const args = parseArgs(process.argv.slice(2))
   for (const name of ['installer', 'signature', 'version']) {
@@ -66,7 +84,7 @@ function main() {
     signature: readFileSync(args.signature, 'utf8'),
     version: args.version,
     tag: args.tag,
-    notes: args.notes,
+    notes: args.notes || changelogNotes(args.version),
     date: args.date,
     repository: args.repository || process.env.GITHUB_REPOSITORY,
   })

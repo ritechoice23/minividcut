@@ -10,15 +10,18 @@ export type DownloadSnapshot = {
   downloaded: number
   total: number | null
   percent: number | null
+  bytesPerSecond: number | null
+  secondsRemaining: number | null
+  finished: boolean
 }
 
 export type UpdateInfo = {
+  currentVersion: string
   version: string
   notes: string[]
-  date?: string
 }
 
-/** Downloading stays in the background; installing only starts on request. */
+/** A downloaded update is installed on close or on an explicit restart. */
 export type UpdateStatus =
   | { phase: 'idle' }
   | { phase: 'checking' }
@@ -61,10 +64,13 @@ export function createPendingInstall(storage: KeyStorage) {
 /** Short label for the persistent top-bar update indicator. */
 export function updateIndicatorLabel(status: UpdateStatus): string | null {
   switch (status.phase) {
-    case 'downloading': return status.percent !== null ? `Downloading ${status.percent}%` : 'Downloading…'
+    case 'available': return `Update ${status.info.version}`
+    case 'downloading':
+      if (status.finished) return 'Verifying…'
+      return status.percent === null ? 'Downloading…' : `Downloading ${status.percent}%`
     case 'ready': return 'Update ready'
     case 'installing': return 'Installing…'
-    case 'error': return 'Update failed · Retry'
+    case 'error': return 'Update failed'
     default: return null
   }
 }
@@ -92,17 +98,24 @@ export function updateReducer(state: UpdateStatus, action: UpdateAction): Update
 }
 
 /** Accumulates plugin download events into a progress snapshot. */
-export function createDownloadTracker() {
+export function createDownloadTracker(now = () => performance.now()) {
   let downloaded = 0
   let total: number | null = null
+  let startedAt: number | null = null
+  let finished = false
 
-  const snapshot = (): DownloadSnapshot => ({
-    downloaded,
-    total,
-    percent: total !== null && total > 0
-      ? Math.min(100, Math.round((downloaded / total) * 100))
-      : null,
-  })
+  const snapshot = (): DownloadSnapshot => {
+    const elapsed = startedAt === null ? 0 : (now() - startedAt) / 1000
+    const bytesPerSecond = !finished && elapsed >= 1 && downloaded > 0 ? downloaded / elapsed : null
+    return {
+      downloaded,
+      total,
+      percent: finished ? 100 : total === null ? null : Math.min(100, Math.floor((downloaded / total) * 100)),
+      bytesPerSecond,
+      secondsRemaining: bytesPerSecond && total !== null && total > downloaded ? (total - downloaded) / bytesPerSecond : null,
+      finished,
+    }
+  }
 
   return {
     snapshot,
@@ -110,8 +123,11 @@ export function createDownloadTracker() {
       if (event.event === 'Started') {
         const length = event.data.contentLength
         total = typeof length === 'number' && Number.isFinite(length) && length > 0 ? length : null
+        startedAt = now()
       } else if (event.event === 'Progress' && Number.isFinite(event.data.chunkLength)) {
         downloaded += Math.max(0, event.data.chunkLength)
+      } else if (event.event === 'Finished') {
+        finished = true
       }
       return snapshot()
     },
@@ -125,16 +141,25 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-/** Turns a GitHub release body into a few short lines for the update prompt. */
-export function parseReleaseNotes(body?: string, limit = 3): string[] {
+export function formatTimeRemaining(seconds: number): string {
+  const rounded = Math.ceil(seconds)
+  if (rounded < 60) return `${rounded}s`
+  if (rounded < 3600) return `${Math.floor(rounded / 60)}m ${rounded % 60}s`
+  return `${Math.floor(rounded / 3600)}h ${Math.floor(rounded / 60) % 60}m`
+}
+
+/** Turns a GitHub release body into plain-text lines for the update card. */
+export function parseReleaseNotes(body?: string, limit = 8): string[] {
   if (!body) return []
   return body
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
     .split(/\r?\n/)
     .map(line => line.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1'))
-    .map(line => line.replace(/^\s*(?:[-*]|\d+\.|#{1,6})\s*/, '').trim())
+    .map(line => line.replace(/^\s*(?:[-*+]|\d+\.|#{1,6})\s+/, '')
+      .replace(/\*\*([^*]+)\*\*|`([^`]+)`/g, '$1$2').trim())
     .filter(Boolean)
     .slice(0, limit)
-    .map(line => line.length > 110 ? `${line.slice(0, 107)}…` : line)
+    .map(line => line.length > 400 ? `${line.slice(0, 399)}…` : line)
 }
 
 /** The releases page, for installing by hand when an in-app update cannot finish. */

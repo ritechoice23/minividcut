@@ -1,92 +1,139 @@
-import { useEffect, useState } from 'react'
+import { useId, useRef } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { ArrowDownToLine, Check, RefreshCw, X } from 'lucide-react'
-import { formatBytes, RELEASES_URL, updateIndicatorLabel } from './updates'
-import { progressLabel, type AppUpdate } from './useAppUpdate'
+import { AlertCircle, ArrowDownToLine, ArrowRight, ArrowUpRight, Check, ChevronDown, FileText, LoaderCircle, RefreshCw, ShieldCheck, X } from 'lucide-react'
+import { formatBytes, formatTimeRemaining, RELEASES_URL, updateIndicatorLabel } from './updates'
+import type { AppUpdate, UpdateInfo, UpdateStatus } from './useAppUpdate'
 
-const CARD_PHASES = ['available', 'ready', 'error'] as const
-
-/** Persistent top-bar hint: download progress, and the restart prompt once the
- * update is ready. Clicking the download pill reveals or hides the detail toast. */
-export function UpdateIndicator({ update }: { update: AppUpdate }) {
-  const { status } = update
-  const label = updateIndicatorLabel(status)
-  if (!label) return null
-  const percent = status.phase === 'downloading' ? status.percent : null
-  const detail = status.phase === 'downloading' && status.total
-    ? `${formatBytes(status.downloaded)} / ${formatBytes(status.total)}`
-    : ''
-  const title = detail ? `${label} · ${detail}` : label
-
-  if (status.phase === 'downloading') return <button type="button" className="update-indicator downloading"
-    title={`${title} · click to ${update.progressHidden ? 'show' : 'hide'} details`}
-    onClick={update.progressHidden ? update.showProgress : update.hideProgress}>
-      <span className="update-indicator-bar" style={{ width: `${percent ?? 0}%` }} aria-hidden="true" />
-      <ArrowDownToLine size={13} /> {label}
-    </button>
-  if (status.phase === 'ready') return <div className="update-indicator ready">
-    <button type="button" className="update-indicator-main" title="Installs when you close MiniVidCut · click to restart now"
-      onClick={() => void update.install()}><Check size={13} /> {label}</button>
-    <button type="button" className="update-indicator-close" aria-label="Hide update reminder"
-      title="Installs when you close MiniVidCut" onClick={update.deferInstall}><X size={11} /></button>
-  </div>
-  if (status.phase === 'error') return <button type="button" className="update-indicator error"
-    title={status.detail} onClick={() => void update.retry()}><RefreshCw size={12} /> {label}</button>
-  return <span className="update-indicator" title={title}>{label}</span>
+const titles: Partial<Record<UpdateStatus['phase'], string>> = {
+  available: 'Update available',
+  downloading: 'Downloading update',
+  ready: 'Update ready to install',
+  installing: 'Installing update',
+  error: 'Update failed',
 }
 
-/** Small corner card (never a blocking dialog) so the editor always stays usable. */
+function openReleasePage() {
+  void invoke('open_agent_link', { url: RELEASES_URL }).catch(() => {})
+}
+
+function VersionChange({ info }: { info: UpdateInfo }) {
+  return <div className="update-versions">
+    <span><span className="sr-only">Installed version </span>{info.currentVersion}</span>
+    <ArrowRight size={12} aria-hidden="true" />
+    <strong><span className="sr-only">New version </span>{info.version}</strong>
+  </div>
+}
+
+function ReleaseNotes({ notes }: { notes: string[] }) {
+  return <details className="update-disclosure">
+    <summary><FileText size={14} aria-hidden="true" /> What’s new <ChevronDown size={14} aria-hidden="true" /></summary>
+    <div className="update-notes">
+      {notes.length > 0 && <ul>{notes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
+      <button type="button" className="text-button" onClick={openReleasePage}>
+        <ArrowUpRight size={13} aria-hidden="true" /> Release notes on GitHub
+      </button>
+    </div>
+  </details>
+}
+
+function DownloadProgress({ status }: { status: Extract<UpdateStatus, { phase: 'downloading' }> }) {
+  const downloaded = formatBytes(status.downloaded) || '0 B'
+  const size = status.total ? `${downloaded} / ${formatBytes(status.total)}` : `${downloaded} downloaded`
+  const speed = status.bytesPerSecond ? formatBytes(status.bytesPerSecond) : ''
+  return <div className="update-transfer">
+    <progress className="update-meter" aria-label="Update download progress" max={100} value={status.percent ?? undefined} />
+    <div className="update-transfer-stats">
+      <span className="update-transfer-size">
+        {status.percent !== null && <strong>{status.percent}%</strong>}
+        <span>{status.downloaded || status.total ? size : 'Connecting…'}</span>
+      </span>
+      {speed && <span>{speed}/s</span>}
+      {status.secondsRemaining !== null && <span>~{formatTimeRemaining(status.secondsRemaining)} left</span>}
+    </div>
+  </div>
+}
+
+/** One non-modal card for every update state, with a persistent title-bar control. */
 export function UpdatePrompt({ update }: { update: AppUpdate }) {
-  const { status } = update
+  const { status, detailsOpen, setDetailsOpen } = update
+  const cardId = useId()
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const closeRef = useRef<HTMLButtonElement>(null)
+  const verifying = status.phase === 'downloading' && status.finished
+  const title = verifying ? 'Verifying update' : titles[status.phase]
+  const label = updateIndicatorLabel(status)
   const info = 'info' in status ? status.info : null
-  const [cardOpen, setCardOpen] = useState(true)
-  const notice = status.phase === 'error' ? `error:${status.message}` : `${status.phase}:${info?.version ?? ''}`
+  const Icon = status.phase === 'error' ? AlertCircle : status.phase === 'ready' ? Check
+    : verifying ? ShieldCheck : status.phase === 'installing' ? LoaderCircle : ArrowDownToLine
 
-  useEffect(() => {
-    setCardOpen(true)
-  }, [notice])
+  function hideDetails() {
+    setDetailsOpen(false)
+    triggerRef.current?.focus()
+  }
 
-  if (status.phase === 'idle' || status.phase === 'checking' || status.phase === 'current') return null
-  const version = info?.version ?? ''
-  const showCard = cardOpen && (CARD_PHASES as readonly string[]).includes(status.phase)
-    && !(status.phase === 'ready' && update.progressHidden)
+  function runAction(action: () => Promise<void>) {
+    closeRef.current?.focus()
+    void action()
+  }
 
   return <>
-    {status.phase === 'downloading' && !update.progressHidden && <div className="update-toast" role="status">
-      <span className="update-toast-icon"><ArrowDownToLine size={15} /></span>
-      <div className="update-toast-text">
-        <strong>{progressLabel(status)}</strong>
-        <progress max={100} value={status.percent ?? undefined} aria-label="Update download progress" />
-        <small>Keep working. It installs when you close MiniVidCut.</small>
-      </div>
-      <button className="icon-button compact" aria-label="Hide download progress" title="Hide details. The download continues."
-        onClick={update.hideProgress}><X size={14} /></button>
-    </div>}
-
-    {showCard && <div className="update-toast update-card" role="status" aria-live="polite">
-      <span className={`update-toast-icon ${status.phase}`}>
-        {status.phase === 'ready' ? <Check size={15} /> : status.phase === 'error' ? <RefreshCw size={15} /> : <ArrowDownToLine size={15} />}
-      </span>
-      <div className="update-toast-text">
-        <strong>{status.phase === 'ready' ? `Version ${version} is ready`
-          : status.phase === 'error' ? 'Update failed' : `Version ${version} is available`}</strong>
-        <small>{status.phase === 'ready' ? 'It installs automatically when you close MiniVidCut.'
-          : status.phase === 'error' ? status.message : 'Download it in the background while you keep editing.'}</small>
-        {status.phase === 'error' && status.detail && <small className="update-detail" title="What the updater reported">{status.detail.slice(0, 160)}</small>}
-        <div className="update-card-actions">
-          {status.phase === 'available' && <>
-            <button className="button primary small" onClick={() => void update.download(true)}><ArrowDownToLine size={13} /> Download</button>
-            <button className="text-button" onClick={update.dismiss}>Not now</button>
-          </>}
-          {status.phase === 'ready' && <button className="button outline small" onClick={() => void update.install()}><RefreshCw size={13} /> Restart now</button>}
-          {status.phase === 'error' && <>
-            <button className="button outline small" onClick={() => void update.retry()}><RefreshCw size={13} /> Try again</button>
-            <button className="text-button" onClick={() => void invoke('open_agent_link', { url: RELEASES_URL }).catch(() => {})}>Download by hand</button>
-          </>}
+    <span className="sr-only" role="status">{title}</span>
+    {label && <button type="button" ref={triggerRef} className="update-indicator" data-phase={status.phase}
+      title={title} aria-expanded={detailsOpen} aria-controls={detailsOpen ? cardId : undefined}
+      onClick={() => setDetailsOpen(!detailsOpen)}>
+      {status.phase === 'downloading' && status.percent !== null && <span
+        className="update-indicator-bar" style={{ width: `${status.percent}%` }} aria-hidden="true" />}
+      <Icon size={14} aria-hidden="true" /><span>{label}</span>
+    </button>}
+    {title && detailsOpen && <section id={cardId} className="update-card" data-phase={status.phase}
+      aria-labelledby={`${cardId}-title`} onKeyDown={event => {
+        if (event.key !== 'Escape') return
+        event.stopPropagation()
+        hideDetails()
+      }}>
+      <header className="update-card-header">
+        <span className="update-card-icon"><Icon size={18} aria-hidden="true" /></span>
+        <div>
+          <h2 id={`${cardId}-title`}>{title}</h2>
+          {info && <VersionChange info={info} />}
         </div>
+        <button type="button" ref={closeRef} className="icon-button update-card-close" aria-label="Hide update details"
+          title={status.phase === 'downloading' ? 'Hide details and keep downloading' : 'Hide update details'}
+          onClick={hideDetails}><X size={15} aria-hidden="true" /></button>
+      </header>
+      <div className="update-card-body">
+        {status.phase === 'available' && <p>Download the new version while you keep editing.</p>}
+        {status.phase === 'downloading' && <DownloadProgress status={status} />}
+        {status.phase === 'ready' && <p>MiniVidCut will install the update when you close the editor.</p>}
+        {status.phase === 'installing' && <p>MiniVidCut will reopen after installation.</p>}
+        {(status.phase === 'available' || status.phase === 'ready') && <ReleaseNotes notes={status.info.notes} />}
+        {status.phase === 'error' && <>
+          <p>{status.message}</p>
+          {status.detail && <details className="update-disclosure">
+            <summary>Technical details <ChevronDown size={14} aria-hidden="true" /></summary>
+            <p className="update-error-detail">{status.detail}</p>
+          </details>}
+        </>}
       </div>
-      <button className="icon-button compact" aria-label="Hide update notice" title="Hide"
-        onClick={() => { if (status.phase === 'ready') update.deferInstall(); else setCardOpen(false) }}><X size={14} /></button>
-    </div>}
+      {status.phase === 'available' && <footer className="update-card-actions">
+        <button type="button" className="text-button" title="Hide this version until you check again or a newer version is available"
+          onClick={update.skipVersion}>Skip this version</button>
+        <button type="button" className="button primary small" onClick={() => runAction(update.download)}>
+          <ArrowDownToLine size={14} aria-hidden="true" /> Download update
+        </button>
+      </footer>}
+      {status.phase === 'ready' && <footer className="update-card-actions">
+        <button type="button" className="text-button" onClick={hideDetails}>Later</button>
+        <button type="button" className="button primary small" onClick={() => runAction(update.install)}>
+          <RefreshCw size={14} aria-hidden="true" /> Restart now
+        </button>
+      </footer>}
+      {status.phase === 'error' && <footer className="update-card-actions">
+        <button type="button" className="text-button" onClick={openReleasePage}>Download manually</button>
+        <button type="button" className="button outline small" onClick={() => runAction(update.retry)}>
+          <RefreshCw size={14} aria-hidden="true" /> Try again
+        </button>
+      </footer>}
+    </section>}
   </>
 }

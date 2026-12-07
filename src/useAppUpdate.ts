@@ -2,7 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { check as checkTauri, type Update as TauriUpdate } from '@tauri-apps/plugin-updater'
-import { canStartUpdate, createDownloadTracker, createPendingInstall, describeUpdateError, formatBytes, parseReleaseNotes, updateReducer,
+import { canStartUpdate, createDownloadTracker, createPendingInstall, describeUpdateError, parseReleaseNotes, updateReducer,
   type UpdateInfo, type UpdateStatus } from './updates'
 
 const SNOOZE_KEY = 'minividcut.update.snoozed'
@@ -14,18 +14,14 @@ export type AppUpdate = {
   download: (background?: boolean) => Promise<void>
   install: () => Promise<void>
   retry: () => Promise<void>
-  dismiss: () => void
-  deferInstall: () => void
-  progressHidden: boolean
-  showProgress: () => void
-  hideProgress: () => void
-  /** The downloaded update installs when the app is closed. */
-  installsOnClose: boolean
+  skipVersion: () => void
+  detailsOpen: boolean
+  setDetailsOpen: (open: boolean) => void
 }
 
 const infoFrom = (update: TauriUpdate): UpdateInfo => ({
+  currentVersion: update.currentVersion,
   version: update.version,
-  date: update.date,
   notes: parseReleaseNotes(update.body),
 })
 
@@ -33,7 +29,7 @@ const detailFrom = (error: unknown) => error instanceof Error ? error.message : 
 
 export function useAppUpdate(): AppUpdate {
   const [status, dispatch] = useReducer(updateReducer, { phase: 'idle' } as UpdateStatus)
-  const [progressHidden, setProgressHidden] = useState(false)
+  const [detailsOpen, setDetailsOpen] = useState(false)
   const statusRef = useRef(status)
   statusRef.current = status
   const updateRef = useRef<TauriUpdate | null>(null)
@@ -54,6 +50,10 @@ export function useAppUpdate(): AppUpdate {
 
   const checkForUpdates = useCallback(async (manual = false) => {
     if (busy.current) return
+    if (statusRef.current.phase === 'ready') {
+      if (manual) setDetailsOpen(true)
+      return
+    }
     busy.current = true
     dispatch({ type: 'checking' })
     try {
@@ -66,9 +66,11 @@ export function useAppUpdate(): AppUpdate {
       }
       const info = infoFrom(found)
       const snoozed = manual ? null : localStorage.getItem(SNOOZE_KEY)
+      setDetailsOpen(snoozed !== found.version)
       dispatch(snoozed === found.version ? { type: 'idle' } : { type: 'available', info })
     } catch (error) {
       updateRef.current = null
+      setDetailsOpen(manual)
       dispatch(manual
         ? { type: 'error', message: 'Couldn’t check for updates. Check your connection and try again.', detail: detailFrom(error) }
         : { type: 'idle' })
@@ -77,25 +79,30 @@ export function useAppUpdate(): AppUpdate {
     }
   }, [])
 
-  const download = useCallback(async (background = true) => {
+  const download = useCallback(async (background = false) => {
     const found = updateRef.current
     if (!found || busy.current || !canStartUpdate(statusRef.current.phase, failedStage.current, 'download')) return
+    const retrying = statusRef.current.phase === 'error'
     busy.current = true
     failedStage.current = 'download'
-    setProgressHidden(background)
-    const info = infoFrom(found)
+    setDetailsOpen(!background)
     let target = found
     let lastError: unknown
     try {
       // Download only. The editor stays usable, and installing waits for the
-      // user to confirm the restart prompt shown when the download finishes.
+      // user to close the editor or confirm a restart.
       // The first failure re-reads the release information and tries once more.
       for (let attempt = 0; attempt < 2; attempt++) {
         const tracker = createDownloadTracker()
-        dispatch({ type: 'download', info, snapshot: tracker.snapshot() })
+        dispatch({ type: 'download', info: infoFrom(target), snapshot: tracker.snapshot() })
         try {
+          if (retrying && attempt === 0) {
+            target = await refreshUpdate().catch(() => null) ?? target
+            dispatch({ type: 'download', info: infoFrom(target), snapshot: tracker.snapshot() })
+          }
           await target.download(event => dispatch({ type: 'progress', snapshot: tracker.apply(event) }))
           dispatch({ type: 'ready' })
+          setDetailsOpen(true)
           return
         } catch (error) {
           lastError = error
@@ -108,6 +115,7 @@ export function useAppUpdate(): AppUpdate {
       }
       const detail = detailFrom(lastError)
       dispatch({ type: 'error', message: describeUpdateError(detail, 'download'), detail })
+      setDetailsOpen(true)
     } finally {
       busy.current = false
     }
@@ -122,10 +130,12 @@ export function useAppUpdate(): AppUpdate {
     try {
       // On Windows this exits the app and launches the installer; the installer
       // relaunches MiniVidCut on the new version when it finishes.
+      window.dispatchEvent(new Event('pagehide'))
       await found.install({ restartAfterInstall: true })
     } catch (error) {
       const detail = detailFrom(error)
       dispatch({ type: 'error', message: describeUpdateError(detail, 'install'), detail })
+      setDetailsOpen(true)
     } finally {
       busy.current = false
     }
@@ -134,28 +144,23 @@ export function useAppUpdate(): AppUpdate {
   const retry = useCallback(async () => {
     if (!updateRef.current) await checkForUpdates(true)
     else if (failedStage.current === 'install') await install()
-    else {
-      // Start from the current release information, not what this window fetched earlier.
-      await refreshUpdate().catch(() => null)
-      await download()
-    }
-  }, [checkForUpdates, install, download, refreshUpdate])
+    else await download()
+  }, [checkForUpdates, install, download])
 
-  const dismiss = useCallback(() => {
+  const skipVersion = useCallback(() => {
+    if (busy.current || statusRef.current.phase !== 'available') return
     const found = updateRef.current
     if (found) {
       localStorage.setItem(SNOOZE_KEY, found.version)
       void found.close().catch(() => {})
       updateRef.current = null
     }
+    setDetailsOpen(false)
     dispatch({ type: 'idle' })
   }, [])
 
   // Never interrupt work: a downloaded update waits and installs quietly when
   // the user closes MiniVidCut. "Restart now" is only there for those who want it.
-  const [closeArmed, setCloseArmed] = useState(false)
-  const deferInstall = useCallback(() => setCloseArmed(true), [])
-  const installsOnClose = status.phase === 'ready'
   useEffect(() => {
     if (!isTauri() || status.phase !== 'ready') return
     let stop: (() => void) | undefined
@@ -187,17 +192,5 @@ export function useAppUpdate(): AppUpdate {
     return () => window.clearTimeout(timer)
   }, [checkForUpdates])
 
-  const showProgress = useCallback(() => setProgressHidden(false), [])
-  const hideProgress = useCallback(() => setProgressHidden(true), [])
-
-  return { status, checkForUpdates, download, install, retry, dismiss, deferInstall,
-    progressHidden: progressHidden || (status.phase === 'ready' && closeArmed), showProgress, hideProgress, installsOnClose }
-}
-
-/** Human-readable line for the download progress shown beside the editor. */
-export function progressLabel(status: Extract<UpdateStatus, { phase: 'downloading' }>): string {
-  const size = status.total ? `${formatBytes(status.downloaded)} / ${formatBytes(status.total)}` : formatBytes(status.downloaded)
-  return status.percent !== null
-    ? `Downloading update · ${status.percent}%${size ? ` · ${size}` : ''}`
-    : 'Downloading update…'
+  return { status, checkForUpdates, download, install, retry, skipVersion, detailsOpen, setDetailsOpen }
 }

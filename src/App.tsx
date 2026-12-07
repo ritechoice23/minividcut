@@ -34,7 +34,7 @@ import type { Section } from './Settings'
 import { AgentSetup } from './AgentSetup'
 import { PercentInput } from './PercentInput'
 import { AGENT_CANCELED, AGENT_SIGNED_OUT, AgentFormatError, agentMessage, agentMeta, buildAgentPrompt, buildTitlePrompt, parseAgentClips, parseAgentDescription, parseAgentTitle, pickBest, windowCues, AGENT_CHUNK_SECONDS } from './agents'
-import { UpdateIndicator, UpdatePrompt } from './UpdatePrompt'
+import { UpdatePrompt } from './UpdatePrompt'
 import { useAppUpdate } from './useAppUpdate'
 import { exportFileName, readEditorGuidance, readPreferences, RECENT_COMMAND_LIMIT, writeEditorGuidance, writePreferences } from './preferences'
 import type { AgentId, EditorStep, Format, Preferences, Quality } from './preferences'
@@ -3245,7 +3245,7 @@ export function App() {
         </button>
         <div className="titlebar-space" data-tauri-drag-region />
         <div className="top-actions">
-          <UpdateIndicator update={updates} />
+          <UpdatePrompt update={updates} />
           <button className="icon-button pill-icon settings-trigger" aria-label="Settings" title="Settings"
             aria-pressed={settingsOpen} onClick={() => { setMomentsOpen(false); setSettingsOpen(open => !open) }}><SettingsIcon size={16} /></button>
           {hasSource && <button type="button" className={`button ${nextStep === 'export' ? 'primary' : 'outline'} export-trigger`} aria-haspopup="dialog"
@@ -3270,9 +3270,6 @@ export function App() {
           <button className="window-close" aria-label="Close" title="Close" onClick={() => runWindowAction('close')}><X size={16} /></button>
         </div>}
       </header>
-
-
-      <UpdatePrompt update={updates} />
       <Settings open={settingsOpen} onClose={() => { setSettingsOpen(false); setSettingsSection(undefined) }} section={settingsSection} update={updates}
         preferences={preferences} onPreferences={setPreferences} projectName={source ? baseName : ''} projectMeta={source ? `${stamp(duration)} · ${clips.length} ${clips.length === 1 ? 'clip' : 'clips'}` : ''}
         autoTitles={autoTitles} onToggleAutoTitles={() => void toggleAutoTitles()}

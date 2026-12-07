@@ -792,42 +792,79 @@ input[type="date"].publish-select, input[type="time"].publish-select { color-sch
 .caption-cue-time button { flex-shrink: 0; }
 .caption-cues textarea { display: block; width: 100%; resize: vertical; line-height: 1.35; font-size: var(--type-sm); }
 
-/* Update dialogue and background download status */
-.update-dialog-backdrop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 18px; background: #0009; backdrop-filter: blur(3px); }
-.update-dialog { width: min(430px, 100%); padding: 18px; display: grid; gap: 14px; border: 1px solid #4a5c34; border-radius: 13px; background: linear-gradient(160deg, #20271a, #171717 55%); box-shadow: 0 26px 80px #000c; }
-.update-dialog-top { display: flex; align-items: flex-start; justify-content: space-between; }
-.update-dialog-icon { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 11px; background: #2d3c20; color: var(--lime); box-shadow: inset 0 0 0 1px #516638; }
-.update-dialog-icon.ready { background: #2b3a20; }
-.update-dialog-icon.error { background: #3a2420; color: #ff9b8a; box-shadow: inset 0 0 0 1px #6a3a32; }
-.update-dialog-body { display: grid; gap: 8px; }
-.update-dialog-eyebrow { color: var(--lime); font-size: var(--type-xs); font-weight: 700; letter-spacing: .09em; text-transform: uppercase; }
-.update-dialog h2 { font-size: var(--type-xl); letter-spacing: -.2px; }
-.update-dialog-body p { color: var(--mute); font-size: var(--type-sm); line-height: 1.5; }
-.update-dialog-notes { margin: 2px 0 0; padding: 10px 12px; display: grid; gap: 5px; border: 1px solid var(--stroke); border-radius: var(--radius-md); background: #121212; color: #d5d8cf; font-size: var(--type-xs); line-height: 1.45; list-style: none; }
-.update-dialog-notes li { position: relative; padding-left: 12px; }
-.update-dialog-notes li::before { content: ''; position: absolute; left: 1px; top: 6px; width: 4px; height: 4px; border-radius: 50%; background: var(--lime); }
-.update-dialog-detail { color: var(--dim); font: var(--type-xs) var(--mono); overflow-wrap: anywhere; }
-.update-dialog-actions { display: flex; align-items: center; justify-content: flex-end; gap: 9px; padding-top: 2px; }
-.update-dialog-actions .button { min-width: 132px; }
+/* Updater --------------------------------------------------------------- */
+.update-indicator {
+  --update-tone: var(--lime);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  min-height: 28px;
+  padding: 0 9px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--update-tone) 26%, var(--edge));
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--update-tone);
+  font-size: var(--type-sm);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.update-indicator:hover, .update-indicator[aria-expanded="true"] { background: color-mix(in srgb, var(--update-tone) 10%, var(--surface)); }
+.update-indicator[data-phase="error"], .update-card[data-phase="error"] { --update-tone: var(--danger); }
+.update-indicator-bar { position: absolute; inset: auto auto 0 0; height: 2px; background: var(--update-tone); transition: width .2s ease-out; }
 
-.update-toast { position: fixed; z-index: 9; top: 48px; left: 50%; transform: translateX(-50%); width: min(430px, calc(100vw - 24px)); padding: 9px 10px; display: flex; align-items: center; gap: 9px; border: 1px solid #4a5c34; border-radius: var(--radius-md); background: #1b2118ee; box-shadow: 0 12px 36px #000a; backdrop-filter: blur(6px); }
-.update-toast.ready { border-color: #5e733d; background: #202a19ee; }
-.update-toast-icon { width: 29px; height: 29px; flex-shrink: 0; display: grid; place-items: center; border-radius: var(--radius-md); background: #2b371e; color: var(--lime); }
-.update-toast-text { flex: 1; min-width: 0; display: grid; gap: 3px; }
-.update-toast-text strong { font-size: var(--type-sm); overflow-wrap: anywhere; }
-.update-toast-text small { color: var(--mute); font-size: var(--type-xs); }
-.update-toast progress { width: 100%; height: 4px; accent-color: var(--lime); }
-
-/* Persistent hint in the top bar; download progress stays visible here even
-   when the detailed toast is hidden so the editor is never interrupted. */
-.update-indicator { position: relative; align-self: center; display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; min-height: 25px; margin-right: 7px; padding: 0 10px; overflow: hidden; border: 1px solid #4a5c34; border-radius: 999px; background: #1d2718; color: #bdf07a; font-size: var(--type-xs); font-weight: 650; white-space: nowrap; }
-.update-indicator:hover { background: #27351d; }
-.update-indicator.ready { padding: 0 3px 0 10px; gap: 2px; border-color: #6b9440; background: #24341b; color: #d5f79c; }
-.update-indicator-main { display: inline-flex; align-items: center; gap: 6px; min-height: 23px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; }
-.update-indicator-close { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: #ffffff14; color: inherit; }
-.update-indicator-close:hover { background: #ffffff30; }
-.update-indicator.error { border-color: #6a3a32; background: #2a1a18; color: #ff9b8a; }
-.update-indicator-bar { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--lime); opacity: .8; transition: width .18s ease; }
+.update-card {
+  --update-tone: var(--lime);
+  position: fixed;
+  right: 16px;
+  bottom: 44px;
+  width: min(374px, calc(100vw - 32px));
+  max-height: calc(100dvh - 102px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: 0 12px 36px #0009;
+  color: var(--ink);
+  font-size: var(--type-base);
+  line-height: 1.5;
+  user-select: text;
+}
+.update-card-header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 12px; padding: 16px 16px 0; }
+.update-card-header h2 { font-size: var(--type-lg); letter-spacing: -.2px; }
+.update-card-icon { display: grid; width: 36px; height: 36px; place-items: center; border-radius: var(--radius-md); background: color-mix(in srgb, var(--update-tone) 11%, var(--panel)); color: var(--update-tone); }
+.update-card-close { border-color: var(--hair); }
+.update-versions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 4px; color: var(--dim); font: var(--type-xs)/1.5 var(--mono); overflow-wrap: anywhere; }
+.update-versions strong { padding: 0 5px; border: 1px solid color-mix(in srgb, var(--update-tone) 22%, var(--hair)); border-radius: 4px; color: var(--update-tone); font-weight: 400; }
+.update-card-body { display: grid; gap: 10px; padding: 12px 16px 16px; color: var(--mute); }
+.update-card-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; border-top: 1px solid var(--hair); padding: 10px 16px; background: var(--surface); }
+.update-card-actions .button { min-height: 32px; }
+.update-card-actions .text-button { white-space: normal; text-align: left; }
+.update-disclosure summary { display: flex; align-items: center; gap: 7px; width: fit-content; padding: 2px 0; border-radius: 3px; color: var(--ink); font-weight: 600; cursor: pointer; list-style: none; }
+.update-disclosure summary::-webkit-details-marker { display: none; }
+.update-disclosure summary:hover { color: var(--update-tone); }
+.update-disclosure summary:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
+.update-disclosure[open] summary > svg:last-child { transform: rotate(180deg); }
+.update-notes, .update-error-detail { margin-top: 8px; max-height: 160px; overflow: auto; overflow-wrap: anywhere; border: 1px solid var(--hair); border-radius: var(--radius-md); padding: 8px 10px; background: var(--panel); }
+.update-notes ul { margin: 0 0 5px; padding-left: 15px; }
+.update-notes li + li { margin-top: 6px; }
+.update-notes li::marker { color: var(--lime); }
+.update-error-detail { font: var(--type-xs)/1.5 var(--mono); }
+.update-transfer { display: grid; gap: 8px; padding-top: 2px; }
+.update-meter { display: block; width: 100%; height: 5px; appearance: none; border: 0; border-radius: 3px; overflow: hidden; accent-color: var(--lime); }
+.update-meter::-webkit-progress-bar { background: var(--edge); }
+.update-meter::-webkit-progress-value { background: var(--lime); border-radius: 3px; transition: width .2s ease-out; }
+.update-meter:indeterminate::-webkit-progress-bar { background: repeating-linear-gradient(120deg, var(--edge) 0 7px, #636c4c 7px 12px); }
+.update-transfer-stats, .update-transfer-size { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+.update-transfer-stats { justify-content: space-between; font: var(--type-xs)/1.5 var(--mono); }
+.update-transfer-size strong { color: var(--lime); }
+@media (prefers-reduced-motion: reduce) {
+  .update-indicator-bar, .update-meter::-webkit-progress-value { transition: none; }
+}
 
 /* ------------------------------------------------------------------------- */
 /* Background-music UI redesign — additive styles.
@@ -1145,12 +1182,6 @@ input[type="date"].publish-select, input[type="time"].publish-select { color-sch
 .slim-thumb-x.visible:hover, .slim-thumb-x.dragging { height: 6px; margin-top: -1px; }
 .timeline-pan { height: 10px; margin: 0 12px 4px 68px; }
 
-/* Update notices sit in the corner and never block the editor. */
-.update-card { top: auto; bottom: 16px; left: auto; right: 16px; transform: none; width: min(360px, calc(100vw - 24px)); align-items: flex-start; z-index: 50; }
-.update-card .update-toast-text small { line-height: 1.45; }
-.update-card-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
-.update-toast-icon.error { background: #432a24; color: var(--danger); }
-
 /* Polish pass (1.10) --------------------------------------------------------
    Brighter secondary text so it stays readable at low screen brightness,
    smaller type, tighter panels, and the Captions "More options" fix. */
@@ -1301,12 +1332,6 @@ h2 { font-size: var(--type-base); }
 .model-icon { width: 36px; height: 36px; border-radius: var(--radius-md); }
 .ok-chip { font-size: var(--type-xs); }
 
-/* Update notices */
-.update-toast-text small, .update-dialog-body p, .update-dialog-notes { color: var(--mute); }
-.update-dialog-notes { font-size: var(--type-sm); }
-.update-dialog-detail { font-size: var(--type-xs); }
-.update-indicator { font-size: var(--type-sm); }
-
 .caption-style { border: 0; padding: 0; margin: 0; min-width: 0; }
 
 /* Search launcher (topbar) and Smart split panel (rail) */
@@ -1403,7 +1428,6 @@ button.ask kbd { color: var(--mute); }
 }
 
 /* Update failures show what the updater reported, in small type. */
-.update-detail { display: block; color: var(--mute); font: var(--type-xs)/1.4 var(--mono); overflow-wrap: anywhere; }
 /* The pinned "Apply to all clips" reads as a footer bar, not a button floating over the controls. */
 .captions-sheet .sheet-body > .sheet-actions { margin: 8px -18px 0; padding: 10px 18px 8px; border-top: 1px solid var(--hair); background: var(--bg, #0d0c0b); }
 /* Pinned footers (Find clips, caption Style) are solid bars flush with the panel edge, so nothing peeks out beneath them. */

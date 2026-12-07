@@ -66,7 +66,7 @@ import { VideoImportMenu } from './VideoImportMenu'
 import type { ActivityJob } from './ActivityPanel'
 import { ExportDialog } from './ExportDialog'
 import { usePublisher } from './usePublisher'
-import { defaultPublishTitle } from './publish'
+import { defaultPublishTitle, episodeLink } from './publish'
 import type { ExportItem } from './ExportDialog'
 import { activeLook, applyLook, CAPTION_LOOKS } from './caption-looks'
 import { SHORTCUTS } from './shortcuts'
@@ -80,7 +80,7 @@ import { activeTime, playbackClock, selectTimelineTime, useEditor, usePlaybackTi
 import { isPlaybackShortcut, isTextEditing } from './playback-shortcut'
 import type { Bookend, Bookends } from './bookends'
 
-type VideoInfo = { path: string; name: string; duration: number; width: number; height: number; bytes: number; linked?: boolean; partial?: boolean }
+type VideoInfo = { path: string; name: string; duration: number; width: number; height: number; bytes: number; linked?: boolean; partial?: boolean; episodeUrl?: string; episodeProjectId?: string }
 type LinkProgress = { received: number; total: number | null; preview?: string; duration?: number }
 type Panel = 'captions' | 'design' | 'music' | 'bookends' | 'frame' | null
 type ExportSettings = { format: Format; framing: Framing; position: FramePosition; quality: Quality }
@@ -975,7 +975,7 @@ export function App() {
     }
   }, [])
 
-  const loadVideo = useCallback(async (path: string, draft?: Draft, replacementConfirmed = false) => {
+  const loadVideo = useCallback(async (path: string, draft?: Draft, replacementConfirmed = false, importedUrl?: string) => {
     if (exportLock.current || importLock.current || (linkImportActive.current && !replacementConfirmed)) return false
     importLock.current = true
     try {
@@ -1010,7 +1010,8 @@ export function App() {
         video.current.pause()
         if (video.current.readyState > 0) video.current.currentTime = 0
       }
-      setSource(info)
+      const episodeUrl = episodeLink(importedUrl ?? draft?.source.episodeUrl)
+      setSource(episodeUrl ? { ...info, episodeUrl, episodeProjectId: draft?.source.episodeProjectId ?? crypto.randomUUID() } : info)
       setSourceHasNoAudio(false)
       setPreviewPath(info.path)
       setPreview('direct')
@@ -1105,7 +1106,7 @@ export function App() {
           })
         } else if (!exportLock.current && draftRef.current === previousDraft) {
           previewPath = ready
-          openingPreview = loadVideo(ready, undefined, true).then(opened => {
+          openingPreview = loadVideo(ready, undefined, true, url).then(opened => {
             if (opened) linkSource.current = { first: ready, current: ready }
             return opened
           })
@@ -1128,7 +1129,7 @@ export function App() {
       setCancelingLink(false)
       linkImportActive.current = false
     }
-    if (path) await loadVideo(path, undefined, true)
+    if (path) await loadVideo(path, undefined, true, url)
   }
 
   useEffect(() => {
@@ -1149,7 +1150,7 @@ export function App() {
         resumeAfterSourceSwap.current = video.current?.paused === false
         setPreviewPath(next.path)
         setPreview('direct')
-        setSource(next)
+        setSource({ ...next, episodeUrl: previous.episodeUrl, episodeProjectId: previous.episodeProjectId })
         const extend = (range: Range, keptRanges: Range[]) => extendReadyFootage(range, keptRanges, previous.duration, next.duration)
         setRange(current => extend(current, []).range)
         setKeptRanges(current => extend({ start: 0, end: 0 }, current).keptRanges)
@@ -1181,7 +1182,7 @@ export function App() {
         resumeAfterSourceSwap.current = video.current?.paused === false
         setPreviewPath(next.path)
       }
-      setSource(next)
+      setSource({ ...next, episodeUrl: source.episodeUrl, episodeProjectId: source.episodeProjectId })
       setNotice('Video saved. The current edit now uses the saved copy.')
     } catch (error) {
       setNotice(message(error))
@@ -2470,6 +2471,8 @@ export function App() {
       setExportBatch({ ranges: batch, states: batch.map(() => ({ status: 'queued' })), weights, running: true, options })
       publishing = publisher.begin({
         owners, clipIds: batch.map(clip => clip.id),
+        episodeUrl: options.format === 'portrait' ? source.episodeUrl : undefined,
+        episodeProjectId: source.episodeProjectId,
         // The same default titles the export window shows. Anything edited there wins.
         clipTitles: batch.map(clip => defaultPublishTitle(
           { title: clip.title, whole: clip.id === 0 }, baseName, Math.max(0, clips.findIndex(item => item.id === clip.id)) + 1)),
@@ -4147,6 +4150,7 @@ export function App() {
       <ContextMenu menu={contextMenu} onClose={closeContextMenu} />
       <CommandPalette open={paletteOpen} commands={commands} recentIds={guidance.recentCommandIds} onRun={rememberCommand} onClose={() => setPaletteOpen(false)} />
       <ExportDialog open={exportOpen} items={exportItems} checked={checkedExports} aspect={activeFormat.aspect}
+        episodeUrl={source?.episodeUrl} episodeProjectId={source?.episodeProjectId}
         selectedId={selectedClip?.id ?? null} format={draftFormat} quality={draftQuality} folder={exportFolder}
         fileNameParts={preferences.fileNameParts} running={busy} canceling={cancelingExport} summary={summary ?? null}
         publish={{

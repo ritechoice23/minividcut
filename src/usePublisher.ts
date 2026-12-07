@@ -203,7 +203,7 @@ export function usePublisher({ active, preferences, onPreferences }: {
    * Starts a new batch for the files an export is about to make. `clipTitles` are
    * the default titles; anything the person changed for a clip wins over them.
    */
-  const begin = useCallback((plan: { clipTitles: string[]; clipSuggestions?: string[]; owners: number[]; clipIds: number[] }): boolean => {
+  const begin = useCallback((plan: { clipTitles: string[]; clipSuggestions?: string[]; owners: number[]; clipIds: number[]; episodeUrl?: string; episodeProjectId?: string }): boolean => {
     if (!ready || publishBusy(batch)) return false
     const text = plan.clipIds.map((id, index) => resolveClipText(plan.clipTitles[index] ?? '', description, edits[id], plan.clipSuggestions?.[index] ?? ''))
     const dates = scheduling ? buildSchedule(plan.clipIds.length, settings) : []
@@ -217,6 +217,8 @@ export function usePublisher({ active, preferences, onPreferences }: {
       type: 'begin',
       plan: {
         targets, privacy, madeForKids, owners: plan.owners, clipIds: plan.clipIds, staged: publishOnly,
+        episodeUrl: plan.episodeUrl,
+        episodeProjectId: plan.episodeProjectId,
         clipTitles: text.map(item => item.title), clipDescriptions: text.map(item => item.description),
         clipPublishAt: plan.clipIds.map((_, index) => dates[index] ? publishAtIso(dates[index]) : null),
       },

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.23.0 — 2026-12-07
+
+- **Open a video from a link.** Choose Import link from the folder menu, then paste a supported public video link.
+- **Edit while the video loads.** Play, cut and export ready footage. The timeline marks the portion that still needs to load.
+- **Keep a full copy.** Download video saves the source and switches the current project to that copy with your edits and playback position intact.
+
 ## 1.22.0 — 2026-12-07
 
 - **See what’s new before updating.** The update card shows your installed version, the incoming version, and expandable release notes.

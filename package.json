@@ -1,6 +1,6 @@
 {
   "name": "minividcut",
-  "version": "1.22.0",
+  "version": "1.23.0",
   "description": "Lightweight local video cutter",
   "scripts": {
     "test": "node --test",

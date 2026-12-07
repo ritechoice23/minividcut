@@ -1,6 +1,22 @@
 export const MAX_TIMELINE_ZOOM = 128
 export const ZOOM_STEPS = [1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128]
 
+type TimeRange = { start: number; end: number }
+
+/** Newly ready footage joins the source without restoring an edited-out gap. */
+export function extendReadyFootage(
+  range: TimeRange, keptRanges: TimeRange[], previous: number, next: number,
+) {
+  if (next <= previous) return { range, keptRanges }
+  const last = keptRanges.at(-1)
+  return {
+    range: range.start === 0 && range.end === previous ? { start: 0, end: next } : range,
+    keptRanges: last?.end === previous
+      ? [...keptRanges.slice(0, -1), { ...last, end: next }]
+      : [...keptRanges, { start: previous, end: next }],
+  }
+}
+
 export function timelineWindow(duration: number, zoom: number, start: number) {
   const span = duration / zoom
   const maxStart = duration - span

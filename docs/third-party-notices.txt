@@ -37,6 +37,10 @@ License details: https://github.com/yt-dlp/yt-dlp#licensing
 SHA-256 of yt-dlp.exe:
 ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5
 
+The bundled Deno 2.9.8 runs yt-dlp's JavaScript components. Its MIT license is
+installed as deno-LICENSE.txt and its release and source are available at
+https://github.com/denoland/deno/releases/tag/v2.9.8.
+
 Optional background music
 -------------------------
 Music and sound effects are available as optional downloads from the Kaino Free

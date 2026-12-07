@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.22.0 — 2026-12-07
+
+- **See what’s new before updating.** The update card shows your installed version, the incoming version, and expandable release notes.
+- **Keep editing while updates download.** The title bar shows progress while the card is tucked away. Open it for the downloaded size, speed, and estimated time remaining.
+- **Restart when you’re ready.** Restart from the update card or keep editing and let MiniVidCut install the update when you close it.
+
 ## 1.21.0 — 2026-12-06
 
 - **Design your clips.** Add text, images, rectangles, and ellipses in Design. Drag layers on the preview and adjust size, opacity, and position right beneath the selected layer.

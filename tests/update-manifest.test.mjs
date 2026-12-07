@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { buildUpdateManifest, parseArgs } from '../scripts/create-update-manifest.mjs'
 
 test('update manifest points at the signed installer with its signature inline', () => {
@@ -49,4 +54,20 @@ test('CLI arguments are parsed into a flat map', () => {
     version: '1.3.0',
     clobber: 'true',
   })
+})
+
+test('the manifest CLI ships notes for the requested release from the changelog', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'minividcut-manifest-'))
+  try {
+    const signature = join(directory, 'setup.exe.sig')
+    const out = join(directory, 'latest.json')
+    const script = fileURLToPath(new URL('../scripts/create-update-manifest.mjs', import.meta.url))
+    writeFileSync(signature, 'sig')
+    execFileSync(process.execPath, [script, '--installer', 'setup.exe', '--signature', signature, '--version', 'v1.20.0', '--out', out], { cwd: directory })
+    const manifest = JSON.parse(readFileSync(out, 'utf8'))
+    assert.match(manifest.notes, /Activity shows progress and cancellation/)
+    assert.doesNotMatch(manifest.notes, /Design your clips|face finder is built/)
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
 })

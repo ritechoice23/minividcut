@@ -39,7 +39,8 @@ function updateSummary(status: AppUpdate['status']): string {
     case 'checking': return 'Checking for updates…'
     case 'current': return 'You’re up to date'
     case 'available': return `Version ${status.info.version} is available`
-    case 'downloading': return `Downloading… ${status.percent !== null ? `${status.percent}%` : ''}`.trim()
+    case 'downloading': return status.finished ? 'Verifying update…'
+      : status.percent === null ? 'Downloading…' : `Downloading update · ${status.percent}%`
     case 'ready': return `Version ${status.info.version} is downloaded`
     case 'installing': return 'Installing update… MiniVidCut will restart'
     case 'error': return status.message
@@ -144,12 +145,14 @@ export function Settings({
   }, [query])
   const used = models.filter(model => model.installed).reduce((sum, model) => sum + model.bytes, 0)
   const updateAction = update.status.phase === 'available'
-    ? <button className="button primary small" onClick={() => void update.download(true)}><ArrowDownToLine size={14} /> Download</button>
+    ? <button className="button primary small" onClick={() => void update.download()}><ArrowDownToLine size={14} /> Download update</button>
     : update.status.phase === 'ready'
       ? <button className="button primary small" onClick={() => void update.install()}><RefreshCw size={13} /> Restart to update</button>
       : update.status.phase === 'error'
         ? <button className="button outline small" onClick={() => void update.retry()}><RefreshCw size={13} /> Retry</button>
-        : <button className="button outline small" disabled={update.status.phase !== 'idle' && update.status.phase !== 'current'}
+        : update.status.phase === 'downloading'
+          ? <button className="button outline small" onClick={() => update.setDetailsOpen(true)}>View progress</button>
+          : <button className="button outline small" disabled={update.status.phase !== 'idle' && update.status.phase !== 'current'}
           onClick={() => void update.checkForUpdates(true)}>{update.status.phase === 'checking' ? <LoaderCircle size={13} className="spin" /> : <RefreshCw size={13} />} Check now</button>
 
   const show = {

@@ -75,6 +75,8 @@ export type PublishUnit = {
 }
 
 export type PublishBatch = {
+  episodeUrl?: string
+  episodeProjectId?: string
   /** Every account the files go to. */
   targets: PublishTarget[]
   privacy: Privacy
@@ -93,6 +95,8 @@ export type PublishBatch = {
 }
 
 export type PublishPlan = {
+  episodeUrl?: string
+  episodeProjectId?: string
   targets: PublishTarget[]
   privacy: Privacy
   madeForKids: boolean
@@ -214,6 +218,7 @@ export function beginBatch(plan: PublishPlan): PublishBatch {
   }))
   return {
     targets: plan.targets.map(target => ({ ...target })), privacy: plan.privacy, madeForKids: plan.madeForKids,
+    ...(plan.episodeUrl ? { episodeUrl: plan.episodeUrl, episodeProjectId: plan.episodeProjectId } : {}),
     units, active: [], exportDone: false, staged: plan.staged, pauses: {}, owners, clipIds: [...plan.clipIds],
   }
 }
@@ -360,7 +365,10 @@ export function unitsOfClip(batch: PublishBatch, clipId: number): number[] {
 }
 
 /** One clip's status, plus how it is going for each account when it goes to several. */
-export type ClipPublishInfo = ClipPublish & { perTarget?: { destination: Destination; channelId: string; state: ClipPublish }[] }
+export type ClipPublishInfo = ClipPublish & {
+  perTarget?: { destination: Destination; channelId: string; state: ClipPublish }[]
+  episode?: { url: string; projectId?: string; studioLinks: string[] }
+}
 
 /** Folds the uploads of one clip (all of them, or those for one account) into a single status. */
 function foldUnits(batch: PublishBatch, mine: PublishUnit[]): ClipPublish | null {
@@ -411,7 +419,14 @@ export function clipPublishStates(batch: PublishBatch | null): Map<number, ClipP
         const state = foldUnits(batch, mine.filter(unit => unit.destination === target.destination && unit.channelId === target.channelId))
         return state ? [{ destination: target.destination, channelId: target.channelId, state }] : []
       }) : undefined
-    result.set(clipId, perTarget ? { ...overall, perTarget } : overall)
+    const youtube = mine.filter(unit => unit.destination === 'youtube')
+    const episode = batch.episodeUrl && youtube.length ? {
+      url: batch.episodeUrl,
+      projectId: batch.episodeProjectId,
+      studioLinks: youtube.flatMap(({ state }) => state.status === 'published' && /^[\w-]{11}$/.test(state.videoId)
+        ? [`https://studio.youtube.com/video/${state.videoId}/edit`] : []),
+    } : undefined
+    result.set(clipId, { ...overall, ...(perTarget ? { perTarget } : {}), ...(episode ? { episode } : {}) })
   })
   return result
 }
@@ -461,6 +476,16 @@ export function serializeBatch(batch: PublishBatch | null): string | null {
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/
 const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/
 const text = (value: unknown, max: number): value is string => typeof value === 'string' && value.length <= max
+
+/** Keep the submitted episode address, including query parameters that identify the video. */
+export function episodeLink(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const address = value.trim()
+  try {
+    const url = new URL(address)
+    if ((url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password) return address
+  } catch { /* Drafts and queues may contain invalid saved addresses. */ }
+}
 
 /**
  * Reads a kept queue back. Uploads that were going or waiting become "waiting"
@@ -520,6 +545,11 @@ export function restorableBatch(raw: string | null): PublishBatch | null {
     targets, privacy: saved.privacy, madeForKids: saved.madeForKids === true,
     units: restored, active: [], exportDone: true, staged: saved.staged === true, pauses: {},
     owners: owners as number[], clipIds: clipIds as number[],
+  }
+  const episodeUrl = episodeLink(saved.episodeUrl)
+  if (episodeUrl) {
+    batch.episodeUrl = episodeUrl
+    if (typeof saved.episodeProjectId === 'string' && SAFE_ID.test(saved.episodeProjectId)) batch.episodeProjectId = saved.episodeProjectId
   }
   return interruptedCount(batch) > 0 ? batch : null
 }

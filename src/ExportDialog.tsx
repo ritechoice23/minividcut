@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useState } from 'react'
-import { ArrowDownToLine, CalendarClock, Check, ChevronDown, ChevronRight, FolderOpen, LoaderCircle, Monitor, Smartphone, Subtitles, TriangleAlert, Upload, X } from 'lucide-react'
+import { ArrowDownToLine, CalendarClock, Check, ChevronDown, ChevronRight, Copy, ExternalLink, FolderOpen, Link, LoaderCircle, Monitor, Smartphone, Subtitles, TriangleAlert, Upload, X } from 'lucide-react'
 import { clipDuration } from './clip'
 import { exportPlan } from './export-plan'
 import { fileSize } from './export-progress'
@@ -159,6 +159,29 @@ function StatusBlock({ item, actions }: { item: ExportItem; actions: Actions }) 
   </>
 }
 
+function EpisodeHandoff({ url, studioLinks }: { url: string; studioLinks: string[] }) {
+  const [copyStatus, setCopyStatus] = useState('')
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopyStatus('Link copied')
+    } catch {
+      setCopyStatus('Could not copy link')
+    }
+  }
+  return <div className="xd-episode">
+    <span title={url}><Link size={13} /> Full episode</span>
+    <button type="button" className="link-button" aria-label="Copy full episode link" onClick={() => void copy()}><Copy size={12} /> Copy link</button>
+    <small role="status">{copyStatus}</small>
+    {studioLinks.length > 0 && <div className="xd-studio">
+      {studioLinks.map((href, index) => <a key={href} className="link-button" href={href} target="_blank" rel="noopener noreferrer"
+        title="Open the Short in YouTube Studio, select the full episode under Related video, then save.">
+        Set related video{studioLinks.length > 1 ? ` (${index + 1})` : ''} <ExternalLink size={12} />
+      </a>)}
+    </div>}
+  </div>
+}
+
 /** One line saying where a clip is: not started, encoding, saved, uploading or on YouTube. */
 function Status({ item, actions }: { item: ExportItem; actions: Actions }) {
   const up = item.publish
@@ -233,12 +256,13 @@ function ProgressRow({ label, detail, percent, problems, channel }: {
 // always says what will happen, and it never blocks editing: closing the window
 // leaves the export (and any uploads) running.
 export function ExportDialog({
-  open, items, checked, aspect, selectedId, format, quality, folder, fileNameParts, running, canceling, summary, publish,
+  open, items, checked, aspect, selectedId, format, quality, folder, fileNameParts, running, canceling, summary, publish, episodeUrl, episodeProjectId,
   onClose, onToggle, onCheckAll, onFormat, onQuality, onChangeFolder, onExport, onCancel, onShowFolder, onAddCaptions, onCancelClip,
 }: {
   open: boolean; items: ExportItem[]; checked: Set<number>; aspect: number; selectedId: number | null
   format: Format; quality: Quality; folder: string; fileNameParts: FileNameParts
   running: boolean; canceling: boolean; summary: ExportSummary | null; publish: PublishPanel
+  episodeUrl?: string; episodeProjectId?: string
   onClose: () => void; onToggle: (id: number) => void; onCheckAll: (ids: number[]) => void
   onFormat: (format: Format) => void; onQuality: (quality: Quality) => void
   onChangeFolder: () => void; onExport: () => void; onCancel: () => void
@@ -365,6 +389,10 @@ export function ExportDialog({
             const open = editing.has(item.id)
             const canEdit = publishing && hasYouTube && !running && !uploading && !finished
             const goesPublic = on ? when.get(item.id) : undefined
+            const uploadedEpisode = item.publish?.episode
+            const studioLinks = episodeUrl && episodeProjectId && uploadedEpisode?.projectId === episodeProjectId && uploadedEpisode.url === episodeUrl
+              ? uploadedEpisode.studioLinks : []
+            const showEpisode = episodeUrl && (studioLinks.length > 0 || (on && publishing && hasYouTube && format === 'portrait'))
             return <li key={item.id} className={`xd-row${on ? '' : ' off'}`}>
               <input type="checkbox" className="check" checked={on} disabled={running} aria-label={`Export ${item.title}`} onChange={() => onToggle(item.id)} />
               <span className="xd-thumb" style={{ aspectRatio: aspect }}>{item.thumbnail ? <img alt="" src={item.thumbnail} /> : null}</span>
@@ -391,6 +419,7 @@ export function ExportDialog({
                   </label>
                   {custom && <button type="button" className="link-button" onClick={() => publish.onEdit(item.id, { title: '', description: '' })}>Reset to default</button>}
                 </div>}
+                {showEpisode && <EpisodeHandoff key={episodeUrl} url={episodeUrl} studioLinks={studioLinks} />}
               </div>
             </li>
           })}</ol>

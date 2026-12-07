@@ -3,7 +3,7 @@ import test from 'node:test'
 import { uploadFailure } from '../src/youtube.ts'
 import {
   nextUploads, beginBatch, unitsOfClip, interruptedCount, restorableBatch, serializeBatch, unfinishedUnits, withoutMissingFiles, changeEdit, defaultPublishTitle, resolveClipText, cleanDescription, cleanTitle, clipPublishStates, publishCountsFor, nextUpload, publishBusy, publishCounts, publishReducer,
-  unitTitles, uploadMetadata,
+  unitTitles, uploadMetadata, episodeLink,
 } from '../src/publish.ts'
 
 const plan = (over = {}) => ({
@@ -11,6 +11,25 @@ const plan = (over = {}) => ({
   clipTitles: ['Moon Tour', 'Lava'], clipDescriptions: [' Made with love ', ' Made with love '], clipPublishAt: [null, null], staged: false, owners: [0, 1], clipIds: [10, 11], ...over,
 })
 const run = (actions, start = null) => actions.reduce(publishReducer, start)
+
+test('the source URL survives queue recovery and only completed YouTube uploads get Studio links', () => {
+  const episodeUrl = 'https://youtu.be/8Kq2mY7rN4s?t=42'
+  const projectId = 'fca9e4a6-f77b-404a-8c4d-d1700c044d52'
+  const batch = run([
+    { type: 'begin', plan: plan({ episodeUrl, episodeProjectId: projectId, targets: [{ destination: 'youtube', channelId: 'UCone' }, { destination: 'facebook', channelId: 'page' }] }) },
+    { type: 'saved', index: 0, path: 'clip-one.mp4' },
+    { type: 'saved', index: 2, path: 'clip-two.mp4' },
+    { type: 'start', index: 0 },
+    { type: 'finished', index: 0, videoId: 'jq2Ghd7ZwP0', url: 'https://youtu.be/jq2Ghd7ZwP0' },
+  ])
+  const clips = clipPublishStates(restorableBatch(serializeBatch(batch)))
+  assert.deepEqual(clips.get(10)?.episode, { url: episodeUrl, projectId, studioLinks: ['https://studio.youtube.com/video/jq2Ghd7ZwP0/edit'] })
+  assert.deepEqual(clips.get(11)?.episode, { url: episodeUrl, projectId, studioLinks: [] })
+  assert.equal(episodeLink('  ' + episodeUrl + '  '), episodeUrl)
+  assert.equal(episodeLink('file:///C:/episode.mp4'), undefined)
+  assert.equal(episodeLink('https://name:password@example.org/episode'), undefined)
+  assert.equal(clipPublishStates(beginBatch(plan())).get(10)?.episode, undefined)
+})
 
 test('titles get a part suffix only when a clip made several files, and stay within YouTube’s limits', () => {
   assert.deepEqual(unitTitles([0, 0, 1], ['Moon Tour', 'Lava']), ['Moon Tour (part 1 of 2)', 'Moon Tour (part 2 of 2)', 'Lava'])

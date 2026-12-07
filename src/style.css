@@ -504,6 +504,11 @@ button.lane-empty:hover:not(:disabled) { color: var(--lime); border-color: #cefa
 .xd-edit textarea { min-height: 60px; resize: vertical; }
 .xd-edit ::placeholder { color: var(--dim); }
 .xd-edit .link-button { justify-self: start; }
+.xd-episode { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--hair); color: var(--mute); font-size: var(--type-sm); }
+.xd-episode > span, .xd-episode .link-button { display: inline-flex; align-items: center; gap: 5px; }
+.xd-episode > span svg, .xd-studio .link-button { color: var(--lime); }
+.xd-episode small:empty { position: absolute; }
+.xd-studio { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-left: auto; }
 .xd-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 16px 30px; border-top: 1px solid var(--hair); background: #171511; }
 .xd-plan { flex: 1; min-width: 240px; display: grid; gap: 2px; }
 .xd-plan strong { font-size: var(--type-lg); font-weight: 600; }

@@ -10,8 +10,8 @@ import { captionDimensions, captionLayouts, captionSequence, renderCaptionSprite
 import type { FramePosition, Framing } from './framing'
 import type { Music } from './music'
 import { musicGain } from './music'
-import { buildCompositionPlan, layerState, outroLayerState, planSourceTime, sourceToPlanTime } from './sequence-plan'
-import type { BookendMedia, CompositionPlan, Format, LayerState } from './sequence-plan'
+import { buildCompositionPlan, layerState, mainClockTime, mainSegmentAt, outroLayerState, planSourceTime, sourceToPlanTime } from './sequence-plan'
+import type { BookendMedia, CompositionPlan, Format, LayerState, MainSegment } from './sequence-plan'
 
 export type Sequence = {
   path: string
@@ -65,6 +65,7 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
   const musicRef = useRef<HTMLAudioElement>(null)
   const captionRef = useRef<HTMLCanvasElement>(null)
   const visible = useRef({ intro: false, main: false, outro: false, music: false })
+  const lastMainSegment = useRef<MainSegment | undefined>(undefined)
   const painter = useRef<((time: number, active: boolean) => void) | null>(null)
   const mediaCache = useRef(new Map<string, BookendMedia>())
   const grantedAssets = useRef(new Set<string>())
@@ -116,6 +117,10 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
 
   const update = useCallback((current: CompositionPlan, time: number) => {
     const main = layerState('main', current, time)
+    const segment = mainSegmentAt(current, time)
+    // A cut always seeks, even if its source gap is shorter than the usual drift threshold.
+    if (lastMainSegment.current !== segment) visible.current.main = false
+    lastMainSegment.current = segment
     applyLayer(mainRef.current, main, main.local, 'main', false, mainLayerRef.current)
     if (current.intro) {
       const state = layerState(current.intro, current, time)
@@ -209,14 +214,14 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
         : current.outro && outroLayerState(current, wall).active && !current.outro.image
           ? outroRef.current
           : mainRef.current
-      if (clockMedia && !clockMedia.paused && clockMedia.readyState > 1 &&
+      if (clockMedia && !clockMedia.paused && !clockMedia.seeking && clockMedia.readyState > 1 &&
           Number.isFinite(clockMedia.duration) && clockMedia.duration > 0) {
         const clockTime = current.intro && clockMedia === introRef.current
           ? clockMedia.currentTime
           : current.outro && clockMedia === outroRef.current
             ? current.outro.start + clockMedia.currentTime
-            : current.main.start + (clockMedia.currentTime - current.main.sourceStart)
-        if (Number.isFinite(clockTime) && Math.abs(clockTime - wall) < 0.6) time = clockTime
+            : mainClockTime(current, wall, clockMedia.currentTime)
+        if (clockTime !== undefined && Number.isFinite(clockTime) && Math.abs(clockTime - wall) < 0.6) time = clockTime
       }
 
       if (time >= current.total) {
@@ -292,6 +297,7 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
     player.current.currentTime = 0
     player.current.duration = 0
     visible.current = { intro: false, main: false, outro: false, music: false }
+    lastMainSegment.current = undefined
     forceMute.current = false
     painter.current = null
     setShown(null)

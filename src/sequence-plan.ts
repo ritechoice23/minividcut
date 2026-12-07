@@ -121,6 +121,7 @@ export function sourceToPlanTime(plan: CompositionPlan, sourceTime: number) {
   const last = segments[segments.length - 1]
   if (sourceTime <= first.sourceStart) return Math.max(0, Math.min(plan.total, sourceTime))
   for (const segment of segments) {
+    if (sourceTime < segment.sourceStart) return segment.start
     if (sourceTime >= segment.sourceStart && sourceTime <= segment.sourceStart + segment.length) {
       return segment.start + (sourceTime - segment.sourceStart)
     }
@@ -129,6 +130,16 @@ export function sourceToPlanTime(plan: CompositionPlan, sourceTime: number) {
     plan.total,
     last.start + last.length + Math.max(0, sourceTime - (last.sourceStart + last.length)),
   )
+}
+
+export function mainSegmentAt(plan: CompositionPlan, time: number) {
+  return plan.main.segments.find(part => time >= part.start && time < part.start + part.length)
+}
+
+export function mainClockTime(plan: CompositionPlan, time: number, sourceTime: number) {
+  const part = mainSegmentAt(plan, time)
+  if (!part || sourceTime < part.sourceStart || sourceTime >= part.sourceStart + part.length) return undefined
+  return part.start + sourceTime - part.sourceStart
 }
 
 export type LayerState = { active: boolean; local: number; alpha: number; slide: number }
@@ -153,7 +164,7 @@ export function layerState(layer: PlanLayer | 'main', plan: CompositionPlan, tim
     const fadeOut = outro?.overlap ? clamp((end - time) / outro.overlap) : 1
     const slideIn = intro?.transition === 'slide' && intro.overlap ? -100 * (1 - clamp((time - start) / intro.overlap)) : 0
     const slideOut = outro?.transition === 'slide' && outro.overlap ? -100 * (1 - clamp((end - time) / outro.overlap)) : 0
-    const segment = plan.main.segments.find(part => time >= part.start && time < part.start + part.length)
+    const segment = mainSegmentAt(plan, time)
       ?? plan.main.segments[plan.main.segments.length - 1]
     return {
       active: true,

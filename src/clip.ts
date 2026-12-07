@@ -12,6 +12,8 @@ export type Range = { start: number; end: number }
 export type Clip = Range & {
   id: number
   segments?: Range[]
+  /** Keep transcript cuts together in one exported file. */
+  transcriptEdited?: boolean
   title?: string
   titleManuallyEdited?: boolean
   /** Written by the AI assistant with the title; used when publishing unless the person wrote their own. */

@@ -59,6 +59,8 @@ import { MusicMenu } from './MusicMenu'
 import { Waveform } from './Waveform'
 import { SoundLane } from './SoundLane'
 import { WordsLane } from './WordsLane'
+import { TranscriptEditor } from './TranscriptEditor'
+import { prepareClipExport } from './clip-export'
 import { CommandPalette } from './CommandPalette'
 import type { PaletteCommand } from './CommandPalette'
 import { ActivityPanel, EDITOR_ACTIVITY_ID } from './ActivityPanel'
@@ -82,12 +84,13 @@ import type { Bookend, Bookends } from './bookends'
 
 type VideoInfo = { path: string; name: string; duration: number; width: number; height: number; bytes: number; linked?: boolean; partial?: boolean; episodeUrl?: string; episodeProjectId?: string }
 type LinkProgress = { received: number; total: number | null; preview?: string; duration?: number }
-type Panel = 'captions' | 'design' | 'music' | 'bookends' | 'frame' | null
+type Panel = 'captions' | 'transcript' | 'design' | 'music' | 'bookends' | 'frame' | null
 type ExportSettings = { format: Format; framing: Framing; position: FramePosition; quality: Quality }
 type Draft = {
   version: 2; source: VideoInfo; range: Range; clips: Clip[]; sections: Range[]
   playhead?: number
   keptRanges?: Range[]
+  transcript?: { range: Range; cues: CaptionCue[] }[]
   format: Format; quality: Quality; framing: Framing; positions: Record<Format, FramePosition>
   captions: Record<string, CaptionTrack | undefined>; captionStyle: CaptionStyle | null
   design?: DesignLayer[]
@@ -875,15 +878,15 @@ export function App() {
   }, [keptRanges, duration])
   const playingSavedClip = clipPreview !== null && clipPreview.id === selectedId
   const previewSegments = useMemo(() => {
-    if (playingSavedClip && selectedClip && hasKeptEdit) return keptParts(selectedClip, keptRanges, duration)
+    if ((playingSavedClip || selectedClip?.transcriptEdited) && selectedClip && hasKeptEdit) return keptParts(selectedClip, keptRanges, duration)
     if (playingSavedClip && selectedId === 0) return keptRanges
     if (hasKeptEdit) return keptRanges
     return selectedClip ? clipSegments(selectedClip) : [{ start: range.start, end: range.end }]
   }, [playingSavedClip, selectedId, hasKeptEdit, keptRanges, selectedClip, range, duration])
   const musicStructure = activeMusic ? musicTrackKey(activeMusic.track) : ''
-  const sequenceKey = useMemo(() => source && (playingSavedClip || hasKeptEdit || bookends.intro || bookends.outro)
+  const sequenceKey = useMemo(() => source && (playingSavedClip || selectedClip?.transcriptEdited || hasKeptEdit || bookends.intro || bookends.outro)
     ? JSON.stringify([musicSourceRevision, selectedId, previewSegments, format, framing, position, activeCaptions, musicStructure, bookends, musicCacheRevision])
-    : '', [source, playingSavedClip, hasKeptEdit, musicSourceRevision, selectedId, previewSegments, format, framing, position, activeCaptions, musicStructure, bookends, musicCacheRevision])
+    : '', [source, playingSavedClip, selectedClip?.transcriptEdited, hasKeptEdit, musicSourceRevision, selectedId, previewSegments, format, framing, position, activeCaptions, musicStructure, bookends, musicCacheRevision])
   const sequence = useSequenceCompositor(sequenceKey, setNotice, activeDesign.length > 0
     ? <DesignPreview layers={activeDesign} images={designImages.images} format={format} /> : null)
   const stopSequence = sequence.stop
@@ -913,7 +916,7 @@ export function App() {
   const captionsRunning = captionProgress !== null
   const hasDraftCaptions = Object.values(draftCaptions).some(track => track?.cues.length)
 
-  const hasEdits = Boolean(source && (clips.length || sections.length || projectMusic || projectBookends.intro || projectBookends.outro || hasDraftCaptions || (draftDesign.length || sharedDesign.length) ||
+  const hasEdits = Boolean(source && (hasKeptEdit || clips.length || sections.length || projectMusic || projectBookends.intro || projectBookends.outro || hasDraftCaptions || (draftDesign.length || sharedDesign.length) ||
     range.start !== 0 || range.end !== source.duration || draftFormat !== preferences.defaultFormat ||
     draftQuality !== preferences.defaultQuality || draftFraming !== 'fill' || Object.values(positions).some(
       position => position.x !== CENTER.x || position.y !== CENTER.y)))
@@ -929,6 +932,7 @@ export function App() {
       framing: draftFraming, positions, captions: draftCaptions, captionStyle: sharedCaptionStyle.current,
       design: draftDesign,
       sharedDesign,
+      transcript: momentCache.current.revision === sourceRequest.current && momentCache.current.batches.length ? momentCache.current.batches : undefined,
       music: projectMusic,
       bookends: projectBookends,
     }
@@ -946,7 +950,7 @@ export function App() {
         setNotice('Draft recovery could not save your latest edits.')
       }
     }, 400)
-  }, [source, range, clips, sections, keptRanges, draftFormat, draftQuality, draftFraming, positions, draftCaptions, draftDesign, sharedDesign, projectMusic, projectBookends])
+  }, [source, range, clips, sections, keptRanges, draftFormat, draftQuality, draftFraming, positions, draftCaptions, draftDesign, sharedDesign, projectMusic, projectBookends, transcriptRevision])
   useEffect(() => {
     const flush = () => {
       const draft = draftRef.current
@@ -994,6 +998,9 @@ export function App() {
       captionEditAt.current = 0
       designTextEdit.current = null
       stopMomentSearch()
+      momentCache.current = { revision: sourceRequest.current,
+        batches: Array.isArray(draft?.transcript) ? draft.transcript.filter(batch => batch && batch.range && validRange(batch.range, info.duration) && Array.isArray(batch.cues)) : [],
+        matches: new Map() }
       setMoments([])
       setMomentStatus('')
       setMomentsOpen(false)
@@ -1146,6 +1153,7 @@ export function App() {
       try {
         const next = await invoke<VideoInfo>('advance_linked_video', { path: pendingLinkSource.path, previousPath: previous.path })
         linkSource.current = next.partial ? { ...active, current: next.path } : null
+        if (momentCache.current.revision === sourceRequest.current) momentCache.current.revision++
         ++sourceRequest.current
         resumeAfterSourceSwap.current = video.current?.paused === false
         setPreviewPath(next.path)
@@ -2413,17 +2421,12 @@ export function App() {
     // middle closes up into one file, with its captions moved along, like the edited video does.
     const closedUp = new Set<number>()
     const skipped: string[] = []
-    const fromClips: Clip[] = hasKeptEdit ? picked.flatMap(clip => {
-      const parts = keptParts(clip, keptRanges, duration)
-      if (!parts.length) { skipped.push(clip.title || 'A clip'); return [] }
-      const same = parts.length === clipSegments(clip).length && parts.every((part, index) => part.start === clipSegments(clip)[index].start && part.end === clipSegments(clip)[index].end)
-      if (same) return [clip]
-      const trimmed = withSegments(clip, parts, duration)
-      if (!trimmed) return []
-      if (parts.length === 1) return [{ ...trimmed, segments: undefined }]
-      closedUp.add(clip.id)
-      return [{ ...trimmed, start: 0, end: keptDuration(parts), captions: captionsForKept(clip.captions, parts) }]
-    }) : picked
+    const fromClips: Clip[] = picked.flatMap(clip => {
+      const prepared = prepareClipExport(clip, keptRanges, duration, hasKeptEdit)
+      if (!prepared) { skipped.push(clip.title || 'A clip'); return [] }
+      if (prepared.joined) closedUp.add(clip.id)
+      return [prepared.clip]
+    })
     const batch: Clip[] = clips.length ? fromClips
       : includeWhole ? [hasKeptEdit ? editedClip : { ...range, id: 0, captions: activeCaptions, design: draftDesign }] : []
     if (!batch.length) return
@@ -2914,6 +2917,44 @@ export function App() {
   const canTighten = useMemo(() => Boolean(transcript.length && clips.some(clip =>
     clipSegments(clip).some(segment => findCuts(transcript, segment).length))), [clips, transcript])
 
+  const transcriptSegments = useMemo(() => selectedClip ? keptParts(selectedClip, keptRanges, duration) : keptRanges,
+    [selectedClip, keptRanges, duration])
+  const transcriptLocked = disabled || busy || captionsRunning
+  const unheard = useMemo(() => panel === 'transcript' && source ? missingTranscriptRanges({ start: 0, end: source.duration }, [
+    ...transcript, ...(momentCache.current.revision === sourceRequest.current ? momentCache.current.batches.map(batch => batch.range) : []),
+  ]).length > 0 : false, [panel, source, transcript, transcriptRevision])
+  const previewTranscriptCut = (segments: Range[]) => {
+    if (!source || transcriptLocked || !canMixPreview || !segments.length) return
+    video.current?.pause()
+    musicPlayer.current?.pause()
+    setClipPreview(null)
+    setNotice('')
+    void sequence.play({ path: previewPath, range: { start: segments[0].start, end: segments[segments.length - 1].end },
+      segments, captions: currentCaptions, music: null, musicPath: '', muted, bookends: {}, options: { format, framing, position },
+      onEnded: () => stopSequence() })
+  }
+  const applyTranscriptEdit = (segments: Range[]) => {
+    if (transcriptLocked || exportLock.current || importLock.current || captionJob.current || !segments.length) return
+    const nextClip = selectedClip && withSegments(selectedClip, segments, duration)
+    if (selectedClip && !nextClip) return
+    recordEdit()
+    closeClipPreview()
+    video.current?.pause()
+    const bounds = { start: segments[0].start, end: segments[segments.length - 1].end }
+    if (nextClip) {
+      setClips(items => items.map(clip => clip.id === nextClip.id ? {
+        ...nextClip, transcriptEdited: true, captions: captionSlice(nextClip.captions, bounds),
+      } : clip))
+    } else {
+      setKeptRanges(segments)
+      setReviewIndex(null)
+    }
+    setRange(bounds)
+    seek(bounds.start, false)
+    setNotice('')
+    setEditStatus('Transcript edit applied. Undo brings back the removed footage.')
+  }
+
   // Listen to the parts of the video without a transcript so the Words lane
   // can show what is said everywhere. Reuses the clip search transcript cache.
   const listenToVideo = async () => {
@@ -3365,6 +3406,7 @@ export function App() {
 
   const RAIL: { id: Exclude<Panel, null>; label: string; icon: ReactNode; badge?: number; busy?: boolean }[] = [
     { id: 'captions', label: 'Captions', icon: <Subtitles size={19} />, busy: captionsRunning },
+    { id: 'transcript', label: 'Transcript', icon: <AudioLines size={19} />, busy: listening !== null },
     { id: 'design', label: 'Design', icon: <Layers size={19} />, badge: activeDesign.length || undefined },
     { id: 'music', label: 'Music', icon: <Music2 size={19} /> },
     { id: 'bookends', label: 'Intro/Outro', icon: <Clapperboard size={19} /> },
@@ -3441,6 +3483,7 @@ export function App() {
       { id: 'remove', group: 'Clips', label: 'Remove selected clip', icon: <Trash2 size={16} />, disabled: selectedLocked, run: () => removeClip(selectedClip) },
     ] : []),
     { id: 'captions', group: 'Captions', label: 'Captions — edit, regenerate, style', icon: <Subtitles size={16} />, disabled: !canOpenPanels, run: () => togglePanel('captions') },
+    { id: 'transcript', group: 'Edit', label: 'Edit video from the transcript', icon: <AudioLines size={16} />, disabled: !canOpenPanels, run: () => togglePanel('transcript') },
     { id: 'caption-style-all', group: 'Captions', label: 'Apply caption style to all clips', icon: <Copy size={16} />, disabled: !captionStyle || busy || captionsRunning, run: () => { if (captionStyle) applyCaptionStyle(captionStyle) } },
     { id: 'text', group: 'Add', label: 'Design overlays', keywords: 'text image shape watermark logo', icon: <Layers size={16} />, disabled: !canOpenPanels || busy, run: () => togglePanel('design') },
     { id: 'add-text', group: 'Add', label: 'Add a text block', icon: <Plus size={16} />, disabled: !canOpenPanels || busy, run: () => { setPanel('design'); addDesign('text') } },
@@ -3889,6 +3932,11 @@ export function App() {
           </div>}
         </section>}
 
+        {panel === 'transcript' && <TranscriptEditor key={`${musicSourceRevision}:${selectedClip?.id ?? 'video'}`}
+          cues={transcript} segments={transcriptSegments} clipName={selectedClip ? clipName(selectedClip) : undefined}
+          disabled={transcriptLocked} noAudio={sourceHasNoAudio} canListen={unheard} canPreview={canMixPreview} listening={listening}
+          onListen={listenToVideoStable} onPreview={previewTranscriptCut} onApply={applyTranscriptEdit}
+          onClose={() => { setPanel(null); closeClipPreview(); closePanel('transcript') }} />}
         {panel === 'frame' && <section className="sheet right frame-sheet" id="frame-panel" aria-labelledby="frame-title" onKeyDown={event => {
           if (event.key === 'Escape') { event.stopPropagation(); closePanel('frame') }
         }}>

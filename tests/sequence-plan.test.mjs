@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildCompositionPlan, layerState, outroLayerState, overlapFrames, planSourceTime, sourceToPlanTime } from '../src/sequence-plan.ts'
+import { buildCompositionPlan, layerState, mainClockTime, outroLayerState, overlapFrames, planSourceTime, sourceToPlanTime } from '../src/sequence-plan.ts'
 
 const base = {
   path: 'source.mp4',
@@ -86,7 +86,10 @@ test('seeking by source time starts at the clicked position, including bookends'
   const cut = buildCompositionPlan({ ...base, range: { start: 0, end: 12 },
     segments: [{ start: 0, end: 4 }, { start: 8, end: 12 }], bookends: {} })
   assert.equal(sourceToPlanTime(cut, 2), 2)
+  assert.equal(sourceToPlanTime(cut, 6), 4, 'a removed time seeks to the join')
   assert.equal(sourceToPlanTime(cut, 9), 5)
+  assert.equal(mainClockTime(cut, 5, 9), 5, 'later kept footage uses its own source offset')
+  assert.equal(mainClockTime(cut, 4, 3.99), undefined, 'the old segment cannot hold playback at the join')
   assert.equal(sourceToPlanTime(cut, 12), 8)
 })
 

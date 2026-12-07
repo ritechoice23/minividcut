@@ -1083,6 +1083,18 @@ input[type="date"].publish-select, input[type="time"].publish-select { color-sch
 .workspace.docked .tags { margin-top: 4px; gap: 4px; }
 .workspace.docked .tag { padding: 1px 6px; font-size: var(--type-xs); }
 .workspace.docked .sheet-foot span { flex: 1; min-width: 0; }
+.transcript-body { display: grid; align-content: start; gap: 10px; }
+.transcript-listen { display: inline-flex; align-items: center; gap: 5px; justify-self: start; }
+.transcript-words { display: flex; flex-wrap: wrap; align-content: start; gap: 2px 3px; user-select: none; }
+.transcript-words button { border: 0; border-radius: 4px; padding: 3px 4px; background: transparent; color: var(--ink); text-align: left; font-size: var(--type-base); overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
+.transcript-words button:hover { background: var(--edge); }
+.transcript-words button[aria-pressed="true"] { color: var(--lime-ink); background: var(--lime); }
+.transcript-pages { display: flex; justify-content: space-between; align-items: center; color: var(--mute); }
+.transcript-actions { display: grid; gap: 6px; }
+.transcript-actions > div { display: flex; gap: 4px; }
+.transcript-actions .button { min-height: 30px; padding-inline: 6px; gap: 4px; }
+.transcript-actions small { color: var(--mute); }
+@media (max-width: 900px) { .transcript-actions .button svg { display: none; } }
 /* The panels are permanent, so they have no close button. */
 .workspace.docked [aria-label="Close captions"], .workspace.docked [aria-label="Close frame"], .workspace.docked [aria-label="Close intro and outro"],
 .workspace.docked [aria-label="Close background music"], .workspace.docked [aria-label="Close text menu"] { display: none; }

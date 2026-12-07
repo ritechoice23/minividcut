@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.25.0 — 2026-12-07
+
+- **Link a Short to its full episode.** When you import an episode from a link, copy its original URL from the clip’s row in Publish. After upload, select **Set related video** to open the Short in YouTube Studio and choose the full episode.
+
 ## 1.24.0 — 2026-12-07
 
 - **Play your generated clips.** Open the Clips menu to play the selected clip or play every clip in list order.

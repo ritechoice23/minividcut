@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.24.0 — 2026-12-07
+
+- **Play your generated clips.** Open the Clips menu to play the selected clip or play every clip in list order.
+- **Reset the timeline.** Open the timeline menu to stop playback, rewind, fit the video, and reset In and Out. Your clips, cuts, and section marks stay in place.
+
+
 ## 1.23.1 — 2026-12-07
 
 - **Find Clips is easier to spot.** Open Find Clips from the toolbar, then search the transcript or switch to Split by Time to cut at regular intervals.

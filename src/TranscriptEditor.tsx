@@ -20,6 +20,7 @@ export function TranscriptEditor({ cues, segments, clipName, listening, disabled
   const [pageIndex, setPage] = useState(0)
   const [focusIndex, setFocusIndex] = useState(0)
   const [selection, setSelection] = useState<(Selection & { words: typeof words }) | null>(null)
+  const [action, setAction] = useState<'remove' | 'keep'>('remove')
   const pointerAnchor = useRef<number | null>(null)
   const list = useRef<HTMLDivElement>(null)
   const active = selection?.words === words ? selection : null
@@ -29,6 +30,10 @@ export function TranscriptEditor({ cues, segments, clipName, listening, disabled
   const removable = Boolean(edit && edit.removed > 0.000001 && edit.remove.length)
   const trimmable = Boolean(clipName && edit && edit.keep.length && (edit.keep.length !== segments.length ||
     edit.keep.some((part, index) => part.start !== segments[index]?.start || part.end !== segments[index]?.end)))
+  const keeping = Boolean(clipName) && action === 'keep'
+  const canApply = keeping ? trimmable : removable
+  const preview = edit && (keeping ? edit.keep : edit.join)
+  const result = edit && (keeping ? edit.keep : edit.remove)
   const pages = Math.max(1, Math.ceil(words.length / PAGE_SIZE))
   const page = Math.min(pageIndex, pages - 1)
   const start = page * PAGE_SIZE
@@ -83,17 +88,19 @@ export function TranscriptEditor({ cues, segments, clipName, listening, disabled
     </div>
     {words.length > 0 && <footer className="sheet-foot transcript-actions">
       <small role="status">{choice ? `${stamp(choice.start, true)} to ${stamp(choice.end, true)}` : 'Select words to make an edit.'}
-        {edit && !edit.remove.length ? ' A cut must leave some footage.' : ''}</small>
-      <div><button type="button" className="button outline small" aria-label="Preview cut" disabled={locked || !canPreview || !removable || !edit || !edit.join.length}
-        onClick={() => edit && onPreview(edit.join)}><Play size={13} /> Preview</button>
-      <button type="button" className="button primary small" aria-label="Remove selected words" disabled={locked || !removable}
-        onClick={() => edit && apply(edit.remove)}><Scissors size={13} /> Remove</button>
-      {clipName && <>
-        <button type="button" className="button outline small" aria-label="Preview keeping only selected words" disabled={locked || !canPreview || !trimmable}
-          onClick={() => edit && onPreview(edit.keep)}><Play size={13} /> Preview selection</button>
-        <button type="button" className="button outline small" aria-label="Keep only selected words" disabled={locked || !trimmable}
-          onClick={() => edit && apply(edit.keep)}>Keep only</button>
-      </>}</div>
+        {!keeping && edit && !edit.remove.length ? ' A cut must leave some footage.' : ''}</small>
+      <div>
+        {clipName && <select aria-label="Transcript edit" value={action} disabled={locked}
+          onChange={event => setAction(event.target.value === 'keep' ? 'keep' : 'remove')}>
+          <option value="remove">Remove words</option>
+          <option value="keep">Keep only these words</option>
+        </select>}
+        <button type="button" className="button outline small" aria-label={keeping ? 'Preview keeping only selected words' : 'Preview cut'}
+          disabled={locked || !canPreview || !canApply || !preview?.length}
+          onClick={() => preview && onPreview(preview)}><Play size={13} /> Preview</button>
+        <button type="button" className="button primary small" aria-label={keeping ? 'Keep only selected words' : 'Remove selected words'}
+          disabled={locked || !canApply} onClick={() => result && apply(result)}><Scissors size={13} /> {clipName ? 'Apply' : 'Remove'}</button>
+      </div>
     </footer>}
   </section>
 }

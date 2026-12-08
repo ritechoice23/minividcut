@@ -3877,15 +3877,7 @@ export function App() {
               }}><Play size={14} /> Play all clips</button>
             </ClipActions>}
           </header>
-          {clips.length > 0 && <div className="clip-review">
-            <button type="button" className="button outline small" aria-expanded={clipReviewOpen} aria-controls="clip-review-controls"
-              disabled={disabled || busy} onClick={() => {
-                if (!clipReviewOpen) reviewAt(clipReviewIndex)
-                setClipReviewOpen(!clipReviewOpen)
-              }}><ListChecks size={14} /> {clipReviewOpen ? 'Hide review' : 'Review clips'}</button>
-            <button type="button" className="button outline small" disabled={disabled || busy || !keptIds.size}
-              onClick={exportKept}>Export kept ({keptIds.size})</button>
-            {clipReviewOpen && reviewClip && <section className="clip-review-controls" id="clip-review-controls" aria-label="Clip review"
+          {clipReviewOpen && reviewClip && <section className="clip-review-controls" id="clip-review-controls" aria-label="Clip review"
               onKeyDown={event => {
                 const option = REVIEW_OPTIONS.find(option => option.key === event.key)
                 if (!option || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
@@ -3907,7 +3899,6 @@ export function App() {
                   aria-keyshortcuts={option.key} aria-pressed={reviewClip.reviewStatus === option.value}
                   disabled={disabled || busy} onClick={() => markReviewed(option.value)}>{option.label}</button>)}</div>
             </section>}
-          </div>}
           {source?.linked && !source.partial && <button type="button" className="button outline small"
             disabled={disabled || busy || savingLinkedVideo || preview === 'preparing'} onClick={() => void saveLinkedVideo()}>
             <ArrowDownToLine size={14} /> {savingLinkedVideo ? 'Saving video…' : 'Download video'}
@@ -3946,8 +3937,17 @@ export function App() {
                 actions={rowActions} />
             })}</ol>}
           <footer className="sheet-foot">
-            <span>Double-click a clip to rename</span>
-            <button className="button outline small" disabled={!hasSource || loading} onClick={openExport}>Export all {clips.length || ''} <ChevronRight size={14} /></button>
+            {clips.length > 0 && <button type="button" className="button outline small" aria-expanded={clipReviewOpen}
+              aria-controls={clipReviewOpen ? 'clip-review-controls' : undefined} disabled={disabled || busy} onClick={() => {
+                if (!clipReviewOpen) reviewAt(clipReviewIndex)
+                setClipReviewOpen(!clipReviewOpen)
+              }}><ListChecks size={14} /> {clipReviewOpen ? 'Exit review' : 'Review clips'}</button>}
+            {clipReviewOpen && reviewClip
+              ? <button type="button" className="button primary small" disabled={disabled || busy || !keptIds.size}
+                onClick={exportKept}>Export kept ({keptIds.size})</button>
+              : <button type="button" className="button outline small" disabled={disabled} onClick={openExport}>
+                {clips.length ? `Export all ${clips.length}` : 'Export'} <ChevronRight size={14} />
+              </button>}
           </footer>
         </section>}
 

@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { clipDuration, stamp } from './clip'
 import type { Clip } from './clip'
+import { REVIEW_OPTIONS } from './clip-review'
 import { ClipActions } from './ClipActions'
 import { fileSize } from './export-progress'
 import type { ExportState } from './export-progress'
@@ -133,6 +134,7 @@ export const ClipRow = memo(function ClipRow({
       </span>
       <span className="clip-details">
         <strong>{title}</strong>
+        {clip.reviewStatus && <small className="clip-review-status">{REVIEW_OPTIONS.find(option => option.value === clip.reviewStatus)?.label}</small>}
         <small><span className="duration-chip" style={{ '--clip-color': clipColor(clip.id) } as CSSProperties}>{clipDuration(clip.end - clip.start)}</span> {stamp(clip.start)} – {stamp(clip.end)}</small>
         <span className="clip-flags">
           <span className={`clip-flag${captioned ? ' on' : ' warn'}`} title={captioned ? 'Has captions' : 'No captions yet'}><Subtitles size={12} /></span>

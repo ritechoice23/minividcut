@@ -27,6 +27,8 @@ import type { ExportProgress, ExportState } from './export-progress'
 import { ClipRow, clipColor } from './ClipRow'
 import type { ClipRowActions } from './ClipRow'
 import { ClipActions } from './ClipActions'
+import { clipReviewStatus, keptClipIds, REVIEW_OPTIONS, reviewPosition } from './clip-review'
+import type { ClipReviewStatus } from './clip-review'
 import { ContextMenu } from './ContextMenu'
 import type { MenuItem, MenuState } from './ContextMenu'
 type MomentPick = { index: number | null; confident: boolean }
@@ -89,6 +91,7 @@ type ExportSettings = { format: Format; framing: Framing; position: FramePositio
 type Draft = {
   version: 2; source: VideoInfo; range: Range; clips: Clip[]; sections: Range[]
   playhead?: number
+  reviewClipId?: number | null
   keptRanges?: Range[]
   transcript?: { range: Range; cues: CaptionCue[] }[]
   format: Format; quality: Quality; framing: Framing; positions: Record<Format, FramePosition>
@@ -116,7 +119,7 @@ function readDraft(): Draft | null {
         const normalized = Number.isFinite(length) ? normalizeClip(clip, length) : clip
         if (!normalized) return null
         const { text, texts, ...rest } = normalized
-        return { ...rest, design: normalizeDesignLayers(normalized.design, texts ?? text) }
+        return { ...rest, reviewStatus: clipReviewStatus(rest.reviewStatus), design: normalizeDesignLayers(normalized.design, texts ?? text) }
       }).filter(Boolean)
       : []
     const keptRanges = Array.isArray(saved.keptRanges) && saved.keptRanges.length
@@ -248,6 +251,8 @@ export function App() {
   const [dragging, setDragging] = useState(false)
   const [range, setRange] = useState<Range>({ start: 0, end: 0 })
   const [clips, setClips] = useState<Clip[]>([])
+  const [reviewClipId, setReviewClipId] = useState<number | null>(null)
+  const [clipReviewOpen, setClipReviewOpen] = useState(false)
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [timelineZoom, setTimelineZoom] = useState(1)
   const [timelineStart, setTimelineStart] = useState(0)
@@ -636,7 +641,7 @@ export function App() {
     draftDesign: DesignLayer[]
     sharedDesign: DesignLayer[]
     selectedDesignId: string | null
-    selectedId: number | null; reviewIndex: number | null
+    selectedId: number | null; reviewIndex: number | null; reviewClipId: number | null
     frame?: { framing: Framing; positions: Record<Format, FramePosition> }
   }
   const past = useRef<EditSnapshot[]>([])
@@ -645,8 +650,8 @@ export function App() {
   const designTextEdit = useRef<{ id: string; at: number } | null>(null)
   const [, setHistoryRevision] = useState(0)
   // Read through a ref so memoized callbacks always snapshot the latest state.
-  const editorState = useRef({ range, clips, sections, keptRanges, draftCaptions, draftDesign, sharedDesign, selectedDesignId, selectedId, reviewIndex })
-  editorState.current = { range, clips, sections, keptRanges, draftCaptions, draftDesign, sharedDesign, selectedDesignId, selectedId, reviewIndex }
+  const editorState = useRef({ range, clips, sections, keptRanges, draftCaptions, draftDesign, sharedDesign, selectedDesignId, selectedId, reviewIndex, reviewClipId })
+  editorState.current = { range, clips, sections, keptRanges, draftCaptions, draftDesign, sharedDesign, selectedDesignId, selectedId, reviewIndex, reviewClipId }
   const editorFrame = useRef({ framing: draftFraming, positions })
   editorFrame.current = { framing: draftFraming, positions }
   const takeSnapshot = (includeFrame: boolean): EditSnapshot => ({
@@ -684,6 +689,7 @@ export function App() {
     setSelectedDesignId(state.selectedDesignId)
     setSelectedId(state.selectedId)
     setReviewIndex(state.reviewIndex)
+    setReviewClipId(state.reviewClipId)
     if (state.frame) {
       setFraming(state.frame.framing)
       setPositions(state.frame.positions)
@@ -929,6 +935,7 @@ export function App() {
     if (!source) return
     draftRef.current = {
       version: 2, source, range, clips, sections, keptRanges, playhead: playbackClock.get(), format: draftFormat, quality: draftQuality,
+      reviewClipId,
       framing: draftFraming, positions, captions: draftCaptions, captionStyle: sharedCaptionStyle.current,
       design: draftDesign,
       sharedDesign,
@@ -950,7 +957,7 @@ export function App() {
         setNotice('Draft recovery could not save your latest edits.')
       }
     }, 400)
-  }, [source, range, clips, sections, keptRanges, draftFormat, draftQuality, draftFraming, positions, draftCaptions, draftDesign, sharedDesign, projectMusic, projectBookends, transcriptRevision])
+  }, [source, range, clips, sections, keptRanges, draftFormat, draftQuality, draftFraming, positions, draftCaptions, draftDesign, sharedDesign, projectMusic, projectBookends, transcriptRevision, reviewClipId])
   useEffect(() => {
     const flush = () => {
       const draft = draftRef.current
@@ -1040,6 +1047,8 @@ export function App() {
       setTimelineStart(0)
       setPlaying(false)
       setClips(draft?.clips ?? [])
+      setReviewClipId(draft?.reviewClipId ?? null)
+      setClipReviewOpen(Boolean(draft?.reviewClipId && draft.clips.length))
       setDraftDesign(normalizeDesignLayers(draft?.design, draft?.texts ?? draft?.text))
       setSharedDesign(normalizeDesignLayers(draft?.sharedDesign))
       setSharedAddTarget(null)
@@ -2306,6 +2315,7 @@ export function App() {
   }
 
   const selectClip = (clip: Clip) => {
+    if (clipReviewOpen) setReviewClipId(clip.id)
     setClipPreview(null)
     playingMoment.current = null
     setClipActions(null)
@@ -2686,7 +2696,10 @@ export function App() {
       }
       if ((event.ctrlKey || event.metaKey) && !event.altKey && key === 'e') {
         event.preventDefault()
-        if (state.source) setExportOpen(true)
+        if (state.source) {
+          if (!exportLock.current) setExportChecked(null)
+          setExportOpen(true)
+        }
         return
       }
       if ((event.ctrlKey || event.metaKey) && key === 'o') {
@@ -3231,6 +3244,30 @@ export function App() {
     const [first, ...rest] = clips
     if (first) previewClip(first, rest.map(clip => clip.id))
   }
+  const clipReviewIndex = reviewPosition(clips, reviewClipId)
+  const reviewClip = clips[clipReviewIndex]
+  const keptIds = keptClipIds(clips)
+  const reviewAt = (index: number) => {
+    const clip = clips[index]
+    if (!clip) return
+    setReviewClipId(clip.id)
+    selectClip(clip)
+  }
+  const markReviewed = (status: ClipReviewStatus) => {
+    if (!reviewClip || disabled || busy) return
+    if (reviewClip.reviewStatus !== status) {
+      recordEdit()
+      setClips(items => items.map(clip => clip.id === reviewClip.id ? { ...clip, reviewStatus: status } : clip))
+    }
+    reviewAt(clips[clipReviewIndex + 1] ? clipReviewIndex + 1 : clipReviewIndex)
+  }
+  const exportKept = () => {
+    if (busy || !keptIds.size) return
+    setExportChecked(keptIds)
+    setPanel(null)
+    setMomentsOpen(false)
+    setExportOpen(true)
+  }
   const exportOnly = (clip: Clip) => {
     setExportChecked(new Set([clip.id]))
     setPanel(null)
@@ -3239,7 +3276,7 @@ export function App() {
   const duplicateClip = (clip: Clip) => {
     if (busy || clips.length >= MAX_CLIPS) return
     recordEdit()
-    const copy = { ...clip, id: nextId.current++, title: clip.title ? `${clip.title.slice(0, 73)} (copy)` : undefined }
+    const copy = { ...clip, id: nextId.current++, reviewStatus: undefined, title: clip.title ? `${clip.title.slice(0, 73)} (copy)` : undefined }
     setClips(items => items.flatMap(item => item.id === clip.id ? [item, copy] : [item]))
     setClipActions(null)
     selectClip(copy)
@@ -3840,6 +3877,37 @@ export function App() {
               }}><Play size={14} /> Play all clips</button>
             </ClipActions>}
           </header>
+          {clips.length > 0 && <div className="clip-review">
+            <button type="button" className="button outline small" aria-expanded={clipReviewOpen} aria-controls="clip-review-controls"
+              disabled={disabled || busy} onClick={() => {
+                if (!clipReviewOpen) reviewAt(clipReviewIndex)
+                setClipReviewOpen(!clipReviewOpen)
+              }}><ListChecks size={14} /> {clipReviewOpen ? 'Hide review' : 'Review clips'}</button>
+            <button type="button" className="button outline small" disabled={disabled || busy || !keptIds.size}
+              onClick={exportKept}>Export kept ({keptIds.size})</button>
+            {clipReviewOpen && reviewClip && <section className="clip-review-controls" id="clip-review-controls" aria-label="Clip review"
+              onKeyDown={event => {
+                const option = REVIEW_OPTIONS.find(option => option.key === event.key)
+                if (!option || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+                event.preventDefault()
+                event.stopPropagation()
+                markReviewed(option.value)
+              }}>
+              <div className="clip-review-navigation">
+                <button type="button" className="icon-button compact" aria-label="Previous clip to review"
+                  disabled={disabled || busy || clipReviewIndex === 0} onClick={() => reviewAt(clipReviewIndex - 1)}><ChevronLeft size={16} /></button>
+                <span role="status" title={clipName(reviewClip)}>{clipReviewIndex + 1}/{clips.length} · {clipName(reviewClip)}</span>
+                <button type="button" className="icon-button compact" aria-label="Next clip to review"
+                  disabled={disabled || busy || clipReviewIndex === clips.length - 1} onClick={() => reviewAt(clipReviewIndex + 1)}><ChevronRight size={16} /></button>
+                <button type="button" className="icon-button compact" aria-label="Preview clip under review"
+                  disabled={disabled || !canMixPreview} onClick={() => previewClip(reviewClip)}><Play size={14} /></button>
+              </div>
+              <div className="clip-review-decisions">{REVIEW_OPTIONS.map(option =>
+                <button type="button" key={option.value} className="button outline small" title={`${option.label} (${option.key})`}
+                  aria-keyshortcuts={option.key} aria-pressed={reviewClip.reviewStatus === option.value}
+                  disabled={disabled || busy} onClick={() => markReviewed(option.value)}>{option.label}</button>)}</div>
+            </section>}
+          </div>}
           {source?.linked && !source.partial && <button type="button" className="button outline small"
             disabled={disabled || busy || savingLinkedVideo || preview === 'preparing'} onClick={() => void saveLinkedVideo()}>
             <ArrowDownToLine size={14} /> {savingLinkedVideo ? 'Saving video…' : 'Download video'}

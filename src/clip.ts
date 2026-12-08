@@ -3,6 +3,7 @@ import type { TextOverlay } from './text-overlay'
 import type { DesignLayer } from './design-layers'
 import type { Music } from './music'
 import type { Bookends } from './bookends'
+import type { ClipReviewStatus } from './clip-review'
 
 export type Range = { start: number; end: number }
 // A clip is one editable object that may hold several source ranges. `start`
@@ -11,6 +12,7 @@ export type Range = { start: number; end: number }
 // bounds, which clipSegments() reads as a single segment.
 export type Clip = Range & {
   id: number
+  reviewStatus?: ClipReviewStatus
   segments?: Range[]
   /** Keep transcript cuts together in one exported file. */
   transcriptEdited?: boolean

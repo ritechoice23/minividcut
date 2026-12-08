@@ -34,3 +34,17 @@ test('a transcript-edited clip exports as one joined file with captions moved pa
   const legacy = { ...clip, transcriptEdited: undefined }
   assert.deepEqual(prepareClipExport(legacy, [], 20, false), { clip: legacy, joined: false })
 })
+
+test('joined clip export sends only the words left after a project cut to the caption renderer', () => {
+  const clip = { id: 1, start: 2, end: 5, captions: { style: { preset: 'classic' }, cues: [
+    { start: 2, end: 5, text: 'we um won', words: ['we', 'um', 'won'].map((text, index) => ({
+      start: 2 + index, end: 3 + index, text,
+    })) },
+  ] } }
+  const prepared = prepareClipExport(clip, [{ start: 0, end: 3 }, { start: 4, end: 9 }], 9, true)
+  assert.equal(prepared.joined, true)
+  assert.deepEqual(prepared.clip.captions.cues, [
+    { start: 0, end: 1, text: 'we', words: [{ start: 0, end: 1, text: 'we' }] },
+    { start: 1, end: 2, text: 'won', words: [{ start: 1, end: 2, text: 'won' }] },
+  ])
+})

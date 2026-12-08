@@ -79,6 +79,33 @@ export function captionAt<T extends Range>(cues: readonly T[], time: number) {
   return cue && time < cue.end ? cue : undefined
 }
 
+function sliceCaptionCue(cue: CaptionCue, { start, end }: Range): CaptionCue | undefined {
+  if (!cue.words?.length) return { ...cue, start, end }
+  // Older drafts can contain collapsed word timings left behind by a trim.
+  if (start === cue.start && end === cue.end && cue.words.every(word => word.end > word.start)) return cue
+
+  const tokens = [...cue.text.matchAll(/\S+/gu)]
+  const words: CaptionWord[] = []
+  let text = ''
+  let previousIndex = -1
+  timedWords(cue).forEach((word, index) => {
+    const wordStart = Math.max(start, word.start)
+    const wordEnd = Math.min(end, word.end)
+    if (wordEnd - wordStart <= 0.000001) return
+    if (words.length) {
+      const previousToken = tokens[previousIndex]
+      text += index === previousIndex + 1
+        ? cue.text.slice(previousToken.index + previousToken[0].length, tokens[index].index)
+        : ' '
+    }
+    text += word.text
+    words.push({ ...word, start: wordStart, end: wordEnd })
+    previousIndex = index
+  })
+  if (!words.length) return undefined
+  return { ...cue, start, end, text: words.length === tokens.length ? cue.text : text, words }
+}
+
 // Removes a cut range from a caption track. Cues that straddle the cut are
 // kept as two shorter cues so the editor no longer shows speech that was
 // removed from the clip and will never be exported.
@@ -92,12 +119,8 @@ export function captionCut(track: CaptionTrack | undefined, cut: Range): Caption
     ]
     return parts.flatMap(part => {
       if (part.end - part.start < 0.01) return []
-      const words = cue.words?.map(word => ({
-        ...word,
-        start: Math.min(part.end, Math.max(part.start, word.start)),
-        end: Math.min(part.end, Math.max(part.start, word.end)),
-      })).filter(word => word.end - word.start > 0.001)
-      return [{ ...cue, ...part, ...(words && cue.words ? { words } : {}) }]
+      const slice = sliceCaptionCue(cue, part)
+      return slice ? [slice] : []
     })
   })
   return { ...track, cues }
@@ -110,11 +133,8 @@ export function captionSlice(track: CaptionTrack | undefined, range: Range, rela
     const start = Math.max(range.start, cue.start)
     const end = Math.min(range.end, cue.end)
     if (end <= start) return []
-    const clamp = (time: number) => Math.min(end, Math.max(start, time))
-    return [offsetCaption({
-      ...cue, start, end,
-      ...(cue.words ? { words: cue.words.map(word => ({ ...word, start: clamp(word.start), end: clamp(word.end) })) } : {}),
-    }, -offset)]
+    const slice = sliceCaptionCue(cue, { start, end })
+    return slice ? [offset ? offsetCaption(slice, -offset) : slice] : []
   })
   return { ...track, cues }
 }
@@ -127,14 +147,7 @@ export function captionsForKept(track: CaptionTrack | undefined, kept: readonly 
   for (const range of kept) {
     const local = captionSlice(track, range, true)
     for (const cue of local?.cues ?? []) {
-      cues.push({
-        ...cue,
-        start: cue.start + offset,
-        end: cue.end + offset,
-        ...(cue.words ? {
-          words: cue.words.map(word => ({ ...word, start: word.start + offset, end: word.end + offset })),
-        } : {}),
-      })
+      cues.push(offset ? offsetCaption(cue, offset) : cue)
     }
     offset += range.end - range.start
   }

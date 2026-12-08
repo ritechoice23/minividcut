@@ -142,7 +142,7 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
       else safePlay(audio)
       visible.current.music = true
     }
-    painter.current?.(main.local, main.active)
+    painter.current?.(time - current.main.start, main.active)
   }, [])
 
   const pause = useCallback(() => {
@@ -377,9 +377,6 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
       }
       if (request.current !== job) return
       const media = Object.fromEntries(entries)
-      // Caption cues stay in absolute source time; layerState('main').local is
-      // also source time, so the painter can follow jumps across segments.
-      const captions = sequence.captions
       let musicPath = sequence.musicPath
       if (sequence.music && !musicPath) {
         musicPath = await invoke<string>('open_music', { track: sequence.music.track })
@@ -388,10 +385,10 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
       const next = buildCompositionPlan({
         path: sequence.path, range: sequence.range, segments: sequence.segments, bookends: sequence.bookends, media,
         format: sequence.options.format, framing: sequence.options.framing,
-        position: sequence.options.position, captions, music: sequence.music,
+        position: sequence.options.position, captions: sequence.captions, music: sequence.music,
         musicPath, muted: sequence.muted,
       })
-      preparePainter(captions, sequence.options.format)
+      preparePainter(next.captions, sequence.options.format)
       planRef.current = next
       onEnded.current = sequence.onEnded
       const startAt = sequence.startAtSource == null ? 0 : sourceToPlanTime(next, sequence.startAtSource)

@@ -58,6 +58,19 @@ test('a clip with internal cuts previews its segments back to back', () => {
   assert.equal(layerState('main', plan, 2.5).local, 13.5, 'playback jumps over the removed middle')
 })
 
+test('preview caption times follow kept footage independently of bookends', () => {
+  const plan = buildCompositionPlan({ ...base, range: { start: 10, end: 13 },
+    segments: [{ start: 10, end: 11 }, { start: 12, end: 13 }],
+    bookends: { intro: { path: 'intro.mp4', name: 'Intro', transition: 'fade' } },
+    captions: { style: { preset: 'classic' }, cues: [{ start: 10, end: 13, text: 'we um won',
+      words: ['we', 'um', 'won'].map((text, index) => ({ start: 10 + index, end: 11 + index, text })),
+    }] },
+  })
+  assert.equal(plan.main.start, 1.5)
+  assert.deepEqual(plan.captions.cues.map(({ start, end, text }) => [start, end, text]),
+    [[0, 1, 'we'], [1, 2, 'won']])
+})
+
 test('the preview playhead reaches the end of the last kept segment before the outro', () => {
   const plan = buildCompositionPlan({
     ...base, range: { start: 10, end: 14 }, segments: [{ start: 10, end: 12 }, { start: 13, end: 14 }],

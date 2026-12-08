@@ -2315,7 +2315,6 @@ export function App() {
   }
 
   const selectClip = (clip: Clip) => {
-    if (clipReviewOpen) setReviewClipId(clip.id)
     setClipPreview(null)
     playingMoment.current = null
     setClipActions(null)
@@ -3301,6 +3300,7 @@ export function App() {
   const rowHandlers: ClipRowActions = {
     select: (clip, clicks) => {
       if (clicks === 1) renameClick.current = clip.id
+      if (clipReviewOpen && clips.some(item => item.id === clip.id)) setReviewClipId(clip.id)
       selectClip(clip)
     },
     doubleClick: (clip, locked) => {

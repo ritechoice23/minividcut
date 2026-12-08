@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.26.1 — 2026-12-08
+
+- **Captions follow your cuts.** Classic and highlighted captions no longer show words you removed from the audio. The fix applies when you preview and export an edit.
+
 ## 1.26.0 — 2026-12-07
 
 - **Edit video by selecting words.** Open Transcript to cut an intro or tangent from the video, or select a clip and keep only the words you want. Preview the cut in the player before applying it. The remaining footage exports as one joined clip.

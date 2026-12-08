@@ -21,6 +21,43 @@ test('captions follow the edited timeline after a ripple delete', () => {
   assert.deepEqual(captionsForKept(source, kept).cues[1].words, [{ start: 3, end: 4, text: 'after' }])
 })
 
+test('a cut inside a timed phrase removes the filler word in every caption mode', () => {
+  const cue = { start: 0, end: 3, text: 'we um won', words: ['we', 'um', 'won'].map((text, start) => ({
+    start, end: start + 1, text,
+  })) }
+  const source = { ...track, cues: [cue] }
+  const kept = [{ start: 0, end: 1 }, { start: 2, end: 3 }]
+  const edited = captionsForKept(source, kept)
+  for (const mode of ['phrase', 'highlight', 'word']) {
+    assert.deepEqual(edited.cues.flatMap(cue => captionStates(cue, mode)).map(state => [
+      state.start, state.end, state.cue.text, state.active,
+    ]), [[0, 1, 'we', mode === 'phrase' ? -1 : 0], [1, 2, 'won', mode === 'phrase' ? -1 : 0]])
+  }
+  assert.deepEqual(captionsForKept(source, [{ start: 0, end: 3 }]).cues, [cue])
+})
+
+test('a trim keeps corrected text and line breaks for surviving words', () => {
+  const cue = { start: 0, end: 4, text: 'um We\nwon!', words: [
+    { start: 0, end: 1, text: 'um' }, { start: 1, end: 2, text: 'we' }, { start: 2, end: 3, text: 'won' },
+  ] }
+  assert.deepEqual(captionSlice({ ...track, cues: [cue] }, { start: 1.5, end: 3 }, true).cues, [
+    { start: 0, end: 1.5, text: 'We\nwon!', words: [
+      { start: 0, end: 0.5, text: 'We' }, { start: 0.5, end: 1.5, text: 'won!' },
+    ] },
+  ])
+})
+
+test('timed captions disappear in silence and recover from legacy clamped words', () => {
+  const cue = { start: 1, end: 4, text: 'um hello', words: [
+    { start: 1, end: 1, text: 'um' }, { start: 2, end: 3, text: 'hello' },
+  ] }
+  const source = { ...track, cues: [cue] }
+  assert.deepEqual(captionSlice(source, { start: 1, end: 4 }).cues, [{ ...cue, text: 'hello', words: [cue.words[1]] }])
+  assert.deepEqual(captionSlice(source, { start: 3, end: 4 }).cues, [])
+  assert.deepEqual(captionSlice({ ...source, cues: [{ ...cue, words: [] }] }, { start: 3, end: 4 }).cues,
+    [{ ...cue, start: 3, text: 'um hello', words: [] }])
+})
+
 test('batch generation skips clips with edited captions and fills empty tracks', () => {
   const saved = { id: 1, start: 0, end: 3, captions: track }
   const blank = { id: 2, start: 3, end: 5, captions: { ...track, cues: [{ start: 3, end: 4, text: '  ' }] } }
@@ -29,12 +66,12 @@ test('batch generation skips clips with edited captions and fills empty tracks',
 })
 
 test('a cut removes overlapping cues and keeps the spoken remnants', () => {
-  const withWords = { ...track, cues: [{ ...track.cues[0], words: [
-    { start: 3, end: 4, text: 'Hel' }, { start: 4.1, end: 5, text: 'lo' },
+  const withWords = { ...track, cues: [{ ...track.cues[0], text: 'Hello world', words: [
+    { start: 3, end: 4, text: 'Hello' }, { start: 4.1, end: 5, text: 'world' },
   ] }] }
   assert.deepEqual(captionCut(withWords, { start: 4, end: 4.5 }).cues, [
-    { start: 3, end: 4, text: 'Hello', words: [{ start: 3, end: 4, text: 'Hel' }] },
-    { start: 4.5, end: 5, text: 'Hello', words: [{ start: 4.5, end: 5, text: 'lo' }] },
+    { start: 3, end: 4, text: 'Hello', words: [{ start: 3, end: 4, text: 'Hello' }] },
+    { start: 4.5, end: 5, text: 'world', words: [{ start: 4.5, end: 5, text: 'world' }] },
   ])
   assert.deepEqual(captionCut(track, { start: 3, end: 8 }).cues, [])
   assert.deepEqual(captionCut(track, { start: 9, end: 10 }).cues, track.cues)
@@ -98,9 +135,10 @@ test('speech timing survives source offsets, trims, and clip-relative export', (
     { start: 0, end: 0.4, text: 'Hello' }, { start: 0.7, end: 1.5, text: 'there' },
   ] }
   const cut = captionSlice({ ...track, cues: [offsetCaption(cue, 4)] }, { start: 4.5, end: 5.8 }, true).cues[0]
-  assert.equal(cut.words[0].start, cut.words[0].end)
-  assert.ok(Math.abs(cut.words[1].start - 0.2) < 0.00001)
-  assert.equal(cut.words[1].end, 1)
+  assert.equal(cut.text, 'there')
+  assert.equal(cut.words.length, 1)
+  assert.ok(Math.abs(cut.words[0].start - 0.2) < 0.00001)
+  assert.equal(cut.words[0].end, 1)
 })
 
 test('same-count edits keep spoken timing and manual captions have a timing fallback', () => {

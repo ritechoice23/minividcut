@@ -3,6 +3,7 @@ import type { Bookends } from './bookends'
 import type { Framing, FramePosition } from './framing'
 import type { Music } from './music'
 import type { CaptionTrack } from './captions'
+import { captionsForKept } from './captions.ts'
 
 // Mirrors src-tauri/src/bookends.rs so browser previews and FFmpeg exports use
 // the same segment lengths, overlap caps and transition positions.
@@ -109,7 +110,7 @@ export function buildCompositionPlan({
       position: outroInfo.position, preview: outroMedia.preview,
       length: outroLength, start: outroStart, overlap: seconds(lastOverlap),
     } : null,
-    captions, music, musicPath, muted,
+    captions: captionsForKept(captions, sourceSegments), music, musicPath, muted,
   }
 }
 

@@ -88,8 +88,12 @@ export function TranscriptEditor({ cues, segments, clipName, listening, disabled
         onClick={() => edit && onPreview(edit.join)}><Play size={13} /> Preview</button>
       <button type="button" className="button primary small" aria-label="Remove selected words" disabled={locked || !removable}
         onClick={() => edit && apply(edit.remove)}><Scissors size={13} /> Remove</button>
-      {clipName && <button type="button" className="button outline small" aria-label="Keep only selected words" disabled={locked || !trimmable}
-        onClick={() => edit && apply(edit.keep)}>Keep only</button>}</div>
+      {clipName && <>
+        <button type="button" className="button outline small" aria-label="Preview keeping only selected words" disabled={locked || !canPreview || !trimmable}
+          onClick={() => edit && onPreview(edit.keep)}><Play size={13} /> Preview selection</button>
+        <button type="button" className="button outline small" aria-label="Keep only selected words" disabled={locked || !trimmable}
+          onClick={() => edit && apply(edit.keep)}>Keep only</button>
+      </>}</div>
     </footer>}
   </section>
 }

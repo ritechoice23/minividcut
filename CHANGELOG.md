@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.27.0 — 2026-12-08
+
+- **Review your clips.** Mark clips Keep, Skip, or Needs edit, resume where you left off, and preselect kept clips for export. Use 1, 2, or 3 while the review controls have focus.
+- **Preview a transcript trim.** Listen to the selected words before choosing Keep only. You can still preview the join when removing words.
+
 ## 1.26.1 — 2026-12-08
 
 - **Captions follow your cuts.** Classic and highlighted captions no longer show words you removed from the audio. The fix applies when you preview and export an edit.

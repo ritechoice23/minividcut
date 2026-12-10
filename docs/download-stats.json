@@ -1,11 +1,11 @@
 {
-  "installerDownloads": 133,
-  "assetDownloads": 399,
+  "installerDownloads": 146,
+  "assetDownloads": 418,
   "installerAssets": 32,
   "releases": [
     {
       "tag": "v1.27.0",
-      "installerDownloads": 16
+      "installerDownloads": 29
     },
     {
       "tag": "v1.26.1",
@@ -136,5 +136,5 @@
       "installerDownloads": 0
     }
   ],
-  "updatedAt": "2026-12-09T21:21:28.071Z"
+  "updatedAt": "2026-12-10T23:06:35.277Z"
 }

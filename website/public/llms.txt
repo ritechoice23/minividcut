@@ -10,25 +10,25 @@ Facts:
 - Author: Daramola Babatunde (https://github.com/ritechoice23)
 
 ## Key pages
-- [Home](https://minividcut.vercel.app/): overview and download
-- [100% free, explained](https://minividcut.vercel.app/free/): what is free and what is not
-- [Features](https://minividcut.vercel.app/features/): everything the app does
-- [Download](https://minividcut.vercel.app/download/): installer and install steps
-- [FAQ](https://minividcut.vercel.app/faq/)
-- [Changelog](https://minividcut.vercel.app/changelog/)
-- [Privacy Policy](https://minividcut.vercel.app/privacy/)
+- [Home](https://minividcut.zionstack.com/): overview and download
+- [100% free, explained](https://minividcut.zionstack.com/free/): what is free and what is not
+- [Features](https://minividcut.zionstack.com/features/): everything the app does
+- [Download](https://minividcut.zionstack.com/download/): installer and install steps
+- [FAQ](https://minividcut.zionstack.com/faq/)
+- [Changelog](https://minividcut.zionstack.com/changelog/)
+- [Privacy Policy](https://minividcut.zionstack.com/privacy/)
 
 ## Use cases
-- [Free video clipper](https://minividcut.vercel.app/free-video-clipper/)
-- [Long video to shorts](https://minividcut.vercel.app/long-video-to-shorts/)
-- [Free automatic captions](https://minividcut.vercel.app/free-auto-captions/)
-- [Podcast clip maker](https://minividcut.vercel.app/podcast-clip-maker/)
-- [YouTube Shorts maker](https://minividcut.vercel.app/youtube-shorts-maker/)
-- [TikTok clip maker](https://minividcut.vercel.app/tiktok-clip-maker/)
-- [Free local AI that works offline](https://minividcut.vercel.app/free-ai-clip-maker/)
+- [Free video clipper](https://minividcut.zionstack.com/free-video-clipper/)
+- [Long video to shorts](https://minividcut.zionstack.com/long-video-to-shorts/)
+- [Free automatic captions](https://minividcut.zionstack.com/free-auto-captions/)
+- [Podcast clip maker](https://minividcut.zionstack.com/podcast-clip-maker/)
+- [YouTube Shorts maker](https://minividcut.zionstack.com/youtube-shorts-maker/)
+- [TikTok clip maker](https://minividcut.zionstack.com/tiktok-clip-maker/)
+- [Free local AI that works offline](https://minividcut.zionstack.com/free-ai-clip-maker/)
 
 ## Guides
-- [How to turn a long video into shorts](https://minividcut.vercel.app/guides/how-to-turn-a-long-video-into-shorts/)
-- [How to add captions to a video for free](https://minividcut.vercel.app/guides/how-to-add-captions-to-a-video-for-free/)
-- [How to clip a podcast for YouTube Shorts and TikTok](https://minividcut.vercel.app/guides/how-to-clip-a-podcast-for-youtube-shorts-and-tiktok/)
-- [How to pick the best moments from a long video](https://minividcut.vercel.app/guides/how-to-pick-the-best-moments-from-a-long-video/)
+- [How to turn a long video into shorts](https://minividcut.zionstack.com/guides/how-to-turn-a-long-video-into-shorts/)
+- [How to add captions to a video for free](https://minividcut.zionstack.com/guides/how-to-add-captions-to-a-video-for-free/)
+- [How to clip a podcast for YouTube Shorts and TikTok](https://minividcut.zionstack.com/guides/how-to-clip-a-podcast-for-youtube-shorts-and-tiktok/)
+- [How to pick the best moments from a long video](https://minividcut.zionstack.com/guides/how-to-pick-the-best-moments-from-a-long-video/)

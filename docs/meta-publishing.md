@@ -29,7 +29,7 @@ publishing isn't set up in this build.
 1. Create an app of type **Business** (or **Other** → **Business**) and add the
    **Facebook Login for Business** or **Facebook Login** product.
 2. Under Facebook Login → Settings, add this to **Valid OAuth Redirect URIs**:
-   `https://minividcut.vercel.app/meta/callback/` (note the trailing slash).
+   `https://minividcut.zionstack.com/meta/callback/` (note the trailing slash).
    The page behind it (`website/app/meta/callback`) hands the answer to the app
    on `http://127.0.0.1:53684`. A live app needs an `https` redirect, so this
    relay is what makes sign-in work for everyone. Keep **Strict Mode** on.

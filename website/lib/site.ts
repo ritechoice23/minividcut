@@ -1,6 +1,6 @@
 // Single source of truth for everything the site says about the product.
 
-export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://minividcut.vercel.app").replace(/\/$/, "");
+export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://minividcut.zionstack.com").replace(/\/$/, "");
 export const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
 import release from "./release.json";

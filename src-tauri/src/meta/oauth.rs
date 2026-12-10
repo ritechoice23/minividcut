@@ -24,7 +24,7 @@ pub const SCOPES: &str = "pages_show_list,pages_read_engagement,pages_manage_pos
 pub const PORT: u16 = 53684;
 pub const CALLBACK_PATH: &str = "/meta/callback";
 /// The address registered in the Meta app's Facebook Login settings.
-pub const DEFAULT_REDIRECT: &str = "https://minividcut.vercel.app/meta/callback/";
+pub const DEFAULT_REDIRECT: &str = "https://minividcut.zionstack.com/meta/callback/";
 
 pub fn redirect_uri() -> String {
     option_env!("MINIVIDCUT_META_REDIRECT_URI")

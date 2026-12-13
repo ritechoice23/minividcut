@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.28.0 — 2026-12-13
+
+- **Clear all clips in one step.** Open the Clips menu and choose Clear all clips to remove every clip from the project. Your source video and exported files stay unchanged, and Undo restores the clips.
+
 ## 1.27.0 — 2026-12-08
 
 - **Review your clips.** Mark clips Keep, Skip, or Needs edit, resume where you left off, and preselect kept clips for export. Use 1, 2, or 3 while the review controls have focus.

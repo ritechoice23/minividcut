@@ -167,6 +167,7 @@ export function Settings({
     meta: match('facebook instagram meta page account connect publish upload reels sign in disconnect'),
     models: match('ai assistant claude code codex opencode sign in connect models speech language download remove parakeet lfm captions find titles storage'),
     autoTitles: match('auto title new clips ai name'),
+    autoTranscribe: match('transcribe automatically transcription words speech listen when video opens'),
     gpu: match('graphics card gpu faster speed acceleration'),
     shortcuts: match('shortcuts keyboard keys', ...SHORTCUTS.flat()),
     updates: match('updates check version'),
@@ -178,7 +179,7 @@ export function Settings({
     youtube: show.youtube,
     tiktok: show.tiktok,
     meta: show.meta,
-    ai: show.models || show.gpu || show.autoTitles,
+    ai: show.models || show.gpu || show.autoTitles || show.autoTranscribe,
     shortcuts: show.shortcuts,
     updates: show.updates || show.background,
     about: show.about,
@@ -286,6 +287,9 @@ export function Settings({
             </Row>
             <Row hidden={!show.gpu} title="Use my graphics card" detail="Finds clips and writes titles faster when this PC has one. Turn off if it causes problems.">
               <Switch label="Use my graphics card" checked={preferences.aiUseGpu} onChange={() => set('aiUseGpu', !preferences.aiUseGpu)} />
+            </Row>
+            <Row hidden={!show.autoTranscribe} title="Transcribe videos automatically" detail="Start listening as soon as a video opens, so the words are ready without pressing Transcribe">
+              <Switch label="Transcribe videos automatically" checked={preferences.autoTranscribe} onChange={() => set('autoTranscribe', !preferences.autoTranscribe)} />
             </Row>
             <Row hidden={!show.autoTitles} title="Auto-title new clips" detail="Name each clip from what is said in it">
               <Switch label="Auto-title new clips" checked={autoTitles} onChange={onToggleAutoTitles} />

@@ -36,6 +36,8 @@ export type Preferences = {
   levelAudio: boolean
   backgroundUpdates: boolean
   snapDefault: boolean
+  /** Transcribe every video as soon as it opens, so words are ready without pressing Transcribe. */
+  autoTranscribe: boolean
   /** What finds clips: the on-device model or an installed assistant. */
   aiProvider: AiProvider
   aiQuality: AiQuality
@@ -93,6 +95,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   levelAudio: true,
   backgroundUpdates: true,
   snapDefault: true,
+  autoTranscribe: true,
   aiProvider: 'local',
   aiQuality: 'fast',
   aiUseGpu: true,
@@ -179,6 +182,7 @@ export function parsePreferences(raw: string | null): Preferences {
     levelAudio: flag(saved.levelAudio, base.levelAudio),
     backgroundUpdates: flag(saved.backgroundUpdates, base.backgroundUpdates),
     snapDefault: flag(saved.snapDefault, base.snapDefault),
+    autoTranscribe: flag(saved.autoTranscribe, base.autoTranscribe),
     youtubeChannelId: typeof saved.youtubeChannelId === 'string' && CHANNEL_ID.test(saved.youtubeChannelId) ? saved.youtubeChannelId : base.youtubeChannelId,
     publishTargets: parseTargets(saved.publishTargets, saved.youtubeChannelId),
     youtubePrivacy: pick(saved.youtubePrivacy, PRIVACIES, base.youtubePrivacy),

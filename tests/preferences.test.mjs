@@ -99,3 +99,9 @@ test('loudness leveling is on unless the person turned it off', () => {
   assert.equal(parsePreferences('{"levelAudio":false}').levelAudio, false)
   assert.equal(parsePreferences('{"levelAudio":"no"}').levelAudio, true)
 })
+
+test('videos are transcribed automatically unless switched off', () => {
+  assert.equal(parsePreferences(null).autoTranscribe, true)
+  assert.equal(parsePreferences('{"autoTranscribe":false}').autoTranscribe, false)
+  assert.equal(parsePreferences('{"autoTranscribe":"no"}').autoTranscribe, true)
+})

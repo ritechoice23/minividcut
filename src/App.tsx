@@ -3124,7 +3124,10 @@ export function App() {
 
   // Listen to the parts of the video without a transcript so the Words lane
   // can show what is said everywhere. Reuses the clip search transcript cache.
-  const listenToVideo = async () => {
+  // `auto` is the background run that starts when a video opens: it never shows a download
+  // prompt more than once per session and never interrupts with a dialog for a model that is ready.
+  const autoListenAsked = useRef(false)
+  const listenToVideo = async (auto = false) => {
     if (!source || listenJob.current || importLock.current) return
     const revision = sourceRequest.current
     if (momentCache.current.revision !== revision) momentCache.current = { revision, batches: [], matches: new Map() }
@@ -3135,9 +3138,17 @@ export function App() {
     try {
       const model = await refreshCaptionModel()
       if (sourceRequest.current !== revision) return
-      if (!model.installed && !await confirm(
-        `Download the ${Math.round(model.bytes / 1_000_000)} MB speech model to show the words on the timeline?`,
-        { title: 'Show words on the timeline?', okLabel: 'Download & listen' })) return
+      if (!model.installed) {
+        if (auto) {
+          if (autoListenAsked.current) return
+          autoListenAsked.current = true
+        }
+        if (!await confirm(
+          auto
+            ? `Download the ${Math.round(model.bytes / 1_000_000)} MB speech model? MiniVidCut will then transcribe your videos automatically, on this PC. You can turn this off in Settings.`
+            : `Download the ${Math.round(model.bytes / 1_000_000)} MB speech model to show the words on the timeline?`,
+          { title: auto ? 'Transcribe videos automatically?' : 'Show words on the timeline?', okLabel: 'Download & listen', cancelLabel: 'Not now' })) return
+      }
     } catch (error) {
       if (sourceRequest.current === revision) setNotice(message(error))
       return
@@ -3194,6 +3205,18 @@ export function App() {
   const listenToVideoRef = useRef(listenToVideo)
   listenToVideoRef.current = listenToVideo
   const listenToVideoStable = useCallback(() => void listenToVideoRef.current(), [])
+
+  // Transcribe each video once, in the background, as soon as it opens. A video still
+  // downloading waits for its complete footage; canceling stops it for that video.
+  const autoListened = useRef(new Set<number>())
+  useEffect(() => {
+    if (!preferences.autoTranscribe || !source || source.partial || settingsOpen || loading || busy ||
+      sourceHasNoAudio || listenJob.current || importLock.current || exportLock.current) return
+    const revision = sourceRequest.current
+    if (autoListened.current.has(revision)) return
+    autoListened.current.add(revision)
+    void listenToVideoRef.current(true)
+  })
 
   const momentKey = (moment: Range) => `${moment.start}:${moment.end}`
   const addPickedMoments = () => {

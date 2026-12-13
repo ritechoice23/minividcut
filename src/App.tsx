@@ -8,7 +8,7 @@ import {
   ArrowDownToLine, AudioLines, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Crop, Ellipsis, FastForward, Film, FolderOpen,
   Keyboard, Layers, LoaderCircle, Minus, Monitor, Move, Music2, Pause, Pencil, Play, Plus, Redo2, Rewind, RotateCcw,
   Scissors, ScissorsLineDashed, ScanFace, Search, Settings as SettingsIcon, SlidersHorizontal, Smartphone, Sparkles, Split, Square, Subtitles, Trash2,
-  Undo2, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut,
+  Undo2, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut, FolderPlus,
   BookOpen, Flame, Heart, Laugh, Lightbulb, ListChecks, Quote, Rocket, Sun, Zap,
 } from 'lucide-react'
 import {
@@ -67,6 +67,10 @@ import { CommandPalette } from './CommandPalette'
 import type { PaletteCommand } from './CommandPalette'
 import { ActivityPanel, EDITOR_ACTIVITY_ID } from './ActivityPanel'
 import { VideoImportMenu } from './VideoImportMenu'
+import { ProjectMenu, projectSummary } from './ProjectMenu'
+import type { ProjectMenuRequest } from './ProjectMenu'
+import { cleanProjectName, isProjectId, nameFromVideo, newProjectId, readProjects, removeProject, uniqueName, upsertProject, writeProjects } from './projects'
+import type { ProjectMeta } from './projects'
 import type { ActivityJob } from './ActivityPanel'
 import { ExportDialog } from './ExportDialog'
 import { usePublisher } from './usePublisher'
@@ -89,7 +93,7 @@ type LinkProgress = { received: number; total: number | null; preview?: string; 
 type Panel = 'captions' | 'transcript' | 'design' | 'music' | 'bookends' | 'frame' | null
 type ExportSettings = { format: Format; framing: Framing; position: FramePosition; quality: Quality }
 type Draft = {
-  version: 2; source: VideoInfo; range: Range; clips: Clip[]; sections: Range[]
+  version: 2; /** The project this draft belongs to. */ projectId?: string; source: VideoInfo; range: Range; clips: Clip[]; sections: Range[]
   playhead?: number
   reviewClipId?: number | null
   keptRanges?: Range[]
@@ -109,9 +113,9 @@ const AUTO_TITLES_KEY = 'minividcut.auto-titles'
 const TITLE_DOWNLOAD_KEY = 'minividcut.title-download-allowed'
 const EXPORT_FOLDER_KEY = 'minividcut.export-folder'
 
-function readDraft(): Draft | null {
+function parseDraft(raw: string | null): Draft | null {
   try {
-    const saved = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null')
+    const saved = JSON.parse(raw ?? 'null')
     if ((saved?.version !== 1 && saved?.version !== 2) || typeof saved?.source?.path !== 'string') return null
     const length = saved.source.duration
     const clips = Array.isArray(saved.clips)
@@ -131,6 +135,42 @@ function readDraft(): Draft | null {
     return null
   }
 }
+
+function readDraft(): Draft | null {
+  try { return parseDraft(localStorage.getItem(DRAFT_KEY)) } catch { return null }
+}
+
+/** Records a project in the saved list, keeping its name if it already has one. */
+function touchProject(fields: Pick<ProjectMeta, 'id' | 'sourceName' | 'sourcePath' | 'duration' | 'clips'>) {
+  const list = readProjects(localStorage)
+  const previous = list.find(project => project.id === fields.id)
+  const now = Date.now()
+  const name = previous?.name ?? uniqueName(nameFromVideo(fields.sourceName), list.map(project => project.name))
+  const meta = { ...fields, name, createdAt: previous?.createdAt ?? now, updatedAt: now }
+  writeProjects(localStorage, upsertProject(list, meta))
+  return meta
+}
+
+const draftProject = (draft: Draft, id: string) => ({
+  id, sourceName: draft.source.name, sourcePath: draft.source.path, duration: draft.source.duration, clips: draft.clips.length,
+})
+
+/**
+ * The work in progress when the app opened. Drafts saved before projects existed
+ * become the first project, so nobody loses what they were doing.
+ */
+function startupWork(): { draft: Draft | null; projects: ProjectMeta[] } {
+  const draft = readDraft()
+  if (!draft) return { draft: null, projects: readProjects(localStorage) }
+  const id = isProjectId(draft.projectId) ? draft.projectId : newProjectId()
+  const saved = { ...draft, projectId: id }
+  if (!readProjects(localStorage).some(project => project.id === id)) touchProject(draftProject(saved, id))
+  return { draft: saved, projects: readProjects(localStorage) }
+}
+
+const saveProjectFile = (draft: Draft) => isTauri() && isProjectId(draft.projectId)
+  ? invoke('project_save', { id: draft.projectId, json: JSON.stringify(draft) }).then(() => true, () => false)
+  : Promise.resolve(false)
 
 type ExportBatch = {
   ranges: readonly Clip[]; states: ExportState[]; weights: Range[]; running: boolean; options: ExportSettings
@@ -215,10 +255,21 @@ export function App() {
   /** The assistant whose sign-in stopped working during the last search. */
   const [agentIssue, setAgentIssue] = useState<AgentId | null>(null)
   const openAiSettings = () => { setSettingsSection('ai'); setSettingsOpen(true) }
-  const [recovery, setRecovery] = useState(readDraft)
+  const [startup] = useState(startupWork)
+  const [recovery, setRecovery] = useState(startup.draft)
+  const [projects, setProjects] = useState(startup.projects)
+  const [projectMenu, setProjectMenu] = useState<ProjectMenuRequest>(null)
+  const [projectName, setProjectName] = useState('')
+  const activeProjectId = useRef<string | null>(null)
+  const refreshProjects = useCallback(() => setProjects(readProjects(localStorage)), [])
+  // The saved copy of last session's work may be older than the editor's own draft.
+  useEffect(() => { if (startup.draft) void saveProjectFile(startup.draft) }, [startup])
   // Videos imported from links are kept only for the saved draft. Folders newer than an hour are left alone.
   useEffect(() => {
-    if (isTauri()) void invoke('prune_link_videos', { keep: readDraft()?.source.path ?? null }).catch(() => {})
+    if (isTauri()) {
+      const keep = [...readProjects(localStorage).map(project => project.sourcePath), readDraft()?.source.path].filter(Boolean)
+      void invoke('prune_link_videos', { keep }).catch(() => {})
+    }
   }, [])
   const [cancelingExport, setCancelingExport] = useState(false)
   const [preparingExportArtwork, setPreparingExportArtwork] = useState(false)
@@ -922,19 +973,15 @@ export function App() {
   const captionsRunning = captionProgress !== null
   const hasDraftCaptions = Object.values(draftCaptions).some(track => track?.cues.length)
 
-  const hasEdits = Boolean(source && (hasKeptEdit || clips.length || sections.length || projectMusic || projectBookends.intro || projectBookends.outro || hasDraftCaptions || (draftDesign.length || sharedDesign.length) ||
-    range.start !== 0 || range.end !== source.duration || draftFormat !== preferences.defaultFormat ||
-    draftQuality !== preferences.defaultQuality || draftFraming !== 'fill' || Object.values(positions).some(
-      position => position.x !== CENTER.x || position.y !== CENTER.y)))
-
   // Drafts can contain hundreds of thousands of caption characters. Serialize
   // them at most once per burst of edits instead of on every pointer move.
   const draftTimer = useRef<number | null>(null)
   const draftRef = useRef<Draft | null>(null)
+  const diskTimer = useRef<number | null>(null)
   useEffect(() => {
-    if (!source) return
+    if (!source || !activeProjectId.current) return
     draftRef.current = {
-      version: 2, source, range, clips, sections, keptRanges, playhead: playbackClock.get(), format: draftFormat, quality: draftQuality,
+      version: 2, projectId: activeProjectId.current, source, range, clips, sections, keptRanges, playhead: playbackClock.get(), format: draftFormat, quality: draftQuality,
       reviewClipId,
       framing: draftFraming, positions, captions: draftCaptions, captionStyle: sharedCaptionStyle.current,
       design: draftDesign,
@@ -952,6 +999,13 @@ export function App() {
           const playhead = playbackClock.get()
           localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...draft, playhead }))
           draft.playhead = playhead
+          touchProject(draftProject(draft, draft.projectId!))
+          // The project's own file is written a little less often than the working draft.
+          if (diskTimer.current !== null) window.clearTimeout(diskTimer.current)
+          diskTimer.current = window.setTimeout(() => {
+            diskTimer.current = null
+            if (draftRef.current) void saveProjectFile({ ...draftRef.current, playhead: playbackClock.get() })
+          }, 3000)
         }
       } catch {
         setNotice('Draft recovery could not save your latest edits.')
@@ -986,18 +1040,29 @@ export function App() {
     }
   }, [])
 
+  /** Writes the project being edited to its file, so switching away never loses the latest edits. */
+  const saveActiveProject = useCallback(async () => {
+    const draft = draftRef.current
+    if (!draft) return
+    if (diskTimer.current !== null) { window.clearTimeout(diskTimer.current); diskTimer.current = null }
+    await saveProjectFile({ ...draft, playhead: playbackClock.get() })
+  }, [])
+
+  // Opening a video without a saved draft starts a new project; the project being left is already saved.
   const loadVideo = useCallback(async (path: string, draft?: Draft, replacementConfirmed = false, importedUrl?: string) => {
     if (exportLock.current || importLock.current || (linkImportActive.current && !replacementConfirmed)) return false
     importLock.current = true
     try {
-      if (!draft && !replacementConfirmed && (recovery || hasEdits) &&
-        !await confirm('Opening another video replaces the current recovery draft.', {
-        title: 'Replace video?', kind: 'warning', okLabel: 'Replace video',
-      })) return false
       setLoading(true)
       setNotice('')
       setEditStatus('')
+      await saveActiveProject()
       const info = await invoke<VideoInfo>('open_video', { path, expected: draft?.source })
+      const projectId = draft && isProjectId(draft.projectId) ? draft.projectId : newProjectId()
+      const project = touchProject({ id: projectId, sourceName: info.name, sourcePath: info.path, duration: info.duration, clips: draft?.clips.length ?? 0 })
+      activeProjectId.current = projectId
+      setProjectName(project.name)
+      refreshProjects()
       ++sourceRequest.current
       cancelSpeakerSearch()
       past.current = []
@@ -1089,7 +1154,7 @@ export function App() {
       importLock.current = false
       setLoading(false)
     }
-  }, [recovery, hasEdits, setPlaybackTime, preferences.defaultFormat, preferences.defaultQuality, cancelSpeakerSearch])
+  }, [saveActiveProject, refreshProjects, setPlaybackTime, preferences.defaultFormat, preferences.defaultQuality, cancelSpeakerSearch])
 
   const importVideoLink = async (url: string) => {
     if (exportLock.current || importLock.current || fileDialog.current || linkImportActive.current) return
@@ -1104,9 +1169,6 @@ export function App() {
     let openingPreview: Promise<boolean> | undefined
     let receivingProgress = true
     try {
-      if ((recovery || hasEdits) && !await confirm('Opening another video replaces the current recovery draft.', {
-        title: 'Replace video?', kind: 'warning', okLabel: 'Replace video',
-      })) return
       setNotice('')
       setLinkProgress({ received: 0, total: null })
       const progress = new Channel<LinkProgress>()
@@ -1273,6 +1335,93 @@ export function App() {
       fileDialog.current = false
     }
   }, [loadVideo])
+
+  const projectBusy = busy || loading || Boolean(linkProgress)
+
+  const openProject = useCallback(async (id: string) => {
+    if (exportLock.current || importLock.current || fileDialog.current || linkImportActive.current) return
+    if (id === activeProjectId.current) return
+    let draft: Draft | null = null
+    if (recovery?.projectId === id) draft = recovery
+    else if (isTauri()) {
+      try { draft = parseDraft(await invoke<string | null>('project_load', { id })) } catch { /* reported below */ }
+    }
+    if (!draft) {
+      setNotice('This project’s saved edits could not be found.')
+      return
+    }
+    const resumed = { ...draft, projectId: id }
+    if (await loadVideo(resumed.source.path, resumed)) return
+    if (importLock.current || exportLock.current) return
+    const name = readProjects(localStorage).find(project => project.id === id)?.name ?? 'This project'
+    if (await confirm(`${name}’s video could not be opened. It may have been moved or deleted. Locate it now?`, {
+      title: 'Video not found', kind: 'warning', okLabel: 'Locate video',
+    })) await chooseVideo(resumed)
+  }, [recovery, loadVideo, chooseVideo])
+
+  const renameProject = useCallback((id: string, name: string) => {
+    const list = readProjects(localStorage)
+    const project = list.find(item => item.id === id)
+    const next = cleanProjectName(name)
+    if (!project || !next || next === project.name) return
+    const unique = uniqueName(next, list.map(item => item.name), project.name)
+    writeProjects(localStorage, upsertProject(list, { ...project, name: unique, updatedAt: project.updatedAt }))
+    if (id === activeProjectId.current) setProjectName(unique)
+    refreshProjects()
+  }, [refreshProjects])
+
+  const duplicateProject = useCallback(async (id: string) => {
+    if (!isTauri()) return
+    const list = readProjects(localStorage)
+    const project = list.find(item => item.id === id)
+    if (!project) return
+    if (id === activeProjectId.current) await saveActiveProject()
+    let raw: string | null = null
+    try { raw = await invoke<string | null>('project_load', { id }) } catch { /* reported below */ }
+    const original = parseDraft(raw)
+    if (!original) {
+      setNotice('This project could not be duplicated because its saved edits could not be found.')
+      return
+    }
+    const copyId = newProjectId()
+    const copy = { ...original, projectId: copyId }
+    if (!await saveProjectFile(copy)) {
+      setNotice('The project could not be duplicated.')
+      return
+    }
+    const now = Date.now()
+    writeProjects(localStorage, upsertProject(list, {
+      ...project, id: copyId, name: uniqueName(cleanProjectName(`${project.name} copy`), list.map(item => item.name)),
+      createdAt: now, updatedAt: now,
+    }))
+    refreshProjects()
+    setNotice(`Duplicated ${project.name}.`)
+  }, [saveActiveProject, refreshProjects])
+
+  const deleteProject = useCallback(async (id: string) => {
+    const project = readProjects(localStorage).find(item => item.id === id)
+    if (!project || exportLock.current || importLock.current) return
+    const active = id === activeProjectId.current
+    if (!await confirm(`Delete “${project.name}”? Its clips, captions and edits are removed. Your video file and exported clips are not touched.`, {
+      title: 'Delete project?', kind: 'warning', okLabel: 'Delete project',
+    })) return
+    if (isTauri()) {
+      try { await invoke('project_delete', { id }) } catch (error) { setNotice(message(error)); return }
+    }
+    writeProjects(localStorage, removeProject(readProjects(localStorage), id))
+    if (active || recovery?.projectId === id) {
+      // Stop the editor writing this project back, then return to the start screen.
+      if (draftTimer.current !== null) window.clearTimeout(draftTimer.current)
+      if (diskTimer.current !== null) window.clearTimeout(diskTimer.current)
+      draftTimer.current = null
+      diskTimer.current = null
+      draftRef.current = null
+      localStorage.removeItem(DRAFT_KEY)
+      if (active) { window.location.reload(); return }
+      setRecovery(null)
+    }
+    refreshProjects()
+  }, [recovery, refreshProjects])
 
   useEffect(() => {
     if (!isTauri()) return
@@ -3461,7 +3610,8 @@ export function App() {
       return
     }
     setContextMenu({ ...at, items: [
-      { label: 'Open video…', icon: <FolderOpen size={14} />, shortcut: 'Ctrl O', disabled: busy || loading, run: () => void chooseVideo() },
+      { label: 'New project…', icon: <FolderPlus size={14} />, shortcut: 'Ctrl O', disabled: busy || loading, run: () => void chooseVideo() },
+      { label: 'Switch project…', icon: <Film size={14} />, run: () => { refreshProjects(); setProjectMenu({}) } },
       { label: 'Find clips with AI…', icon: <Sparkles size={14} />, shortcut: '/', disabled: !hasSource, run: () => { setMomentsOpen(true); askInput.current?.focus() } },
       { label: 'All actions…', icon: <Search size={14} />, shortcut: 'Ctrl K', run: () => setPaletteOpen(true) },
       'separator',
@@ -3513,7 +3663,10 @@ export function App() {
     tighten: { label: 'Tighten', icon: <WandSparkles size={15} />, run: () => tightenClips(clips), disabled: loading },
   }[nextStep]
   const commands: PaletteCommand[] = [
-    { id: 'open', group: 'Video', label: 'Open video…', icon: <FolderOpen size={16} />, shortcut: 'Ctrl O', keywords: 'import file', run: () => void chooseVideo() },
+    { id: 'open', group: 'Video', label: 'Open video…', icon: <FolderOpen size={16} />, shortcut: 'Ctrl O', keywords: 'import file new project', run: () => void chooseVideo() },
+    { id: 'new-project', group: 'Project', label: 'New project…', icon: <FolderPlus size={16} />, keywords: 'start create another video', disabled: projectBusy, run: () => void chooseVideo() },
+    { id: 'switch-project', group: 'Project', label: 'Switch project…', icon: <Film size={16} />, keywords: 'projects open recent', run: () => { refreshProjects(); setProjectMenu({}) } },
+    { id: 'rename-project', group: 'Project', label: 'Rename project…', icon: <Pencil size={16} />, keywords: 'projects name', disabled: noVideo, run: () => { refreshProjects(); setProjectMenu({ rename: true }) } },
     { id: 'play', group: 'Video', label: playerPlaying ? 'Pause' : 'Play', icon: <Play size={16} />, shortcut: 'Space', disabled: noVideo, run: togglePlay },
     { id: 'mute', group: 'Video', label: muted ? 'Unmute preview' : 'Mute preview', icon: <Volume2 size={16} />, disabled: noVideo, run: () => setMuted(value => !value) },
     { id: 'find', group: 'Find', label: 'Find clips with AI…', icon: <Sparkles size={16} />, shortcut: '/', keywords: 'smart split moments search', disabled: noVideo, run: () => showSplit() },
@@ -3574,10 +3727,12 @@ export function App() {
     <div className="app" onContextMenu={openContextMenu}>
       <header className="topbar">
         <div className="brand" data-tauri-drag-region><span className="brand-mark"><Scissors size={17} /></span></div>
-        <div className="project" data-tauri-drag-region>
-          <strong title={source?.name}>{source ? baseName : 'MiniVidCut'}</strong>
-          {source && <small>{stamp(duration)} · {clips.length} {clips.length === 1 ? 'clip' : 'clips'}</small>}
-        </div>
+        <ProjectMenu projects={projects} activeId={source ? activeProjectId.current : null} label={source && projectName ? projectName : 'Projects'}
+          busy={projectBusy} request={projectMenu}
+          onRequest={request => { if (request) refreshProjects(); setProjectMenu(request) }}
+          onOpen={id => void openProject(id)} onNew={() => void chooseVideo()}
+          onRename={renameProject} onDuplicate={id => void duplicateProject(id)} onDelete={id => void deleteProject(id)} />
+        {source && <small className="project-stats" data-tauri-drag-region title={source.name}>{stamp(duration)} · {clips.length} {clips.length === 1 ? 'clip' : 'clips'}</small>}
         <VideoImportMenu disabled={busy || loading || Boolean(linkProgress)}
           openFile={() => void chooseVideo()} openLink={url => void importVideoLink(url)} />
         {linkProgress && <button type="button" className="icon-button link-import-progress"
@@ -3622,7 +3777,7 @@ export function App() {
         </div>}
       </header>
       <Settings open={settingsOpen} onClose={() => { setSettingsOpen(false); setSettingsSection(undefined) }} section={settingsSection} update={updates}
-        preferences={preferences} onPreferences={setPreferences} projectName={source ? baseName : ''} projectMeta={source ? `${stamp(duration)} · ${clips.length} ${clips.length === 1 ? 'clip' : 'clips'}` : ''}
+        preferences={preferences} onPreferences={setPreferences} projectName={source ? projectName || baseName : ''} projectMeta={source ? `${stamp(duration)} · ${clips.length} ${clips.length === 1 ? 'clip' : 'clips'}` : ''}
         autoTitles={autoTitles} onToggleAutoTitles={() => void toggleAutoTitles()}
         exportFolder={exportFolder} onChooseExportFolder={() => void chooseExportFolder()} onClearExportFolder={clearExportFolder}
         onModelsChanged={(removed) => {
@@ -3843,11 +3998,20 @@ export function App() {
                 <button className="button outline browse" onClick={() => { setVisibleHint(null); void chooseVideo() }} disabled={loading || Boolean(linkProgress)}>
                   {loading ? <LoaderCircle size={17} className="spin" /> : <FolderOpen size={17} />} {loading ? 'Opening video…' : 'Browse files'}
                 </button>
-                {recovery && <div className="draft-recovery">
-                  <p>Recovered draft for {recovery.source.name}</p>
-                  <button className="button outline" disabled={loading} onClick={() => void loadVideo(recovery.source.path, recovery)}>Resume draft</button>
-                  <button className="text-button" disabled={loading} onClick={() => void chooseVideo(recovery)}>Locate video</button>
-                </div>}
+                {projects.length > 0 && !linkProgress && <section className="recent-projects" aria-label="Recent projects">
+                  <h2>Continue a project</h2>
+                  <ul>
+                    {projects.slice(0, 4).map(project => <li key={project.id}>
+                      <button type="button" disabled={loading} onClick={() => void openProject(project.id)}>
+                        <Film size={16} aria-hidden="true" />
+                        <span><strong>{project.name}</strong><small>{projectSummary(project)}</small></span>
+                      </button>
+                    </li>)}
+                  </ul>
+                  {projects.length > 4 && <button type="button" className="text-button" onClick={() => setProjectMenu({})}>
+                    All {projects.length} projects
+                  </button>}
+                </section>}
                 <span className="file-types">MP4, MOV, MKV, WebM and more</span>
               </div>
             )}

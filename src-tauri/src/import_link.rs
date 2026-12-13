@@ -1199,13 +1199,17 @@ fn make_preview(
 
 /// Removes imported videos that no saved draft needs. Folders newer than an hour stay, so an
 /// import in progress or just finished is never touched.
-fn prune_folders(root: &Path, keep: Option<&Path>, minimum_age: Duration) -> usize {
-    let keep = keep.and_then(|path| path.canonicalize().ok());
-    let completed_group = keep.as_deref().and_then(|path| {
-        (path.file_name()? == "Ready footage.mp4")
-            .then(|| crate::video::linked_import_group(path))
-            .flatten()
-    });
+fn prune_folders(root: &Path, keep: &[PathBuf], minimum_age: Duration) -> usize {
+    let keep: Vec<PathBuf> = keep.iter().filter_map(|path| path.canonicalize().ok()).collect();
+    let completed_groups: Vec<String> = keep
+        .iter()
+        .filter_map(|path| {
+            (path.file_name()? == "Ready footage.mp4")
+                .then(|| crate::video::linked_import_group(path))
+                .flatten()
+                .map(str::to_string)
+        })
+        .collect();
     let Ok(entries) = std::fs::read_dir(root) else {
         return 0;
     };
@@ -1223,12 +1227,11 @@ fn prune_folders(root: &Path, keep: Option<&Path>, minimum_age: Duration) -> usi
             .ok()
             .and_then(|modified| modified.elapsed().ok())
             .is_some_and(|age| age >= minimum_age);
-        let needed = completed_group == Some(name.as_ref())
+        let needed = completed_groups.iter().any(|group| group == name.as_ref())
             || path
                 .canonicalize()
                 .ok()
-                .zip(keep.as_ref())
-                .is_some_and(|(path, keep)| keep.starts_with(path));
+                .is_some_and(|path| keep.iter().any(|keep| keep.starts_with(&path)));
         if old && !needed && std::fs::remove_dir_all(&path).is_ok() {
             removed += 1;
         }
@@ -1240,7 +1243,7 @@ fn prune_folders(root: &Path, keep: Option<&Path>, minimum_age: Duration) -> usi
 pub fn prune_link_videos(
     app: AppHandle,
     imports: State<'_, LinkImports>,
-    keep: Option<PathBuf>,
+    keep: Vec<PathBuf>,
 ) -> Result<usize> {
     if imports
         .0
@@ -1252,7 +1255,7 @@ pub fn prune_link_videos(
     }
     Ok(prune_folders(
         &storage_root(&app)?,
-        keep.as_deref(),
+        &keep,
         Duration::from_secs(3600),
     ))
 }
@@ -1512,10 +1515,10 @@ mod tests {
         }
         let keep = root.path().join("video-a").join("f.mp4");
         assert_eq!(
-            prune_folders(root.path(), Some(&keep), Duration::from_secs(3600)),
+            prune_folders(root.path(), std::slice::from_ref(&keep), Duration::from_secs(3600)),
             0
         );
-        assert_eq!(prune_folders(root.path(), Some(&keep), Duration::ZERO), 2);
+        assert_eq!(prune_folders(root.path(), std::slice::from_ref(&keep), Duration::ZERO), 2);
         assert!(root.path().join("video-a").exists() && root.path().join("other").exists());
         assert!(!root.path().join("video-b").exists() && !root.path().join("ready-c").exists());
     }

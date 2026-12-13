@@ -10,6 +10,7 @@ mod meta;
 mod models;
 mod music_library;
 mod progressive_video;
+mod projects;
 mod speaker;
 mod streams;
 mod tiktok;
@@ -80,6 +81,9 @@ pub fn run() {
             import_link::download_link_video,
             import_link::cancel_link_video,
             import_link::prune_link_videos,
+            projects::project_save,
+            projects::project_load,
+            projects::project_delete,
             video::audio_peaks,
             video::allow_asset,
             video::release_asset,

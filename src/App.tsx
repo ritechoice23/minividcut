@@ -3243,6 +3243,35 @@ export function App() {
     const [first, ...rest] = clips
     if (first) previewClip(first, rest.map(clip => clip.id))
   }
+  const clearClipsDisabled = disabled || !clips.length || busy || captionsRunning || momentRunning
+  const clearAllClips = async () => {
+    closeToolbarMenu()
+    if (clearClipsDisabled) return
+    const count = clips.length === 1 ? '1 clip' : `${clips.length} clips`
+    if (!await confirm(`Remove ${count} from this project? Your source video and exported files will stay unchanged. You can undo this action.`, {
+      title: 'Clear all clips?', okLabel: 'Clear all clips', cancelLabel: 'Cancel',
+    })) return
+    if (editorState.current.clips !== clips || exportLock.current || captionJob.current) {
+      setNotice('The clip list changed or is in use. Please try again.')
+      return
+    }
+    recordEdit()
+    stopSequence()
+    setClipPreview(null)
+    setClipActions(null)
+    setClipReviewOpen(false)
+    setReviewClipId(null)
+    if (selectedId !== null) {
+      video.current?.pause()
+      musicPlayer.current?.pause()
+      playUntil.current = null
+      setCaptionsOpen(false)
+      setSelectedDesignId(null)
+      resetRange()
+    }
+    setClips([])
+    setEditStatus(`Cleared ${count}. Undo restores them.`)
+  }
   const clipReviewIndex = reviewPosition(clips, reviewClipId)
   const reviewClip = clips[clipReviewIndex]
   const keptIds = keptClipIds(clips)
@@ -3875,6 +3904,9 @@ export function App() {
                 closeToolbarMenu()
                 playAllClips()
               }}><Play size={14} /> Play all clips</button>
+              <button type="button" className="danger" disabled={clearClipsDisabled} onClick={clearAllClips}>
+                <Trash2 size={14} /> Clear all clips
+              </button>
             </ClipActions>}
           </header>
           {clipReviewOpen && reviewClip && <section className="clip-review-controls" id="clip-review-controls" aria-label="Clip review"

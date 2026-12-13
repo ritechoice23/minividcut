@@ -67,8 +67,8 @@ import { CommandPalette } from './CommandPalette'
 import type { PaletteCommand } from './CommandPalette'
 import { ActivityPanel, EDITOR_ACTIVITY_ID } from './ActivityPanel'
 import { VideoImportMenu } from './VideoImportMenu'
-import { ProjectMenu, projectSummary } from './ProjectMenu'
-import type { ProjectMenuRequest } from './ProjectMenu'
+import { ProjectsHome } from './ProjectsHome'
+import { ProjectTitle } from './ProjectTitle'
 import { cleanProjectName, isProjectId, nameFromVideo, newProjectId, readProjects, removeProject, uniqueName, upsertProject, writeProjects } from './projects'
 import type { ProjectMeta } from './projects'
 import type { ActivityJob } from './ActivityPanel'
@@ -258,7 +258,7 @@ export function App() {
   const [startup] = useState(startupWork)
   const [recovery, setRecovery] = useState(startup.draft)
   const [projects, setProjects] = useState(startup.projects)
-  const [projectMenu, setProjectMenu] = useState<ProjectMenuRequest>(null)
+  const [renameSignal, setRenameSignal] = useState(0)
   const [projectName, setProjectName] = useState('')
   const activeProjectId = useRef<string | null>(null)
   const refreshProjects = useCallback(() => setProjects(readProjects(localStorage)), [])
@@ -1359,6 +1359,18 @@ export function App() {
     })) await chooseVideo(resumed)
   }, [recovery, loadVideo, chooseVideo])
 
+  /** Saves the project and returns to the projects list, with the editor reset. */
+  const goHome = useCallback(async () => {
+    if (exportLock.current || importLock.current || linkImportActive.current) return
+    importLock.current = true
+    try {
+      await saveActiveProject()
+      window.location.reload()
+    } finally {
+      importLock.current = false
+    }
+  }, [saveActiveProject])
+
   const renameProject = useCallback((id: string, name: string) => {
     const list = readProjects(localStorage)
     const project = list.find(item => item.id === id)
@@ -1401,7 +1413,7 @@ export function App() {
   const deleteProject = useCallback(async (id: string) => {
     const project = readProjects(localStorage).find(item => item.id === id)
     if (!project || exportLock.current || importLock.current) return
-    const active = id === activeProjectId.current
+    if (id === activeProjectId.current) return
     if (!await confirm(`Delete “${project.name}”? Its clips, captions and edits are removed. Your video file and exported clips are not touched.`, {
       title: 'Delete project?', kind: 'warning', okLabel: 'Delete project',
     })) return
@@ -1409,15 +1421,9 @@ export function App() {
       try { await invoke('project_delete', { id }) } catch (error) { setNotice(message(error)); return }
     }
     writeProjects(localStorage, removeProject(readProjects(localStorage), id))
-    if (active || recovery?.projectId === id) {
-      // Stop the editor writing this project back, then return to the start screen.
-      if (draftTimer.current !== null) window.clearTimeout(draftTimer.current)
-      if (diskTimer.current !== null) window.clearTimeout(diskTimer.current)
-      draftTimer.current = null
-      diskTimer.current = null
-      draftRef.current = null
+    if (recovery?.projectId === id) {
+      // The editor's own copy would bring the project back at the next launch.
       localStorage.removeItem(DRAFT_KEY)
-      if (active) { window.location.reload(); return }
       setRecovery(null)
     }
     refreshProjects()
@@ -3611,7 +3617,7 @@ export function App() {
     }
     setContextMenu({ ...at, items: [
       { label: 'New project…', icon: <FolderPlus size={14} />, shortcut: 'Ctrl O', disabled: busy || loading, run: () => void chooseVideo() },
-      { label: 'Switch project…', icon: <Film size={14} />, run: () => { refreshProjects(); setProjectMenu({}) } },
+      { label: 'All projects', icon: <Film size={14} />, disabled: !hasSource || projectBusy, run: () => void goHome() },
       { label: 'Find clips with AI…', icon: <Sparkles size={14} />, shortcut: '/', disabled: !hasSource, run: () => { setMomentsOpen(true); askInput.current?.focus() } },
       { label: 'All actions…', icon: <Search size={14} />, shortcut: 'Ctrl K', run: () => setPaletteOpen(true) },
       'separator',
@@ -3665,8 +3671,8 @@ export function App() {
   const commands: PaletteCommand[] = [
     { id: 'open', group: 'Video', label: 'Open video…', icon: <FolderOpen size={16} />, shortcut: 'Ctrl O', keywords: 'import file new project', run: () => void chooseVideo() },
     { id: 'new-project', group: 'Project', label: 'New project…', icon: <FolderPlus size={16} />, keywords: 'start create another video', disabled: projectBusy, run: () => void chooseVideo() },
-    { id: 'switch-project', group: 'Project', label: 'Switch project…', icon: <Film size={16} />, keywords: 'projects open recent', run: () => { refreshProjects(); setProjectMenu({}) } },
-    { id: 'rename-project', group: 'Project', label: 'Rename project…', icon: <Pencil size={16} />, keywords: 'projects name', disabled: noVideo, run: () => { refreshProjects(); setProjectMenu({ rename: true }) } },
+    { id: 'switch-project', group: 'Project', label: 'All projects', icon: <Film size={16} />, keywords: 'switch projects open recent home back', disabled: noVideo || projectBusy, run: () => void goHome() },
+    { id: 'rename-project', group: 'Project', label: 'Rename project…', icon: <Pencil size={16} />, keywords: 'projects name', disabled: noVideo, run: () => setRenameSignal(count => count + 1) },
     { id: 'play', group: 'Video', label: playerPlaying ? 'Pause' : 'Play', icon: <Play size={16} />, shortcut: 'Space', disabled: noVideo, run: togglePlay },
     { id: 'mute', group: 'Video', label: muted ? 'Unmute preview' : 'Mute preview', icon: <Volume2 size={16} />, disabled: noVideo, run: () => setMuted(value => !value) },
     { id: 'find', group: 'Find', label: 'Find clips with AI…', icon: <Sparkles size={16} />, shortcut: '/', keywords: 'smart split moments search', disabled: noVideo, run: () => showSplit() },
@@ -3727,14 +3733,11 @@ export function App() {
     <div className="app" onContextMenu={openContextMenu}>
       <header className="topbar">
         <div className="brand" data-tauri-drag-region><span className="brand-mark"><Scissors size={17} /></span></div>
-        <ProjectMenu projects={projects} activeId={source ? activeProjectId.current : null} label={source && projectName ? projectName : 'Projects'}
-          busy={projectBusy} request={projectMenu}
-          onRequest={request => { if (request) refreshProjects(); setProjectMenu(request) }}
-          onOpen={id => void openProject(id)} onNew={() => void chooseVideo()}
-          onRename={renameProject} onDuplicate={id => void duplicateProject(id)} onDelete={id => void deleteProject(id)} />
+        {source && <ProjectTitle name={projectName || baseName} disabled={projectBusy} renameSignal={renameSignal}
+          onBack={() => void goHome()} onRename={name => { if (activeProjectId.current) renameProject(activeProjectId.current, name) }} />}
         {source && <small className="project-stats" data-tauri-drag-region title={source.name}>{stamp(duration)} · {clips.length} {clips.length === 1 ? 'clip' : 'clips'}</small>}
-        <VideoImportMenu disabled={busy || loading || Boolean(linkProgress)}
-          openFile={() => void chooseVideo()} openLink={url => void importVideoLink(url)} />
+        {source && <VideoImportMenu disabled={busy || loading || Boolean(linkProgress)}
+          openFile={() => void chooseVideo()} openLink={url => void importVideoLink(url)} />}
         {linkProgress && <button type="button" className="icon-button link-import-progress"
           aria-label={linkPercent === undefined ? 'Video import in progress. Show Activity' : `Video import ${linkPercent}%. Show Activity`}
           title="Show import progress" popoverTarget={EDITOR_ACTIVITY_ID}>
@@ -3763,7 +3766,7 @@ export function App() {
             </span> : <ArrowDownToLine size={15} />}
             {busy ? `Exporting ${summary?.percent ?? 0}%` : `Export${clips.length ? ` ${clips.length}` : ''}`}
           </button>}
-          {stepButton && <button type="button" className="button primary next-step" disabled={stepButton.disabled}
+          {hasSource && stepButton && <button type="button" className="button primary next-step" disabled={stepButton.disabled}
             title={nextStep === 'tighten' ? TIGHTEN_OUTCOME : undefined}
             aria-describedby={showHint ? 'editor-guidance' : undefined}
             onClick={() => { setVisibleHint(null); stepButton.run() }}>{stepButton.icon} {stepButton.label}</button>}
@@ -3788,7 +3791,12 @@ export function App() {
           }
           void refreshCaptionModel().catch(() => {})
         }} />
-      <main hidden={settingsOpen} className={`workspace${timelineZoom > 1 ? ' timeline-zoomed' : ''}${sections.length ? ' reviewing' : ''}${hasSource ? ' docked' : ''}${momentsOpen && hasSource ? ' finding' : ''}`}>
+      {!hasSource && !settingsOpen && <ProjectsHome projects={projects} busy={projectBusy}
+        status={loading ? 'Opening video…' : linkProgress ? 'Preparing video… Editing opens as soon as footage is ready.' : ''}
+        onNew={() => { setVisibleHint(null); void chooseVideo() }} onOpenLink={url => void importVideoLink(url)}
+        onOpen={id => void openProject(id)} onRename={renameProject}
+        onDuplicate={id => void duplicateProject(id)} onDelete={id => void deleteProject(id)} />}
+      <main hidden={settingsOpen || !hasSource} className={`workspace${timelineZoom > 1 ? ' timeline-zoomed' : ''}${sections.length ? ' reviewing' : ''}${hasSource ? ' docked' : ''}${momentsOpen && hasSource ? ' finding' : ''}`}>
         <nav className="rail" aria-label="Tools">
           {RAIL.map(item => <button key={item.id} id={`rail-${item.id}`} className="rail-button" aria-pressed={panel === item.id}
             aria-controls={`${item.id}-panel`} disabled={!canOpenPanels || ((item.id === 'design' || item.id === 'bookends') && busy)}
@@ -3998,20 +4006,6 @@ export function App() {
                 <button className="button outline browse" onClick={() => { setVisibleHint(null); void chooseVideo() }} disabled={loading || Boolean(linkProgress)}>
                   {loading ? <LoaderCircle size={17} className="spin" /> : <FolderOpen size={17} />} {loading ? 'Opening video…' : 'Browse files'}
                 </button>
-                {projects.length > 0 && !linkProgress && <section className="recent-projects" aria-label="Recent projects">
-                  <h2>Continue a project</h2>
-                  <ul>
-                    {projects.slice(0, 4).map(project => <li key={project.id}>
-                      <button type="button" disabled={loading} onClick={() => void openProject(project.id)}>
-                        <Film size={16} aria-hidden="true" />
-                        <span><strong>{project.name}</strong><small>{projectSummary(project)}</small></span>
-                      </button>
-                    </li>)}
-                  </ul>
-                  {projects.length > 4 && <button type="button" className="text-button" onClick={() => setProjectMenu({})}>
-                    All {projects.length} projects
-                  </button>}
-                </section>}
                 <span className="file-types">MP4, MOV, MKV, WebM and more</span>
               </div>
             )}

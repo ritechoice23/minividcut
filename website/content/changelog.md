@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.29.0 — 2026-12-13
+
+- **Work on more than one video with Projects.** Open a video and MiniVidCut starts a project for it automatically, named after the video. Your clips, cuts, captions, design layers and playhead save as you edit, so there is nothing to save by hand.
+- **Switch in one click.** Open the project name in the title bar to jump to another project, start a new one, rename it, duplicate it or delete it. Opening a new video no longer replaces your current work. At launch, pick up where you left off from the list on the start screen.
+- **Safe by design.** Deleting a project removes only its edits. Your video files and exported clips are never touched. If a video has moved, MiniVidCut offers to locate it.
+- **Your existing draft carries over.** The work you had open before updating becomes your first project.
+
 ## 1.28.0 — 2026-12-13
 
 - **Clear all clips in one step.** Open the Clips menu and choose Clear all clips to remove every clip from the project. Your source video and exported files stay unchanged, and Undo restores the clips.

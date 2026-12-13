@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.30.0 — 2026-12-13
+
+- **Projects is now where MiniVidCut starts.** Launch the app to see all your projects on their own screen, with New project, Import link, and one click to open any of them. Rename, duplicate or delete a project right from its card.
+- **A cleaner editor.** The editor's title bar now shows a Projects button to go back to the list, plus your project's name, which you can click to rename. Your work saves before you leave.
+
 ## 1.29.0 — 2026-12-13
 
 - **Work on more than one video with Projects.** Open a video and MiniVidCut starts a project for it automatically, named after the video. Your clips, cuts, captions, design layers and playhead save as you edit, so there is nothing to save by hand.

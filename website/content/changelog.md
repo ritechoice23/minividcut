@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.31.0 — 2026-12-13
+
+- **Transcription starts by itself.** The moment a video opens, MiniVidCut begins transcribing it in the background, so the words are on the timeline without pressing Transcribe. Keep editing while it works, and follow progress in Activity.
+- **You stay in control.** The first time, MiniVidCut asks before downloading the speech model. Turn automatic transcription off any time in Settings, or cancel a running transcription.
+
 ## 1.30.0 — 2026-12-13
 
 - **Projects is now where MiniVidCut starts.** Launch the app to see all your projects on their own screen, with New project, Import link, and one click to open any of them. Rename, duplicate or delete a project right from its card.

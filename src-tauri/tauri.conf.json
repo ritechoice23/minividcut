@@ -1,6 +1,6 @@
 {
   "productName": "MiniVidCut",
-  "version": "1.34.0",
+  "version": "1.34.1",
   "identifier": "com.minividcut.editor",
   "build": {
     "beforeDevCommand": "node scripts/prepare-binaries.mjs && npm run dev",

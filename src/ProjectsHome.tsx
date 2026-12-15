@@ -128,7 +128,7 @@ export function ProjectsHome({ projects, folders, busy, status, onNew, onNewFold
           {menu && <div className="new-menu" role="menu" aria-label="Start from">
             <button type="button" role="menuitem" onClick={() => choose(onNew)}><FolderOpen size={17} /><span><strong>Video file</strong><small>Open one video from this computer</small></span></button>
             <button type="button" role="menuitem" onClick={() => choose(() => setLinking(true))}><Link2 size={17} /><span><strong>Video link</strong><small>Paste a link to a video</small></span></button>
-            <button type="button" role="menuitem" onClick={() => choose(onNewFolder)}><Folder size={17} /><span><strong>Folder of videos</strong><small>Every video in a folder, with AI shots across all of them</small></span></button>
+            <button type="button" role="menuitem" onClick={() => choose(onNewFolder)}><Folder size={17} /><span><strong>Folder of videos</strong><small>Edit recordings and find clips across the folder</small></span></button>
             <button type="button" role="menuitem" aria-disabled="true" className="soon"><Cloud size={17} /><span><strong>Google Drive <em>Coming next</em></strong><small>Sign in and pick a Drive folder</small></span></button>
           </div>}
         </div>

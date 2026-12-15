@@ -1675,11 +1675,11 @@ button.ask kbd { color: var(--mute); }
 .library-callout p { margin: 0; color: var(--ink); }
 .library-chip.shots { border-color: #55702a; color: var(--lime); }
 
-/* Folder tools share the clips column. Only the list scrolls. */
-.folder-tabs { display: flex; flex: none; border-bottom: 1px solid var(--edge); }
-.folder-tabs button { flex: 1; display: grid; justify-items: center; gap: 4px; padding: 10px 0 8px; border: 0; border-bottom: 2px solid transparent; color: var(--mute); background: transparent; font-size: var(--type-xs); }
-.folder-tabs button[aria-pressed=true] { color: var(--lime); border-color: var(--lime); }
-.folder-dock, .folder-browser, .folder-search { flex: 1; min-height: 0; height: 100%; overflow: hidden; }
+/* Folder tools use the left tool panel. Keep the queue mounted while switching tools. */
+.workspace.docked .folder-dock[hidden] { display: none; }
+.rail-button:is(#rail-videos, #rail-smart-split) { flex-shrink: 0; width: 100%; }
+.rail-button:is(#rail-videos, #rail-smart-split) span { white-space: nowrap; }
+.folder-dock, .folder-browser { flex: 1; min-height: 0; height: 100%; overflow: hidden; }
 .video-browser { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; padding: 10px; }
 .video-heading, .video-heading form, .video-footer > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .video-heading strong { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
@@ -1703,7 +1703,7 @@ button.ask kbd { color: var(--mute); }
 .video-footer { margin-top: auto; display: grid; gap: 8px; color: var(--mute); font-size: var(--type-sm); }
 .expanded-videos { height: min(90vh, 880px); width: min(1200px, 96vw); padding: 10px; }
 .expanded-videos .library-grid, .projects-home .video-browser .library-grid { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
-.folder-search .finder { width: 100%; height: 100%; padding: 12px; border: 0; box-shadow: none; background: transparent; overflow-wrap: anywhere; }
+.folder-search .finder { width: 100%; max-height: none; padding: 0 0 12px; border: 0; box-shadow: none; background: transparent; overflow-wrap: anywhere; }
 .folder-search .finder > header, .folder-search .library-callout, .folder-search .finder-row, .folder-search .finder footer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .folder-search .finder > header h2 { font-size: var(--type-lg); }
 .folder-search .finder :is(input, textarea, fieldset, label) { min-width: 0; max-width: 100%; }
@@ -1714,8 +1714,6 @@ button.ask kbd { color: var(--mute); }
 .video-footer .link-button { flex: none; }
 .folder-browser .library-error { max-height: 54px; margin: 0; overflow: auto; overflow-wrap: anywhere; }
 @media (max-height: 760px) {
-  .folder-tabs button { display: flex; justify-content: center; align-items: center; gap: 3px; padding: 7px 0; }
-  .folder-tabs svg { width: 12px; }
   .folder-browser .video-browser { gap: 5px; padding: 6px 8px; }
   .folder-browser .library-filter input { padding: 4px 0; }
   .folder-browser .library-thumb { max-height: 48px; width: 100%; }
@@ -1723,3 +1721,8 @@ button.ask kbd { color: var(--mute); }
   .folder-browser .library-chip { margin-top: 0; }
   .folder-browser .video-footer { gap: 4px; }
 }
+
+.workspace.docked > .find-panel[hidden] { display: none; }
+.find-scope { display: flex; align-items: center; gap: 12px; color: var(--mute); font-size: var(--type-sm); }
+.find-scope select { flex: 1; min-width: 0; border: 1px solid var(--edge); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); padding: 7px; }
+.folder-search { flex: none; min-width: 0; }

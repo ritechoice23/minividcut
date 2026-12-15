@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { invoke } from '@tauri-apps/api/core'
-import { LoaderCircle, Sparkles } from 'lucide-react'
+import { Channel, invoke } from '@tauri-apps/api/core'
+import { LoaderCircle } from 'lucide-react'
 import type { CaptionCue } from './captions'
 import { AGENT_WINDOW_SECONDS, AgentFormatError, agentMessage, agentMeta, buildAgentPrompt, parseAgentClips, pickBest, windowCues } from './agents'
 import type { Moment } from './moments'
-import { momentLimit, momentRequest } from './moments'
+import { momentCandidates, momentLimit, momentRequest, momentWorthy } from './moments'
 import { readPreferences } from './preferences'
-import { MAX_CLIPS } from './clip'
 import { chooseShots, estimateRequests } from './folder-shots'
 import type { Found, Pick, Spread } from './folder-shots'
 import { joinPath, longDuration } from './library'
@@ -20,9 +19,12 @@ const clock = (seconds: number) => {
 
 type Progress = { done: number; total: number; name: string; detail: string }
 
-export function LibraryFinder({ library, transcribing, onClose, onAdd, onOpenAiSettings }: {
+export function LibraryFinder({ library, transcribing, searchRequest, onSearchDone, confirmLocal, onClose, onAdd, onOpenAiSettings }: {
   library: Library
   transcribing: boolean
+  searchRequest: { request: string; limit: number; total: number } | null
+  onSearchDone: () => void
+  confirmLocal: () => Promise<boolean>
   onClose: () => void
   onAdd: (picks: Pick[]) => Promise<void>
   onOpenAiSettings: () => void
@@ -30,9 +32,6 @@ export function LibraryFinder({ library, transcribing, onClose, onAdd, onOpenAiS
   const preferences = readPreferences(localStorage)
   const agentId = preferences.aiProvider !== 'local' && preferences.aiConsent[preferences.aiProvider] ? preferences.aiProvider : null
   const eligible = useMemo(() => library.videos.filter(video => video.transcript === 'done'), [library.videos])
-  const [request, setRequest] = useState('')
-  const [limit, setLimit] = useState(45)
-  const [total, setTotal] = useState(10)
   const [spread, setSpread] = useState<Spread>('best')
   const [stage, setStage] = useState<'form' | 'waiting' | 'running' | 'review'>('form')
   const [progress, setProgress] = useState<Progress | null>(null)
@@ -42,19 +41,20 @@ export function LibraryFinder({ library, transcribing, onClose, onAdd, onOpenAiS
   const [skipped, setSkipped] = useState(0)
   const [adding, setAdding] = useState(false)
   const canceled = useRef(false)
+  const runningRequest = useRef(false)
 
   const requests = estimateRequests((transcribing ? library.videos : eligible).map(video => video.duration), AGENT_WINDOW_SECONDS)
-  const validForm = request.trim().length > 0 && Number.isFinite(limit) && limit >= 1 && limit <= 120 &&
-    Number.isInteger(total) && total >= 1 && total <= MAX_CLIPS
   const names = useMemo(() => new Map(library.videos.map(video => [video.uuid, video.originalName])), [library.videos])
 
   const stop = () => {
     canceled.current = true
-    void invoke('cancel_agent_job').catch(() => {})
+    if (agentId) void invoke('cancel_agent_job').catch(() => {})
   }
 
   const search = async () => {
-    if (!agentId || !validForm) return
+    if (!searchRequest || runningRequest.current) return
+    runningRequest.current = true
+    const { request, limit, total } = searchRequest
     canceled.current = false
     setError('')
     setSkipped(0)
@@ -65,6 +65,15 @@ export function LibraryFinder({ library, transcribing, onClose, onAdd, onOpenAiS
     const found: Found[] = []
     let failed = 0
     try {
+      if (!eligible.length) {
+        setError('No transcripts are ready. Check the transcription status in Videos.')
+        setStage('form')
+        return
+      }
+      if (!agentId && !await confirmLocal()) {
+        setStage('form')
+        return
+      }
       for (const [index, video] of eligible.entries()) {
         if (canceled.current) break
         setProgress({ done: index, total: eligible.length, name: video.originalName, detail: 'Reading the transcript' })
@@ -78,6 +87,22 @@ export function LibraryFinder({ library, transcribing, onClose, onAdd, onOpenAiS
         }
         if (canceled.current) break
         const moments: Moment[] = []
+        if (!agentId) {
+          const candidates = momentCandidates(cues, { start: 0, end: video.duration }, seconds)
+            .filter(candidate => momentWorthy(candidate.text))
+          for (let start = 0; start < candidates.length && !canceled.current; start += 4) {
+            setProgress({ done: index, total: eligible.length, name: video.originalName, detail: 'Searching on this device' })
+            const group = candidates.slice(start, start + 4)
+            const match = await invoke<{ index: number | null; confident: boolean }>('select_moment', {
+              request: topic, excerpts: group.map(item => item.text), gpu: preferences.aiUseGpu, progress: new Channel<string>(),
+            })
+            if (match.index !== null && group[match.index]) {
+              moments.push({ ...group[match.index], score: match.confident ? 10 : 5 })
+            }
+          }
+          found.push({ uuid: video.uuid, name: video.originalName, moments: pickBest(moments, perVideo) })
+          continue
+        }
         let videoFailed = false
         for (const part of windowCues(cues)) {
           if (canceled.current) break
@@ -108,11 +133,13 @@ export function LibraryFinder({ library, transcribing, onClose, onAdd, onOpenAiS
       setChecked(new Set(chosen.map((_, index) => index)))
       setStage('review')
     } catch (caught) {
-      const text = agentMessage(caught, agentMeta(agentId).name) || message(caught)
+      const text = agentId ? agentMessage(caught, agentMeta(agentId).name) || message(caught) : message(caught)
       if (!canceled.current) setError(text)
       setStage('form')
     } finally {
+      runningRequest.current = false
       setProgress(null)
+      onSearchDone()
     }
   }
 
@@ -139,42 +166,27 @@ export function LibraryFinder({ library, transcribing, onClose, onAdd, onOpenAiS
   })
 
   useEffect(() => {
-    if (stage !== 'waiting' || transcribing) return
-    if (eligible.length && agentId) void search()
-    else setStage('form')
-  }, [stage, transcribing, eligible, agentId])
+    if (!searchRequest || runningRequest.current) return
+    if (transcribing) setStage('waiting')
+    else void search()
+  }, [searchRequest, transcribing])
+
+  useEffect(() => () => { canceled.current = true }, [])
 
   const running = stage === 'running'
-  return <section className="library-dialog finder" aria-labelledby="finder-title">
-      <header>
-        <h2 id="finder-title">Find shots across “{library.name}”</h2>
-        <span>{eligible.length} of {library.videos.length} videos transcribed</span>
-      </header>
-
+  return <section className="library-dialog finder" aria-label="Folder results">
+      <p className="find-status">{eligible.length} of {library.videos.length} videos have searchable transcripts.</p>
       {stage === 'waiting' && <>
-        <p className="library-lede">Your search will run across the folder when transcription finishes. You can keep editing.</p>
-        <footer><button className="button outline" onClick={() => setStage('form')}>Cancel search</button></footer>
+        <p className="library-lede">Find Clips will search the folder when transcription finishes. You can keep editing.</p>
+        <footer><button className="button outline" onClick={() => { setStage('form'); onSearchDone() }}>Cancel search</button></footer>
       </>}
       {stage === 'form' && <>
-        {!agentId && <div className="library-callout" role="status">
-          <p>Shot search needs an AI assistant that you have allowed to read transcripts.</p>
-          <button type="button" className="button outline" onClick={onOpenAiSettings}>Open AI settings</button>
-        </div>}
-        {eligible.length === 0 && <p className="library-lede">Check transcription progress in Videos.</p>}
-        <label className="library-field finder-prompt"><span>What should the shots be?</span>
-          <textarea value={request} rows={3} maxLength={400} placeholder="The funniest moments, or: where each guest explains why they started their company"
-            onChange={event => setRequest(event.target.value)} /></label>
-        <div className="finder-row">
-          <label className="library-field"><span>Longest shot (seconds)</span>
-            <input type="number" min={1} max={120} value={limit} onChange={event => setLimit(Number(event.target.value))} /></label>
-          <label className="library-field"><span>How many shots in total</span>
-            <input type="number" min={1} max={MAX_CLIPS} value={total} onChange={event => setTotal(Number(event.target.value))} /></label>
-        </div>
+        {!agentId && <p className="find-status">Search runs on this device. <button className="link-button" onClick={onOpenAiSettings}>Choose an assistant</button></p>}
         <fieldset className="finder-spread">
           <legend>Choose them</legend>
           <label className={spread === 'best' ? 'library-option selected' : 'library-option'}>
             <input type="radio" name="spread" checked={spread === 'best'} onChange={() => setSpread('best')} />
-            <span><strong>Best overall</strong><small>The highest rated shots, wherever they are. One video may supply most of them.</small></span>
+            <span><strong>Best overall</strong><small>The highest rated clips, wherever they are. One video may supply most of them.</small></span>
           </label>
           <label className={spread === 'even' ? 'library-option selected' : 'library-option'}>
             <input type="radio" name="spread" checked={spread === 'even'} onChange={() => setSpread('even')} />
@@ -183,12 +195,6 @@ export function LibraryFinder({ library, transcribing, onClose, onAdd, onOpenAiS
         </fieldset>
         {agentId && (transcribing || eligible.length > 0) && <p className="library-lede">About {requests} {requests === 1 ? 'request' : 'requests'} to {agentMeta(agentId).name}, one for each stretch of up to 45 minutes of transcript. The transcript text is sent to it; the video files are not.</p>}
         {error && <p className="library-error" role="alert">{error}</p>}
-        <footer>
-          <button type="button" className="button outline" onClick={onClose}>Cancel</button>
-          <button type="button" className="button primary" disabled={!agentId || !validForm || (!transcribing && eligible.length === 0)} onClick={() => transcribing ? setStage('waiting') : void search()}>
-            <Sparkles size={15} /> {transcribing ? 'Queue search' : 'Find shots'}
-          </button>
-        </footer>
       </>}
 
       {running && progress && <>
@@ -204,7 +210,7 @@ export function LibraryFinder({ library, transcribing, onClose, onAdd, onOpenAiS
       {stage === 'review' && <>
         {picks.length === 0
           ? <p className="library-lede">Nothing in these videos fit that request. Try describing it differently.</p>
-          : <p className="library-lede">{picks.length} {picks.length === 1 ? 'shot' : 'shots'} found, best first. Untick any you don’t want. They’ll be waiting as clips when you open each video.</p>}
+          : <p className="library-lede">{picks.length} {picks.length === 1 ? 'clip' : 'clips'} found, best first. Untick any you don’t want. They’ll be waiting as clips when you open each video.</p>}
         {skipped > 0 && <p className="library-error" role="status">{skipped} {skipped === 1 ? 'video' : 'videos'} could not be searched because a transcript or assistant response was unavailable.</p>}
         <ul className="finder-list">
           {picks.map((pick, index) => <li key={`${pick.uuid}-${pick.shot.start}`}>
@@ -223,7 +229,7 @@ export function LibraryFinder({ library, transcribing, onClose, onAdd, onOpenAiS
         <footer>
           <button type="button" className="button outline" disabled={adding} onClick={() => setStage('form')}>Back</button>
           <button type="button" className="button primary" disabled={adding || checked.size === 0} onClick={() => void add()}>
-            {adding && <LoaderCircle size={15} className="spin" />} Add {checked.size} {checked.size === 1 ? 'shot' : 'shots'}
+            {adding && <LoaderCircle size={15} className="spin" />} Add {checked.size} {checked.size === 1 ? 'clip' : 'clips'}
           </button>
         </footer>
       </>}

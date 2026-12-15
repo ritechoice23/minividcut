@@ -29,16 +29,18 @@ function stageText(update: CaptionProgress) {
 
 const message = (error: unknown) => typeof error === 'string' ? error : error instanceof Error ? error.message : 'Something went wrong.'
 
-type FolderTab = 'videos' | 'shots' | 'clips'
-
-export function FolderProject({ target, busy, dock, activeId, tab, onTab, onPlay, onOpenVideo,
+export function FolderProject({ target, busy, dock, activeId, results, search, onSearchDone, onCount, confirmLocal, onShowVideos, onPlay, onOpenVideo,
   withSpeech, onStop, onTranscript, onOpenAiSettings, onClose, onActiveShots, onBeforeRename }: {
   target: FolderTarget
   busy: boolean
   dock: HTMLDivElement | null
   activeId: string | null
-  tab: FolderTab
-  onTab: (tab: FolderTab) => void
+  results: HTMLDivElement | null
+  search: { request: string; limit: number; total: number } | null
+  onSearchDone: () => void
+  onCount: (count: number) => void
+  confirmLocal: () => Promise<boolean>
+  onShowVideos: () => void
   onPlay: () => void
   withSpeech: <T>(owner: string, run: () => Promise<T>) => Promise<T>
   onStop: () => void
@@ -51,6 +53,7 @@ export function FolderProject({ target, busy, dock, activeId, tab, onTab, onPlay
   onClose: () => void
 }) {
   const [current, setCurrent] = useState<Library | null>(null)
+  useEffect(() => { onCount(current?.videos.length ?? 0) }, [current?.videos.length, onCount])
   const [wizard, setWizard] = useState<'new' | 'check' | null>(target.kind === 'new' ? 'new' : null)
   const [working, setWorking] = useState(false)
   const [notice, setNotice] = useState('')
@@ -278,10 +281,7 @@ export function FolderProject({ target, busy, dock, activeId, tab, onTab, onPlay
 
   return <>
     {current && dock ? createPortal(<>
-      <div hidden={tab !== 'videos' || expanded} className="folder-browser">{!expanded && gallery}</div>
-      <div hidden={tab !== 'shots'} className="folder-search">
-        <LibraryFinder library={current} transcribing={Boolean(job)} onClose={() => onTab('videos')} onAdd={addShots} onOpenAiSettings={onOpenAiSettings} />
-      </div>
+      <div id="videos-panel" hidden={expanded} className="folder-browser">{!expanded && gallery}</div>
     </>, dock) : current ? <div className="projects-home">{gallery}</div>
       : <section className="projects-home" aria-label="Folder project">
         <div className="projects-inner">
@@ -290,6 +290,9 @@ export function FolderProject({ target, busy, dock, activeId, tab, onTab, onPlay
             : target.kind === 'open' && <p className="projects-status" role="status"><LoaderIcon size={14} className="spin" /> Opening folder…</p>}
         </div>
       </section>}
+    {current && results && createPortal(
+      <LibraryFinder library={current} transcribing={Boolean(job)} searchRequest={search}
+        confirmLocal={confirmLocal} onSearchDone={onSearchDone} onClose={onShowVideos} onAdd={addShots} onOpenAiSettings={onOpenAiSettings} />, results)}
     {expanded && dock && <div className="library-scrim"><div className="library-dialog expanded-videos">{gallery}</div></div>}
     {wizard && <LibraryWizard existing={wizard === 'check' ? current : null}
       onClose={() => { setWizard(null); if (!current) onClose() }} onDone={finishWizard} />}

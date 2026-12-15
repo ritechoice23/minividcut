@@ -109,7 +109,7 @@ export function LibraryGallery({ library, busy, notice, job, onTranscribe, onSto
               <strong>{video.originalName}</strong>
               <small className="mono">{video.uuid.slice(0, 8)}</small>
               {chip(video)}
-              {video.shots?.length ? <span className="library-chip shots">{video.shots.length} {video.shots.length === 1 ? 'shot' : 'shots'} ready</span> : null}
+              {video.shots?.length ? <span className="library-chip shots">{video.shots.length} {video.shots.length === 1 ? 'clip' : 'clips'} ready</span> : null}
             </span>
           </button>
           {video.uuid !== activeId && <button className="remove-video" aria-label={`Remove ${video.originalName} from project`} title="Remove from project" disabled={locked} onClick={() => onRemoveVideo(video)}><X size={13} /></button>}

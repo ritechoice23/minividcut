@@ -1,11 +1,11 @@
 # Changelog
 
-## 1.34.0 — 2026-12-15
+## 1.34.1 — 2026-12-15
 
 - Open a folder straight in the editor. Preview the IDs added to file names before confirming, or keep names unchanged.
 - Transcription starts automatically. Follow each video’s progress, stop or resume the queue, and mark clips while it runs.
-- Switch videos from the dropdown or the two-column Videos tab. Filter by name or ID and expand the gallery with View all videos.
-- Queue a Find shots search across the folder with your connected AI assistant. Review the results and add selected shots to their videos.
+- Videos comes first on the left for multi-video projects, followed by Find Clips. Single videos start with Find Clips. The right side stays dedicated to Clips. Switch videos from the dropdown or two-column gallery. Filter by name or ID and expand the gallery with View all videos.
+- Use Find Clips to search the current video or the whole folder. Search locally or with your connected assistant, then review and add your picks.
 - YouTube publishing remains available. New TikTok, Facebook and Instagram connections are temporarily paused.
 
 ## 1.33.0 — 2026-12-15

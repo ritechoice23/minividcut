@@ -96,7 +96,7 @@ import type { Bookend, Bookends } from './bookends'
 
 type VideoInfo = { path: string; name: string; duration: number; width: number; height: number; bytes: number; linked?: boolean; partial?: boolean; episodeUrl?: string; episodeProjectId?: string }
 type LinkProgress = { received: number; total: number | null; preview?: string; duration?: number }
-type Panel = 'captions' | 'transcript' | 'design' | 'music' | 'bookends' | 'frame' | null
+type Panel = 'videos' | 'captions' | 'transcript' | 'design' | 'music' | 'bookends' | 'frame' | null
 type ExportSettings = { format: Format; framing: Framing; position: FramePosition; quality: Quality }
 type Draft = {
   version: 2; /** The project this draft belongs to. */ projectId?: string; source: VideoInfo; range: Range; clips: Clip[]; sections: Range[]
@@ -267,9 +267,21 @@ export function App() {
   const [renameSignal, setRenameSignal] = useState(0)
   const [projectName, setProjectName] = useState('')
   const [folderTarget, setFolderTarget] = useState<FolderTarget | null>(null)
-  const [folderTab, setFolderTab] = useState<'videos' | 'shots' | 'clips'>('videos')
+  const [folderCount, setFolderCount] = useState(0)
+  const [folderResults, setFolderResults] = useState<HTMLDivElement | null>(null)
+  const [wholeFolder, setWholeFolder] = useState(true)
+  const [folderSearch, setFolderSearch] = useState<{ request: string; limit: number; total: number } | null>(null)
+  const multipleVideos = Boolean(folderTarget) && folderCount > 1
+  const searchFolder = multipleVideos && wholeFolder
   const [folderDock, setFolderDock] = useState<HTMLDivElement | null>(null)
   const [folders, setFolders] = useState(() => readLibraries(localStorage))
+  useEffect(() => {
+    if (!folderTarget) {
+      setFolderCount(0)
+      setWholeFolder(true)
+      setFolderSearch(null)
+    }
+  }, [folderTarget])
   const activeProjectId = useRef<string | null>(null)
   const refreshProjects = useCallback(() => setProjects(readProjects(localStorage)), [])
   // The saved copy of last session's work may be older than the editor's own draft.
@@ -466,6 +478,12 @@ export function App() {
   const [clipPreview, setClipPreview] = useState<{ id: number; remaining: number[] } | null>(null)
   const renameClick = useRef<number | null>(null)
   const [clipFrames, setClipFrames] = useState<Record<number, string>>({})
+  useEffect(() => {
+    if (folderCount === 1 && !loading) {
+      setPanel(current => current === 'videos' ? 'captions' : current)
+    }
+  }, [folderCount, loading, setPanel])
+
   const captionsOpen = panel === 'captions'
   const setCaptionsOpen = (open: boolean) => setPanel(current => open ? 'captions' : current === 'captions' ? null : current)
   const [captionModel, setCaptionModel] = useState<CaptionModel | null>(null)
@@ -1097,7 +1115,7 @@ export function App() {
       resumeAfterSourceSwap.current = folderPlayback ?? false
       if (folderPlayback === undefined) {
         setFolderTarget(null)
-        setFolderTab('videos')
+        setPanel(current => current === 'videos' ? 'captions' : current)
       }
       activeProjectId.current = projectId
       setProjectName(project.name)
@@ -1116,7 +1134,7 @@ export function App() {
       setMomentStatus('')
       setMomentsOpen(false)
       setMomentPicks(new Set())
-      setPanel(current => draft ? null : current)
+      setPanel(current => folderPlayback !== undefined ? 'videos' : draft ? null : current)
       setExportOpen(false)
       setExportChecked(null)
       playingMoment.current = null
@@ -1420,7 +1438,7 @@ export function App() {
       // A shot that lands on footage already clipped is a repeat, not a new idea.
       const fresh = (video.shots ?? []).filter(shot => !saved.clips.some(clip => shot.start < clip.end && shot.end > clip.start))
       const added = shotsToClips(fresh, firstId, saved.source.duration)
-      if (saved.clips.length + added.length > MAX_CLIPS) throw new Error('This video has too many pending shots. Free space in its saved clips first.')
+      if (saved.clips.length + added.length > MAX_CLIPS) throw new Error('This video has too many pending clips. Free space in its saved clips first.')
       return loadVideo(path, { ...saved, projectId: video.uuid, source: { ...saved.source, path }, clips: [...saved.clips, ...added] }, false, undefined, undefined, play)
     }
     return loadVideo(path, undefined, false, undefined, { projectId: video.uuid, clips: shotsToClips(video.shots ?? [], 1, video.duration) }, play)
@@ -2293,6 +2311,13 @@ export function App() {
   // Find clips no longer waits for captions or titles: the speech engine
   // queue lets them all run side by side.
   const requestSearch = (request: string) => {
+    if (searchFolder) {
+      if (!folderSearch && !momentRunning) {
+        setMomentQuery(request)
+        setFolderSearch({ request, limit: momentLength, total: momentCount })
+      }
+      return
+    }
     void searchMoments(request, momentLength, momentCount)
   }
 
@@ -2918,7 +2943,7 @@ export function App() {
         if (state.captionsOpen && target?.closest('#caption-editor') && !target.closest('input, select, textarea')) state.closeCaptions()
         setShortcuts(false)
         setMomentsOpen(false)
-        if (!target?.closest('input, select, textarea')) setPanel(null)
+        if (!target?.closest('input, select, textarea')) setPanel(current => current === 'videos' ? 'videos' : null)
         return
       }
       if (key === '/' && !isTextEditing(target) && state.source) {
@@ -3861,6 +3886,7 @@ export function App() {
         <div className="titlebar-space" data-tauri-drag-region />
         <div className="top-actions">
           <UpdatePrompt update={updates} />
+          {hasSource && folderTarget && !multipleVideos && <button className="button outline small" onClick={() => togglePanel('videos')}>Folder</button>}
           <button className="icon-button pill-icon settings-trigger" aria-label="Settings" title="Settings"
             aria-pressed={settingsOpen} onClick={() => { setMomentsOpen(false); setSettingsOpen(open => !open) }}><SettingsIcon size={16} /></button>
           {hasSource && <button type="button" className={`button ${nextStep === 'export' ? 'primary' : 'outline'} export-trigger`} aria-haspopup="dialog"
@@ -3898,13 +3924,15 @@ export function App() {
           void refreshCaptionModel().catch(() => {})
         }} />
       {folderTarget && <FolderProject target={folderTarget} busy={projectBusy} dock={folderDock}
-        activeId={activeProjectId.current} tab={folderTab} onTab={setFolderTab}
+        activeId={activeProjectId.current} onCount={setFolderCount} results={folderResults}
+        search={folderSearch} onSearchDone={() => setFolderSearch(null)}
+        confirmLocal={() => confirmTitleDownload(false, true, true)} onShowVideos={() => togglePanel('videos')}
         withSpeech={withSpeech} onStop={() => cancelSpeech('folder')} onTranscript={showFolderTranscript}
         onBeforeRename={saveActiveProject}
         onActiveShots={item => {
           const fresh = (item.shots ?? []).filter(shot => !clips.some(clip => shot.start < clip.end && shot.end > clip.start))
           const added = shotsToClips(fresh, nextId.current, duration)
-          if (clips.length + added.length > MAX_CLIPS) throw new Error('Remove some clips before adding these shots.')
+          if (clips.length + added.length > MAX_CLIPS) throw new Error('Remove some clips before adding these clips.')
           if (added.length) {
             recordEdit()
             nextId.current += added.length
@@ -3917,7 +3945,7 @@ export function App() {
           if (hasSource) { void goHome(); return }
           setFolders(readLibraries(localStorage))
           setFolderTarget(null)
-          setFolderTab('videos')
+          setPanel(current => current === 'videos' ? 'captions' : current)
         }} />}
       {!hasSource && !settingsOpen && !folderTarget && <ProjectsHome projects={projects} folders={folders} busy={projectBusy}
         onNewFolder={() => setFolderTarget({ kind: 'new' })} onOpenFolder={id => setFolderTarget({ kind: 'open', id })}
@@ -3927,22 +3955,26 @@ export function App() {
         onDuplicate={id => void duplicateProject(id)} onDelete={id => void deleteProject(id)} />}
       <main hidden={settingsOpen || !hasSource} className={`workspace${timelineZoom > 1 ? ' timeline-zoomed' : ''}${sections.length ? ' reviewing' : ''}${hasSource ? ' docked' : ''}${momentsOpen && hasSource ? ' finding' : ''}`}>
         <nav className="rail" aria-label="Tools">
-          {RAIL.map(item => <button key={item.id} id={`rail-${item.id}`} className="rail-button" aria-pressed={panel === item.id}
+          {multipleVideos && <button id="rail-videos" className="rail-button" aria-pressed={!momentsOpen && panel === 'videos'}
+            aria-controls="videos-panel" disabled={!canOpenPanels} onClick={() => togglePanel('videos')}>
+            <Film size={19} /><span>Videos</span>
+          </button>}
+          <button id="rail-smart-split" className="rail-button" aria-pressed={momentsOpen} aria-controls="find-panel" aria-expanded={momentsOpen}
+            disabled={!hasSource || loading} title="Find Clips: search with AI or split by time (/)"
+            onClick={() => setMomentsOpen(open => !open)}>
+            {momentRunning || folderSearch ? <LoaderCircle size={19} className="spin" /> : <Sparkles size={19} />}
+            <span>Find Clips</span>
+          </button>
+          {RAIL.map(item => <button key={item.id} id={`rail-${item.id}`} className="rail-button" aria-pressed={!momentsOpen && panel === item.id}
             aria-controls={`${item.id}-panel`} disabled={!canOpenPanels || ((item.id === 'design' || item.id === 'bookends') && busy)}
             onClick={() => togglePanel(item.id)}>
             {item.busy ? <LoaderCircle size={19} className="spin" /> : item.icon}
             <span>{item.label}</span>
             {item.badge !== undefined && <em className="rail-badge">{item.badge}</em>}
           </button>)}
-          <button id="rail-smart-split" className="rail-button" aria-pressed={momentsOpen} aria-controls="find-panel" aria-expanded={momentsOpen}
-            disabled={!hasSource || loading} title="Find Clips: search with AI or split by time (/)"
-            onClick={() => setMomentsOpen(open => !open)}>
-            {momentRunning ? <LoaderCircle size={19} className="spin" /> : <Sparkles size={19} />}
-            <span>Find Clips</span>
-          </button>
         </nav>
 
-        {momentsOpen && hasSource && <section className="find-panel" id="find-panel" aria-label="Find clips" onKeyDown={event => {
+        {(momentsOpen || multipleVideos) && hasSource && <section hidden={!momentsOpen} className="find-panel" id="find-panel" aria-label="Find clips" onKeyDown={event => {
           if (event.key !== 'Escape') return
           event.stopPropagation()
           if (presetMenu) { setPresetMenu(false); return }
@@ -3954,6 +3986,13 @@ export function App() {
             <button type="button" role="tab" aria-selected={findTab === 'time'} aria-pressed={findTab === 'time'} onClick={() => setFindTab('time')}><Split size={13} /> Split by Time</button>
           </div>
           {findTab === 'find' && <>
+            {multipleVideos && <label className="find-scope">Search
+              <select value={wholeFolder ? 'folder' : 'current'} disabled={Boolean(folderSearch) || momentRunning}
+                onChange={event => setWholeFolder(event.target.value === 'folder')}>
+                <option value="folder">All {folderCount} videos</option>
+                <option value="current">Current video</option>
+              </select>
+            </label>}
             <div className="find-ask-wrap">
               <form className="find-ask" role="search" onSubmit={event => {
                 event.preventDefault()
@@ -3969,8 +4008,8 @@ export function App() {
                   title="Quick searches (or type / in the box)" onClick={() => { setPresetFilter(''); setPresetMenu(open => !open) }}>
                   {momentRunning ? <LoaderCircle size={15} className="spin" aria-label="Finding clips" /> : <Sparkles size={15} />}
                 </button>
-                <input ref={askInput} name="prompt" maxLength={240} disabled={!hasSource || loading} aria-label="Describe the clips to find"
-                  autoComplete="off" defaultValue={momentQuery} placeholder="Describe the clips, or type / for ideas"
+                <input ref={askInput} name="prompt" maxLength={240} aria-label="Describe the clips to find"
+                  autoComplete="off" defaultValue={momentQuery} disabled={Boolean(folderSearch) || !hasSource || loading} placeholder="Describe the clips, or type / for ideas"
                   onChange={event => {
                     const text = event.target.value
                     if (text.startsWith('/')) { setPresetMenu(true); setPresetFilter(text.slice(1).trim().toLowerCase()) }
@@ -4004,10 +4043,11 @@ export function App() {
                   <label className="seg-custom"><input type="number" min={1} max={MAX_CLIPS} aria-label="Custom number of suggestions" value={momentCount}
                     onChange={event => { const value = event.target.valueAsNumber; if (Number.isFinite(value)) setMomentCount(Math.max(1, Math.min(MAX_CLIPS, Math.round(value)))) }} /></label>
                 </div>
-                <button className="button primary small" disabled={momentRunning || loading}
+                <button className="button primary small" disabled={momentRunning || loading || Boolean(folderSearch)}
                   onClick={() => requestSearch(askInput.current?.value.trim().replace(/^\/.*$/, '') || DEFAULT_MOMENT_QUERY)}><Sparkles size={14} /> Find</button>
               </div>
             </div>
+            {!searchFolder && <>
             {momentRunning ? <div className="find-progress">
               <p role="status">{momentMessage}</p>
               <button className="button outline small" onClick={stopMomentSearch} disabled={momentStopping}>{momentStopping ? 'Stopping…' : 'Stop'}</button>
@@ -4041,7 +4081,9 @@ export function App() {
               <button className="button primary small" disabled={busy || !pickedCount}
                 onClick={addPickedMoments}>{pickedCount ? `Add ${pickedCount} ${pickedCount === 1 ? 'clip' : 'clips'}` : 'Add clips'}</button>
             </div>}
+            </>}
           </>}
+          {multipleVideos && <div ref={setFolderResults} className="folder-search" hidden={!searchFolder || findTab !== 'find'} />}
           {findTab === 'time' && <div className="find-time">
             <div className="find-time-head">
               <span>Split the range into equal parts</span>
@@ -4174,16 +4216,10 @@ export function App() {
           </div>
         </section>
 
-        {hasSource && <section className="sheet left clips-sheet" id="clips-panel" aria-label={folderTarget ? "Folder project" : "Clips"}>
-          {folderTarget && <>
-            <nav className="folder-tabs" aria-label="Folder tools">
-              <button aria-pressed={folderTab === 'videos'} onClick={() => setFolderTab('videos')}><Film size={15} /> Videos</button>
-              <button aria-pressed={folderTab === 'shots'} onClick={() => setFolderTab('shots')}><Sparkles size={15} /> Find shots</button>
-              <button aria-pressed={folderTab === 'clips'} onClick={() => setFolderTab('clips')}><Scissors size={15} /> Clips ({clips.length})</button>
-            </nav>
-            <div ref={setFolderDock} className="folder-dock" hidden={folderTab === 'clips'} />
-          </>}
-          {(!folderTarget || folderTab === 'clips') && <>
+        {hasSource && folderTarget && <div ref={setFolderDock} className="sheet right folder-dock"
+          hidden={panel !== 'videos'} />}
+
+        {hasSource && <section className="sheet left clips-sheet" id="clips-panel" aria-labelledby="clips-title">
           <header className="sheet-head">
             <div><h2 id="clips-title" className="display-title">Clips</h2>
               <p>{clips.length} {clips.length === 1 ? 'clip' : 'clips'} · {clipDuration(totalClipSeconds)} total</p></div>
@@ -4277,7 +4313,6 @@ export function App() {
                 {clips.length ? `Export all ${clips.length}` : 'Export'} <ChevronRight size={14} />
               </button>}
           </footer>
-          </>}
         </section>}
 
         {panel === 'captions' && <section className="sheet right captions-sheet" id="captions-panel" aria-labelledby="captions-title" onKeyDown={event => {

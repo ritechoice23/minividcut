@@ -3,7 +3,7 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { buildSchedule, publishAtIso, resizeTimes, scheduleProblem, tomorrow } from './schedule'
 import type { ScheduleSettings } from './schedule'
 import {
-  changeEdit, clipPublishStates, interruptedCount, nextUploads, postCaption, PUBLISH_STORAGE_KEY, publishBusy, publishCounts, publishCountsFor, publishReducer, resolveClipText,
+  changeEdit, clipPublishStates, eligibleTargets, interruptedCount, nextUploads, postCaption, PUBLISH_STORAGE_KEY, publishBusy, publishCounts, publishCountsFor, publishReducer, resolveClipText,
   restorableBatch, targetKey, serializeBatch, unitsOfClip, uploadMetadata, withoutMissingFiles,
 } from './publish'
 import type { ClipEdit, Privacy, PublishBatch, PublishTarget } from './publish'
@@ -82,24 +82,23 @@ export function usePublisher({ active, preferences, onPreferences }: {
   ], [youtube.channels, tiktok.accounts, meta.accounts])
   // Accounts disconnected since last time are dropped. With nothing left chosen, the first one is used.
   const chosen = preferences.publishTargets.filter(key => accounts.some(account => account.key === key))
-  const selectedKeys = chosen.length ? chosen : accounts[0] ? [accounts[0].key] : []
-  const selected = selectedKeys.flatMap(key => accounts.filter(account => account.key === key))
+  const savedKeys = chosen.length ? chosen : accounts[0] ? [accounts[0].key] : []
+  const selected = eligibleTargets(savedKeys.flatMap(key => accounts.filter(account => account.key === key)), when === 'schedule')
+  const selectedKeys = selected.map(account => account.key)
   const targets: PublishTarget[] = selected.map(account => ({ destination: account.destination, channelId: account.id }))
   const hasYouTube = targets.some(target => target.destination === 'youtube')
   const hasTikTok = targets.some(target => target.destination === 'tiktok')
-  const hasFacebook = targets.some(target => target.destination === 'facebook')
   /** Which services the chosen accounts belong to, for wording. */
   const destinations = [...new Set(targets.map(target => target.destination))]
   const privacy = preferences.youtubePrivacy
   // Without credentials in this build nothing can upload, whatever was ticked.
   const configured = youtube.configured || tiktok.configured || meta.configured
   const enabled = preferences.youtubeEnabled && configured
-  const ready = enabled && targets.length > 0
+  const ready = enabled && targets.length > 0 && (when === 'now' || hasYouTube)
   /** Clips are made only to be uploaded, and deleted afterwards. */
   const keepCopy = preferences.youtubeKeepCopy
   const publishOnly = ready && !keepCopy
-  // Only YouTube and Facebook can hold a post until later, so a schedule only applies to their uploads.
-  const scheduling = ready && (hasYouTube || hasFacebook) && when === 'schedule'
+  const scheduling = ready && when === 'schedule'
   /** Clips are uploaded while they are still being encoded: only when they go to a single YouTube channel. */
   const streams = publishOnly && targets.length === 1 && hasYouTube
   const settings: ScheduleSettings = {
@@ -109,9 +108,9 @@ export function usePublisher({ active, preferences, onPreferences }: {
 
   /** Adds or removes an account. At least one always stays chosen. */
   const toggleTarget = useCallback((key: string) => {
-    const next = selectedKeys.includes(key) ? selectedKeys.filter(item => item !== key) : [...selectedKeys, key]
+    const next = savedKeys.includes(key) ? savedKeys.filter(item => item !== key) : [...savedKeys, key]
     if (next.length) onPreferences({ ...preferences, publishTargets: next })
-  }, [onPreferences, preferences, selectedKeys.join(',')])
+  }, [onPreferences, preferences, savedKeys.join(',')])
   const selectPrivacy = useCallback((value: Privacy) => onPreferences({ ...preferences, youtubePrivacy: value }), [onPreferences, preferences])
 
   const setEnabled = useCallback((value: boolean) => onPreferences({ ...preferences, youtubeEnabled: value }), [onPreferences, preferences])
@@ -128,8 +127,8 @@ export function usePublisher({ active, preferences, onPreferences }: {
   }, [onPreferences, perDay, preferences])
   /** Why the schedule cannot be used for `count` clips, or null when it can. */
   const scheduleIssue = useCallback((count: number) =>
-    when === 'schedule' ? scheduleProblem(buildSchedule(count, settings), settings, new Date(), hasFacebook) : null,
-  [when, hasFacebook, firstDate, perDay, shuffle, seed, preferences.youtubeTimes])
+    when === 'schedule' && !hasYouTube ? 'Select a YouTube channel to schedule.' : when === 'schedule' ? scheduleProblem(buildSchedule(count, settings), settings, new Date()) : null,
+  [when, hasYouTube, firstDate, perDay, shuffle, seed, preferences.youtubeTimes])
 
   // Keep the queue so it can be picked up again if the app is closed before it finishes.
   useEffect(() => {
@@ -207,7 +206,7 @@ export function usePublisher({ active, preferences, onPreferences }: {
     if (!ready || publishBusy(batch)) return false
     const text = plan.clipIds.map((id, index) => resolveClipText(plan.clipTitles[index] ?? '', description, edits[id], plan.clipSuggestions?.[index] ?? ''))
     const dates = scheduling ? buildSchedule(plan.clipIds.length, settings) : []
-    if (scheduling && scheduleProblem(dates, settings, new Date(), hasFacebook)) return false
+    if (scheduling && scheduleProblem(dates, settings, new Date())) return false
     files.current.clear()
     gone.current.clear()
     // Uploads are queued file by file, one per chosen account.
@@ -301,7 +300,7 @@ export function usePublisher({ active, preferences, onPreferences }: {
   const batchAccounts = accountsOf(batch?.targets ?? targets)
 
   return {
-    youtube, tiktok, meta, accounts, selectedKeys, hasYouTube, hasTikTok, hasFacebook, destinations, configured, streams, batchAccounts, privacy, enabled, ready, description, madeForKids, edits, batch, byClip, counts, targetCounts,
+    youtube, tiktok, meta, accounts, selectedKeys, hasYouTube, hasTikTok, destinations, configured, streams, batchAccounts, privacy, enabled, ready, description, madeForKids, edits, batch, byClip, counts, targetCounts,
     busy: publishBusy(batch), keepCopy, publishOnly, when, settings,
     setEnabled, setKeepCopy, toggleTarget, selectPrivacy, setDescription, setMadeForKids, editClip,
     setWhen, setFirstDate, changePerDay, changeTime, setShuffle, shuffleAgain: () => setSeed(current => current + 1), scheduleIssue,

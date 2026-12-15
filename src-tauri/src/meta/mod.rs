@@ -243,10 +243,6 @@ pub async fn meta_upload(
     if !path.is_absolute() || !path.is_file() {
         return Err("The clip can’t be found.".into());
     }
-    // Instagram cannot hold a Reel until later, so it is never published early by mistake.
-    if publish_at.is_some() && account.kind != Kind::Facebook {
-        return Err("Instagram can’t schedule Reels from here. Publish it right away instead.".into());
-    }
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let mut running = state.uploads.lock().map_err(|error| error.to_string())?;

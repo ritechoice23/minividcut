@@ -1562,3 +1562,23 @@ button.ask kbd { color: var(--mute); }
 .projects-empty > span { margin-top: 12px; color: var(--dim); font-size: var(--type-sm); }
 .projects-foot { margin: 20px 0 0; color: var(--dim); font-size: var(--type-xs); text-align: center; }
 @media (max-width: 900px) { .project-stats { display: none; } }
+
+.gap-toggle {
+  grid-row: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  gap: 3px;
+  height: 18px;
+  margin: 0 4px;
+  padding: 0;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--mute);
+  border: 1px solid var(--hair);
+  border-radius: 4px;
+  background: transparent;
+}
+.gap-toggle[aria-pressed="true"] { color: var(--lime); background: #cefa7212; border-color: #cefa7240; }
+.gap-toggle:hover { border-color: var(--lime); color: var(--ink); }

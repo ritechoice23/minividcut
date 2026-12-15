@@ -17,6 +17,7 @@ import {
   trimClips, validRange, withSegments,
 } from './clip'
 import type { Clip, Range } from './clip'
+import { joinedRanges, timelineAxis, visiblePieces } from './timeline-axis'
 import { extendReadyFootage, labelRows, MAX_TIMELINE_ZOOM, panTimeline, timelineFrames, timelineOverlaps, timelineTime, timelineWindow, ZOOM_STEPS, zoomAround, zoomTimeline } from './timeline'
 import { CENTER, frameTravel, panPosition, positionOnFace } from './framing'
 import type { FramePosition, Framing } from './framing'
@@ -193,12 +194,12 @@ function Key({ children }: { children: ReactNode }) {
   return <kbd>{children}</kbd>
 }
 
-function ClockDisplay({ duration }: { duration: number }) {
+function ClockDisplay({ duration, toView }: { duration: number; toView: (time: number) => number }) {
   const time = usePlaybackTime()
   const sequenceTime = useEditor(state => state.sequenceTime)
   const sequenceDuration = useEditor(state => state.sequenceDuration)
   const sequenceActive = useEditor(state => state.sequenceActive)
-  return <span className="clock"><strong>{stamp(sequenceActive ? sequenceTime : time, true)}</strong><span>/</span>{stamp(sequenceActive ? sequenceDuration : duration)}</span>
+  return <span className="clock"><strong>{stamp(sequenceActive ? sequenceTime : toView(time), true)}</strong><span>/</span>{stamp(sequenceActive ? sequenceDuration : duration)}</span>
 }
 
 function TimelinePlayhead({ pct, inView, onDrag, onMove }: {
@@ -215,8 +216,8 @@ function TimelinePlayhead({ pct, inView, onDrag, onMove }: {
   </div>
 }
 
-function AccessibleScrubber({ duration, seek }: { duration: number; seek: (time: number) => void }) {
-  const time = usePlaybackTime()
+function AccessibleScrubber({ duration, seek, toView }: { duration: number; seek: (time: number) => void; toView: (time: number) => number }) {
+  const time = toView(useEditor(selectTimelineTime))
   return <input className="accessible-scrubber" aria-label="Playhead time" type="range"
     min={0} max={duration} step="any" value={time} onChange={event => seek(Number(event.target.value))} />
 }
@@ -501,7 +502,7 @@ export function App() {
   const exportLock = useRef(false)
   const exportRequest = useRef(0)
   const duration = source?.duration ?? 0
-  const timelineDuration = source?.partial ? Math.max(duration, linkProgress?.duration ?? 0) : duration
+  const sourceSpan = source?.partial ? Math.max(duration, linkProgress?.duration ?? 0) : duration
   const hasSource = Boolean(source)
   const busy = exportBatch?.running ?? false
   const batchIndices = new Map(exportBatch?.ranges.map((clip, index) => [clip.id, index]))
@@ -516,10 +517,22 @@ export function App() {
   const travel = previewAspect ? frameTravel(activeFormat.aspect, 1, previewAspect, framing) : { x: 0, y: 0 }
   const positionAxis = Math.abs(travel.x) > 0.001 ? 'x' : Math.abs(travel.y) > 0.001 ? 'y' : null
   const canPosition = Boolean(positionAxis && hasSource && !loading && !selectedLocked && preview !== 'preparing' && preview !== 'unavailable')
+  // Until the user chooses a view, close gaps automatically after the first cut.
+  const [showGaps, setShowGaps] = useState<boolean | null>(null)
+  const joined = useMemo(() => joinedRanges(clips, keptRanges, duration), [clips, keptRanges, duration])
+  const canCloseGaps = !source?.partial && joined.length > 0 && keptDuration(joined) < duration - 0.000001
+  const hasCuts = clips.some(clip => clipSegments(clip).length > 1 || clip.transcriptEdited)
+    || (keptRanges.length > 0 && keptDuration(keptRanges) < duration - 0.000001)
+  const compact = canCloseGaps && (showGaps === null ? hasCuts : !showGaps)
+  // Freeze the scale during edge drags so trimming cannot move the target under the pointer.
+  const [dragRanges, setDragRanges] = useState<Range[] | null>(null)
+  const axis = useMemo(() => timelineAxis(compact ? dragRanges ?? joined : [], sourceSpan), [compact, dragRanges, joined, sourceSpan])
+  const { toView, toSource, duration: timelineDuration } = axis
+  const viewRange = { start: toView(range.start), end: toView(range.end) }
   const visibleTime = timelineWindow(timelineDuration, timelineZoom, timelineStart)
   wheelView.current = { duration: timelineDuration, zoom: timelineZoom, start: visibleTime.start, span: visibleTime.span }
   const pct = (value: number) => visibleTime.span
-    ? Math.max(0, Math.min(100, 100 * (value - visibleTime.start) / visibleTime.span)) : 0
+    ? Math.max(0, Math.min(100, 100 * (toView(value) - visibleTime.start) / visibleTime.span)) : 0
   const [soundPeaks, setSoundPeaks] = useState<number[]>([])
   const sourcePath = source?.path
   useEffect(() => {
@@ -532,7 +545,12 @@ export function App() {
       .catch(() => {})
     return () => { active = false }
   }, [sourcePath, duration])
-  const filmTiles = timelineFrames(timelineDuration, timelineZoom, visibleTime.start).filter(tile => tile.time <= duration)
+  const timelinePeaks = useMemo(() => compact && soundPeaks.length
+    ? soundPeaks.map((_, i) => soundPeaks[Math.min(soundPeaks.length - 1,
+      Math.floor(toSource((i + 0.5) * timelineDuration / soundPeaks.length) / duration * soundPeaks.length))])
+    : soundPeaks, [compact, soundPeaks, duration, timelineDuration, toSource])
+  const filmTiles = timelineFrames(timelineDuration, timelineZoom, visibleTime.start)
+    .map(tile => ({ ...tile, time: toSource(tile.time) })).filter(tile => tile.time <= duration)
   const overviewTiles = timelineFrames(duration, 1, 0)
   const tileTimes = filmTiles.map(tile => tile.time).join(',')
   const overlaps = useMemo(() => timelineOverlaps(clips.flatMap(clipSegments)), [clips])
@@ -578,10 +596,11 @@ export function App() {
       scrollEcho.current = bar.scrollLeft
     }
   },[visibleTime.start, visibleTime.maxStart, timelineZoom])
-  const inView = (value: number) => value >= visibleTime.start - 0.000001 && value <= visibleTime.end + 0.000001
+  const inView = (value: number) => toView(value) >= visibleTime.start - 0.000001 && toView(value) <= visibleTime.end + 0.000001
   // Keeps the playhead on screen. While playing, the view re-centres on it just before it
   // reaches the right edge, so it never runs off the end of the visible timeline.
-  const followPlayhead = useCallback((value: number, playingNow: boolean) => {
+  const followPlayhead = useCallback((sourceTime: number, playingNow: boolean) => {
+    const value = toView(sourceTime)
     if (timelinePanned.current || !Number.isFinite(value)) return
     setTimelineStart(start => {
       const visible = timelineWindow(timelineDuration, timelineZoom, start)
@@ -589,7 +608,7 @@ export function App() {
       if (value >= visible.start - 0.000001 && value <= right + 0.000001) return start
       return zoomTimeline(timelineDuration, timelineZoom, value)
     })
-  }, [timelineDuration, timelineZoom])
+  }, [timelineDuration, timelineZoom, toView])
   const setPlaybackTime = useCallback((value: number) => {
     playbackClock.set(value)
     followPlayhead(value, Boolean(video.current && !video.current.paused))
@@ -608,13 +627,13 @@ export function App() {
     const zoom = Math.max(1, Math.min(MAX_TIMELINE_ZOOM, requested))
     if (zoom === timelineZoom) return
     const now = playbackClock.get()
-    const anchor = inView(now) ? now : (visibleTime.start + visibleTime.end) / 2
+    const anchor = inView(now) ? toView(now) : (visibleTime.start + visibleTime.end) / 2
     setTimelineZoom(zoom)
     setTimelineStart(zoomTimeline(timelineDuration, zoom, anchor))
   }
   const revealTimelineTime = (point: number) => {
     timelinePanned.current = false
-    if (!inView(point)) setTimelineStart(zoomTimeline(duration, timelineZoom, point))
+    if (!inView(point)) setTimelineStart(zoomTimeline(timelineDuration, timelineZoom, toView(point)))
   }
 
   useEffect(() => {
@@ -934,17 +953,19 @@ export function App() {
     return gaps
   }, [keptRanges, duration])
   const playingSavedClip = clipPreview !== null && clipPreview.id === selectedId
-  const previewEditedClip = selectedClip?.transcriptEdited || (selectedClip?.segments?.length ?? 0) > 1
+  const previewEditedClip = Boolean(selectedClip && (compact || selectedClip.transcriptEdited || clipSegments(selectedClip).length > 1))
+  const joinedPreview = compact && !selectedClip && !reviewed && !momentsOpen
   const previewSegments = useMemo(() => {
+    if (joinedPreview) return joined
     if ((playingSavedClip || previewEditedClip) && selectedClip && hasKeptEdit) return keptParts(selectedClip, keptRanges, duration)
     if (playingSavedClip && selectedId === 0) return keptRanges
     if (hasKeptEdit) return keptRanges
     return selectedClip ? clipSegments(selectedClip) : [{ start: range.start, end: range.end }]
-  }, [playingSavedClip, selectedId, hasKeptEdit, keptRanges, selectedClip, range, duration])
+  }, [joinedPreview, joined, playingSavedClip, previewEditedClip, selectedId, hasKeptEdit, keptRanges, selectedClip, range, duration])
   const musicStructure = activeMusic ? musicTrackKey(activeMusic.track) : ''
-  const sequenceKey = useMemo(() => source && (playingSavedClip || previewEditedClip || hasKeptEdit || bookends.intro || bookends.outro)
+  const sequenceKey = useMemo(() => source && (joinedPreview || playingSavedClip || previewEditedClip || hasKeptEdit || bookends.intro || bookends.outro)
     ? JSON.stringify([musicSourceRevision, selectedId, previewSegments, format, framing, position, activeCaptions, musicStructure, bookends, musicCacheRevision])
-    : '', [source, playingSavedClip, previewEditedClip, hasKeptEdit, musicSourceRevision, selectedId, previewSegments, format, framing, position, activeCaptions, musicStructure, bookends, musicCacheRevision])
+    : '', [source, joinedPreview, playingSavedClip, previewEditedClip, hasKeptEdit, musicSourceRevision, selectedId, previewSegments, format, framing, position, activeCaptions, musicStructure, bookends, musicCacheRevision])
   const sequence = useSequenceCompositor(sequenceKey, setNotice, activeDesign.length > 0
     ? <DesignPreview layers={activeDesign} images={designImages.images} format={format} /> : null)
   const stopSequence = sequence.stop
@@ -1109,6 +1130,7 @@ export function App() {
       const savedPlayhead = draft?.playhead ?? 0
       setPlaybackTime(Number.isFinite(savedPlayhead) ? Math.min(info.duration, Math.max(0, savedPlayhead)) : 0)
       timelinePanned.current = false
+      setShowGaps(null)
       setTimelineZoom(1)
       setTimelineStart(0)
       setPlaying(false)
@@ -1935,7 +1957,7 @@ export function App() {
     const player = sequence.player.current
     if (player && player.readyState > 0) {
       player.seek(player.currentTime + offset)
-    } else if (!sequence.preparing) seek(playbackClock.get() + offset)
+    } else if (!sequence.preparing) seek(toSource(toView(playbackClock.get()) + offset))
   }
 
   function stopMomentSearch() {
@@ -2351,6 +2373,8 @@ export function App() {
     setEditStatus('Timeline reset.')
   }
 
+  // A new selection on the joined ruler must not restore footage hidden between its endpoints.
+  const selectedParts = () => compact ? keptParts({ id: 0, ...range }, joined, duration) : [{ ...range }]
   const addClip = () => {
     if (selectedLocked) return
     if (!validRange(range, duration)) return
@@ -2359,8 +2383,10 @@ export function App() {
       setNotice(`A batch can contain up to ${MAX_CLIPS} clips.`)
       return
     }
+    const segments = selectedParts()
+    if (!segments.length) return
     recordEdit()
-    const clip = { start: range.start, end: range.end, segments: [{ ...range }], id: nextId.current++,
+    const clip = { start: segments[0].start, end: segments[segments.length - 1].end, segments, id: nextId.current++,
       captions: activeCaptions, design: localDesign }
     setClips(items => [...items, clip])
     // The range's text now belongs to the saved clip; do not leak it onto the
@@ -2377,9 +2403,11 @@ export function App() {
   // button always adds a new clip and never silently overwrites one.
   const updateClip = (clip: Clip) => {
     if (clipLocked(clip.id) || !validRange(range, duration)) return
+    const segments = selectedParts()
+    if (!segments.length) return
     recordEdit()
     setClips(items => items.map(item => item.id === clip.id ? {
-      ...item, start: range.start, end: range.end, segments: [{ ...range }], captions: captionSlice(item.captions, range),
+      ...item, start: segments[0].start, end: segments[segments.length - 1].end, segments, captions: captionSlice(item.captions, range),
     } : item))
     setSelectedId(null)
     setNotice('')
@@ -2400,7 +2428,10 @@ export function App() {
       return
     }
     recordEdit()
-    const byId = new Map(changed.map(plan => [plan.clip.id, plan.next]))
+    video.current?.pause()
+    stopSequence()
+    setClipPreview(null)
+    const byId = new Map(changed.map(plan => [plan.clip.id, { ...plan.next, transcriptEdited: true }]))
     setClips(items => items.map(item => byId.get(item.id) ?? item))
     setSelectedId(null)
     setNotice('')
@@ -2509,13 +2540,15 @@ export function App() {
   const trimSection = () => {
     if (!canTrim) return
     recordEdit()
-    const next = deleteFromRanges(keptRanges, range)
-    const removed = Math.max(0, range.end - range.start)
+    // Joined selections may straddle hidden source footage. Only cut the visible pieces.
+    const cuts = compact ? selectedParts() : [range]
+    const next = cuts.reduce<Range[]>((remaining, cut) => deleteFromRanges(remaining, cut), keptRanges)
     const total = keptDuration(next)
+    const removed = keptDuration(keptRanges) - total
     setKeptRanges(next)
     setSelectedId(null)
     setReviewIndex(null)
-    setRange({ start: 0, end: total })
+    setRange({ start: next[0]?.start ?? 0, end: next.at(-1)?.end ?? 0 })
     setDraftCaptions(current => {
       const updated = { ...current }
       for (const key of Object.keys(updated)) if (key.startsWith('section-')) delete updated[key]
@@ -2523,7 +2556,7 @@ export function App() {
     })
     setNotice('')
     video.current?.pause()
-    seek(0)
+    seek(next[0]?.start ?? 0, false)
     setEditStatus(next.length
       ? `Removed ${stamp(removed)}. ${stamp(total)} of video kept.`
       : 'Removed the selection. Nothing left to keep.')
@@ -2545,7 +2578,8 @@ export function App() {
     video.current?.pause()
     const rect = track.current.getBoundingClientRect()
     const pointer = timelineTime(visibleTime.start, visibleTime.span, (event.clientX - rect.left) / rect.width)
-    clipEdgeDrag.current = { clip, side, axisPointer: pointer, value: clip[side], recorded: false }
+    if (compact) setDragRanges(joined)
+    clipEdgeDrag.current = { clip, side, axisPointer: pointer, value: toView(clip[side]), recorded: false }
     seek(clip[side])
   }
 
@@ -2553,8 +2587,8 @@ export function App() {
     const drag = clipEdgeDrag.current
     if (!drag || busy || !track.current || !event.currentTarget.hasPointerCapture(event.pointerId)) return
     const rect = track.current.getBoundingClientRect()
-    const axis = timelineTime(visibleTime.start, visibleTime.span, (event.clientX - rect.left) / rect.width)
-    const raw = drag.value + axis - drag.axisPointer
+    const pointer = timelineTime(visibleTime.start, visibleTime.span, (event.clientX - rect.left) / rect.width)
+    const raw = toSource(drag.value + pointer - drag.axisPointer)
     const value = Math.max(0, Math.min(duration, raw))
     const next = resizeClipEdge(drag.clip, drag.side, value, duration)
     if (!next) return
@@ -2919,7 +2953,7 @@ export function App() {
     const rect = track.current.getBoundingClientRect()
     const pointer = timelineTime(visibleTime.start, visibleTime.span, (event.clientX - rect.left - offset) / rect.width)
     const drag = edge ? trimDrag.current : null
-    const raw = pointer - (drag?.offset ?? 0)
+    const raw = toSource(pointer - (drag?.offset ?? 0))
     const time = Math.max(0, Math.min(duration, raw))
     if (edge && drag) editBoundary(edge, time, drag.range)
     seek(time)
@@ -2934,7 +2968,7 @@ export function App() {
     if (edge) {
       const rect = track.current.getBoundingClientRect()
       const pointer = timelineTime(visibleTime.start, visibleTime.span, (event.clientX - rect.left) / rect.width)
-      trimDrag.current = { range, offset: pointer - range[edge] }
+      trimDrag.current = { range, offset: pointer - toView(range[edge]) }
       seek(range[edge])
     } else scrub(event)
   }
@@ -2980,7 +3014,7 @@ export function App() {
     if (drag && !drag.moved && event.currentTarget.hasPointerCapture(event.pointerId)) {
       video.current?.pause()
       const rect = event.currentTarget.getBoundingClientRect()
-      seek(timelineTime(drag.start, visibleTime.span, (drag.x - rect.left) / rect.width))
+      seek(toSource(timelineTime(drag.start, visibleTime.span, (drag.x - rect.left) / rect.width)))
     }
   }
 
@@ -2992,7 +3026,7 @@ export function App() {
 
   const disabled = !hasSource || loading
   const trimDisabled = disabled || selectedLocked
-  const canSaveRange = validRange(range, duration)
+  const canSaveRange = validRange(range, duration) && (!compact || viewRange.end > viewRange.start)
   const editingCaptionJob = captionsRunning && Boolean(captionJob.current?.keys.has(captionKey))
   const canTrim = !trimDisabled && canSaveRange && !captionsRunning && !captionJob.current
     && (range.start > 0 || range.end < duration)
@@ -3072,6 +3106,10 @@ export function App() {
     merged.push(...edited.values())
     return merged.sort((a, b) => a.start - b.start)
   }, [clips, draftCaptions, heardCues])
+  const timelineCues = useMemo(() => compact
+    ? captionsForKept({ cues: transcript, style: DEFAULT_CAPTION_STYLE }, joined)?.cues ?? []
+    : transcript, [compact, transcript, joined])
+  const seekTimeline = useCallback((time: number) => seek(toSource(time)), [seek, toSource])
   const canTighten = useMemo(() => Boolean(transcript.length && clips.some(clip =>
     clipSegments(clip).some(segment => findCuts(transcript, segment).length))), [clips, transcript])
 
@@ -3274,7 +3312,7 @@ export function App() {
       setNotice('Connect an account first, or turn off publishing.')
       return
     }
-    const scheduleIssue = publisher.ready ? publisher.scheduleIssue(chosen.length) : null
+    const scheduleIssue = publisher.enabled ? publisher.scheduleIssue(chosen.length) : null
     if (scheduleIssue) {
       setNotice(scheduleIssue)
       return
@@ -3303,7 +3341,7 @@ export function App() {
   const musicMarks = clips.flatMap(clip => {
     const music = effectiveMusic(projectMusic, clip.music)
     if (!music) return []
-    return clipSegments(clip).map((segment, index) => ({
+    return visiblePieces(clip, toView).map((segment, index) => ({
       key: `${clip.id}-${index}`, clip, start: segment.start, end: segment.end, first: index === 0,
       own: clip.music !== undefined, name: musicTrackName(music.track),
     }))
@@ -3590,7 +3628,7 @@ export function App() {
     if (lane && hasSource) {
       const bounds = (timelineBody.current ?? lane).getBoundingClientRect()
       const fraction = Math.max(0, Math.min(1, (event.clientX - bounds.left) / Math.max(1, bounds.width)))
-      const time = Math.max(0, Math.min(duration, visibleTime.start + fraction * visibleTime.span))
+      const time = Math.max(0, Math.min(duration, toSource(visibleTime.start + fraction * visibleTime.span)))
       const under = lane.classList.contains('track')
         ? clips.find(item => clipSegments(item).some(segment => time >= segment.start && time <= segment.end))
         : undefined
@@ -4038,7 +4076,7 @@ export function App() {
             </button>
             <button className="icon-button compact" aria-label="Seek forward 1 second" title="Forward 1 second (→)" disabled={disabled} onClick={() => seekPlayback(1)}><ChevronRight size={16} /></button>
             <button className="icon-button compact" aria-label="Seek forward 5 seconds" title="Forward 5 seconds (Shift →)" disabled={disabled} onClick={() => seekPlayback(5)}><FastForward size={15} /></button>
-            <ClockDisplay duration={duration} />
+            <ClockDisplay duration={compact ? timelineDuration : duration} toView={toView} />
             {sequence.path && <button className="icon-button compact" title="Return to source preview" aria-label="Return to source preview" onClick={closeClipPreview}><X size={16} /></button>}
             <div className="transport-audio" role="group" aria-label="Preview audio">
               <button className="icon-button compact mute" aria-label={muted ? 'Unmute' : 'Mute'} title={muted ? 'Unmute' : 'Mute'} disabled={!source} onClick={() => {
@@ -4278,7 +4316,7 @@ export function App() {
             <div className="trim-bar" role="group" aria-label="Trim range">
               <TimeField label="In" value={range.start} disabled={trimDisabled} onChange={value => editBoundary('start', value)} onMark={() => editBoundary('start', activeTime())} />
               <TimeField label="Out" value={range.end} disabled={trimDisabled} onChange={value => editBoundary('end', value)} onMark={() => editBoundary('end', activeTime())} />
-              <span className="range-duration">{canSaveRange ? clipDuration(range.end - range.start) : ''}</span>
+              <span className="range-duration">{canSaveRange ? clipDuration(viewRange.end - viewRange.start) : ''}</span>
               <button className="icon-button compact" title="Reset trim range" aria-label="Reset trim range" onClick={resetRange} disabled={trimDisabled}><RotateCcw size={14} /></button>
               <button className="button outline small" disabled={!selectedLocked && (trimDisabled || !canSaveRange || editingCaptionJob)}
                 title={selectedLocked ? 'New clip' : 'Add clip (Enter)'}
@@ -4305,23 +4343,34 @@ export function App() {
             </div>
           </div>
           <div className="timeline-grid" style={{ '--label-rows': labelRowCount } as CSSProperties}>
-            <div className="lane-labels" aria-hidden="true"><span>Time</span><span>Video</span><span>Captions</span><span>Music</span></div>
+            <div className="lane-labels">
+              <span>Time</span><span>Video</span><span>Captions</span><span>Music</span>
+              {canCloseGaps && <button type="button" className="gap-toggle" aria-pressed={compact}
+                aria-label="Close timeline gaps" title={compact ? 'Show gaps and original footage' : 'Close gaps and preview the result'}
+                onClick={() => {
+                  video.current?.pause()
+                  stopSequence()
+                  setShowGaps(compact)
+                  setTimelineZoom(1)
+                  setTimelineStart(0)
+                }}><Split size={12} />{compact ? 'Joined' : 'Source'}</button>}
+            </div>
             <div className="timeline-body" ref={timelineBody}>
               <div className={`ruler ${hasSource ? 'seekable' : ''}`} aria-hidden="true" onPointerDown={seekFromRuler}>{[0, 1, 2, 3, 4, 5].map(step => <span key={step}>{duration
                 ? stamp(timelineTime(visibleTime.start, visibleTime.span, step / 5), visibleTime.span < 5)
                 : step === 0 ? '00:00:00' : ''}</span>)}</div>
               <div className="clip-labels">
-                {moments.filter(moment => moment.end > visibleTime.start && moment.start < visibleTime.end
+                {moments.filter(moment => pct(moment.end) > pct(moment.start)
                   && !clips.some(clip => clip.start === moment.start && clip.end === moment.end)).map(moment =>
                   <button key={momentKey(moment)} className="clip-label ghost" disabled={disabled}
                     title={`Suggestion · ${moment.text}`}
-                    style={{ left: `${pct(Math.max(moment.start, visibleTime.start))}%`, width: `calc(${Math.max(0, pct(Math.min(moment.end, visibleTime.end)) - pct(Math.max(moment.start, visibleTime.start)))}% - 2px)` }}
+                    style={{ left: `${pct(moment.start)}%`, width: `calc(${Math.max(0, pct(moment.end) - pct(moment.start))}% - 2px)` }}
                     onClick={() => previewMoment(moment)}><Sparkles size={11} /><span className="clip-label-text">#{moments.indexOf(moment) + 1} · {moment.text}</span></button>)}
                 {clips.map((clip, index) => {
-                    if (clip.end <= visibleTime.start || clip.start >= visibleTime.end) return null
-                    const left = pct(Math.max(clip.start, visibleTime.start))
-                    const width = pct(Math.min(clip.end, visibleTime.end)) - left
-                    const length = clipDuration(keptDuration(clipSegments(clip)))
+                    if (pct(clip.end) <= pct(clip.start)) return null
+                    const left = pct(clip.start)
+                    const width = pct(clip.end) - left
+                    const length = clipDuration(keptDuration(hasKeptEdit ? keptParts(clip, keptRanges, duration) : clipSegments(clip)))
                     return <button key={clip.id} data-clip-id={clip.id} className={`clip-label${clip.id === selectedId ? ' selected' : ''}`}
                       disabled={disabled} aria-pressed={clip.id === selectedId} title={`${clipName(clip)} · ${length} · ${stamp(clip.start, true)} – ${stamp(clip.end, true)}`}
                       style={{ left: `${left}%`, width: `calc(${Math.max(0, width)}% - 2px)`, '--clip-color': clipColor(clip.id), '--label-row': labelRowOf.get(clip.id) ?? 0 } as CSSProperties}
@@ -4340,7 +4389,7 @@ export function App() {
                         {frame && <img draggable={false} alt="" src={frame} />}
                       </div>
                     })}</div>
-                    {clips.flatMap(clip => clipSegments(clip).map((segment, index, all) => ({ clip, segment, index, all })))
+                    {clips.flatMap(clip => visiblePieces(clip, toView).map((segment, index, all) => ({ clip, segment, index, all })))
                       .filter(({ segment }) => pct(segment.end) > pct(segment.start))
                       .map(({ clip, segment, index, all }) => <Fragment key={`${clip.id}-${index}`}>
                         <div className={`clip-box ${clip.id === selectedId ? 'selected' : ''}`}
@@ -4387,7 +4436,7 @@ export function App() {
                         style={{ left: `clamp(0px, calc(${pct(selectedClip[side])}% - ${side === 'end' ? 11 : 0}px), calc(100% - 11px))` }}
                         onPointerDown={event => startClipEdgeDrag(event, selectedClip, side)}
                         onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) moveClipEdgeDrag(event) }}
-                        onLostPointerCapture={() => { clipEdgeDrag.current = null }}><span /></button>)}
+                        onLostPointerCapture={() => { clipEdgeDrag.current = null; setDragRanges(null) }}><span /></button>)}
                     <TimelinePlayhead pct={pct} inView={inView} onDrag={startPlayheadDrag}
                       onMove={event => {
                         if (event.currentTarget.hasPointerCapture(event.pointerId)) scrub(event, undefined, playheadOffset.current)
@@ -4396,14 +4445,14 @@ export function App() {
                 ) : <span className="empty-track"><Film size={16} /> Open a video to see its frames here</span>}
               </div>
               <div className="lane sound-lane" title={hasSource ? soundPeaks.length ? 'The video’s own sound' : 'This video has no sound' : undefined}>
-                {hasSource && <SoundLane peaks={soundPeaks} duration={duration} view={visibleTime} range={range}
+                {hasSource && <SoundLane peaks={timelinePeaks} duration={compact ? timelineDuration : duration} view={visibleTime} range={viewRange}
                   highlight={Boolean(selectedClip || reviewed || range.start > 0 || range.end < duration)} />}
               </div>
-              <WordsLane cues={transcript} viewStart={visibleTime.start} viewEnd={visibleTime.end}
-                rangeStart={range.start} rangeEnd={range.end}
+              <WordsLane cues={timelineCues} viewStart={visibleTime.start} viewEnd={visibleTime.end}
+                rangeStart={viewRange.start} rangeEnd={viewRange.end}
                 highlight={Boolean(selectedClip || reviewed || range.start > 0 || range.end < duration)}
                 hasSource={hasSource} disabled={disabled} listening={listening}
-                onSeek={seek} onListen={listenToVideoStable} />
+                onSeek={seekTimeline} onListen={listenToVideoStable} />
               <div className="lane music-lane">
                 {musicMarks.length ? musicMarks.filter(mark => pct(mark.end) > pct(mark.start)).map(mark =>
                   <button key={mark.key} data-clip-id={mark.clip.id} className={`music-mark${mark.own ? ' own' : ''}${mark.clip.id === selectedId ? ' selected' : ''}`}
@@ -4417,7 +4466,7 @@ export function App() {
                   <button className="lane-tag" onClick={() => togglePanel('music')}><Music2 size={12} /> {musicTrack ? musicTrackName(musicTrack) : 'Music'} · {activeMusic.volume}%</button>
                 </> : hasSource && <button className="lane-empty" disabled={disabled} onClick={() => togglePanel('music')}><Plus size={13} /> Add music</button>}
               </div>
-              {source && <AccessibleScrubber duration={duration} seek={seek} />}
+              {source && <AccessibleScrubber duration={compact ? timelineDuration : duration} seek={seekTimeline} toView={toView} />}
             </div>
           </div>
           {timelineZoom > 1 && <div ref={timelineScroll} className="timeline-pan" data-scrollbar="always" tabIndex={0} aria-label="Scroll timeline"
@@ -4475,7 +4524,7 @@ export function App() {
         fileNameParts={preferences.fileNameParts} running={busy} canceling={cancelingExport} summary={summary ?? null}
         publish={{
           configured: publisher.configured, accounts: publisher.accounts, selected: publisher.selectedKeys, onToggleTarget: publisher.toggleTarget,
-          hasYouTube: publisher.hasYouTube, hasTikTok: publisher.hasTikTok, hasFacebook: publisher.hasFacebook, destinations: publisher.destinations,
+          hasYouTube: publisher.hasYouTube, hasTikTok: publisher.hasTikTok, destinations: publisher.destinations,
           enabled: publisher.enabled, privacy: publisher.privacy, description: publisher.description, madeForKids: publisher.madeForKids,
           edits: publisher.edits, onEdit: publisher.editClip,
           busy: publisher.busy, counts: publisher.counts, targetCounts: publisher.targetCounts, batchAccounts: publisher.batchAccounts,

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.32.0 — 2026-12-15
+
+- **Joined timeline.** Tightening closes gaps automatically. Switch between Joined and Source to inspect the original cuts. The ruler, waveform, captions and playhead follow the selected view.
+- **Instant-only Facebook and Instagram.** Schedule hides both services and excludes them from queued uploads. Switch to Right away to post Reels. Older scheduled Meta uploads are blocked on resume.
+
 ## 1.31.1 — 2026-12-15
 
 - **One file per clip.** Removing pauses or filler words now keeps the remaining footage together when exporting and publishing. This also fixes clips tightened in earlier versions.

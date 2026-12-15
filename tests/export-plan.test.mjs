@@ -48,11 +48,11 @@ test('folder names come from the last part of the path on any slash style', () =
   assert.equal(folderName(''), '')
 })
 
-test('a scheduled Facebook Reel says when it goes public', () => {
+test('Facebook Reels use the immediate publish action', () => {
   const plan = exportPlan({
     clips: 2, duration: '1m 00s', format: 'portrait', quality: 'compact', folder: null,
-    upload: { channel: 'My Page', destination: 'facebook', privacy: 'private', schedule: '1 per day from Tue 1 Dec' },
+    upload: { channel: 'My Page', destination: 'facebook', privacy: 'private', schedule: '' },
   })
-  assert.equal(plan.detail, '9:16 vertical · Compact · uploaded to My Page as a Reel, 1 per day from Tue 1 Dec · no copy kept on this PC')
-  assert.equal(plan.action, 'Schedule 2 clips')
+  assert.equal(plan.detail, '9:16 vertical · Compact · uploaded to My Page as a Reel · no copy kept on this PC')
+  assert.equal(plan.action, 'Publish 2 clips')
 })

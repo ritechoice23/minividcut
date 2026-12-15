@@ -7,7 +7,7 @@ import { fileSize } from './export-progress'
 import type { ExportState } from './export-progress'
 import { fileNameExample, QUALITY_OPTIONS } from './preferences'
 import type { Destination, FileNameParts, Format, Quality } from './preferences'
-import { arrivedText, DESTINATION_NAME, PRIVACY_OPTIONS, resolveClipText, serviceNames } from './publish'
+import { arrivedText, eligibleTargets, DESTINATION_NAME, PRIVACY_OPTIONS, resolveClipText, serviceNames } from './publish'
 import type { ClipEdit, ClipPublish, Privacy } from './publish'
 import { buildSchedule, dateString, describeSchedule, formatWhen, MAX_PER_DAY, scheduleProblem } from './schedule'
 import type { ScheduleSettings } from './schedule'
@@ -36,11 +36,8 @@ export type PublishPanel = {
   /** The accounts clips go to, by key. Every clip is sent to each of them. */
   selected: string[]
   onToggleTarget: (key: string) => void
-  /** TikTok takes drafts only, and Instagram publishes straight away: no privacy or schedule. Privacy applies to YouTube, and a schedule to YouTube and Facebook. */
   hasYouTube: boolean
   hasTikTok: boolean
-  /** Facebook Reels can be scheduled too; Instagram and TikTok cannot. */
-  hasFacebook: boolean
   /** Which services the chosen accounts belong to. */
   destinations: Destination[]
   enabled: boolean
@@ -135,7 +132,7 @@ function placeText(state: ClipPublish, destination: Destination): string {
   switch (state.status) {
     case 'waiting': return 'Waiting'
     case 'uploading': return `Uploading ${Math.floor(state.fraction * 100)}%`
-    case 'published': return destination === 'tiktok' ? 'Sent to your TikTok drafts · open the TikTok app and check Inbox' : state.publishAt && (destination === 'youtube' || destination === 'facebook') ? `Scheduled · public ${formatWhen(new Date(state.publishAt))}` : `On ${DESTINATION_NAME[destination]}`
+    case 'published': return destination === 'tiktok' ? 'Sent to your TikTok drafts · open the TikTok app and check Inbox' : state.publishAt && destination === 'youtube' ? `Scheduled · public ${formatWhen(new Date(state.publishAt))}` : `On ${DESTINATION_NAME[destination]}`
     case 'failed': return `Failed: ${state.error}`
     case 'canceled': return 'Canceled'
     case 'skipped': return ''
@@ -291,7 +288,7 @@ export function ExportDialog({
   const publishing = publish.enabled && publish.configured && publish.accounts.length > 0
   const targetAccounts = publish.accounts.filter(account => publish.selected.includes(account.key))
   const channelName = targetAccounts.length === 1 ? targetAccounts[0].title : targetAccounts.length > 1 ? `${targetAccounts.length} accounts` : ''
-  const { hasYouTube, hasTikTok, hasFacebook, destinations } = publish
+  const { hasYouTube, hasTikTok, destinations } = publish
   const hasMeta = destinations.includes('facebook') || destinations.includes('instagram')
   // Where the clips end up, for wording: "YouTube", "YouTube and TikTok", and so on.
   const service = serviceNames(destinations) || 'YouTube'
@@ -304,16 +301,16 @@ export function ExportDialog({
   const canSolo = selectedId !== null && items.length > 1 && items.some(item => item.id === selectedId)
   // Upload is ticked but there is nowhere to send it, so the export cannot start yet.
   const needsChannel = publish.enabled && publish.configured && publish.accounts.length === 0
-  const canSchedule = hasYouTube || hasFacebook
+  const canSchedule = hasYouTube || publish.schedule.when === 'schedule'
   const scheduling = publishing && canSchedule && publish.schedule.when === 'schedule'
   const settings = publish.schedule.settings
   const dates = scheduling ? buildSchedule(chosen.length, settings) : []
-  const problem = scheduling ? scheduleProblem(dates, settings, new Date(), hasFacebook) : null
+  const problem = scheduling && !hasYouTube ? 'Select a YouTube channel to schedule.' : scheduling ? scheduleProblem(dates, settings, new Date()) : null
   const when = new Map(chosen.map((item, index) => [item.id, dates[index]]))
   const saves = !publishing || publish.keepCopy
   const plan = exportPlan({
     clips: chosen.length, duration: clipDuration(total), format, quality, folder: saves ? folder : null,
-    upload: publishing ? { channel: channelName, destination: hasYouTube ? 'youtube' : scheduling ? 'facebook' : destinations[0], privacy: publish.privacy, schedule: scheduling ? describeSchedule(dates, settings) : '' } : null,
+    upload: publishing ? { channel: channelName, destination: hasYouTube ? 'youtube' : destinations[0], privacy: publish.privacy, schedule: scheduling ? describeSchedule(dates, settings) : '' } : null,
   })
   const actions: Actions = {
     accountOf: (destination, channelId) => publish.accounts.find(account => account.destination === destination && account.id === channelId),
@@ -472,10 +469,10 @@ export function ExportDialog({
               : <div className="publish-fields">
                 <div className="xd-field"><span className="xd-label">Publish to</span>
                   <div className="xd-targets" role="group" aria-label="Accounts to publish to">
-                    {publish.accounts.map(account => {
+                    {eligibleTargets(publish.accounts, scheduling).map(account => {
                       const on = publish.selected.includes(account.key)
                       return <label key={account.key} className={`xd-target${on ? ' on' : ''}`}>
-                        <input type="checkbox" className="check" checked={on} disabled={running || uploading || (on && publish.selected.length === 1)}
+                        <input type="checkbox" className="check" checked={on} disabled={running || uploading || (on && (publish.selected.length === 1 || (scheduling && account.destination === 'youtube' && targetAccounts.filter(item => item.destination === 'youtube').length === 1)))}
                           onChange={() => publish.onToggleTarget(account.key)} />
                         <ChannelAvatar channel={asChannel(account)} size={26} />
                         <span><b>{account.title}</b><small>{DESTINATION_NAME[account.destination]}</small></span>
@@ -486,10 +483,7 @@ export function ExportDialog({
                 {hasTikTok && <small className="xd-hint">{hasYouTube || hasMeta
                   ? 'TikTok gets each clip as a draft: open TikTok to add a caption and post it.'
                   : 'Clips arrive in your TikTok drafts. Open TikTok to add a caption and post them. TikTok only lets a few videos wait there at a time, and it can’t take a title, privacy or schedule.'}</small>}
-                {hasMeta && <small className="xd-hint">Facebook and Instagram publish each clip as a Reel, with the title and description as the caption. A Reel has to be short enough for them to accept. Instagram always publishes straight away; Facebook Reels can be scheduled.</small>}
-                {canSchedule && (hasTikTok || destinations.includes('instagram') || (hasYouTube && hasFacebook)) && <small className="xd-hint">{hasYouTube
-                  ? 'Privacy applies to YouTube only. The schedule applies to YouTube and Facebook.'
-                  : 'The schedule applies to Facebook only.'}</small>}
+                {hasMeta && <small className="xd-hint">Facebook and Instagram post Reels immediately. Choose YouTube to schedule instead.</small>}
                 {canSchedule && <>
                 <div className="xd-field"><span className="xd-label">When</span>
                   <div className="seg" role="group" aria-label="When it goes public">
@@ -526,9 +520,7 @@ export function ExportDialog({
                       onChange={event => publish.schedule.onShuffle(event.target.checked)} /> Shuffle the order</label>
                     {settings.shuffle && <button className="link-button" disabled={running || uploading} onClick={publish.schedule.onShuffleAgain}>Shuffle again</button>}
                   </div>}
-                  <small className="xd-hint">{hasYouTube
-                    ? `Everything uploads now and stays private. YouTube${hasFacebook ? ' and Facebook make' : ' makes'} each video public at its time.`
-                    : 'Everything uploads now and stays private. Facebook makes each Reel public at its time.'}</small>
+                  <small className="xd-hint">YouTube keeps each upload private until its scheduled time.</small>
                   {problem && <small className="xd-problem" role="alert">{problem}</small>}
                 </div>}
                 </>}

@@ -62,7 +62,7 @@ export type PublishTarget = { destination: Destination; channelId: string }
 
 export type PublishUnit = {
   title: string; description: string
-  /** When it goes public, as UTC, or null to publish as soon as it is uploaded. Only YouTube and Facebook take a schedule. */
+  /** When it goes public, as UTC, or null to publish as soon as it is uploaded. Only YouTube takes a schedule. */
   publishAt: string | null
   /** Which exported file this sends. Uploads to different accounts share one file. */
   file: number
@@ -203,21 +203,27 @@ export function defaultPublishTitle(clip: { title?: string; whole: boolean }, vi
   return clip.title?.trim() || `${videoName.trim() || 'Clip'} – Clip ${String(number).padStart(2, '0')}`
 }
 
+/** Meta uploads are instant only. Never convert a scheduled Reel into an immediate post. */
+export function eligibleTargets<T extends { destination: Destination }>(accounts: readonly T[], scheduling: boolean) {
+  return accounts.filter(account => !scheduling || (account.destination !== 'facebook' && account.destination !== 'instagram'))
+}
+
 export function beginBatch(plan: PublishPlan): PublishBatch {
+  const targets = eligibleTargets(plan.targets, plan.clipPublishAt.some(Boolean))
   const titles = unitTitles(plan.owners, plan.clipTitles)
   const units: PublishUnit[] = []
   const owners: number[] = []
-  titles.forEach((title, file) => plan.targets.forEach(target => {
+  titles.forEach((title, file) => targets.forEach(target => {
     owners.push(plan.owners[file])
     units.push({
       title, description: cleanDescription(plan.clipDescriptions[plan.owners[file]] ?? ''),
-      // Only YouTube and Facebook can hold a video until later, so only their uploads carry a time.
-      publishAt: target.destination === 'youtube' || target.destination === 'facebook' ? plan.clipPublishAt[plan.owners[file]] ?? null : null,
+      // Only YouTube uploads carry a publication time.
+      publishAt: target.destination === 'youtube' ? plan.clipPublishAt[plan.owners[file]] ?? null : null,
       file, destination: target.destination, channelId: target.channelId, state: { status: 'waiting' },
     })
   }))
   return {
-    targets: plan.targets.map(target => ({ ...target })), privacy: plan.privacy, madeForKids: plan.madeForKids,
+    targets: targets.map(target => ({ ...target })), privacy: plan.privacy, madeForKids: plan.madeForKids,
     ...(plan.episodeUrl ? { episodeUrl: plan.episodeUrl, episodeProjectId: plan.episodeProjectId } : {}),
     units, active: [], exportDone: false, staged: plan.staged, pauses: {}, owners, clipIds: [...plan.clipIds],
   }
@@ -537,8 +543,14 @@ export function restorableBatch(raw: string | null): PublishBatch | null {
       restored.push({ ...base, state: { status: 'skipped' } })
     }
   }
+  // Older queues may include immediate Instagram posts alongside scheduled videos.
+  const scheduling = restored.some(unit => unit.publishAt !== null)
   const targets: PublishTarget[] = []
   for (const unit of restored) {
+    if (scheduling && (unit.destination === 'facebook' || unit.destination === 'instagram') && unit.state.status !== 'published') {
+      unit.state = { status: 'skipped' }
+      continue
+    }
     if (!targets.some(target => target.destination === unit.destination && target.channelId === unit.channelId)) targets.push({ destination: unit.destination, channelId: unit.channelId })
   }
   const batch: PublishBatch = {

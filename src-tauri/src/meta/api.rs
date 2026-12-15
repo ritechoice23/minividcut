@@ -128,8 +128,7 @@ fn processing_failed(service: &str, detail: &str) -> Failure {
 pub struct Post {
     pub caption: String,
     pub title: String,
-    /// When a Facebook Reel goes public, as Unix seconds. Facebook keeps it private until then.
-    /// Instagram cannot schedule, so this is never set for it.
+    /// Reject scheduled uploads from older clients before making any requests.
     pub publish_at: Option<i64>,
 }
 
@@ -315,6 +314,9 @@ impl Broker {
 
     /// Publishes one video as a Reel to the account and returns its id and address.
     pub async fn publish(&self, account: &Account, post: &Post, path: &Path, cancel: &Arc<AtomicBool>, progress: Progress) -> Result<Published, Failure> {
+        if post.publish_at.is_some() {
+            return Err(Failure::Failed("Facebook and Instagram are available only for immediate publishing.".into()));
+        }
         let size = std::fs::metadata(path).map(|info| info.len()).map_err(|_| Failure::Failed("The clip can’t be read.".into()))?;
         if size == 0 {
             return Err(Failure::Failed("The clip is empty.".into()));
@@ -387,12 +389,7 @@ impl Broker {
         }
         self.send_file(&upload_url, token, path, size, cancel, progress).await?;
 
-        let when = post.publish_at.map(|time| time.to_string());
-        let state = if when.is_some() { "SCHEDULED" } else { "PUBLISHED" };
-        let mut fields = vec![("upload_phase", "finish"), ("video_id", video.as_str()), ("video_state", state), ("description", post.caption.as_str()), ("access_token", token)];
-        if let Some(when) = &when {
-            fields.push(("scheduled_publish_time", when.as_str()));
-        }
+        let mut fields = vec![("upload_phase", "finish"), ("video_id", video.as_str()), ("video_state", "PUBLISHED"), ("description", post.caption.as_str()), ("access_token", token)];
         if !post.title.is_empty() {
             fields.push(("title", post.title.as_str()));
         }
@@ -751,16 +748,15 @@ mod tests {
     }
 
     #[test]
-    fn a_scheduled_facebook_reel_is_sent_with_its_time_instead_of_being_published() {
+    fn scheduled_meta_uploads_are_rejected_before_contacting_either_service() {
         let server = facebook("ready");
         let (_keep, path) = clip(b"video");
         let scheduled = Post { publish_at: Some(1_900_000_000), ..post() };
-        runtime().block_on(connected(&server).publish(&account(Kind::Facebook), &scheduled, &path, &Arc::new(AtomicBool::new(false)), quiet())).unwrap();
-        let finish = server.logged().iter().map(body_text).find(|body| body.contains("upload_phase=finish")).unwrap();
-        for expected in ["video_state=SCHEDULED", "scheduled_publish_time=1900000000"] {
-            assert!(finish.contains(expected), "{expected} in {finish}");
+        for kind in [Kind::Facebook, Kind::Instagram] {
+            let result = runtime().block_on(connected(&server).publish(&account(kind), &scheduled, &path, &Arc::new(AtomicBool::new(false)), quiet()));
+            assert!(matches!(result, Err(Failure::Failed(reason)) if reason.contains("immediate publishing")));
         }
-        assert!(!finish.contains("PUBLISHED"), "{finish}");
+        assert!(server.logged().is_empty());
     }
 
     #[test]

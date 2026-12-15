@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { uploadFailure } from '../src/youtube.ts'
 import {
-  nextUploads, beginBatch, unitsOfClip, interruptedCount, restorableBatch, serializeBatch, unfinishedUnits, withoutMissingFiles, changeEdit, defaultPublishTitle, resolveClipText, cleanDescription, cleanTitle, clipPublishStates, publishCountsFor, nextUpload, publishBusy, publishCounts, publishReducer,
+  eligibleTargets, nextUploads, beginBatch, unitsOfClip, interruptedCount, restorableBatch, serializeBatch, unfinishedUnits, withoutMissingFiles, changeEdit, defaultPublishTitle, resolveClipText, cleanDescription, cleanTitle, clipPublishStates, publishCountsFor, nextUpload, publishBusy, publishCounts, publishReducer,
   unitTitles, uploadMetadata, episodeLink,
 } from '../src/publish.ts'
 
@@ -563,13 +563,31 @@ test('the assistant description is the default, below anything the person wrote'
   assert.equal(resolveClipText('Moon', '  ', undefined, 'Rest wins.').customDescription, false)
 })
 
-test('Facebook uploads carry their go-public time, but Instagram and TikTok never do', () => {
-  const batch = beginBatch(plan({
-    clipPublishAt: ['2026-12-01T17:00:00.000Z', null], owners: [0, 1], clipTitles: ['A', 'B'], clipIds: [10, 11],
-    targets: [
-      { destination: 'facebook', channelId: 'page' }, { destination: 'instagram', channelId: 'ig' }, { destination: 'tiktok', channelId: 'tt' },
-    ],
-  }))
-  const times = Object.fromEntries(batch.units.filter(unit => unit.file === 0).map(unit => [unit.destination, unit.publishAt]))
-  assert.deepEqual(times, { facebook: '2026-12-01T17:00:00.000Z', instagram: null, tiktok: null })
+test('scheduling excludes Meta even with saved selections and restores them for immediate posts', () => {
+  const targets = [
+    { destination: 'facebook', channelId: 'one' }, { destination: 'instagram', channelId: 'ig' },
+    { destination: 'youtube', channelId: 'yt' }, { destination: 'facebook', channelId: 'two' },
+  ]
+  const dates = ['2030-12-01T17:00:00.000Z', '2030-12-02T17:00:00.000Z']
+  assert.deepEqual(eligibleTargets(targets, true), [targets[2]])
+  const batch = beginBatch(plan({ targets, clipPublishAt: dates }))
+  assert.deepEqual(batch.targets, [targets[2]])
+  assert.deepEqual(batch.units.map(unit => unit.publishAt), dates)
+  assert.equal(beginBatch(plan({ targets: targets.slice(0, 2), clipPublishAt: dates })).units.length, 0)
+  assert.deepEqual(eligibleTargets(targets, false), targets)
+  assert.equal(beginBatch(plan({ targets })).units.length, 8)
+})
+
+test('resuming an old scheduled batch never posts Facebook or Instagram', () => {
+  const batch = beginBatch(plan({ targets: [
+    { destination: 'facebook', channelId: 'one' }, { destination: 'instagram', channelId: 'ig' },
+    { destination: 'youtube', channelId: 'yt' },
+  ] }))
+  for (const unit of batch.units) {
+    unit.path = 'clip.mp4'
+    if (unit.destination !== 'instagram') unit.publishAt = '2030-12-01T17:00:00.000Z'
+  }
+  const restored = restorableBatch(serializeBatch(batch))
+  assert.deepEqual(restored.targets, [{ destination: 'youtube', channelId: 'yt' }])
+  assert.deepEqual(nextUploads(restored), [2, 5])
 })

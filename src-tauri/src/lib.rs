@@ -6,6 +6,7 @@ mod captions;
 mod export_batch;
 mod import_link;
 mod kaino;
+mod library;
 mod meta;
 mod models;
 mod music_library;
@@ -84,6 +85,11 @@ pub fn run() {
             projects::project_save,
             projects::project_load,
             projects::project_delete,
+            library::library_scan,
+            library::library_rename,
+            library::library_save,
+            library::library_load,
+            library::library_delete,
             video::audio_peaks,
             video::allow_asset,
             video::release_asset,

@@ -104,8 +104,8 @@ pub struct VideoInfo {
     path: PathBuf,
     name: String,
     pub(crate) duration: f64,
-    width: u64,
-    height: u64,
+    pub(crate) width: u64,
+    pub(crate) height: u64,
     linked: bool,
     partial: bool,
 }

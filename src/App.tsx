@@ -69,6 +69,11 @@ import type { PaletteCommand } from './CommandPalette'
 import { ActivityPanel, EDITOR_ACTIVITY_ID } from './ActivityPanel'
 import { VideoImportMenu } from './VideoImportMenu'
 import { ProjectsHome } from './ProjectsHome'
+import { FolderProject } from './FolderProject'
+import type { FolderTarget } from './FolderProject'
+import { readLibraries } from './library'
+import type { LibraryVideo } from './library'
+import { shotsToClips } from './folder-shots'
 import { ProjectTitle } from './ProjectTitle'
 import { cleanProjectName, isProjectId, nameFromVideo, newProjectId, readProjects, removeProject, uniqueName, upsertProject, writeProjects } from './projects'
 import type { ProjectMeta } from './projects'
@@ -177,6 +182,8 @@ type ExportBatch = {
   ranges: readonly Clip[]; states: ExportState[]; weights: Range[]; running: boolean; options: ExportSettings
 }
 
+/** Set while a video from a folder project is open, so closing it returns to that folder. */
+const RETURN_FOLDER_KEY = 'minividcut.returnFolder'
 const EXTENSIONS = ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'mts', 'm2ts', 'wmv', 'mpg', 'mpeg', 'ts', '3gp']
 const FORMATS = {
   landscape: { ratio: '16:9', aspect: 16 / 9, size: '1920 × 1080', label: 'Landscape', icon: Monitor },
@@ -261,6 +268,11 @@ export function App() {
   const [projects, setProjects] = useState(startup.projects)
   const [renameSignal, setRenameSignal] = useState(0)
   const [projectName, setProjectName] = useState('')
+  const [folderTarget, setFolderTarget] = useState<FolderTarget | null>(() => {
+    const id = sessionStorage.getItem(RETURN_FOLDER_KEY)
+    return id ? { kind: 'open', id } : null
+  })
+  const [folders, setFolders] = useState(() => readLibraries(localStorage))
   const activeProjectId = useRef<string | null>(null)
   const refreshProjects = useCallback(() => setProjects(readProjects(localStorage)), [])
   // The saved copy of last session's work may be older than the editor's own draft.
@@ -1071,7 +1083,7 @@ export function App() {
   }, [])
 
   // Opening a video without a saved draft starts a new project; the project being left is already saved.
-  const loadVideo = useCallback(async (path: string, draft?: Draft, replacementConfirmed = false, importedUrl?: string) => {
+  const loadVideo = useCallback(async (path: string, draft?: Draft, replacementConfirmed = false, importedUrl?: string, seed?: { projectId: string; clips: Clip[] }) => {
     if (exportLock.current || importLock.current || (linkImportActive.current && !replacementConfirmed)) return false
     importLock.current = true
     try {
@@ -1080,8 +1092,9 @@ export function App() {
       setEditStatus('')
       await saveActiveProject()
       const info = await invoke<VideoInfo>('open_video', { path, expected: draft?.source })
-      const projectId = draft && isProjectId(draft.projectId) ? draft.projectId : newProjectId()
-      const project = touchProject({ id: projectId, sourceName: info.name, sourcePath: info.path, duration: info.duration, clips: draft?.clips.length ?? 0 })
+      const projectId = draft && isProjectId(draft.projectId) ? draft.projectId : seed?.projectId ?? newProjectId()
+      const startClips = draft?.clips ?? seed?.clips ?? []
+      const project = touchProject({ id: projectId, sourceName: info.name, sourcePath: info.path, duration: info.duration, clips: startClips.length })
       activeProjectId.current = projectId
       setProjectName(project.name)
       refreshProjects()
@@ -1134,7 +1147,7 @@ export function App() {
       setTimelineZoom(1)
       setTimelineStart(0)
       setPlaying(false)
-      setClips(draft?.clips ?? [])
+      setClips(startClips)
       setReviewClipId(draft?.reviewClipId ?? null)
       setClipReviewOpen(Boolean(draft?.reviewClipId && draft.clips.length))
       setDraftDesign(normalizeDesignLayers(draft?.design, draft?.texts ?? draft?.text))
@@ -1144,7 +1157,7 @@ export function App() {
       setProjectMusic(draft?.music ?? null)
       setProjectBookends(draft?.bookends ?? {})
       setClipActions(null)
-      nextId.current = Math.max(0, ...(draft?.clips.map(clip => clip.id) ?? [])) + 1
+      nextId.current = Math.max(0, ...startClips.map(clip => clip.id)) + 1
       setSections(draft?.sections ?? [])
       setKeptRanges(draft?.keptRanges ?? [{ start: 0, end: info.duration }])
       setReviewIndex(null)
@@ -1381,6 +1394,27 @@ export function App() {
       title: 'Video not found', kind: 'warning', okLabel: 'Locate video',
     })) await chooseVideo(resumed)
   }, [recovery, loadVideo, chooseVideo])
+
+  /**
+   * Opens a video from a folder project. The project's id is the video's own ID, so
+   * it comes back with its edits each time, and shots the AI picked arrive as clips.
+   */
+  const openFolderVideo = useCallback(async (path: string, folderId: string, video: LibraryVideo) => {
+    let saved: Draft | null = null
+    if (isTauri()) {
+      try { saved = parseDraft(await invoke<string | null>('project_load', { id: video.uuid })) } catch { /* starts fresh */ }
+    }
+    sessionStorage.setItem(RETURN_FOLDER_KEY, folderId)
+    setVisibleHint(null)
+    if (saved) {
+      const firstId = Math.max(0, ...saved.clips.map(clip => clip.id)) + 1
+      // A shot that lands on footage already clipped is a repeat, not a new idea.
+      const fresh = (video.shots ?? []).filter(shot => !saved.clips.some(clip => shot.start < clip.end && shot.end > clip.start))
+      const added = shotsToClips(fresh, firstId, saved.source.duration)
+      return loadVideo(path, { ...saved, projectId: video.uuid, source: { ...saved.source, path }, clips: [...saved.clips, ...added] })
+    }
+    return loadVideo(path, undefined, false, undefined, { projectId: video.uuid, clips: shotsToClips(video.shots ?? [], 1, video.duration) })
+  }, [loadVideo])
 
   /** Saves the project and returns to the projects list, with the editor reset. */
   const goHome = useCallback(async () => {
@@ -3843,7 +3877,11 @@ export function App() {
           }
           void refreshCaptionModel().catch(() => {})
         }} />
-      {!hasSource && !settingsOpen && <ProjectsHome projects={projects} busy={projectBusy}
+      {!hasSource && !settingsOpen && folderTarget && <FolderProject target={folderTarget} busy={projectBusy}
+        onOpenVideo={openFolderVideo} onOpenAiSettings={openAiSettings}
+        onClose={() => { sessionStorage.removeItem(RETURN_FOLDER_KEY); setFolders(readLibraries(localStorage)); setFolderTarget(null) }} />}
+      {!hasSource && !settingsOpen && !folderTarget && <ProjectsHome projects={projects} folders={folders} busy={projectBusy}
+        onNewFolder={() => setFolderTarget({ kind: 'new' })} onOpenFolder={id => setFolderTarget({ kind: 'open', id })}
         status={loading ? 'Opening video…' : linkProgress ? 'Preparing video… Editing opens as soon as footage is ready.' : ''}
         onNew={() => { setVisibleHint(null); void chooseVideo() }} onOpenLink={url => void importVideoLink(url)}
         onOpen={id => void openProject(id)} onRename={renameProject}

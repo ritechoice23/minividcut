@@ -48,16 +48,48 @@ fn main() {
             }
         }
         "macos" if development => println!("cargo:rustc-link-arg=-Wl,-rpath,{}", libraries.display()),
-        // Cargo puts a build script's native search folders on the path used to
-        // run tests and `cargo run`, which is what lets Windows find the DLLs.
-        // Tauri's own copy of them lands in the wrong folder with newer Cargo
-        // layouts, so do not rely on it for development builds.
-        "windows" if development => println!(
-            "cargo:rustc-link-search=native={}",
-            manifest.join("binaries/speech-native/install/bin").display()
-        ),
+        // Windows has no run path: a program finds its DLLs next to itself or
+        // on PATH. The copies Tauri and the speech crate make assume an older
+        // Cargo output layout and land in the wrong folder with newer ones, so
+        // stage them where programs and tests are run from.
+        "windows" if development => stage_dlls(&manifest.join("binaries/speech-native/install/bin")),
         _ => {}
     }
 
     tauri_build::build();
+}
+
+/// Copies the speech runtime's DLLs into the profile folder (`target/debug`)
+/// and its `deps` folder, wherever Cargo has put this build script's output.
+fn stage_dlls(source: &std::path::Path) {
+    let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo sets OUT_DIR"));
+    // OUT_DIR is <profile>/build/<package>[/<hash>]/out: the profile folder is
+    // the parent of the `build` folder.
+    let Some(profile) = out
+        .ancestors()
+        .find(|folder| folder.file_name().is_some_and(|name| name == "build"))
+        .and_then(|build| build.parent())
+    else {
+        println!("cargo:warning=could not find the profile folder to stage the speech DLLs in");
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(source) else {
+        return;
+    };
+    let dlls: Vec<_> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "dll"))
+        .collect();
+    for folder in [profile.to_path_buf(), profile.join("deps")] {
+        let _ = std::fs::create_dir_all(&folder);
+        for dll in &dlls {
+            let Some(name) = dll.file_name() else { continue };
+            let target = folder.join(name);
+            let same = std::fs::metadata(&target).ok().zip(std::fs::metadata(dll).ok()).is_some_and(|(a, b)| a.len() == b.len());
+            if !same {
+                let _ = std::fs::copy(dll, &target);
+            }
+        }
+    }
 }

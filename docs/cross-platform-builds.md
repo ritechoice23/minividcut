@@ -27,7 +27,7 @@ To prove a change builds everywhere without publishing, run **Release** from the
 | Secret | Needed | Purpose |
 | --- | --- | --- |
 | `TAURI_SIGNING_PRIVATE_KEY` (+ `_PASSWORD` if the key has one) | **yes** | Signs updates. The build refuses to start without it. See `in-app-updates.md` |
-| `MINIVIDCUT_YOUTUBE_CLIENT_ID` / `_SECRET`, `MINIVIDCUT_TIKTOK_CLIENT_KEY` / `_SECRET`, `MINIVIDCUT_META_APP_ID` / `_SECRET` / `_REDIRECT_URI` | no | Sign-in credentials compiled into the app. Without them that service shows as not set up in the build. Locally these live in the git-ignored `src-tauri/.cargo/config.toml` |
+| `MINIVIDCUT_YOUTUBE_CLIENT_ID` / `MINIVIDCUT_YOUTUBE_CLIENT_SECRET` | yes for YouTube | Use a Google Desktop client. Public builds exclude Meta and TikTok credentials pending server-side token exchange. |
 | `WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD` | no | Base64 `.pfx`; signs the Windows installer and app. Without it, Windows SmartScreen warns |
 | `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | no | Developer ID signing and notarization. Without them the Mac app is signed ad hoc: people approve it once in **System Settings → Privacy & Security** |
 

@@ -157,11 +157,11 @@ fn check_pairs(root: &Path, pairs: &[RenamePair]) -> Result<Vec<(PathBuf, PathBu
             return Err("Files can only be renamed in place.".into());
         }
         let (from, to) = (root.join(from), root.join(to));
-        if !from.is_file() {
+        if !is_video(&from) || !is_video(&to) || from.is_symlink() || !from.is_file() || !from.canonicalize().is_ok_and(|path| path.starts_with(root)) {
             return Err(format!("{} is no longer there.", pair.from));
         }
         let name = pair.to.to_lowercase();
-        if (to.symlink_metadata().is_ok() && !same_file_ignoring_case(&from, &to))
+        if to.symlink_metadata().is_ok()
             || !targets.insert(name)
         {
             return Err(format!("{} already exists.", pair.to));
@@ -171,34 +171,34 @@ fn check_pairs(root: &Path, pairs: &[RenamePair]) -> Result<Vec<(PathBuf, PathBu
     Ok(checked)
 }
 
-/// Windows file names are case-insensitive, so "A.mp4" to "a.mp4" is one file.
-fn same_file_ignoring_case(from: &Path, to: &Path) -> bool {
-    from.to_string_lossy().eq_ignore_ascii_case(&to.to_string_lossy())
-}
-
-fn rename_all(root: &Path, pairs: &[RenamePair]) -> Result<()> {
-    let root = root
-        .canonicalize()
-        .map_err(|_| "That folder could not be opened.".to_string())?;
-    let checked = check_pairs(&root, pairs)?;
-    let mut done: Vec<&(PathBuf, PathBuf)> = Vec::new();
-    for step in &checked {
-        // std::fs::rename replaces an existing file on Windows, so the target was checked above.
-        if fs::rename(&step.0, &step.1).is_err() {
-            for (from, to) in done.into_iter().rev() {
-                let _ = fs::rename(to, from);
-            }
-            return Err("A file could not be renamed, so nothing was changed. It may be open in another program.".into());
-        }
-        done.push(step);
+// Creating a link first guarantees a concurrent file cannot be overwritten.
+fn move_video(from: &Path, to: &Path) -> Result<()> {
+    fs::hard_link(from, to).map_err(|_| "Could not create the new name. Check permissions or use index-only mode.".to_string())?;
+    if fs::remove_file(from).is_err() {
+        fs::remove_file(to).map_err(|_| "Recovery required. Both names exist.".to_string())?;
+        return Err("Could not remove the old name.".into());
     }
     Ok(())
 }
 
-/// Renames files in place. All or nothing: if one fails, the ones already done are put back.
-#[tauri::command]
-pub async fn library_rename(root: PathBuf, pairs: Vec<RenamePair>) -> Result<()> {
-    background(move || rename_all(&root, &pairs)).await
+fn apply_changes(checked: &[(PathBuf, PathBuf)], commit: impl FnOnce() -> Result<()>) -> Result<()> {
+    let mut done = 0;
+    let result = checked.iter().try_for_each(|(from, to)| {
+        move_video(from, to)?;
+        done += 1;
+        Ok(())
+    }).and_then(|_| commit());
+    if result.is_err() {
+        for (from, to) in checked[..done].iter().rev() {
+            move_video(to, from).map_err(|_| "Recovery required. Reopen the folder project to retry.".to_string())?;
+        }
+    }
+    result
+}
+
+#[cfg(test)]
+fn rename_all(root: &Path, pairs: &[RenamePair]) -> Result<()> {
+    apply_changes(&check_pairs(&root.canonicalize().unwrap(), pairs)?, || Ok(()))
 }
 
 fn folder(app: &AppHandle) -> Result<PathBuf> {
@@ -219,24 +219,73 @@ fn file(app: &AppHandle, id: &str) -> Result<PathBuf> {
     }
 }
 
-#[tauri::command]
-pub fn library_save(app: AppHandle, id: String, json: String) -> Result<()> {
+// Tauri runs these synchronous commands in sequence. A pending file holds the
+// undo information until the new index replaces it atomically.
+fn save_index(path: &Path, json: &str, root: &Path, pairs: &[RenamePair]) -> Result<()> {
+    let pending = path.with_extension("pending");
+    if pending.exists() {
+        return Err("Recovery required. Reopen the folder project first.".into());
+    }
     if json.len() > MAX_BYTES {
         return Err("This library is too large to save.".into());
     }
-    let path = file(&app, &id)?;
-    let dir = folder(&app)?;
-    fs::create_dir_all(&dir).map_err(|_| "Could not save the library.".to_string())?;
-    let partial = dir.join(format!("{id}.json.tmp"));
-    fs::write(&partial, json).map_err(|_| "Could not save the library.".to_string())?;
-    fs::rename(&partial, &path).map_err(|_| {
-        let _ = fs::remove_file(&partial);
-        "Could not save the library.".to_string()
-    })
+    let checked = if pairs.is_empty() {
+        Vec::new()
+    } else {
+        let base = root.canonicalize().map_err(|_| "Could not open the video folder.")?;
+        check_pairs(&base, pairs)?
+    };
+    let partial = path.with_extension("tmp");
+    fs::write(&partial, json).map_err(|_| "Could not save the library.")?;
+    if !checked.is_empty() {
+        let journal = serde_json::to_vec(&(root, pairs)).map_err(|_| "Could not record the rename plan.")?;
+        let staging = path.with_extension("plan");
+        fs::write(&staging, journal).and_then(|_| fs::rename(staging, &pending))
+            .map_err(|_| "Could not record the rename plan.")?;
+    }
+    let result = apply_changes(&checked, || {
+        fs::rename(&partial, path).map_err(|_| "Could not save the library.".to_string())
+    });
+    if !checked.is_empty() && !matches!(&result, Err(reason) if reason.starts_with("Recovery required")) {
+        fs::remove_file(pending).map_err(|_| "Recovery required. Reopen the folder project.".to_string())?;
+    }
+    result
+}
+
+fn recover(path: &Path) -> Result<()> {
+    let pending = path.with_extension("pending");
+    if !pending.exists() { return Ok(()); }
+    // A missing staged index means the commit succeeded before interruption.
+    if path.with_extension("tmp").exists() {
+        let bytes = fs::read(&pending).map_err(|_| "Could not read the recovery log.")?;
+        let (root, pairs): (PathBuf, Vec<RenamePair>) = serde_json::from_slice(&bytes)
+            .map_err(|_| "Could not read the recovery log.")?;
+        for pair in pairs.iter().rev() {
+            let original = root.join(clean_rel(&pair.from)?);
+            let renamed = root.join(clean_rel(&pair.to)?);
+            match (original.exists(), renamed.exists()) {
+                (true, true) if !original.is_symlink() && !renamed.is_symlink()
+                    && same_file::is_same_file(&original, &renamed).unwrap_or(false) => {
+                    fs::remove_file(renamed).map_err(|_| "Could not finish restoring the original name.")?;
+                }
+                (true, false) => continue,
+                (false, true) => move_video(&renamed, &original)?,
+                _ => return Err(format!("Check both file names before recovery: {} and {}", pair.from, pair.to)),
+            }
+        }
+    }
+    fs::remove_file(pending).map_err(|_| "Could not finish recovery.".into())
+}
+
+#[tauri::command]
+pub fn library_save(app: AppHandle, id: String, json: String, root: PathBuf, pairs: Vec<RenamePair>) -> Result<()> {
+    fs::create_dir_all(folder(&app)?).map_err(|_| "Could not save the library.")?;
+    save_index(&file(&app, &id)?, &json, &root, &pairs)
 }
 
 #[tauri::command]
 pub fn library_load(app: AppHandle, id: String) -> Result<Option<String>> {
+    recover(&file(&app, &id)?)?;
     match fs::read_to_string(file(&app, &id)?) {
         Ok(json) => Ok(Some(json)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -247,6 +296,7 @@ pub fn library_load(app: AppHandle, id: String) -> Result<Option<String>> {
 /// Removes only the saved index. The videos themselves are never touched.
 #[tauri::command]
 pub fn library_delete(app: AppHandle, id: String) -> Result<()> {
+    recover(&file(&app, &id)?)?;
     match fs::remove_file(file(&app, &id)?) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -326,5 +376,29 @@ mod tests {
         rename_all(dir.path(), &[pair("a.mp4", "a-1.mp4")]).unwrap();
         rename_all(dir.path(), &[pair("a-1.mp4", "a.mp4")]).unwrap();
         assert!(dir.path().join("a.mp4").is_file());
+    }
+
+    #[test]
+    fn failed_index_commit_restores_names() {
+        let dir = tempfile::tempdir().unwrap();
+        touch(dir.path(), "a.mp4");
+        let path = dir.path().join("blocked.json");
+        fs::create_dir(&path).unwrap();
+        assert!(save_index(&path, "{}", dir.path(), &[pair("a.mp4", "b.mp4")]).is_err());
+        assert!(dir.path().join("a.mp4").exists());
+        assert!(!dir.path().join("b.mp4").exists());
+        assert!(!path.with_extension("pending").exists());
+    }
+
+    #[test]
+    fn interrupted_rename_recovers_before_loading() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.json");
+        touch(dir.path(), "b.mp4");
+        fs::write(path.with_extension("tmp"), "{}").unwrap();
+        fs::write(path.with_extension("pending"), serde_json::to_vec(&(dir.path(), [pair("a.mp4", "b.mp4")])).unwrap()).unwrap();
+        recover(&path).unwrap();
+        recover(&path).unwrap();
+        assert!(dir.path().join("a.mp4").exists());
     }
 }

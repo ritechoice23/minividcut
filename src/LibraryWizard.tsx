@@ -19,11 +19,11 @@ export function LibraryWizard({ existing, onClose, onDone }: {
   /** Set when checking a library that already exists; its folder and mode are kept. */
   existing: Library | null
   onClose: () => void
-  onDone: (library: Library) => void
+  onDone: (library: Library, pairs: RenamePair[]) => Promise<void>
 }) {
   const [folder, setFolder] = useState(existing?.root ?? '')
   const [scan, setScan] = useState<ScanResult | null>(null)
-  const [mode, setMode] = useState<Library['mode']>(existing?.mode ?? 'renamed')
+  const [mode, setMode] = useState<Library['mode']>(existing?.mode ?? 'indexed')
   const [name, setName] = useState(existing?.name ?? '')
   const [working, setWorking] = useState<'scanning' | 'applying' | null>(null)
   const [error, setError] = useState('')
@@ -94,15 +94,14 @@ export function LibraryWizard({ existing, onClose, onDone }: {
     setWorking('applying')
     setError('')
     try {
-      if (renames.length) await invoke('library_rename', { root: folder, pairs: renames })
       const now = Date.now()
       const log: RenamePair[] = [...(existing?.renameLog ?? []), ...renames]
-      onDone({
+      await onDone({
         id: existing?.id ?? newLibraryId(),
         name: existing?.name ?? (cleanLibraryName(name) || 'Folder'),
         root: folder, mode, createdAt: existing?.createdAt ?? now, updatedAt: now,
         videos: all, renameLog: log,
-      })
+      }, renames)
     } catch (failure) {
       setError(message(failure))
       setWorking(null)

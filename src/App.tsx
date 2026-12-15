@@ -1402,7 +1402,13 @@ export function App() {
   const openFolderVideo = useCallback(async (path: string, folderId: string, video: LibraryVideo) => {
     let saved: Draft | null = null
     if (isTauri()) {
-      try { saved = parseDraft(await invoke<string | null>('project_load', { id: video.uuid })) } catch { /* starts fresh */ }
+      const raw = await invoke<string | null>('project_load', { id: video.uuid })
+      if (raw !== null) {
+        saved = parseDraft(raw)
+        if (!saved || (saved.projectId && saved.projectId !== video.uuid)) {
+          throw new Error('The saved edits could not be read. Opening this video would risk overwriting them.')
+        }
+      }
     }
     sessionStorage.setItem(RETURN_FOLDER_KEY, folderId)
     setVisibleHint(null)

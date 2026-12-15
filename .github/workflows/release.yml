@@ -67,12 +67,14 @@ jobs:
     env:
       MINIVIDCUT_YOUTUBE_CLIENT_ID: ${{ secrets.MINIVIDCUT_YOUTUBE_CLIENT_ID }}
       MINIVIDCUT_YOUTUBE_CLIENT_SECRET: ${{ secrets.MINIVIDCUT_YOUTUBE_CLIENT_SECRET }}
-      MINIVIDCUT_TIKTOK_CLIENT_KEY: ${{ secrets.MINIVIDCUT_TIKTOK_CLIENT_KEY }}
-      MINIVIDCUT_TIKTOK_CLIENT_SECRET: ${{ secrets.MINIVIDCUT_TIKTOK_CLIENT_SECRET }}
-      MINIVIDCUT_META_APP_ID: ${{ secrets.MINIVIDCUT_META_APP_ID }}
-      MINIVIDCUT_META_APP_SECRET: ${{ secrets.MINIVIDCUT_META_APP_SECRET }}
-      MINIVIDCUT_META_REDIRECT_URI: ${{ secrets.MINIVIDCUT_META_REDIRECT_URI }}
     steps:
+      - name: Require YouTube desktop credentials
+        shell: bash
+        run: |
+          if [ -z "$MINIVIDCUT_YOUTUBE_CLIENT_ID" ] || [ -z "$MINIVIDCUT_YOUTUBE_CLIENT_SECRET" ]; then
+            echo "::error::Missing YouTube desktop credentials"
+            exit 1
+          fi
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:

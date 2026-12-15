@@ -52,6 +52,13 @@ pub struct Credentials {
 }
 
 impl Credentials {
+    // Public binaries cannot protect a provider secret.
+    #[cfg(not(debug_assertions))]
+    pub fn from_build() -> Option<Self> {
+        None
+    }
+
+    #[cfg(debug_assertions)]
     pub fn from_build() -> Option<Self> {
         let id = option_env!("MINIVIDCUT_META_APP_ID")?.trim();
         let secret = option_env!("MINIVIDCUT_META_APP_SECRET")?.trim();

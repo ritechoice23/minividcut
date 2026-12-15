@@ -86,7 +86,6 @@ pub fn run() {
             projects::project_load,
             projects::project_delete,
             library::library_scan,
-            library::library_rename,
             library::library_save,
             library::library_load,
             library::library_delete,

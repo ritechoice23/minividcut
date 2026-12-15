@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.33.0 — 2026-12-15
+
+- Start a project from a folder, transcribe videos in batches and use your AI assistant to find shots across the folder.
+- Keep file names as they are or add IDs on supported drives. MiniVidCut records renames for undo and recovers interrupted changes.
+- Windows, macOS and Linux builds are available. macOS builds are ad hoc signed and Windows installers lack Authenticode signing.
+- YouTube remains available. New Facebook, Instagram and TikTok connections are temporarily disabled. Existing TikTok connections stop working when their tokens expire.
+
 ## 1.32.0 — 2026-12-15
 
 - **Joined timeline.** Tightening closes gaps automatically. Switch between Joined and Source to inspect the original cuts. The ruler, waveform, captions and playhead follow the selected view.

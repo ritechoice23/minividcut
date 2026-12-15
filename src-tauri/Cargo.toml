@@ -1,6 +1,6 @@
 [package]
 name = "minividcut"
-version = "1.32.0"
+version = "1.33.0"
 description = "A lightweight local video cutter"
 edition = "2021"
 license = "MIT"
@@ -9,6 +9,7 @@ license = "MIT"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+same-file = "1"
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"

@@ -58,10 +58,6 @@ jobs:
         env:
           MINIVIDCUT_YOUTUBE_CLIENT_ID: ${{ secrets.MINIVIDCUT_YOUTUBE_CLIENT_ID }}
           MINIVIDCUT_YOUTUBE_CLIENT_SECRET: ${{ secrets.MINIVIDCUT_YOUTUBE_CLIENT_SECRET }}
-          MINIVIDCUT_TIKTOK_CLIENT_KEY: ${{ secrets.MINIVIDCUT_TIKTOK_CLIENT_KEY }}
-          MINIVIDCUT_TIKTOK_CLIENT_SECRET: ${{ secrets.MINIVIDCUT_TIKTOK_CLIENT_SECRET }}
-          MINIVIDCUT_META_APP_ID: ${{ secrets.MINIVIDCUT_META_APP_ID }}
-          MINIVIDCUT_META_APP_SECRET: ${{ secrets.MINIVIDCUT_META_APP_SECRET }}
         run: npm run tauri build
 
       - name: Stage unsigned installer

@@ -6,7 +6,7 @@ import {
   afterUndo, joinPath, metaOf, needsTranscript, parseLibrary, readLibraries, removeLibrary, undoPairs, upsertLibrary,
   withShots, withTranscript, withoutShots, writeLibraries,
 } from './library'
-import type { Library, LibraryVideo, TranscriptState } from './library'
+import type { Library, LibraryVideo, RenamePair, TranscriptState } from './library'
 import type { CaptionProgress } from './CaptionEditor'
 import { LibraryGallery } from './LibraryGallery'
 import { LibraryFinder } from './LibraryFinder'
@@ -50,9 +50,17 @@ export function FolderProject({ target, busy, onOpenVideo, onOpenAiSettings, onC
   const stopping = useRef(false)
   useEffect(() => { latest.current = current }, [current])
 
-  const save = useCallback(async (library: Library) => {
-    await invoke('library_save', { id: library.id, json: JSON.stringify(library) })
-    writeLibraries(localStorage, upsertLibrary(readLibraries(localStorage), metaOf(library)))
+  const save = useCallback(async (library: Library, pairs: RenamePair[] = []) => {
+    const previous = readLibraries(localStorage)
+    if (!writeLibraries(localStorage, upsertLibrary(previous, metaOf(library)))) {
+      throw new Error('Could not save the project list. Free some storage and try again.')
+    }
+    try {
+      await invoke('library_save', { id: library.id, json: JSON.stringify(library), root: library.root, pairs })
+    } catch (error) {
+      if (!message(error).includes('Recovery required')) writeLibraries(localStorage, previous)
+      throw error
+    }
     // Quick results (saved transcripts) can arrive before React re-renders, so don't wait for it.
     latest.current = library
     setCurrent(library)
@@ -135,15 +143,9 @@ export function FolderProject({ target, busy, onOpenVideo, onOpenAiSettings, onC
     if (!stopping.current) { stopping.current = true; void invoke('cancel_captions').catch(() => {}) }
   }, [])
 
-  const finishWizard = async (library: Library) => {
-    try {
-      await save(library)
-      setWizard(null)
-    } catch (error) {
-      setWizard(null)
-      setNotice(message(error))
-      if (!current) onClose()
-    }
+  const finishWizard = async (library: Library, pairs: RenamePair[]) => {
+    await save(library, pairs)
+    setWizard(null)
   }
 
   const undoRenames = async () => {
@@ -153,8 +155,7 @@ export function FolderProject({ target, busy, onOpenVideo, onOpenAiSettings, onC
     })) return
     setWorking(true)
     try {
-      await invoke('library_rename', { root: current.root, pairs: undoPairs(current.renameLog) })
-      await save({ ...current, mode: 'indexed', videos: afterUndo(current.videos, current.renameLog), renameLog: [], updatedAt: Date.now() })
+      await save({ ...current, mode: 'indexed', videos: afterUndo(current.videos, current.renameLog), renameLog: [], updatedAt: Date.now() }, undoPairs(current.renameLog))
       setNotice('Original file names restored.')
     } catch (error) {
       setNotice(message(error))
@@ -183,7 +184,7 @@ export function FolderProject({ target, busy, onOpenVideo, onOpenAiSettings, onC
     {current
       ? <LibraryGallery library={current} busy={busy || working || Boolean(job)} notice={notice} job={job}
         onTranscribe={() => void transcribeAll()} onStopTranscribe={stopTranscribing}
-        onBack={onClose} onOpenVideo={video => void openVideo(video)} onFind={() => setFinding(true)}
+        onBack={onClose} onOpenVideo={video => void openVideo(video).catch(error => setNotice(message(error)))} onFind={() => setFinding(true)}
         onCheckNew={() => setWizard('check')} onUndo={() => void undoRenames()} onRemove={() => void removeCurrent()} />
       : <section className="projects-home" aria-label="Folder project">
         <div className="projects-inner">
@@ -194,6 +195,6 @@ export function FolderProject({ target, busy, onOpenVideo, onOpenAiSettings, onC
       </section>}
     {finding && current && <LibraryFinder library={current} onClose={() => setFinding(false)} onAdd={addShots} onOpenAiSettings={onOpenAiSettings} />}
     {wizard && <LibraryWizard existing={wizard === 'check' ? current : null}
-      onClose={() => { setWizard(null); if (!current) onClose() }} onDone={library => void finishWizard(library)} />}
+      onClose={() => { setWizard(null); if (!current) onClose() }} onDone={finishWizard} />}
   </>
 }

@@ -30,9 +30,9 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630">
 <text x="132" y="104" font-family="Georgia, serif" font-size="34" fill="#ece9e2">MiniVidCut</text>
 <text x="60" y="270" font-family="Georgia, serif" font-size="92" fill="#ece9e2">Long videos in.</text>
 <text x="60" y="372" font-family="Georgia, serif" font-size="92" font-style="italic" fill="#cefa72">Shorts out.</text>
-<text x="60" y="440" font-family="Arial, sans-serif" font-size="28" fill="#a8a59c">Free for Windows. Captions,</text>
-<text x="60" y="478" font-family="Arial, sans-serif" font-size="28" fill="#a8a59c">YouTube and TikTok. On your PC.</text>
-<text x="60" y="570" font-family="Arial, sans-serif" font-size="24" fill="#cefa72">Download for Windows</text>
+<text x="60" y="440" font-family="Arial, sans-serif" font-size="28" fill="#a8a59c">Free for Windows, Mac and Linux.</text>
+<text x="60" y="478" font-family="Arial, sans-serif" font-size="28" fill="#a8a59c">Captions, YouTube and TikTok.</text>
+<text x="60" y="570" font-family="Arial, sans-serif" font-size="24" fill="#cefa72">Download free</text>
 </svg>`;
 await sharp(Buffer.from(svg))
   .composite([{ input: shot, left: 700, top: 300 }])

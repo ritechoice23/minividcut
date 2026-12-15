@@ -1,6 +1,6 @@
 # MiniVidCut
 
-[![Download for Windows x64](https://img.shields.io/badge/Download-Windows%20x64-cefa72?style=for-the-badge&labelColor=101010)](https://github.com/ritechoice23/minividcut/releases/latest)
+[![Download for Windows, macOS and Linux](https://img.shields.io/badge/Download-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-cefa72?style=for-the-badge&labelColor=101010)](https://github.com/ritechoice23/minividcut/releases/latest)
 [![Installer downloads](https://shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fritechoice23%2Fminividcut%2Fmain%2Fdocs%2Fdownload-stats.json&query=%24.installerDownloads&style=for-the-badge&label=Installer%20downloads&color=cefa72&labelColor=101010&logo=github)](https://github.com/ritechoice23/minividcut/releases)
 
 ![MiniVidCut editing a video: captions and clips beside the player, and the timeline below](docs/thumbnail.png)

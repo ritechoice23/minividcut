@@ -165,7 +165,7 @@ export default function Home() {
             </ul>
           </div>
           <div className="frame">
-            <Shot src="/images/smart-split.webp" alt="Find Clips listing three suggested moments with reasons and their positions on the timeline" width={1600} height={1067} sizes="(max-width: 860px) 100vw, 620px" />
+            <Shot src="/images/smart-split.webp" alt="Find Clips listing three suggested moments with reasons and their positions on the timeline" width={1600} height={1051} sizes="(max-width: 860px) 100vw, 620px" />
           </div>
         </div>
 
@@ -183,7 +183,7 @@ export default function Home() {
             </ul>
           </div>
           <div className="frame">
-            <Shot src="/images/caption-style.webp" alt="The Style tab with caption looks, placement, text and outline controls beside a vertical preview" width={1600} height={1067} sizes="(max-width: 860px) 100vw, 620px" />
+            <Shot src="/images/caption-style.webp" alt="The Style tab with caption looks, placement, text and outline controls beside a vertical preview" width={1600} height={1051} sizes="(max-width: 860px) 100vw, 620px" />
           </div>
         </div>
 
@@ -201,7 +201,7 @@ export default function Home() {
             </ul>
           </div>
           <div className="frame">
-            <Shot src="/images/settings-ai.webp" alt="Settings, AI tab, with this device, Claude Code, Codex and OpenCode as choices" width={1600} height={1067} sizes="(max-width: 860px) 100vw, 620px" />
+            <Shot src="/images/settings-ai.webp" alt="Settings, AI tab, with this device, Claude Code, Codex and OpenCode as choices" width={1600} height={1051} sizes="(max-width: 860px) 100vw, 620px" />
           </div>
         </div>
       </section>

@@ -100,7 +100,7 @@ export default function FeaturesPage() {
 
       <div className="wrap">
         <div className="frame">
-          <Shot src="/images/editor.webp" alt="The MiniVidCut editor with captions, a vertical preview, a clip list and a timeline" width={1800} height={1200} priority sizes="(max-width: 1100px) 100vw, 1032px" />
+          <Shot src="/images/editor.webp" alt="The MiniVidCut editor with captions, a vertical preview, a clip list and a timeline" width={1800} height={1183} priority sizes="(max-width: 1100px) 100vw, 1032px" />
         </div>
 
         <nav aria-label="On this page" className="muted small" style={{ margin: "32px 0 0", display: "flex", gap: 20, flexWrap: "wrap" }}>

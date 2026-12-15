@@ -75,6 +75,7 @@ import { readLibraries } from './library'
 import type { LibraryVideo } from './library'
 import { shotsToClips } from './folder-shots'
 import { ProjectTitle } from './ProjectTitle'
+import { EditsView } from './EditsView'
 import { cleanProjectName, isProjectId, nameFromVideo, newProjectId, readProjects, removeProject, uniqueName, upsertProject, writeProjects } from './projects'
 import type { ProjectMeta } from './projects'
 import type { ActivityJob } from './ActivityPanel'
@@ -257,6 +258,8 @@ function TimeField({ label, value, onChange, onMark, disabled }: {
 export function App() {
   const updates = useAppUpdate()
   const [settingsOpen, setSettingsOpen] = useState(false)
+  // Clips cuts short videos out of long ones; Edits is the multi-track editor. Both stay mounted so neither loses its place.
+  const [appTab, setAppTab] = useState<'clips' | 'edits'>('clips')
   const [settingsSection, setSettingsSection] = useState<Section | undefined>()
   /** The assistant whose sign-in stopped working during the last search. */
   const [agentIssue, setAgentIssue] = useState<AgentId | null>(null)
@@ -2936,7 +2939,7 @@ export function App() {
         setPaletteOpen(open => !open)
         return
       }
-      if (document.querySelector('.settings-page:not([hidden])') || state.paletteOpen || state.exportOpen) return
+      if (document.querySelector('.settings-page:not([hidden]), .edits-view:not([hidden])') || state.paletteOpen || state.exportOpen) return
 
       if (event.key === 'Escape') {
         if (document.querySelector('.activity-panel:popover-open')) return
@@ -3012,7 +3015,7 @@ export function App() {
     const playbackShortcut = (event: KeyboardEvent) => {
       const state = shortcutState.current
       if (!isPlaybackShortcut(event,
-        { hasSource: Boolean(state.source), settingsOpen: state.settingsOpen, shortcutsOpen: state.shortcuts || state.paletteOpen || state.exportOpen },
+        { hasSource: Boolean(state.source) && !document.querySelector('.edits-view:not([hidden])'), settingsOpen: state.settingsOpen, shortcutsOpen: state.shortcuts || state.paletteOpen || state.exportOpen },
         event.target instanceof Element ? event.target : null,
         selector => document.querySelector(selector))) return
       event.preventDefault()
@@ -3864,10 +3867,14 @@ export function App() {
     <div className="app" onContextMenu={openContextMenu}>
       <header className="topbar">
         <div className="brand" data-tauri-drag-region><span className="brand-mark"><Scissors size={17} /></span></div>
-        {source && <ProjectTitle name={projectName || baseName} disabled={projectBusy} renameSignal={renameSignal}
+        <nav className="app-tabs" aria-label="Workspace">
+          <button type="button" aria-pressed={appTab === 'clips'} onClick={() => { setAppTab('clips'); setSettingsOpen(false) }}>Clips</button>
+          <button type="button" aria-pressed={appTab === 'edits'} onClick={() => { setAppTab('edits'); setSettingsOpen(false) }}>Edits</button>
+        </nav>
+        {appTab === 'clips' && source && <ProjectTitle name={projectName || baseName} disabled={projectBusy} renameSignal={renameSignal}
           onBack={() => void goHome()} onRename={name => { if (activeProjectId.current) renameProject(activeProjectId.current, name) }} />}
-        {source && <small className="project-stats" data-tauri-drag-region title={source.name}>{stamp(duration)} · {clips.length} {clips.length === 1 ? 'clip' : 'clips'}</small>}
-        {source && <VideoImportMenu disabled={busy || loading || Boolean(linkProgress)}
+        {appTab === 'clips' && source && <small className="project-stats" data-tauri-drag-region title={source.name}>{stamp(duration)} · {clips.length} {clips.length === 1 ? 'clip' : 'clips'}</small>}
+        {appTab === 'clips' && source && <VideoImportMenu disabled={busy || loading || Boolean(linkProgress)}
           openFile={() => void chooseVideo()} openLink={url => void importVideoLink(url)} />}
         {linkProgress && <button type="button" className="icon-button link-import-progress"
           aria-label={linkPercent === undefined ? 'Video import in progress. Show Activity' : `Video import ${linkPercent}%. Show Activity`}
@@ -3886,10 +3893,10 @@ export function App() {
         <div className="titlebar-space" data-tauri-drag-region />
         <div className="top-actions">
           <UpdatePrompt update={updates} />
-          {hasSource && folderTarget && !multipleVideos && <button className="button outline small" onClick={() => togglePanel('videos')}>Folder</button>}
+          {appTab === 'clips' && hasSource && folderTarget && !multipleVideos && <button className="button outline small" onClick={() => togglePanel('videos')}>Folder</button>}
           <button className="icon-button pill-icon settings-trigger" aria-label="Settings" title="Settings"
             aria-pressed={settingsOpen} onClick={() => { setMomentsOpen(false); setSettingsOpen(open => !open) }}><SettingsIcon size={16} /></button>
-          {hasSource && <button type="button" className={`button ${nextStep === 'export' ? 'primary' : 'outline'} export-trigger`} aria-haspopup="dialog"
+          {appTab === 'clips' && hasSource && <button type="button" className={`button ${nextStep === 'export' ? 'primary' : 'outline'} export-trigger`} aria-haspopup="dialog"
             aria-describedby={showHint && nextStep === 'export' ? 'editor-guidance' : undefined}
             disabled={!canExport} onClick={() => { setVisibleHint(null); openExport() }}>
             {busy ? <span className="export-ring" role="progressbar" aria-label="Export progress" aria-valuenow={summary?.percent ?? 0}>
@@ -3898,7 +3905,7 @@ export function App() {
             </span> : <ArrowDownToLine size={15} />}
             {busy ? `Exporting ${summary?.percent ?? 0}%` : `Export${clips.length ? ` ${clips.length}` : ''}`}
           </button>}
-          {hasSource && stepButton && <button type="button" className="button primary next-step" disabled={stepButton.disabled}
+          {appTab === 'clips' && hasSource && stepButton && <button type="button" className="button primary next-step" disabled={stepButton.disabled}
             title={nextStep === 'tighten' ? TIGHTEN_OUTCOME : undefined}
             aria-describedby={showHint ? 'editor-guidance' : undefined}
             onClick={() => { setVisibleHint(null); stepButton.run() }}>{stepButton.icon} {stepButton.label}</button>}
@@ -3923,7 +3930,7 @@ export function App() {
           }
           void refreshCaptionModel().catch(() => {})
         }} />
-      {folderTarget && <FolderProject target={folderTarget} busy={projectBusy} dock={folderDock}
+      {appTab === 'clips' && folderTarget && <FolderProject target={folderTarget} busy={projectBusy} dock={folderDock}
         activeId={activeProjectId.current} onCount={setFolderCount} results={folderResults}
         search={folderSearch} onSearchDone={() => setFolderSearch(null)}
         confirmLocal={() => confirmTitleDownload(false, true, true)} onShowVideos={() => togglePanel('videos')}
@@ -3947,13 +3954,16 @@ export function App() {
           setFolderTarget(null)
           setPanel(current => current === 'videos' ? 'captions' : current)
         }} />}
-      {!hasSource && !settingsOpen && !folderTarget && <ProjectsHome projects={projects} folders={folders} busy={projectBusy}
+      {appTab === 'clips' && !hasSource && !settingsOpen && !folderTarget && <ProjectsHome projects={projects} folders={folders} busy={projectBusy}
         onNewFolder={() => setFolderTarget({ kind: 'new' })} onOpenFolder={id => setFolderTarget({ kind: 'open', id })}
         status={loading ? 'Opening video…' : linkProgress ? 'Preparing video… Editing opens as soon as footage is ready.' : ''}
         onNew={() => { setVisibleHint(null); void chooseVideo() }} onOpenLink={url => void importVideoLink(url)}
         onOpen={id => void openProject(id)} onRename={renameProject}
         onDuplicate={id => void duplicateProject(id)} onDelete={id => void deleteProject(id)} />}
-      <main hidden={settingsOpen || !hasSource} className={`workspace${timelineZoom > 1 ? ' timeline-zoomed' : ''}${sections.length ? ' reviewing' : ''}${hasSource ? ' docked' : ''}${momentsOpen && hasSource ? ' finding' : ''}`}>
+      <EditsView hidden={settingsOpen || appTab !== 'edits'} source={source} previewPath={previewPath} transcript={transcript}
+        transcribing={listening} preferences={preferences} onPreferences={setPreferences} onOpenAiSettings={openAiSettings}
+        onTranscribe={listenToVideoStable} onOpenClips={() => setAppTab('clips')} />
+      <main hidden={settingsOpen || !hasSource || appTab !== 'clips'} className={`workspace${timelineZoom > 1 ? ' timeline-zoomed' : ''}${sections.length ? ' reviewing' : ''}${hasSource ? ' docked' : ''}${momentsOpen && hasSource ? ' finding' : ''}`}>
         <nav className="rail" aria-label="Tools">
           {multipleVideos && <button id="rail-videos" className="rail-button" aria-pressed={!momentsOpen && panel === 'videos'}
             aria-controls="videos-panel" disabled={!canOpenPanels} onClick={() => togglePanel('videos')}>

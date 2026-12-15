@@ -68,6 +68,10 @@ const SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required"
 /// Clip titles (with a short description each) come back as a list too, so one call can title several clips.
 const TITLE_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["titles"],"properties":{"titles":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","title","description"],"properties":{"id":{"type":"integer"},"title":{"type":"string"},"description":{"type":"string"}}}}}}"#;
 
+/// Edit suggestions for the Edits tab: stretches to cut and one line to open with, again as transcript line numbers.
+/// Every property is required and every object closed so the stricter providers accept it.
+const EDIT_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["cuts","hook"],"properties":{"cuts":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["start","end","reason"],"properties":{"start":{"type":"integer"},"end":{"type":"integer"},"reason":{"type":"string"}}}},"hook":{"type":"object","additionalProperties":false,"required":["line","score","reason"],"properties":{"line":{"type":"integer"},"score":{"type":"number"},"reason":{"type":"string"}}}}}"#;
+
 /// OpenCode cannot enforce a schema or disable tools by flag, so each call
 /// runs as an agent that denies every permission. An unlocked OpenCode agent
 /// writes files when a transcript tells it to.
@@ -122,6 +126,7 @@ impl Provider {
 pub enum Task {
     Clips,
     Titles,
+    Edit,
 }
 
 impl Task {
@@ -129,6 +134,7 @@ impl Task {
         match self {
             Task::Clips => SCHEMA,
             Task::Titles => TITLE_SCHEMA,
+            Task::Edit => EDIT_SCHEMA,
         }
     }
 }
@@ -1346,6 +1352,13 @@ mod tests {
         );
         let clips: Value = serde_json::from_str(Task::Clips.schema()).unwrap();
         assert_eq!(clips["required"][0], "clips");
+        let edit: Value = serde_json::from_str(Task::Edit.schema()).unwrap();
+        assert_eq!(edit["required"].as_array().unwrap().len(), 2);
+        assert_eq!(edit["properties"]["hook"]["required"].as_array().unwrap().len(), 3);
+        assert_eq!(
+            edit["properties"]["cuts"]["items"]["required"].as_array().unwrap().len(),
+            3
+        );
     }
 
     #[test]

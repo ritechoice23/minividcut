@@ -261,6 +261,25 @@ async fn download_model(
     Ok(())
 }
 
+/// The compute backend that drives the graphics card: Metal on a Mac, Vulkan
+/// on Windows and Linux. Intel Macs ship without it and use the processor.
+#[cfg(target_os = "macos")]
+const GPU_BACKEND: Backend = Backend::Metal;
+#[cfg(not(target_os = "macos"))]
+const GPU_BACKEND: Backend = Backend::Vulkan;
+#[cfg(target_os = "macos")]
+const GPU_KIND: &str = "metal";
+#[cfg(not(target_os = "macos"))]
+const GPU_KIND: &str = "vulkan";
+
+fn gpu_mask() -> BackendMask {
+    if cfg!(target_os = "macos") {
+        BackendMask::METAL | BackendMask::CPU
+    } else {
+        BackendMask::VULKAN | BackendMask::CPU
+    }
+}
+
 /// Registers the speech compute backends once. The graphics-card module is only
 /// let in when asked for the first time, so turning the setting off keeps its
 /// driver out of the process. Returns whether the graphics card was let in.
@@ -268,7 +287,7 @@ fn register_backends(allow_gpu: bool) -> Result<bool> {
     BACKENDS
         .get_or_init(|| {
             let mask = if allow_gpu {
-                BackendMask::VULKAN | BackendMask::CPU
+                gpu_mask()
             } else {
                 BackendMask::CPU
             };
@@ -282,12 +301,12 @@ fn register_backends(allow_gpu: bool) -> Result<bool> {
 /// The discrete graphics card, if the engine can use one. Integrated graphics
 /// share the processor's memory and are not faster, so they are left out.
 fn graphics_card() -> Option<Device> {
-    if !matches!(BACKENDS.get(), Some(Ok(true))) || !backend_available(Backend::Vulkan) {
+    if !matches!(BACKENDS.get(), Some(Ok(true))) || !backend_available(GPU_BACKEND) {
         return None;
     }
     devices()
         .into_iter()
-        .find(|device| device.kind == "vulkan" && device.device_type == DeviceType::Gpu)
+        .find(|device| device.kind == GPU_KIND && device.device_type == DeviceType::Gpu)
 }
 
 /// Whether captioning should run on the graphics card right now.
@@ -316,7 +335,7 @@ fn load_session(path: &Path, gpu: bool) -> Result<Loaded> {
     };
     if gpu && allowed {
         if let Some(card) = graphics_card() {
-            if let Ok(session) = open(Backend::Vulkan, Some(card))
+            if let Ok(session) = open(GPU_BACKEND, Some(card))
                 .and_then(|model| model.session_with(&options))
             {
                 return Ok(Loaded { session, gpu: true });

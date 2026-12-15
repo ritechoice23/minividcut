@@ -1,0 +1,13 @@
+{
+  "bundle": {
+    "macOS": {
+      "frameworks": [
+        "./binaries/speech-native/install/lib/libtranscribe.dylib",
+        "./binaries/speech-native/install/lib/libggml.dylib",
+        "./binaries/speech-native/install/lib/libggml-base.dylib",
+        "./binaries/speech-native/install/lib/libggml-cpu.dylib",
+        "./binaries/speech-native/install/lib/libggml-metal.dylib"
+      ]
+    }
+  }
+}

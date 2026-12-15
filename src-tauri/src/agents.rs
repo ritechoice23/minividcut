@@ -12,7 +12,6 @@ use serde_json::Value;
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
-    os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
@@ -25,8 +24,14 @@ use std::{
 use tauri::{ipc::Channel, AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
 
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
 type Result<T> = std::result::Result<T, String>;
 
+#[cfg(windows)]
 const NO_WINDOW: u32 = 0x0800_0000;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 const SEARCH_TIMEOUT: Duration = Duration::from_secs(240);
@@ -156,10 +161,15 @@ type LineSink = Arc<dyn Fn(&str) + Send + Sync>;
 
 fn base_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let mut command = Command::new(program);
+    #[cfg(windows)]
     command.creation_flags(NO_WINDOW);
+    // Its own process group, so stopping a job can end everything it started.
+    #[cfg(unix)]
+    command.process_group(0);
     command
 }
 
+#[cfg(windows)]
 fn kill_tree(pid: u32) {
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
     let _ = base_command(PathBuf::from(root).join("System32/taskkill.exe"))
@@ -168,6 +178,17 @@ fn kill_tree(pid: u32) {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
+}
+
+#[cfg(unix)]
+fn kill_tree(pid: u32) {
+    // The job leads its own process group (see `base_command`), so a negative
+    // id reaches the tool and everything it launched.
+    if let Ok(pid) = i32::try_from(pid) {
+        if pid > 1 {
+            unsafe { libc::kill(-pid, libc::SIGKILL) };
+        }
+    }
 }
 
 fn pump(stream: impl Read + Send + 'static, sink: Option<LineSink>) -> thread::JoinHandle<String> {
@@ -306,22 +327,40 @@ fn search_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|path| std::env::split_paths(&path).collect())
         .unwrap_or_default();
-    // A program started from the Start menu may not see folders that were
-    // added to PATH after the user signed in, so check the usual homes too.
-    for (variable, sub) in [
+    // A program started from the Start menu (or the Dock, or a launcher) may
+    // not see folders that were added to PATH by a shell profile, so check
+    // the usual homes too.
+    #[cfg(windows)]
+    let homes: &[(&str, &str)] = &[
         ("USERPROFILE", ".local/bin"),
         ("USERPROFILE", ".opencode/bin"),
         ("APPDATA", "npm"),
         ("ProgramFiles", "nodejs"),
         ("LOCALAPPDATA", "Microsoft/WinGet/Links"),
-    ] {
+    ];
+    #[cfg(unix)]
+    let homes: &[(&str, &str)] = &[
+        ("HOME", ".local/bin"),
+        ("HOME", ".opencode/bin"),
+        ("HOME", ".claude/local"),
+        ("HOME", ".npm-global/bin"),
+        ("HOME", ".bun/bin"),
+        ("HOME", ".volta/bin"),
+        ("HOME", "bin"),
+    ];
+    for (variable, sub) in homes {
         if let Some(base) = std::env::var_os(variable) {
             dirs.push(PathBuf::from(base).join(sub));
         }
     }
+    #[cfg(unix)]
+    for fixed in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
+        dirs.push(PathBuf::from(fixed));
+    }
     dirs
 }
 
+#[cfg(windows)]
 fn find_in(dirs: &[PathBuf], program: &str) -> Option<PathBuf> {
     dirs.iter().find_map(|dir| {
         ["exe", "cmd", "bat"]
@@ -329,6 +368,18 @@ fn find_in(dirs: &[PathBuf], program: &str) -> Option<PathBuf> {
             .map(|extension| dir.join(format!("{program}.{extension}")))
             .find(|candidate| candidate.is_file())
     })
+}
+
+#[cfg(unix)]
+fn find_in(dirs: &[PathBuf], program: &str) -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    dirs.iter()
+        .map(|dir| dir.join(program))
+        .find(|candidate| {
+            candidate
+                .metadata()
+                .is_ok_and(|info| info.is_file() && info.permissions().mode() & 0o111 != 0)
+        })
 }
 
 fn find_program(provider: Provider) -> Option<PathBuf> {
@@ -534,12 +585,75 @@ pub fn open_agent_link(app: AppHandle, url: String) -> Result<()> {
 
 /// The command line that opens a tool in its own visible console window. It
 /// returns at once, so the interface decides when the user is done.
+#[cfg(windows)]
 fn console_line(title: &str, path: &Path, args: &[&str]) -> String {
     format!(
         "/d /c start \"{title} sign-in\" \"{}\" {}",
         path.display(),
         args.join(" ")
     )
+}
+
+/// Quotes one word for a POSIX shell.
+#[cfg(unix)]
+fn shell_word(word: &str) -> String {
+    format!("'{}'", word.replace('\'', "'\\''"))
+}
+
+/// The shell command a terminal window runs for the tool's sign-in.
+#[cfg(unix)]
+fn console_script(path: &Path, args: &[&str]) -> String {
+    let mut words = vec![shell_word(&path.display().to_string())];
+    words.extend(args.iter().map(|arg| shell_word(arg)));
+    words.join(" ")
+}
+
+/// Opens a visible terminal running `script` and returns at once.
+#[cfg(target_os = "macos")]
+fn open_terminal(script: &str) -> Result<()> {
+    let escaped = script.replace('\\', "\\\\").replace('"', "\\\"");
+    let mut command = base_command("/usr/bin/osascript");
+    command
+        .args(["-e", &format!("tell application \"Terminal\" to do script \"{escaped}\"")])
+        .args(["-e", "tell application \"Terminal\" to activate"]);
+    let out = run(&mut command, None, PROBE_TIMEOUT, None, false)?;
+    if out.success {
+        Ok(())
+    } else {
+        Err("Couldn’t open the sign-in window.".into())
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn open_terminal(script: &str) -> Result<()> {
+    let hold = format!("{script}; printf '\\nPress Enter to close this window. '; read _");
+    let dirs = search_dirs();
+    // (program, arguments that precede the command to run)
+    let terminals: [(&str, &[&str]); 6] = [
+        ("x-terminal-emulator", &["-e"]),
+        ("gnome-terminal", &["--"]),
+        ("konsole", &["-e"]),
+        ("xfce4-terminal", &["-x"]),
+        ("alacritty", &["-e"]),
+        ("xterm", &["-e"]),
+    ];
+    for (program, lead) in terminals {
+        let Some(path) = find_in(&dirs, program) else {
+            continue;
+        };
+        if base_command(path)
+            .args(lead)
+            .args(["sh", "-c", &hold])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .is_ok()
+        {
+            return Ok(());
+        }
+    }
+    Err("Couldn’t find a terminal to open. Run the sign-in command in your own terminal.".into())
 }
 
 /// Runs the tool's own sign-in. The tool opens the browser, waits for the
@@ -550,15 +664,20 @@ fn login(provider: Provider, terminal: bool, urls: &Channel<String>) -> Result<(
     let path =
         find_program(provider).ok_or_else(|| format!("{} isn’t installed.", provider.name()))?;
     if terminal {
-        let shell = std::env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into());
-        let mut command = base_command(shell);
-        command.raw_arg(console_line(provider.name(), &path, provider.login_args()));
-        let out = run(&mut command, None, PROBE_TIMEOUT, None, false)?;
-        return if out.success {
-            Ok(())
-        } else {
-            Err("Couldn’t open the sign-in window.".into())
-        };
+        #[cfg(windows)]
+        {
+            let shell = std::env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into());
+            let mut command = base_command(shell);
+            command.raw_arg(console_line(provider.name(), &path, provider.login_args()));
+            let out = run(&mut command, None, PROBE_TIMEOUT, None, false)?;
+            return if out.success {
+                Ok(())
+            } else {
+                Err("Couldn’t open the sign-in window.".into())
+            };
+        }
+        #[cfg(unix)]
+        return open_terminal(&console_script(&path, provider.login_args()));
     }
     let sent = Arc::new(AtomicBool::new(false));
     let channel = urls.clone();
@@ -1164,6 +1283,24 @@ mod tests {
         assert_eq!(find_url("https://"), None);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn programs_are_found_when_they_are_executable() {
+        use std::os::unix::fs::PermissionsExt;
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        let plain = first.path().join("codex");
+        fs::write(&plain, "").unwrap();
+        fs::set_permissions(&plain, fs::Permissions::from_mode(0o644)).unwrap();
+        let tool = second.path().join("codex");
+        fs::write(&tool, "").unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+        let dirs = [first.path().to_path_buf(), second.path().to_path_buf()];
+        assert_eq!(find_in(&dirs, "codex"), Some(tool));
+        assert_eq!(find_in(&dirs, "claude"), None);
+    }
+
+    #[cfg(windows)]
     #[test]
     fn programs_are_found_including_windows_shims() {
         let first = tempfile::tempdir().unwrap();
@@ -1228,11 +1365,40 @@ mod tests {
         assert_eq!(rules[0]["action"], "*");
     }
 
+    /// A shell command that echoes its input, and one that waits for `seconds`.
+    #[cfg(windows)]
+    fn echo_command() -> Command {
+        let shell = std::env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into());
+        let mut command = base_command(shell);
+        command.args(["/d", "/c", "more"]);
+        command
+    }
+
+    #[cfg(windows)]
+    fn waiting_command(seconds: u32) -> Command {
+        let shell = std::env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into());
+        let mut command = base_command(shell);
+        command.args(["/d", "/c", &format!("ping -n {seconds} 127.0.0.1 >nul")]);
+        command
+    }
+
+    #[cfg(unix)]
+    fn echo_command() -> Command {
+        let mut command = base_command("/bin/sh");
+        command.args(["-c", "cat"]);
+        command
+    }
+
+    #[cfg(unix)]
+    fn waiting_command(seconds: u32) -> Command {
+        let mut command = base_command("/bin/sh");
+        command.args(["-c", &format!("sleep {seconds}")]);
+        command
+    }
+
     #[test]
     fn a_finished_command_is_captured_and_a_slow_one_is_stopped() {
-        let shell = std::env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into());
-        let mut quick = base_command(&shell);
-        quick.args(["/d", "/c", "more"]);
+        let mut quick = echo_command();
         let out = run(
             &mut quick,
             Some(b"hello transcript\r\n".to_vec()),
@@ -1242,8 +1408,7 @@ mod tests {
         )
         .unwrap();
         assert!(out.success && out.stdout.contains("hello transcript"));
-        let mut slow = base_command(&shell);
-        slow.args(["/d", "/c", "ping -n 30 127.0.0.1 >nul"]);
+        let mut slow = waiting_command(30);
         let started = Instant::now();
         let out = run(&mut slow, None, Duration::from_millis(400), None, false).unwrap();
         assert_eq!(out.stopped, Stop::TimedOut);
@@ -1252,9 +1417,7 @@ mod tests {
 
     #[test]
     fn stopping_a_job_kills_the_whole_process_tree_promptly() {
-        let shell = std::env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into());
-        let mut slow = base_command(&shell);
-        slow.args(["/d", "/c", "ping -n 60 127.0.0.1 >nul"]);
+        let mut slow = waiting_command(60);
         CANCEL.store(false, Ordering::SeqCst);
         let stopper = thread::spawn(|| {
             thread::sleep(Duration::from_millis(400));
@@ -1271,6 +1434,14 @@ mod tests {
         assert_eq!(claude_outcome(&out), Err(Failure::Canceled));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn console_sign_in_quotes_every_word_for_the_shell() {
+        let script = console_script(Path::new("/opt/it's here/opencode"), &["auth", "login"]);
+        assert_eq!(script, r#"'/opt/it'\''s here/opencode' 'auth' 'login'"#);
+    }
+
+    #[cfg(windows)]
     #[test]
     fn console_sign_in_opens_a_titled_window_and_quotes_the_path() {
         let line = console_line(

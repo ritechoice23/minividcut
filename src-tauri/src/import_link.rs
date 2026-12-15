@@ -527,7 +527,7 @@ fn youtube_video_url(url: &Url) -> Result<Url> {
 
 fn youtube_command() -> std::process::Command {
     let mut command = crate::video::command("yt-dlp");
-    let deno = Path::new(command.get_program()).with_file_name("deno.exe");
+    let deno = Path::new(command.get_program()).with_file_name(format!("deno{}", std::env::consts::EXE_SUFFIX));
     command
         .args([
             "--ignore-config",

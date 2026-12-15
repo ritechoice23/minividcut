@@ -105,14 +105,54 @@ pub trait Vault: Send + Sync {
 
 static STORE_READY: OnceLock<Result<()>> = OnceLock::new();
 
+/// What the people using this system call the place secrets are kept.
+#[cfg(windows)]
+pub(crate) const VAULT_NAME: &str = "Windows Credential Manager";
+#[cfg(target_os = "macos")]
+pub(crate) const VAULT_NAME: &str = "the macOS Keychain";
+#[cfg(target_os = "linux")]
+pub(crate) const VAULT_NAME: &str = "your system keyring";
+
+pub(crate) fn vault_unavailable() -> String {
+    format!("Could not open {VAULT_NAME}.")
+}
+
+#[cfg(windows)]
+fn open_store() -> std::result::Result<(), ()> {
+    windows_native_keyring_store::Store::new()
+        .map(|store| keyring_core::set_default_store(store))
+        .map_err(|_| ())
+}
+
+#[cfg(target_os = "macos")]
+fn open_store() -> std::result::Result<(), ()> {
+    apple_native_keyring_store::keychain::Store::new()
+        .map(|store| keyring_core::set_default_store(store))
+        .map_err(|_| ())
+}
+
+#[cfg(target_os = "linux")]
+fn open_store() -> std::result::Result<(), ()> {
+    zbus_secret_service_keyring_store::Store::new()
+        .map(|store| keyring_core::set_default_store(store))
+        .map_err(|_| ())
+}
+
 pub(crate) fn ensure_store() -> Result<()> {
     STORE_READY
-        .get_or_init(|| {
-            windows_native_keyring_store::Store::new()
-                .map(|store| keyring_core::set_default_store(store))
-                .map_err(|_| "Could not open Windows Credential Manager.".to_string())
-        })
+        .get_or_init(|| open_store().map_err(|_| vault_unavailable()))
         .clone()
+}
+
+/// Only Windows has a "Local" persistence that keeps a secret on this PC
+/// instead of roaming with a work profile; the other stores reject modifiers
+/// they do not know.
+pub(crate) fn entry_modifiers() -> HashMap<&'static str, &'static str> {
+    let mut modifiers = HashMap::new();
+    if cfg!(windows) {
+        modifiers.insert("persistence", "Local");
+    }
+    modifiers
 }
 
 pub struct KeyringVault;
@@ -123,10 +163,9 @@ impl KeyringVault {
         if !valid_channel_id(channel) {
             return Err("That channel isn’t connected.".into());
         }
-        // "Local" keeps the token on this PC instead of roaming with a work profile.
-        let modifiers = HashMap::from([("persistence", "Local")]);
+        let modifiers = entry_modifiers();
         keyring_core::Entry::new_with_modifiers(SERVICE, channel, &modifiers)
-            .map_err(|_| "Could not open Windows Credential Manager.".to_string())
+            .map_err(|_| vault_unavailable())
     }
 }
 
@@ -245,7 +284,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "touches the real Windows Credential Manager (one temporary entry)"]
+    #[ignore = "touches the real system credential store (one temporary entry)"]
     fn live_credential_manager_round_trip() {
         let vault = KeyringVault;
         let id = "UCminividcuttest";

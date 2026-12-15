@@ -1,0 +1,36 @@
+{
+  "bundle": {
+    "targets": [
+      "appimage",
+      "deb",
+      "rpm"
+    ],
+    "resources": {
+      "binaries/speech-native/install/lib/*.so": "./"
+    },
+    "linux": {
+      "appimage": {
+        "bundleMediaFramework": true
+      },
+      "deb": {
+        "recommends": [
+          "gstreamer1.0-libav",
+          "gstreamer1.0-plugins-good",
+          "gstreamer1.0-plugins-bad",
+          "gstreamer1.0-plugins-ugly",
+          "libvulkan1",
+          "fontconfig"
+        ]
+      },
+      "rpm": {
+        "recommends": [
+          "gstreamer1-libav",
+          "gstreamer1-plugins-good",
+          "gstreamer1-plugins-bad-free",
+          "vulkan-loader",
+          "fontconfig"
+        ]
+      }
+    }
+  }
+}

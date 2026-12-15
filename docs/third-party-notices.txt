@@ -1,19 +1,27 @@
 MiniVidCut source is distributed under the MIT license.
 The bundled FFmpeg and FFprobe executables are distributed under
-GPL-3.0-or-later. See ffmpeg-COPYING.txt for the license.
+GPL-3.0-or-later. See ffmpeg-COPYING.txt for the license. The exact files each
+platform bundles are pinned by SHA-256 in scripts/binaries.lock.json.
 
-Upstream binary archive:
-https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-13-12-43/ffmpeg-n8.1.3-35-gf1acb0a266-win64-gpl-8.1.zip
-Archive SHA-256:
-096d0596ba87ee534c6357797dc68882e714b53aac76859fca4be9c012a6a91c
-
+Windows (x64) and Linux (x64): FFmpeg-Builds autobuild-2026-11-30-12-45,
+FFmpeg n8.1.3 revision 945159fc5b (GPL build, FFmpeg 8.1 branch).
+https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-11-30-12-45
+  ffmpeg-n8.1.3-1018-g945159fc5b-win64-gpl-8.1.zip
+  SHA-256 69f58130894c67902d03a475cc3faec8ed621118f803b32a954d430035762264
+  ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-8.1.tar.xz
+  SHA-256 3bd3f0fbc19de29dc1ab395ca8539cd4f202d6a95be6a7ff7a8e2ddb966f92da
 FFmpeg source revision:
-https://github.com/FFmpeg/FFmpeg/tree/f1acb0a266
-
+https://github.com/FFmpeg/FFmpeg/tree/945159fc5b
 Build scripts, dependency definitions, and patches:
-https://github.com/FFmpeg-Builds/FFmpeg-Builds/tree/c9fe5114060e507409f7ee07edfd82efaf25d767
+https://github.com/FFmpeg-Builds/FFmpeg-Builds
 
-Corresponding source downloads for the Windows installer:
+macOS (Apple Silicon and Intel): static GPL builds of FFmpeg 9.1 from
+https://ffmpeg.martin-riedl.de (build scripts and licence information are
+published there), release builds 1795207104_9.1 (arm64) and 1795212433_9.1
+(amd64). Their exact archives and SHA-256 sums are in scripts/binaries.lock.json.
+The license text bundled with macOS builds is COPYING.GPLv3 from FFmpeg n8.1.3.
+
+Corresponding source for the Windows installer built before version 1.33:
 https://github.com/ritechoice23/minividcut/releases/tag/v0.5.0-sources
 
 The dependency source cache is split into two release assets. In Command
@@ -24,18 +32,19 @@ copy /b ffmpeg-dependency-sources.zip.001+ffmpeg-dependency-sources.zip.002 ffmp
 Extract the ZIP to obtain cache.tar.gz. SHA256SUMS.txt on the source release page
 contains checksums for the archives, including both parts and the joined ZIP.
 
-The upstream build and original dependency source cache are recorded at:
-https://github.com/FFmpeg-Builds/FFmpeg-Builds/actions/runs/43422726593
-
 yt-dlp
 ------
 Public YouTube links are opened with the bundled yt-dlp 2026.12.06 executable.
-The Windows build is distributed under GPL-3.0-or-later and includes components
-under other open-source licenses, listed with the release.
+The Windows, macOS and Linux builds are distributed under GPL-3.0-or-later and
+include components under other open-source licenses, listed with the release.
 Release and source: https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.06
 License details: https://github.com/yt-dlp/yt-dlp#licensing
-SHA-256 of yt-dlp.exe:
+SHA-256 of yt-dlp.exe (Windows):
 ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5
+SHA-256 of yt-dlp_linux:
+babeaad74de6d6457ea026b3934fff8de57e0d65a353d93895957af07c427046
+SHA-256 of yt-dlp_macos:
+4cc85940e10e5d7f8705d1461dba87fda6d9f703fc3ea3de978349c4492c1417
 
 The bundled Deno 2.9.8 runs yt-dlp's JavaScript components. Its MIT license is
 installed as deno-LICENSE.txt and its release and source are available at
@@ -56,8 +65,10 @@ package. Copyright 2020 The Open Sans Project Authors
 License, Version 1.1: https://openfontlicense.org
 
 Speech recognition runtime
-Caption generation uses transcribe.cpp 0.4.2 (MIT) and ggml (MIT), bundled as DLLs
-next to the app, including the optional Vulkan graphics-card backend. Their
+Caption generation uses transcribe.cpp 0.4.2 (MIT) and ggml (MIT), bundled as shared
+libraries next to the app (DLLs on Windows, .so on Linux, .dylib on macOS),
+including the optional Vulkan (Windows, Linux) or Metal (Apple Silicon)
+graphics-card backend. Their
 licences are in the licenses folder (transcribe-cpp-LICENSE.txt, ggml-LICENSE.txt).
 https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.4.2
 

@@ -3,7 +3,6 @@ use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::Write,
-    os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
@@ -14,18 +13,58 @@ use std::{
 };
 use tauri::{ipc::Channel, AppHandle, Manager};
 
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
 type Result<T> = std::result::Result<T, String>;
-/// llama.cpp with the Vulkan backend: it uses the graphics card when there is
-/// one and runs on the processor when there isn't.
-const RUNTIME: &str = "llama-b12360-vulkan";
-const RUNTIME_BYTES: u64 = 38_090_978;
-const RUNTIME_SHA256: &str = "42a6f9df608b99c1c83fcaf77284a516e3f167b32a4690f4e4e364c377547055";
-const RUNTIME_URL: &str = "https://github.com/ggml-org/llama.cpp/releases/download/b12360/llama-b12360-bin-win-vulkan-x64.zip";
+
+/// llama.cpp, in the build that suits this computer: Vulkan on Windows and
+/// Linux, which uses the graphics card when there is one and the processor
+/// when there isn't; Metal on Apple Silicon; the processor on Intel Macs.
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod build {
+    pub const RUNTIME: &str = "llama-b12360-vulkan";
+    pub const BYTES: u64 = 38_090_978;
+    pub const SHA256: &str = "42a6f9df608b99c1c83fcaf77284a516e3f167b32a4690f4e4e364c377547055";
+    pub const URL: &str = "https://github.com/ggml-org/llama.cpp/releases/download/b12360/llama-b12360-bin-win-vulkan-x64.zip";
+    pub const SERVER: &str = "llama-server.exe";
+}
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod build {
+    pub const RUNTIME: &str = "llama-b12360-vulkan";
+    pub const BYTES: u64 = 36_152_335;
+    pub const SHA256: &str = "2133682fba36e101ec1059ee646287bd1768916d3d0479fa4d6135f40f02e309";
+    pub const URL: &str = "https://github.com/ggml-org/llama.cpp/releases/download/b12360/llama-b12360-bin-ubuntu-vulkan-x64.tar.gz";
+    pub const SERVER: &str = "llama-server";
+}
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod build {
+    pub const RUNTIME: &str = "llama-b12360-metal";
+    pub const BYTES: u64 = 16_908_185;
+    pub const SHA256: &str = "e815561e9621c606388d4538101d56fcf317cdec6ce8f2bbd1bf14f0df29925e";
+    pub const URL: &str = "https://github.com/ggml-org/llama.cpp/releases/download/b12360/llama-b12360-bin-macos-arm64.tar.gz";
+    pub const SERVER: &str = "llama-server";
+}
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+mod build {
+    pub const RUNTIME: &str = "llama-b12360-cpu";
+    pub const BYTES: u64 = 12_661_476;
+    pub const SHA256: &str = "ed329ff7f4048dbfbc401909926a6c6f49114fc7cb7860ed9c7976fadcc11a34";
+    pub const URL: &str = "https://github.com/ggml-org/llama.cpp/releases/download/b12360/llama-b12360-bin-macos-x64.tar.gz";
+    pub const SERVER: &str = "llama-server";
+}
+#[cfg(not(any(
+    all(windows, target_arch = "x86_64"),
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "macos", any(target_arch = "aarch64", target_arch = "x86_64")),
+)))]
+compile_error!("MiniVidCut supports Windows x64, Linux x64 and macOS (Apple Silicon and Intel).");
+
+use build::{BYTES as RUNTIME_BYTES, RUNTIME, SERVER, SHA256 as RUNTIME_SHA256, URL as RUNTIME_URL};
 /// The processor-only engine earlier versions installed. Removed once the new one is in.
 const OLD_RUNTIME: &str = "llama-b12360";
 /// Set when a graphics-card start fails, so later requests go straight to the processor.
 static GPU_BROKEN: AtomicBool = AtomicBool::new(false);
-const SERVER: &str = "llama-server.exe";
 const MAX_TRANSCRIPT: usize = 6000;
 /// The model is unloaded from memory after this long without a request.
 const IDLE_LIMIT: Duration = Duration::from_secs(180);
@@ -41,8 +80,17 @@ const MODEL_URL: &str = "https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/resolv
 pub struct TitleEngine(Arc<Mutex<Option<Server>>>);
 
 /// Makes sure the engine process can never outlive the app, even if the app
-/// is killed or crashes: Windows ends every process in a job object when the
-/// last handle to it closes, and that handle closes with MiniVidCut.
+/// is killed or crashes. Linux asks the kernel to end it when the app goes
+/// (see `command`). macOS has no such switch, so there the engine is ended
+/// when the app closes it normally.
+#[cfg(not(windows))]
+mod job {
+    pub fn adopt(_child: &std::process::Child) {}
+}
+
+/// Windows ends every process in a job object when the last handle to it
+/// closes, and that handle closes with MiniVidCut.
+#[cfg(windows)]
 mod job {
     use std::{
         ffi::c_void,
@@ -414,7 +462,20 @@ async fn download(
 
 fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let mut command = Command::new(program);
-    command.creation_flags(0x08000000).stdin(Stdio::null());
+    command.stdin(Stdio::null());
+    #[cfg(windows)]
+    command.creation_flags(0x08000000);
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: only an async-signal-safe call runs between fork and exec.
+        unsafe {
+            command.pre_exec(|| {
+                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong);
+                Ok(())
+            });
+        }
+    }
     command
 }
 
@@ -845,6 +906,35 @@ pub(crate) async fn manage_model(
     .await
 }
 
+/// Unpacks the engine so `llama-server` sits at the top of `into`. Windows
+/// ships a flat zip that its own `tar` reads; the other systems ship a
+/// `.tar.gz` with one folder inside, which is stripped.
+#[cfg(windows)]
+fn unpack(archive: &Path, into: &Path) -> Result<bool> {
+    let tar = std::env::var_os("SystemRoot").ok_or("Could not locate Windows tar.")?;
+    command(PathBuf::from(tar).join("System32/tar.exe"))
+        .arg("-xf")
+        .arg(archive)
+        .arg("-C")
+        .arg(into)
+        .status()
+        .map(|status| status.success())
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(not(windows))]
+fn unpack(archive: &Path, into: &Path) -> Result<bool> {
+    command("/usr/bin/tar")
+        .arg("-xzf")
+        .arg(archive)
+        .arg("-C")
+        .arg(into)
+        .args(["--strip-components", "1"])
+        .status()
+        .map(|status| status.success())
+        .map_err(|error| error.to_string())
+}
+
 fn install_model(
     directory: &Path,
     progress: &Channel<String>,
@@ -856,7 +946,7 @@ fn install_model(
     let runtime = directory.join(RUNTIME);
     if !runtime.join(SERVER).is_file() {
         let staging = tempfile::tempdir_in(directory).map_err(|error| error.to_string())?;
-        let archive = staging.path().join("runtime.zip");
+        let archive = staging.path().join("runtime-archive");
         let unpacked = staging.path().join("runtime");
         report("Downloading title engine…".into());
         tauri::async_runtime::block_on(download(
@@ -867,17 +957,7 @@ fn install_model(
             |percent| report(format!("Downloading title engine… {percent}%")),
         ))?;
         fs::create_dir(&unpacked).map_err(|error| error.to_string())?;
-        let tar = std::env::var_os("SystemRoot").ok_or("Could not locate Windows tar.")?;
-        if !command(std::path::PathBuf::from(tar).join("System32/tar.exe"))
-            .arg("-xf")
-            .arg(&archive)
-            .arg("-C")
-            .arg(&unpacked)
-            .status()
-            .map_err(|error| error.to_string())?
-            .success()
-            || !unpacked.join(SERVER).is_file()
-        {
+        if !unpack(&archive, &unpacked)? || !unpacked.join(SERVER).is_file() {
             return Err("Could not unpack the title engine.".into());
         }
         fs::rename(unpacked, &runtime).map_err(|error| error.to_string())?;
@@ -916,7 +996,7 @@ mod tests {
         assert!(MODEL_URL.ends_with(MODEL));
         assert_eq!(MODEL_SHA256.len(), 64);
         assert!(RUNTIME_URL.starts_with("https://github.com/ggml-org/llama.cpp/releases/download/b12360/"));
-        assert!(RUNTIME_URL.contains("vulkan"));
+        assert!(RUNTIME_URL.ends_with(".zip") || RUNTIME_URL.ends_with(".tar.gz"));
         assert_eq!(RUNTIME_SHA256.len(), 64);
         assert_ne!(RUNTIME, OLD_RUNTIME);
     }

@@ -9,6 +9,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { findUpdaterAssets, REQUIRED_PLATFORMS } from './release-assets.mjs'
 
 const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex')
 
@@ -43,22 +44,52 @@ export function verifySignature(data, signatureBase64, pubkeyBase64) {
 }
 
 /** Everything that must be true for installed apps to accept this update. */
-export function checkUpdate({ installer, signatureText, manifest, pubkey, version }) {
+export function checkUpdate({ installer, signatureText, manifest, pubkey, version, platformKey = 'windows-x86_64' }) {
   const problems = []
   if (!verifySignature(installer, signatureText, pubkey)) {
-    problems.push('The installer does not match its signature for the app’s public key. Installed apps will reject it.')
+    problems.push(`The ${platformKey} installer does not match its signature for the app’s public key. Installed apps will reject it.`)
   }
   if (manifest) {
-    const platform = manifest.platforms?.['windows-x86_64']
-    if (!platform) problems.push('The manifest has no windows-x86_64 entry.')
+    const platform = manifest.platforms?.[platformKey]
+    if (!platform) problems.push(`The manifest has no ${platformKey} entry.`)
     else {
-      if (platform.signature?.trim() !== signatureText.trim()) problems.push('The manifest signature differs from the .sig file.')
-      if (!/^https:\/\//.test(platform.url ?? '')) problems.push('The manifest installer address is not an https link.')
+      if (platform.signature?.trim() !== signatureText.trim()) problems.push(`The manifest signature for ${platformKey} differs from the .sig file.`)
+      if (!/^https:\/\//.test(platform.url ?? '')) problems.push(`The manifest address for ${platformKey} is not an https link.`)
     }
     if (version && manifest.version !== version) problems.push(`The manifest says version ${manifest.version}, expected ${version}.`)
     if (Number.isNaN(Date.parse(manifest.pub_date ?? ''))) problems.push('The manifest pub_date is not a valid date.')
   }
   return problems
+}
+
+/**
+ * Checks a whole release folder: every platform in `REQUIRED_PLATFORMS` must have a file, a matching `.sig`, an entry
+ * in the manifest that points at that exact file, and a signature that verifies for the app's public key.
+ * `read(name)` returns a file's bytes; `names` lists the folder.
+ */
+export function checkRelease({ names, read, manifest, pubkey, version }) {
+  let assets
+  try {
+    assets = findUpdaterAssets(names)
+  } catch (error) {
+    return [error.message]
+  }
+  const problems = []
+  for (const platform of REQUIRED_PLATFORMS) {
+    const name = assets[platform]
+    if (!names.includes(`${name}.sig`)) {
+      problems.push(`${name} has no ${name}.sig file.`)
+      continue
+    }
+    const entry = manifest.platforms?.[platform]
+    if (entry && decodeURIComponent(entry.url.split('/').pop()) !== name) problems.push(`The manifest sends ${platform} to ${entry.url.split('/').pop()}, but the release file is ${name}.`)
+    problems.push(...checkUpdate({ installer: read(name), signatureText: read(`${name}.sig`).toString(), manifest, pubkey, version, platformKey: platform }))
+  }
+  // Only platforms the release actually builds may be listed, or an old copy would be offered a file that does not exist.
+  for (const platform of Object.keys(manifest.platforms ?? {})) {
+    if (!REQUIRED_PLATFORMS.includes(platform)) problems.push(`The manifest lists ${platform}, which this release does not build.`)
+  }
+  return [...new Set(problems)]
 }
 
 function args(argv) {
@@ -69,21 +100,37 @@ function args(argv) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const options = args(process.argv.slice(2))
-  if (!options.installer || !options.signature) {
-    console.error('Usage: node scripts/verify-update-artifacts.mjs --installer <setup.exe> --signature <setup.exe.sig> [--manifest latest.json] [--config tauri.conf.json] [--version x.y.z]')
+  if ((!options.installer || !options.signature) && !options.dir) {
+    console.error('Usage: node scripts/verify-update-artifacts.mjs --dir <release folder> --manifest latest.json [--config tauri.conf.json] [--version x.y.z]\n   or: node scripts/verify-update-artifacts.mjs --installer <setup.exe> --signature <setup.exe.sig> [--manifest latest.json] [--config tauri.conf.json] [--version x.y.z]')
     process.exit(2)
   }
   const config = JSON.parse(fs.readFileSync(options.config ?? 'src-tauri/tauri.conf.json', 'utf8'))
-  const problems = checkUpdate({
-    installer: fs.readFileSync(options.installer),
-    signatureText: fs.readFileSync(options.signature, 'utf8'),
-    manifest: options.manifest ? JSON.parse(fs.readFileSync(options.manifest, 'utf8')) : undefined,
-    pubkey: config.plugins.updater.pubkey,
-    version: options.version,
-  })
+  const manifest = options.manifest ? JSON.parse(fs.readFileSync(options.manifest, 'utf8')) : undefined
+  let problems
+  if (options.dir) {
+    if (!manifest) {
+      console.error('--manifest is required with --dir.')
+      process.exit(2)
+    }
+    problems = checkRelease({
+      names: fs.readdirSync(options.dir),
+      read: name => fs.readFileSync(path.join(options.dir, name)),
+      manifest,
+      pubkey: config.plugins.updater.pubkey,
+      version: options.version,
+    })
+  } else {
+    problems = checkUpdate({
+      installer: fs.readFileSync(options.installer),
+      signatureText: fs.readFileSync(options.signature, 'utf8'),
+      manifest,
+      pubkey: config.plugins.updater.pubkey,
+      version: options.version,
+    })
+  }
   if (problems.length) {
     for (const problem of problems) console.error(`✖ ${problem}`)
     process.exit(1)
   }
-  console.log('✔ The installer, its signature and the manifest agree. Installed apps will accept this update.')
+  console.log('✔ The files, their signatures and the manifest agree. Installed apps will accept this update.')
 }

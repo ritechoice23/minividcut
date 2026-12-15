@@ -1,0 +1,36 @@
+name: Mirror build dependencies
+
+# Copies every pinned third-party download (FFmpeg, yt-dlp, Deno, the speech runtime) from its publisher to this
+# repository's "build-dependencies" release, after checking it against the SHA-256 in scripts/binaries.lock.json.
+# Publishers delete old builds, so run this whenever the lock file changes. Builds use the copy here first and fall
+# back to the publisher.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - scripts/binaries.lock.json
+
+permissions:
+  contents: write
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Download and verify every file from its publisher
+        run: node scripts/mirror-binaries.mjs --out mirror
+      - name: Upload to the build-dependencies release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view build-dependencies >/dev/null 2>&1; then
+            gh release create build-dependencies --prerelease --title "Build dependencies" \
+              --notes "Pinned third-party files that MiniVidCut builds download. Not an app release. See docs/cross-platform-builds.md."
+          fi
+          gh release upload build-dependencies mirror/* --clobber

@@ -5,10 +5,9 @@
 //! Credential Manager (one per Page). Only the public bits the interface shows
 //! (name, picture) go in a small file in the app's data folder.
 
-use crate::youtube::store::{ensure_store, valid_channel_id, Vault};
+use crate::youtube::store::{ensure_store, entry_modifiers, vault_unavailable, valid_channel_id, Vault};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
     fs,
     path::{Path, PathBuf},
     sync::Mutex,
@@ -105,7 +104,7 @@ impl AccountStore {
     }
 }
 
-/// Page access tokens in Windows Credential Manager, one per Page.
+/// Page access tokens in the system credential store, one per Page.
 pub struct KeyringVault;
 
 impl KeyringVault {
@@ -114,9 +113,9 @@ impl KeyringVault {
         if !valid_channel_id(page) {
             return Err("That account isn’t connected.".into());
         }
-        let modifiers = HashMap::from([("persistence", "Local")]);
+        let modifiers = entry_modifiers();
         keyring_core::Entry::new_with_modifiers(SERVICE, page, &modifiers)
-            .map_err(|_| "Could not open Windows Credential Manager.".to_string())
+            .map_err(|_| vault_unavailable())
     }
 }
 

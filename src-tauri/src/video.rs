@@ -386,18 +386,24 @@ pub(crate) fn command(tool: &str) -> Command {
     let directory = executable
         .parent()
         .expect("Executable has a parent directory");
-    // Cargo runs the test executable from the profile's deps folder.
+    // Cargo runs the test executable from a folder below the profile folder
+    // (`deps`, or `build/<package>/<hash>/out` with the newer layout), and the
+    // build copies the tools into the profile folder itself.
     #[cfg(test)]
     let directory = directory
-        .parent()
-        .expect("Cargo profile directory is missing");
-    let mut command = Command::new(directory.join(format!("{tool}.exe")));
+        .ancestors()
+        .find(|folder| folder.join(format!("{tool}{}", std::env::consts::EXE_SUFFIX)).is_file())
+        .expect("The bundled media tools were not found above the test executable");
+    let program = directory.join(format!("{tool}{}", std::env::consts::EXE_SUFFIX));
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
+        let mut command = Command::new(program);
         command.creation_flags(0x08000000);
+        command
     }
-    command
+    #[cfg(not(windows))]
+    Command::new(program)
 }
 
 pub(crate) fn launch_error(tool: &str, error: std::io::Error) -> String {
@@ -2464,13 +2470,16 @@ mod tests {
     #[test]
     fn launches_bundled_media_tools_by_absolute_path() {
         let executable = std::env::current_exe().unwrap();
-        let profile_dir = executable.parent().unwrap().parent().unwrap();
         for tool in ["ffmpeg", "ffprobe"] {
             let mut cmd = command(tool);
+            let program = Path::new(cmd.get_program()).to_path_buf();
+            assert!(program.is_absolute());
             assert_eq!(
-                Path::new(cmd.get_program()),
-                profile_dir.join(format!("{tool}.exe"))
+                program.file_name().unwrap().to_string_lossy(),
+                format!("{tool}{}", std::env::consts::EXE_SUFFIX)
             );
+            assert!(program.is_file());
+            assert!(executable.starts_with(program.parent().unwrap()));
 
             let version = output(
                 cmd.arg("-version").env("PATH", ""),

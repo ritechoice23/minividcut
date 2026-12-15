@@ -6,7 +6,7 @@ name: CI
 on:
   workflow_dispatch:
   push:
-    branches: [main, ci/cross-platform-release] # TEMP: branch trigger
+    branches: [main]
   pull_request:
 
 permissions:

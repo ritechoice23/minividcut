@@ -32,7 +32,7 @@ test('a transcript-edited clip exports as one joined file with captions moved pa
   assert.equal(prepared.clip.end, 8)
   assert.deepEqual(prepared.clip.captions.cues, [{ start: 4, end: 5, text: 'after' }])
   const legacy = { ...clip, transcriptEdited: undefined }
-  assert.deepEqual(prepareClipExport(legacy, [], 20, false), { clip: legacy, joined: false })
+  assert.deepEqual(prepareClipExport(legacy, [], 20, false), { ...prepared, clip: { ...prepared.clip, transcriptEdited: undefined } })
 })
 
 test('joined clip export sends only the words left after a project cut to the caption renderer', () => {

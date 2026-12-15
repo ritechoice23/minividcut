@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { cutTotal, DEFAULT_TIGHTEN, findCuts, isFiller, MAX_CUTS, removeCuts, wordsIn } from '../src/tighten.ts'
 
+import { prepareClipExport } from '../src/clip-export.ts'
+import { withSegments } from '../src/clip.ts'
+
 const cue = (words) => ({
   start: words[0][1], end: words.at(-1)[2], text: words.map(w => w[0]).join(' '),
   words: words.map(([text, start, end]) => ({ text, start, end })),
@@ -74,4 +77,23 @@ test('a clip is never cut into more pieces than the exporter should open at once
   const cuts = findCuts([cue(words)], { start: 0, end: 200 })
   assert.equal(cuts.length, MAX_CUTS)
   assert.ok(cuts.every((cut, index) => index === 0 || cuts[index - 1].start < cut.start))
+})
+
+test('ten tightened clips with 55 retained pieces export as ten joined timelines', () => {
+  const clips = Array.from({ length: 10 }, (_, id) => {
+    const start = id * 20
+    const end = start + 18
+    const cuts = Array.from({ length: 4 + id % 2 }, (_, i) => ({
+      start: start + 1 + i * 3, end: start + 2 + i * 3,
+    }))
+    return withSegments({ id: id + 1, start, end }, removeCuts([{ start, end }], cuts), 200)
+  })
+  assert.equal(clips.flatMap(clip => clip.segments).length, 55)
+  const outputs = clips.map(clip => prepareClipExport(clip, [], 200, false))
+  for (const [index, output] of outputs.entries()) {
+    assert.equal(output.joined, true)
+    assert.equal(output.clip.start, 0)
+    assert.equal(output.clip.end, 14 - index % 2)
+    assert.deepEqual(output.clip.segments, clips[index].segments)
+  }
 })

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  clipSegments, cutRange, cutSegments, deleteFromRanges, exportUnits, keptDuration, moveBoundary,
+  clipSegments, cutRange, cutSegments, deleteFromRanges, keptDuration, moveBoundary,
   normalizeClip, parseTime, resizeClipEdge, segmentAt, splitClipAt, splitRange, stamp, trimClips,
   validRange, withSegments,
 } from '../src/clip.ts'
@@ -124,19 +124,6 @@ test('a clip can be cut at the playhead, resized at its edges, and located by ti
   const trimmedEnd = resizeClipEdge(clip, 'end', 9, 12)
   assert.deepEqual(trimmedEnd.segments, [{ start: 0, end: 4 }, { start: 6, end: 9 }])
   assert.equal(resizeClipEdge(clip, 'start', 4, 12), null, 'an edge cannot cross its own segment')
-})
-
-test('export units flatten segments while keeping their parent clip', () => {
-  const clips = [
-    { id: 1, start: 0, end: 10, segments: [{ start: 0, end: 4 }, { start: 6, end: 10 }] },
-    { id: 2, start: 12, end: 20 },
-  ]
-  const units = exportUnits(clips)
-  assert.deepEqual(units.map(unit => [unit.clip.id, unit.segment, unit.first, unit.last]), [
-    [1, { start: 0, end: 4 }, true, false],
-    [1, { start: 6, end: 10 }, false, true],
-    [2, { start: 12, end: 20 }, true, true],
-  ])
 })
 
 test('draft migration normalizes clips written before segments existed', () => {

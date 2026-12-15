@@ -12,11 +12,11 @@ import {
   BookOpen, Flame, Heart, Laugh, Lightbulb, ListChecks, Quote, Rocket, Sun, Zap,
 } from 'lucide-react'
 import {
-  clipDuration, clipSegments, cutRange, deleteFromRanges, exportUnits, keptDuration, keptParts, MAX_CLIPS,
+  clipDuration, clipSegments, cutRange, deleteFromRanges, keptDuration, keptParts, MAX_CLIPS,
   moveBoundary, normalizeClip, parseTime, rangesOverlap, resizeClipEdge, segmentAt, splitRange, stamp,
   trimClips, validRange, withSegments,
 } from './clip'
-import type { Clip, ExportUnit, Range } from './clip'
+import type { Clip, Range } from './clip'
 import { extendReadyFootage, labelRows, MAX_TIMELINE_ZOOM, panTimeline, timelineFrames, timelineOverlaps, timelineTime, timelineWindow, ZOOM_STEPS, zoomAround, zoomTimeline } from './timeline'
 import { CENTER, frameTravel, panPosition, positionOnFace } from './framing'
 import type { FramePosition, Framing } from './framing'
@@ -2620,12 +2620,8 @@ export function App() {
       started = true
       // Each source segment becomes one FFmpeg file, but the UI keeps one
       // status and one lock per clip (see groupExportStates).
-      const units: ExportUnit[] = batch.flatMap(clip => isJoined(clip)
-        ? [{ clip, segment: { start: 0, end: clip.end }, first: true, last: true }]
-        : exportUnits([clip]))
-      // One entry per exported file: which clip it belongs to. An edited video made of several
-      // kept ranges is still exported as a single file, so this follows `units`, not the ranges.
-      const owners: number[] = units.map(unit => batch.indexOf(unit.clip))
+      // Each selected clip owns one file and one upload per destination.
+      const owners = batch.map((_, index) => index)
       // summarizeExport pairs one weight with one displayed clip status.
       const weights: Range[] = batch.map(clip => ({ start: 0,
         end: clipSegments(clip).reduce((total, segment) => total + segment.end - segment.start, 0) }))
@@ -2683,7 +2679,6 @@ export function App() {
         music: (Music & { start?: number }) | null; bookends: Bookends
         segments?: Range[]
       }[] = []
-      const musicOffsets = new Map<number, number>()
       const designs = new Map<string, Promise<string | undefined>>()
       const canceled = () => cancelRequested.current
       const trackOverlay = (id: string | undefined) => {
@@ -2691,14 +2686,14 @@ export function App() {
         return id
       }
       const OVERLAY_CONCURRENCY = 3
-      for (let index = 0; index < units.length; index += OVERLAY_CONCURRENCY) {
+      for (let index = 0; index < batch.length; index += OVERLAY_CONCURRENCY) {
         if (cancelRequested.current) break
-        const chunk = units.slice(index, index + OVERLAY_CONCURRENCY)
-        const rendered = await Promise.allSettled(chunk.map(async unit => {
-          const captions = captionSlice(unit.clip.captions, unit.segment, true)
+        const chunk = batch.slice(index, index + OVERLAY_CONCURRENCY)
+        const rendered = await Promise.allSettled(chunk.map(async clip => {
+          const captions = captionSlice(clip.captions, clip, true)
           const captionOverlay = captions ? trackOverlay(await prepareCaptionOverlay(captions, options.format,
-            unit.segment.end - unit.segment.start, canceled)) : undefined
-          const local = unit.clip.design?.filter(designVisible) ?? []
+            clip.end - clip.start, canceled)) : undefined
+          const local = clip.design?.filter(designVisible) ?? []
           const key = JSON.stringify(local)
           let design = designs.get(key)
           if (!design) {
@@ -2709,30 +2704,25 @@ export function App() {
         }))
         rendered.forEach((result, offset) => {
           if (result.status === 'rejected') throw result.reason
-          const unit = chunk[offset]
-          const ends = effectiveBookends(projectBookends, unit.clip.bookends)
-          const musicOffset = musicOffsets.get(unit.clip.id) ?? 0
-          musicOffsets.set(unit.clip.id, musicOffset + unit.segment.end - unit.segment.start)
-          const music = effectiveMusic(projectMusic, unit.clip.music)
+          const clip = chunk[offset]
+          const ends = effectiveBookends(projectBookends, clip.bookends)
+          const music = effectiveMusic(projectMusic, clip.music)
           prepared.push({
-            start: unit.segment.start, end: unit.segment.end,
-            title: unit.first ? exportFileName(preferences.fileNameParts, {
-              title: unit.clip.title, video: baseName,
-              number: Math.max(0, clips.findIndex(item => item.id === unit.clip.id)) + 1,
-            }) : undefined,
+            start: clip.start, end: clip.end,
+            title: exportFileName(preferences.fileNameParts, {
+              title: clip.title, video: baseName,
+              number: Math.max(0, clips.findIndex(item => item.id === clip.id)) + 1,
+            }),
             ...result.value,
-            music: music ? { ...music, start: musicOffset + (music.start ?? 0) } : null,
-            bookends: {
-              intro: unit.first ? ends.intro : null,
-              outro: unit.last ? ends.outro : null,
-            },
-            segments: isJoined(unit.clip) ? clipSegments(unit.clip).map(part => ({ ...part })) : undefined,
+            music: music ?? null,
+            bookends: ends,
+            segments: isJoined(clip) ? clipSegments(clip).map(part => ({ ...part })) : undefined,
           })
         })
       }
       if (hasArtwork) setPreparingExportArtwork(false)
       const rawStates = cancelRequested.current
-        ? units.map(() => ({ status: 'canceled' as const }))
+        ? batch.map(() => ({ status: 'canceled' as const }))
         : await invoke<ExportState[]>('export_clips', {
           path: source.path, folder, clips: prepared,
           options, progress: channel, jobId, duration: source.duration,

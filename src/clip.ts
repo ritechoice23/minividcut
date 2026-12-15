@@ -201,22 +201,6 @@ export function segmentAt(clip: Clip, time: number): Range | null {
   return clipSegments(clip).find(segment => time >= segment.start && time < segment.end) ?? null
 }
 
-export type ExportUnit = {
-  clip: Clip
-  segment: Range
-  first: boolean
-  last: boolean
-}
-
-export function exportUnits(clips: readonly Clip[]): ExportUnit[] {
-  return clips.flatMap(clip => {
-    const segments = clipSegments(clip)
-    return segments.map((segment, index) => ({
-      clip, segment, first: index === 0, last: index === segments.length - 1,
-    }))
-  })
-}
-
 export function normalizeClip(clip: Clip, duration: number): Clip | null {
   if (!clip || !Number.isFinite(clip.id)) return null
   if (Array.isArray(clip.segments) && clip.segments.length) return withSegments(clip, clip.segments, duration)

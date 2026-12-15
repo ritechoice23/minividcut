@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.31.1 — 2026-12-15
+
+- **One file per clip.** Removing pauses or filler words now keeps the remaining footage together when exporting and publishing. This also fixes clips tightened in earlier versions.
+
 ## 1.31.0 — 2026-12-13
 
 - **Transcription starts by itself.** The moment a video opens, MiniVidCut begins transcribing it in the background, so the words are on the timeline without pressing Transcribe. Keep editing while it works, and follow progress in Activity.

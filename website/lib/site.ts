@@ -86,6 +86,7 @@ export const NAV = [
   { href: "/features/", label: "Features" },
   { href: "/free/", label: "100% free" },
   { href: "/guides/", label: "Guides" },
+  { href: "/blog/", label: "Blog" },
   { href: "/faq/", label: "FAQ" },
   { href: "/download/", label: "Download" },
 ];

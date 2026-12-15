@@ -3,6 +3,7 @@
 ## 1.31.1 — 2026-12-15
 
 - **One file per clip.** Removing pauses or filler words now keeps the remaining footage together when exporting and publishing. This also fixes clips tightened in earlier versions.
+- **Timeline labels stay together.** A tightened clip keeps one clickable title bar across all its cuts and shows its actual playing time.
 
 ## 1.31.0 — 2026-12-13
 

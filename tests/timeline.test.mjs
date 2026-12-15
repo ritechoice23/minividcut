@@ -22,10 +22,10 @@ test('marks shared coverage without treating adjacent clips as overlapping', () 
 
 test('stacks a clip nested inside a longer one onto its own label row', () => {
   const rows = labelRows([
-    { id: 2, ranges: [{ start: 20, end: 30 }] },
-    { id: 1, ranges: [{ start: 0, end: 60 }] },
-    { id: 3, ranges: [{ start: 60, end: 70 }] },
-    { id: 4, ranges: [{ start: 25, end: 28 }] },
+    { id: 2, start: 20, end: 30 },
+    { id: 1, start: 0, end: 60 },
+    { id: 3, start: 60, end: 70 },
+    { id: 4, start: 25, end: 28 },
   ])
   assert.equal(rows.get(1), 0)
   assert.equal(rows.get(2), 1)
@@ -33,15 +33,15 @@ test('stacks a clip nested inside a longer one onto its own label row', () => {
   assert.equal(rows.get(3), 0, 'a clip that only touches the long one stays on the bottom row')
 })
 
-test('caps label rows and treats a cut clip as occupying every part', () => {
-  const crowded = labelRows([1, 2, 3, 4, 5].map(id => ({ id, ranges: [{ start: 0, end: 10 }] })), 3)
+test('caps label rows and reserves one continuous clickable label across internal cuts', () => {
+  const crowded = labelRows([1, 2, 3, 4, 5].map(id => ({ id, start: 0, end: 10 })), 3)
   assert.deepEqual([...crowded.values()], [0, 1, 2, 2, 2])
   const cut = labelRows([
-    { id: 1, ranges: [{ start: 0, end: 5 }, { start: 20, end: 25 }] },
-    { id: 2, ranges: [{ start: 10, end: 15 }] },
-    { id: 3, ranges: [{ start: 22, end: 24 }] },
+    { id: 1, start: 0, end: 25, segments: [{ start: 0, end: 5 }, { start: 20, end: 25 }] },
+    { id: 2, start: 10, end: 15 },
+    { id: 3, start: 22, end: 24 },
   ])
-  assert.equal(cut.get(2), 0, 'fits in the gap of the cut clip')
+  assert.equal(cut.get(2), 1, 'a clip inside a removed pause cannot cover the label')
   assert.equal(cut.get(3), 1)
 })
 

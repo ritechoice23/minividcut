@@ -14,7 +14,7 @@ export type Clip = Range & {
   id: number
   reviewStatus?: ClipReviewStatus
   segments?: Range[]
-  /** Keep transcript cuts together in one exported file. */
+  /** Enable edited playback even for a transcript edit with one remaining range. */
   transcriptEdited?: boolean
   title?: string
   titleManuallyEdited?: boolean

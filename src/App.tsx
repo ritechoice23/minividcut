@@ -537,7 +537,7 @@ export function App() {
   const tileTimes = filmTiles.map(tile => tile.time).join(',')
   const overlaps = useMemo(() => timelineOverlaps(clips.flatMap(clipSegments)), [clips])
   // Overlapping clips get their own label row so a short clip inside a long one stays visible and clickable.
-  const labelRowOf = useMemo(() => labelRows(clips.map(clip => ({ id: clip.id, ranges: clipSegments(clip) }))), [clips])
+  const labelRowOf = useMemo(() => labelRows(clips), [clips])
   const labelRowCount = Math.max(1, ...Array.from(labelRowOf.values(), row => row + 1))
   useEffect(() => {
     // While zoomed playback pans the viewport, defer thumbnail work until the
@@ -934,16 +934,17 @@ export function App() {
     return gaps
   }, [keptRanges, duration])
   const playingSavedClip = clipPreview !== null && clipPreview.id === selectedId
+  const previewEditedClip = selectedClip?.transcriptEdited || (selectedClip?.segments?.length ?? 0) > 1
   const previewSegments = useMemo(() => {
-    if ((playingSavedClip || selectedClip?.transcriptEdited) && selectedClip && hasKeptEdit) return keptParts(selectedClip, keptRanges, duration)
+    if ((playingSavedClip || previewEditedClip) && selectedClip && hasKeptEdit) return keptParts(selectedClip, keptRanges, duration)
     if (playingSavedClip && selectedId === 0) return keptRanges
     if (hasKeptEdit) return keptRanges
     return selectedClip ? clipSegments(selectedClip) : [{ start: range.start, end: range.end }]
   }, [playingSavedClip, selectedId, hasKeptEdit, keptRanges, selectedClip, range, duration])
   const musicStructure = activeMusic ? musicTrackKey(activeMusic.track) : ''
-  const sequenceKey = useMemo(() => source && (playingSavedClip || selectedClip?.transcriptEdited || hasKeptEdit || bookends.intro || bookends.outro)
+  const sequenceKey = useMemo(() => source && (playingSavedClip || previewEditedClip || hasKeptEdit || bookends.intro || bookends.outro)
     ? JSON.stringify([musicSourceRevision, selectedId, previewSegments, format, framing, position, activeCaptions, musicStructure, bookends, musicCacheRevision])
-    : '', [source, playingSavedClip, selectedClip?.transcriptEdited, hasKeptEdit, musicSourceRevision, selectedId, previewSegments, format, framing, position, activeCaptions, musicStructure, bookends, musicCacheRevision])
+    : '', [source, playingSavedClip, previewEditedClip, hasKeptEdit, musicSourceRevision, selectedId, previewSegments, format, framing, position, activeCaptions, musicStructure, bookends, musicCacheRevision])
   const sequence = useSequenceCompositor(sequenceKey, setNotice, activeDesign.length > 0
     ? <DesignPreview layers={activeDesign} images={designImages.images} format={format} /> : null)
   const stopSequence = sequence.stop
@@ -4310,22 +4311,22 @@ export function App() {
                 ? stamp(timelineTime(visibleTime.start, visibleTime.span, step / 5), visibleTime.span < 5)
                 : step === 0 ? '00:00:00' : ''}</span>)}</div>
               <div className="clip-labels">
-                {clips.map((clip, index) => ({ clip, index, part: clipSegments(clip).find(segment => segment.end > visibleTime.start && segment.start < visibleTime.end) }))
-                  .filter(item => item.part).map(({ clip, index, part }) => {
-                    // The label is exactly as wide as the part of the clip on screen, so it never covers its neighbours.
-                    const left = pct(Math.max(part!.start, visibleTime.start))
-                    const width = pct(Math.min(part!.end, visibleTime.end)) - left
-                    return <button key={clip.id} data-clip-id={clip.id} className={`clip-label${clip.id === selectedId ? ' selected' : ''}`}
-                      disabled={disabled} aria-pressed={clip.id === selectedId} title={`${clipName(clip)} · ${clipDuration(clip.end - clip.start)} · ${stamp(clip.start, true)} – ${stamp(clip.end, true)}`}
-                      style={{ left: `${left}%`, width: `calc(${Math.max(0, width)}% - 2px)`, '--clip-color': clipColor(clip.id), '--label-row': labelRowOf.get(clip.id) ?? 0 } as CSSProperties}
-                      onClick={() => selectClip(clip)}><span className="clip-label-text">{String(index + 1).padStart(2, '0')} · {clipName(clip)} · {clipDuration(clip.end - clip.start)}</span></button>
-                  })}
                 {moments.filter(moment => moment.end > visibleTime.start && moment.start < visibleTime.end
                   && !clips.some(clip => clip.start === moment.start && clip.end === moment.end)).map(moment =>
                   <button key={momentKey(moment)} className="clip-label ghost" disabled={disabled}
                     title={`Suggestion · ${moment.text}`}
                     style={{ left: `${pct(Math.max(moment.start, visibleTime.start))}%`, width: `calc(${Math.max(0, pct(Math.min(moment.end, visibleTime.end)) - pct(Math.max(moment.start, visibleTime.start)))}% - 2px)` }}
                     onClick={() => previewMoment(moment)}><Sparkles size={11} /><span className="clip-label-text">#{moments.indexOf(moment) + 1} · {moment.text}</span></button>)}
+                {clips.map((clip, index) => {
+                    if (clip.end <= visibleTime.start || clip.start >= visibleTime.end) return null
+                    const left = pct(Math.max(clip.start, visibleTime.start))
+                    const width = pct(Math.min(clip.end, visibleTime.end)) - left
+                    const length = clipDuration(keptDuration(clipSegments(clip)))
+                    return <button key={clip.id} data-clip-id={clip.id} className={`clip-label${clip.id === selectedId ? ' selected' : ''}`}
+                      disabled={disabled} aria-pressed={clip.id === selectedId} title={`${clipName(clip)} · ${length} · ${stamp(clip.start, true)} – ${stamp(clip.end, true)}`}
+                      style={{ left: `${left}%`, width: `calc(${Math.max(0, width)}% - 2px)`, '--clip-color': clipColor(clip.id), '--label-row': labelRowOf.get(clip.id) ?? 0 } as CSSProperties}
+                      onClick={() => selectClip(clip)}><span className="clip-label-text">{String(index + 1).padStart(2, '0')} · {clipName(clip)} · {length}</span></button>
+                  })}
               </div>
               <div className={`track ${hasSource ? 'loaded' : ''} ${grabbingTimeline ? 'grabbing' : ''}`} ref={track}
                 onPointerDown={startTrackDrag} onPointerMove={moveTrackDrag} onPointerUp={finishTrackDrag}

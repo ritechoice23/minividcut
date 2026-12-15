@@ -3,9 +3,9 @@
   "version": "1.32.0",
   "identifier": "com.minividcut.editor",
   "build": {
-    "beforeDevCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File src-tauri/prepare-speech.ps1 && npm run dev",
+    "beforeDevCommand": "node scripts/prepare-binaries.mjs && npm run dev",
     "devUrl": "http://127.0.0.1:1420",
-    "beforeBuildCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File src-tauri/prepare-speech.ps1 && npm run build",
+    "beforeBuildCommand": "node scripts/prepare-binaries.mjs && npm run build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -32,9 +32,7 @@
   "bundle": {
     "active": true,
     "createUpdaterArtifacts": true,
-    "targets": [
-      "nsis"
-    ],
+    "targets": "all",
     "externalBin": [
       "binaries/ffmpeg",
       "binaries/ffprobe",
@@ -47,13 +45,19 @@
       "binaries/ffmpeg-COPYING.txt": "licenses/ffmpeg-COPYING.txt",
       "binaries/deno-LICENSE.txt": "licenses/deno-LICENSE.txt",
       "models/seeta-LICENSE.txt": "licenses/seeta-LICENSE.txt",
-      "binaries/speech-native/install/bin/*.dll": "./",
       "binaries/speech-native/install/licenses/LICENSE": "licenses/transcribe-cpp-LICENSE.txt",
       "binaries/speech-native/install/licenses/ggml/LICENSE": "licenses/ggml-LICENSE.txt"
     },
     "icon": [
-      "icons/icon.ico"
-    ]
+      "icons/icon.ico",
+      "icons/icon.icns",
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png"
+    ],
+    "category": "Video",
+    "shortDescription": "A lightweight local video cutter"
   },
   "plugins": {
     "updater": {

@@ -35,7 +35,12 @@ variables → Actions. The key has no password, so no password secret is needed.
 
 ## Publishing an update
 
-Releases are built and uploaded from the maintainer's machine. Never replace files
+Releases are built by the **Release** workflow for Windows, macOS (Apple Silicon and
+Intel) and Linux; see `cross-platform-builds.md` for the full procedure and the
+secrets it needs. `latest.json` lists every platform
+(`windows-x86_64`, `darwin-aarch64`, `darwin-x86_64`, `linux-x86_64`), and the workflow
+refuses to create the draft unless every file matches its signature and the manifest.
+The manual steps below remain for building a single platform locally. Never replace files
 on a release that is already the latest: a copy of the app that checked just
 before the swap holds a signature for the old file and fails until restarted.
 Upload everything to a draft first, check it, then publish.
@@ -63,7 +68,12 @@ Upload everything to a draft first, check it, then publish.
 5. Download `latest.json` from the published release and compare the installer's
    SHA-256 with the asset digest GitHub shows.
 
-The **Build signed Windows installer** workflow can do steps 2 to 4 in CI, but it
+Verify a whole release folder with
+`node scripts/verify-update-artifacts.mjs --dir release-assets --manifest release-assets/latest.json --version X.Y.Z`.
+
+The **Build signed Windows installer** workflow re-signs only the Windows installer of an
+existing release. It merges its entry into the release's published `latest.json` (macOS and
+Linux entries are kept) and refuses to run if it cannot read that file. It can do steps 2 to 4 in CI, but it
 needs the Authenticode certificate secrets and `TAURI_SIGNING_PRIVATE_KEY`; if
 either is missing it fails early rather than producing an installer users cannot
 update from.

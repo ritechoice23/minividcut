@@ -15,7 +15,7 @@ publishing isn't set up in this build.
   share and the Instagram Business or Creator account linked to each. Every Page
   and every Instagram account becomes its own place to publish.
 - Page access tokens from a long-lived sign-in do not expire, so one is kept per
-  Page in Windows Credential Manager. The user token is thrown away after the
+  Page in the system credential store (Windows Credential Manager, macOS Keychain or Linux keyring). The user token is thrown away after the
   Pages are listed.
 - Facebook uses the Page's `video_reels` upload, and Instagram uses a resumable
   Reels container. In both the file goes from the PC straight to Meta. There is

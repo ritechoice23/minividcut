@@ -1,0 +1,226 @@
+{
+  "_comment": "Pinned third-party downloads (mirrored). Regenerate hashes by hand only after checking the new files; see docs/cross-platform-builds.md.",
+  "mirror": "https://github.com/ritechoice23/minividcut/releases/download/build-dependencies",
+  "targets": {
+    "x86_64-pc-windows-msvc": {
+      "speech": {
+        "name": "transcribe-native-0.4.2-windows-x86_64-cpu-vulkan.tar.gz",
+        "url": "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.4.2/transcribe-native-0.4.2-windows-x86_64-cpu-vulkan.tar.gz",
+        "sha256": "6094102cf57b404b050707ceb258b12ce647b92e801b5d46077214e5b030c8aa"
+      },
+      "assets": [
+        {
+          "name": "ffmpeg-n8.1.3-1018-g945159fc5b-win64-gpl-8.1.zip",
+          "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-win64-gpl-8.1.zip",
+          "sha256": "69f58130894c67902d03a475cc3faec8ed621118f803b32a954d430035762264",
+          "format": "zip",
+          "extract": {
+            "ffmpeg-n8.1.3-1018-g945159fc5b-win64-gpl-8.1/bin/ffmpeg.exe": "ffmpeg-x86_64-pc-windows-msvc.exe",
+            "ffmpeg-n8.1.3-1018-g945159fc5b-win64-gpl-8.1/bin/ffprobe.exe": "ffprobe-x86_64-pc-windows-msvc.exe",
+            "ffmpeg-n8.1.3-1018-g945159fc5b-win64-gpl-8.1/LICENSE.txt": "ffmpeg-COPYING.txt"
+          }
+        },
+        {
+          "name": "yt-dlp-2026.12.06-yt-dlp.exe",
+          "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp.exe",
+          "sha256": "ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5",
+          "format": "file",
+          "extract": {
+            "file": "yt-dlp-x86_64-pc-windows-msvc.exe"
+          }
+        },
+        {
+          "name": "deno-v2.9.8-x86_64-pc-windows-msvc.zip",
+          "url": "https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-pc-windows-msvc.zip",
+          "sha256": "cba84b26e0df5ae7f74fc66b86a95b866872a86292ebd84fa1e959927edd93bf",
+          "format": "zip",
+          "extract": {
+            "deno.exe": "deno-x86_64-pc-windows-msvc.exe"
+          }
+        },
+        {
+          "name": "deno-v2.9.8-LICENSE.md",
+          "url": "https://raw.githubusercontent.com/denoland/deno/v2.9.8/LICENSE.md",
+          "sha256": "f62497fffecc0852960c8d3e6934b9db86d16396e9b604072e923892cae3a588",
+          "format": "file",
+          "extract": {
+            "file": "deno-LICENSE.txt"
+          }
+        }
+      ]
+    },
+    "x86_64-unknown-linux-gnu": {
+      "speech": {
+        "name": "transcribe-native-0.4.2-linux-x86_64-cpu-vulkan.tar.gz",
+        "url": "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.4.2/transcribe-native-0.4.2-linux-x86_64-cpu-vulkan.tar.gz",
+        "sha256": "4fe87db8919ea34e461db7987713b580f54e6f3ed610457c5d8fb8eac1a15046"
+      },
+      "assets": [
+        {
+          "name": "ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-8.1.tar.xz",
+          "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-8.1.tar.xz",
+          "sha256": "3bd3f0fbc19de29dc1ab395ca8539cd4f202d6a95be6a7ff7a8e2ddb966f92da",
+          "format": "tar.xz",
+          "extract": {
+            "ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-8.1/bin/ffmpeg": "ffmpeg-x86_64-unknown-linux-gnu",
+            "ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-8.1/bin/ffprobe": "ffprobe-x86_64-unknown-linux-gnu",
+            "ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-8.1/LICENSE.txt": "ffmpeg-COPYING.txt"
+          }
+        },
+        {
+          "name": "yt-dlp-2026.12.06-yt-dlp_linux",
+          "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp_linux",
+          "sha256": "babeaad74de6d6457ea026b3934fff8de57e0d65a353d93895957af07c427046",
+          "format": "file",
+          "extract": {
+            "file": "yt-dlp-x86_64-unknown-linux-gnu"
+          }
+        },
+        {
+          "name": "deno-v2.9.8-x86_64-unknown-linux-gnu.zip",
+          "url": "https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-unknown-linux-gnu.zip",
+          "sha256": "e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609",
+          "format": "zip",
+          "extract": {
+            "deno": "deno-x86_64-unknown-linux-gnu"
+          }
+        },
+        {
+          "name": "deno-v2.9.8-LICENSE.md",
+          "url": "https://raw.githubusercontent.com/denoland/deno/v2.9.8/LICENSE.md",
+          "sha256": "f62497fffecc0852960c8d3e6934b9db86d16396e9b604072e923892cae3a588",
+          "format": "file",
+          "extract": {
+            "file": "deno-LICENSE.txt"
+          }
+        }
+      ]
+    },
+    "aarch64-apple-darwin": {
+      "speech": {
+        "name": "transcribe-native-0.4.2-macos-arm64-metal.tar.gz",
+        "url": "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.4.2/transcribe-native-0.4.2-macos-arm64-metal.tar.gz",
+        "sha256": "75ea3a705f3edec09942fdbb1b2b5509d7ecd75bda55158a47a3ab1e2d1105b3"
+      },
+      "assets": [
+        {
+          "name": "ffmpeg-martin-riedl-1795207104_9.1-macos-arm64-ffmpeg.zip",
+          "url": "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip",
+          "sha256": "1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1",
+          "format": "zip",
+          "extract": {
+            "ffmpeg": "ffmpeg-aarch64-apple-darwin"
+          }
+        },
+        {
+          "name": "ffmpeg-martin-riedl-1795207104_9.1-macos-arm64-ffprobe.zip",
+          "url": "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffprobe.zip",
+          "sha256": "6ef2df5f575042923a28537ab37adf936f28bf3e7b85de23a1447ed447ec1dbd",
+          "format": "zip",
+          "extract": {
+            "ffprobe": "ffprobe-aarch64-apple-darwin"
+          }
+        },
+        {
+          "name": "ffmpeg-n8.1.3-COPYING.GPLv3",
+          "url": "https://raw.githubusercontent.com/FFmpeg/FFmpeg/n8.1.3/COPYING.GPLv3",
+          "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+          "format": "file",
+          "extract": {
+            "file": "ffmpeg-COPYING.txt"
+          }
+        },
+        {
+          "name": "yt-dlp-2026.12.06-yt-dlp_macos",
+          "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp_macos",
+          "sha256": "4cc85940e10e5d7f8705d1461dba87fda6d9f703fc3ea3de978349c4492c1417",
+          "format": "file",
+          "extract": {
+            "file": "yt-dlp-aarch64-apple-darwin"
+          }
+        },
+        {
+          "name": "deno-v2.9.8-aarch64-apple-darwin.zip",
+          "url": "https://github.com/denoland/deno/releases/download/v2.9.8/deno-aarch64-apple-darwin.zip",
+          "sha256": "9f0bf660393da2eaff044cdc7444cb08c73f235849b61d224d825a194ce7c98e",
+          "format": "zip",
+          "extract": {
+            "deno": "deno-aarch64-apple-darwin"
+          }
+        },
+        {
+          "name": "deno-v2.9.8-LICENSE.md",
+          "url": "https://raw.githubusercontent.com/denoland/deno/v2.9.8/LICENSE.md",
+          "sha256": "f62497fffecc0852960c8d3e6934b9db86d16396e9b604072e923892cae3a588",
+          "format": "file",
+          "extract": {
+            "file": "deno-LICENSE.txt"
+          }
+        }
+      ]
+    },
+    "x86_64-apple-darwin": {
+      "speech": {
+        "name": "transcribe-native-0.4.2-macos-x86_64-cpu.tar.gz",
+        "url": "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.4.2/transcribe-native-0.4.2-macos-x86_64-cpu.tar.gz",
+        "sha256": "ca414e5b28706a2f2ecea1479b3e1c5f47d0f11f43aba86e289ae5c10b1ca40c"
+      },
+      "assets": [
+        {
+          "name": "ffmpeg-martin-riedl-1795212433_9.1-macos-amd64-ffmpeg.zip",
+          "url": "https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1/ffmpeg.zip",
+          "sha256": "35b3d82cccc2c1d644d49d15f5e57eb913a08ef68f798042c90eecec62c51f1e",
+          "format": "zip",
+          "extract": {
+            "ffmpeg": "ffmpeg-x86_64-apple-darwin"
+          }
+        },
+        {
+          "name": "ffmpeg-martin-riedl-1795212433_9.1-macos-amd64-ffprobe.zip",
+          "url": "https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1/ffprobe.zip",
+          "sha256": "41ca7b7cba7992e33f1da3f1bf54db8ec103a4d387b1bfac3162062e8b1074ad",
+          "format": "zip",
+          "extract": {
+            "ffprobe": "ffprobe-x86_64-apple-darwin"
+          }
+        },
+        {
+          "name": "ffmpeg-n8.1.3-COPYING.GPLv3",
+          "url": "https://raw.githubusercontent.com/FFmpeg/FFmpeg/n8.1.3/COPYING.GPLv3",
+          "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+          "format": "file",
+          "extract": {
+            "file": "ffmpeg-COPYING.txt"
+          }
+        },
+        {
+          "name": "yt-dlp-2026.12.06-yt-dlp_macos",
+          "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp_macos",
+          "sha256": "4cc85940e10e5d7f8705d1461dba87fda6d9f703fc3ea3de978349c4492c1417",
+          "format": "file",
+          "extract": {
+            "file": "yt-dlp-x86_64-apple-darwin"
+          }
+        },
+        {
+          "name": "deno-v2.9.8-x86_64-apple-darwin.zip",
+          "url": "https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-apple-darwin.zip",
+          "sha256": "4b2f5edd2639b7470f034238b321d7002d8dfb4726d8558f52c17afac370eb2c",
+          "format": "zip",
+          "extract": {
+            "deno": "deno-x86_64-apple-darwin"
+          }
+        },
+        {
+          "name": "deno-v2.9.8-LICENSE.md",
+          "url": "https://raw.githubusercontent.com/denoland/deno/v2.9.8/LICENSE.md",
+          "sha256": "f62497fffecc0852960c8d3e6934b9db86d16396e9b604072e923892cae3a588",
+          "format": "file",
+          "extract": {
+            "file": "deno-LICENSE.txt"
+          }
+        }
+      ]
+    }
+  }
+}

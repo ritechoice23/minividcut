@@ -16,7 +16,7 @@ const KIND_LABEL = { facebook: 'Facebook Page', instagram: 'Instagram' } as cons
 /**
  * Connects Facebook Pages and the Instagram accounts linked to them. One sign-in
  * through Facebook in the browser covers both, so MiniVidCut never sees a
- * password, and the Pages’ sign-ins stay in Windows Credential Manager on this PC.
+ * password, and the Pages’ sign-ins stay in the system credential store (Windows Credential Manager, macOS Keychain or Linux keyring) on this PC.
  */
 export function MetaSetup({ visible = true }: { visible?: boolean }) {
   const meta = useMeta(visible)

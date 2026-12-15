@@ -1,11 +1,10 @@
 //! What MiniVidCut remembers about connected TikTok accounts. The refresh token
-//! is a secret, so it lives in Windows Credential Manager. Only the public bits
+//! is a secret, so it lives in the system credential store. Only the public bits
 //! the interface shows (name, picture) go in a small file in the app's data folder.
 
-use crate::youtube::store::{ensure_store, valid_channel_id, Vault};
+use crate::youtube::store::{ensure_store, entry_modifiers, vault_unavailable, valid_channel_id, Vault};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
     fs,
     path::{Path, PathBuf},
     sync::Mutex,
@@ -86,7 +85,7 @@ impl AccountStore {
     }
 }
 
-/// Refresh tokens in Windows Credential Manager, one per account.
+/// Refresh tokens in the system credential store, one per account.
 pub struct KeyringVault;
 
 impl KeyringVault {
@@ -95,9 +94,9 @@ impl KeyringVault {
         if !valid_channel_id(account) {
             return Err("That account isn’t connected.".into());
         }
-        let modifiers = HashMap::from([("persistence", "Local")]);
+        let modifiers = entry_modifiers();
         keyring_core::Entry::new_with_modifiers(SERVICE, account, &modifiers)
-            .map_err(|_| "Could not open Windows Credential Manager.".to_string())
+            .map_err(|_| vault_unavailable())
     }
 }
 

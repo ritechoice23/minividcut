@@ -14,7 +14,7 @@ const LINKS: [string, string][] = [
 /**
  * Connects TikTok accounts. Each account signs in through TikTok in the
  * browser, so MiniVidCut never sees a password, and its sign-in stays in
- * Windows Credential Manager on this PC.
+ * the system credential store on this computer.
  */
 export function TikTokSetup({ visible = true }: { visible?: boolean }) {
   const tiktok = useTikTok(visible)

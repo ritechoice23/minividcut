@@ -9,7 +9,18 @@
 
 Describe the clips you want, like “the funniest moments under 30 seconds,” and **Find Clips** finds them in your video’s transcript. Preview each suggestion, add captions and titles, then export vertical or landscape shorts.
 
-Installers are currently unsigned, so Windows SmartScreen may warn on download. Choose **More info → Run anyway**. Installed copies update themselves in the background and ask before restarting.
+## Download
+
+| System | Download |
+| --- | --- |
+| Windows 10/11 (x64) | [MiniVidCut-windows-x64.exe](https://github.com/ritechoice23/minividcut/releases/latest/download/MiniVidCut-windows-x64.exe) |
+| macOS 11+ (Apple Silicon) | [MiniVidCut-macos-apple-silicon.dmg](https://github.com/ritechoice23/minividcut/releases/latest/download/MiniVidCut-macos-apple-silicon.dmg) |
+| macOS 11+ (Intel) | [MiniVidCut-macos-intel.dmg](https://github.com/ritechoice23/minividcut/releases/latest/download/MiniVidCut-macos-intel.dmg) |
+| Linux (x64) | [AppImage](https://github.com/ritechoice23/minividcut/releases/latest/download/MiniVidCut-linux-x64.AppImage), [.deb](https://github.com/ritechoice23/minividcut/releases/latest/download/MiniVidCut-linux-x64.deb) or [.rpm](https://github.com/ritechoice23/minividcut/releases/latest/download/MiniVidCut-linux-x64.rpm) |
+
+Installers are currently unsigned, so Windows SmartScreen may warn on download. Choose **More info → Run anyway**. On a Mac, if macOS says the app can’t be opened, open **System Settings → Privacy & Security** and choose **Open Anyway**. Installed copies update themselves in the background and ask before restarting.
+
+On Linux, video preview needs the system’s GStreamer plugins (the `.deb` and `.rpm` recommend them; the AppImage bundles them). Saved sign-ins use the desktop keyring (GNOME Keyring or KWallet).
 
 ## What you can do
 

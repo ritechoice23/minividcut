@@ -12,7 +12,8 @@ import { pathToFileURL } from 'node:url'
 const OWNER = 'ritechoice23'
 const REPO = 'minividcut'
 const OUTPUT = 'docs/download-stats.json'
-const INSTALLER_NAME = /^MiniVidCut_.*-setup\.exe$/
+// Windows setup, macOS disk images, Linux packages, and the version-free copies the README links to.
+const INSTALLER_NAME = /^MiniVidCut_.*(-setup\.exe|\.dmg|\.deb|\.AppImage)$|^MiniVidCut-.*\.rpm$|^MiniVidCut-(windows|macos|linux)-.*\.(exe|dmg|deb|rpm|AppImage)$/
 
 export function summarizeReleases(releases) {
   const perRelease = releases.map(release => {

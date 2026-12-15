@@ -13,7 +13,7 @@ const LINKS: [string, string][] = [
 /**
  * Connects YouTube channels. Each channel signs in through Google in the
  * browser, so MiniVidCut never sees a password, and its sign-in stays in
- * Windows Credential Manager on this PC.
+ * the system credential store on this computer.
  */
 export function YouTubeSetup({ visible = true }: { visible?: boolean }) {
   const youtube = useYouTube(visible)

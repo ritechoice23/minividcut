@@ -93,12 +93,21 @@ jobs:
         shell: pwsh
         env:
           TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $sig = Get-ChildItem -Path 'src-tauri/target/release/bundle/nsis' -Filter '*.exe.sig' | Select-Object -First 1
           if (-not $sig) { throw 'No updater signature was produced by the build.' }
           $version = if ($env:TAG) { $env:TAG.TrimStart('v') } else { node -p "require('./package.json').version" }
           $output = Join-Path 'src-tauri/target/release/bundle/nsis' 'latest.json'
-          node scripts/create-update-manifest.mjs --installer "$env:INSTALLER_PATH" --signature "$($sig.FullName)" --version $version --tag "$env:TAG" --out "$output"
+          $merge = @()
+          if ($env:TAG) {
+            # The release also carries macOS and Linux builds. Keep their entries and replace only Windows.
+            $published = Join-Path $env:RUNNER_TEMP 'published-latest.json'
+            gh release download "$env:TAG" --repo "$env:GITHUB_REPOSITORY" --pattern latest.json --output $published --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Could not read latest.json from release $env:TAG. Refusing to publish a Windows-only manifest." }
+            $merge = @('--merge', $published)
+          }
+          node scripts/create-update-manifest.mjs --installer "$env:INSTALLER_PATH" --signature "$($sig.FullName)" --version $version --tag "$env:TAG" --out "$output" @merge
           "SIGNATURE_PATH=$($sig.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "MANIFEST_PATH=$output" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
@@ -108,8 +117,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # The README and website link to a version-free copy; it must be the signed file too.
+          $stable = Join-Path $env:RUNNER_TEMP 'MiniVidCut-windows-x64.exe'
+          Copy-Item -Path $env:INSTALLER_PATH -Destination $stable -Force
           gh release upload '${{ inputs.tag }}' `
             "$env:INSTALLER_PATH#Windows x64 installer" `
+            "$stable#Windows x64 installer (stable link)" `
             "$env:SIGNATURE_PATH#Windows x64 update signature" `
             "$env:MANIFEST_PATH#Updater manifest" `
             --repo '${{ github.repository }}' --clobber

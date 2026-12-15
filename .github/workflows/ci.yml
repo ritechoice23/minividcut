@@ -64,5 +64,14 @@ jobs:
       - name: Download and check the bundled tools
         run: node scripts/prepare-binaries.mjs --verify
       - name: Test
-        run: cargo test
+        shell: bash
         working-directory: src-tauri
+        run: |
+          set +e
+          cargo test 2>&1 | tee test.log
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ]; then
+            # Show the failures in the run summary, not only in the long log.
+            grep -E "^---- |panicked at|^error(\[|:)|FAILED|failed" -A3 test.log | head -80 | sed 's/^/::error::/'
+          fi
+          exit $code

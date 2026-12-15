@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react'
-import { Channel, invoke } from '@tauri-apps/api/core'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { invoke } from '@tauri-apps/api/core'
 import { LoaderCircle, Sparkles } from 'lucide-react'
 import type { CaptionCue } from './captions'
 import { AGENT_WINDOW_SECONDS, AgentFormatError, agentMessage, agentMeta, buildAgentPrompt, parseAgentClips, pickBest, windowCues } from './agents'
@@ -20,20 +20,21 @@ const clock = (seconds: number) => {
 
 type Progress = { done: number; total: number; name: string; detail: string }
 
-export function LibraryFinder({ library, onClose, onAdd, onOpenAiSettings }: {
+export function LibraryFinder({ library, transcribing, onClose, onAdd, onOpenAiSettings }: {
   library: Library
+  transcribing: boolean
   onClose: () => void
   onAdd: (picks: Pick[]) => Promise<void>
   onOpenAiSettings: () => void
 }) {
-  const preferences = useMemo(() => readPreferences(localStorage), [])
+  const preferences = readPreferences(localStorage)
   const agentId = preferences.aiProvider !== 'local' && preferences.aiConsent[preferences.aiProvider] ? preferences.aiProvider : null
   const eligible = useMemo(() => library.videos.filter(video => video.transcript === 'done'), [library.videos])
   const [request, setRequest] = useState('')
   const [limit, setLimit] = useState(45)
   const [total, setTotal] = useState(10)
   const [spread, setSpread] = useState<Spread>('best')
-  const [stage, setStage] = useState<'form' | 'running' | 'review'>('form')
+  const [stage, setStage] = useState<'form' | 'waiting' | 'running' | 'review'>('form')
   const [progress, setProgress] = useState<Progress | null>(null)
   const [picks, setPicks] = useState<Pick[]>([])
   const [checked, setChecked] = useState<Set<number>>(new Set())
@@ -42,7 +43,7 @@ export function LibraryFinder({ library, onClose, onAdd, onOpenAiSettings }: {
   const [adding, setAdding] = useState(false)
   const canceled = useRef(false)
 
-  const requests = estimateRequests(eligible.map(video => video.duration), AGENT_WINDOW_SECONDS)
+  const requests = estimateRequests((transcribing ? library.videos : eligible).map(video => video.duration), AGENT_WINDOW_SECONDS)
   const validForm = request.trim().length > 0 && Number.isFinite(limit) && limit >= 1 && limit <= 120 &&
     Number.isInteger(total) && total >= 1 && total <= MAX_CLIPS
   const names = useMemo(() => new Map(library.videos.map(video => [video.uuid, video.originalName])), [library.videos])
@@ -68,10 +69,13 @@ export function LibraryFinder({ library, onClose, onAdd, onOpenAiSettings }: {
         if (canceled.current) break
         setProgress({ done: index, total: eligible.length, name: video.originalName, detail: 'Reading the transcript' })
         // The transcript is already saved, so this returns without listening again.
-        const cues = await invoke<CaptionCue[]>('generate_captions', {
-          request: { path: joinPath(library.root, video.relPath), range: { start: 0, end: video.duration }, duration: video.duration, allowDownload: false },
-          progress: new Channel(),
-        })
+        const cues = await invoke<CaptionCue[]>('folder_transcript', {
+          path: joinPath(library.root, video.relPath), duration: video.duration,
+        }).catch(() => null)
+        if (!cues?.length) {
+          failed++
+          continue
+        }
         if (canceled.current) break
         const moments: Moment[] = []
         let videoFailed = false
@@ -118,6 +122,9 @@ export function LibraryFinder({ library, onClose, onAdd, onOpenAiSettings }: {
     setAdding(true)
     try {
       await onAdd(wanted)
+      setStage('form')
+      setAdding(false)
+      setPicks([])
       onClose()
     } catch (caught) {
       setError(message(caught))
@@ -131,20 +138,29 @@ export function LibraryFinder({ library, onClose, onAdd, onOpenAiSettings }: {
     return next
   })
 
+  useEffect(() => {
+    if (stage !== 'waiting' || transcribing) return
+    if (eligible.length && agentId) void search()
+    else setStage('form')
+  }, [stage, transcribing, eligible, agentId])
+
   const running = stage === 'running'
-  return <div className="library-scrim" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !running && !adding) onClose() }}>
-    <div className="library-dialog finder" role="dialog" aria-modal="true" aria-labelledby="finder-title">
+  return <section className="library-dialog finder" aria-labelledby="finder-title">
       <header>
         <h2 id="finder-title">Find shots across “{library.name}”</h2>
         <span>{eligible.length} of {library.videos.length} videos transcribed</span>
       </header>
 
+      {stage === 'waiting' && <>
+        <p className="library-lede">Your search will run across the folder when transcription finishes. You can keep editing.</p>
+        <footer><button className="button outline" onClick={() => setStage('form')}>Cancel search</button></footer>
+      </>}
       {stage === 'form' && <>
         {!agentId && <div className="library-callout" role="status">
           <p>Shot search needs an AI assistant that you have allowed to read transcripts.</p>
           <button type="button" className="button outline" onClick={onOpenAiSettings}>Open AI settings</button>
         </div>}
-        {eligible.length === 0 && <p className="library-lede">None of the videos have a transcript yet. Close this and choose “Transcribe” first.</p>}
+        {eligible.length === 0 && <p className="library-lede">Check transcription progress in Videos.</p>}
         <label className="library-field finder-prompt"><span>What should the shots be?</span>
           <textarea value={request} rows={3} maxLength={400} placeholder="The funniest moments, or: where each guest explains why they started their company"
             onChange={event => setRequest(event.target.value)} /></label>
@@ -165,12 +181,12 @@ export function LibraryFinder({ library, onClose, onAdd, onOpenAiSettings }: {
             <span><strong>Spread across videos</strong><small>One from each video in turn, so every video is represented.</small></span>
           </label>
         </fieldset>
-        {agentId && eligible.length > 0 && <p className="library-lede">About {requests} {requests === 1 ? 'request' : 'requests'} to {agentMeta(agentId).name}, one for each stretch of up to 45 minutes of transcript. The transcript text is sent to it; the video files are not.</p>}
+        {agentId && (transcribing || eligible.length > 0) && <p className="library-lede">About {requests} {requests === 1 ? 'request' : 'requests'} to {agentMeta(agentId).name}, one for each stretch of up to 45 minutes of transcript. The transcript text is sent to it; the video files are not.</p>}
         {error && <p className="library-error" role="alert">{error}</p>}
         <footer>
           <button type="button" className="button outline" onClick={onClose}>Cancel</button>
-          <button type="button" className="button primary" disabled={!agentId || !validForm || eligible.length === 0} onClick={() => void search()}>
-            <Sparkles size={15} /> Find shots
+          <button type="button" className="button primary" disabled={!agentId || !validForm || (!transcribing && eligible.length === 0)} onClick={() => transcribing ? setStage('waiting') : void search()}>
+            <Sparkles size={15} /> {transcribing ? 'Queue search' : 'Find shots'}
           </button>
         </footer>
       </>}
@@ -189,7 +205,7 @@ export function LibraryFinder({ library, onClose, onAdd, onOpenAiSettings }: {
         {picks.length === 0
           ? <p className="library-lede">Nothing in these videos fit that request. Try describing it differently.</p>
           : <p className="library-lede">{picks.length} {picks.length === 1 ? 'shot' : 'shots'} found, best first. Untick any you don’t want. They’ll be waiting as clips when you open each video.</p>}
-        {skipped > 0 && <p className="library-error" role="status">{skipped} {skipped === 1 ? 'video' : 'videos'} could not be searched because the assistant’s answer was unreadable.</p>}
+        {skipped > 0 && <p className="library-error" role="status">{skipped} {skipped === 1 ? 'video' : 'videos'} could not be searched because a transcript or assistant response was unavailable.</p>}
         <ul className="finder-list">
           {picks.map((pick, index) => <li key={`${pick.uuid}-${pick.shot.start}`}>
             <label>
@@ -211,6 +227,5 @@ export function LibraryFinder({ library, onClose, onAdd, onOpenAiSettings }: {
           </button>
         </footer>
       </>}
-    </div>
-  </div>
+  </section>
 }

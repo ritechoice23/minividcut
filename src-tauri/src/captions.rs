@@ -577,6 +577,21 @@ fn transcribe_stretch(
     result.map(|cues| (cues, duration))
 }
 
+/// Read the saved transcript without claiming the active speech engine.
+#[tauri::command]
+pub async fn folder_transcript(app: AppHandle, path: PathBuf, duration: f64) -> Result<Vec<Cue>> {
+    let dir = crate::transcripts::directory(&app)?;
+    background(move || {
+        let key = crate::transcripts::key(&path, duration, MODEL_FILE)
+            .ok_or_else(|| "Could not locate this recording.".to_string())?;
+        let transcript = crate::transcripts::load(&dir, &key);
+        if !transcript.missing(0.0, duration).is_empty() {
+            return Err("The transcript is missing. Transcribe this recording again.".into());
+        }
+        Ok(transcript.cues_in(0.0, duration))
+    }).await
+}
+
 /// Captions, titles, Find clips and the timeline all come through here. What
 /// has been transcribed before is read from the saved transcript for this
 /// video; only the stretches not heard yet go to the speech model, and each is

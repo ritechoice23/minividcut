@@ -1,9 +1,11 @@
+import { createPortal } from 'react-dom'
+import type { CaptionCue } from './captions'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { confirm } from '@tauri-apps/plugin-dialog'
 import { LoaderCircle as LoaderIcon } from 'lucide-react'
 import {
-  afterUndo, joinPath, metaOf, needsTranscript, parseLibrary, readLibraries, removeLibrary, undoPairs, upsertLibrary,
+  afterUndo, cleanLibraryName, joinPath, metaOf, needsTranscript, parseLibrary, readLibraries, removeLibrary, undoPairs, upsertLibrary,
   withShots, withTranscript, withoutShots, writeLibraries,
 } from './library'
 import type { Library, LibraryVideo, RenamePair, TranscriptState } from './library'
@@ -27,15 +29,23 @@ function stageText(update: CaptionProgress) {
 
 const message = (error: unknown) => typeof error === 'string' ? error : error instanceof Error ? error.message : 'Something went wrong.'
 
-/**
- * A project made from a whole folder of videos: choosing the folder, then the
- * gallery of its videos. It covers the screen until `onClose` is called.
- */
-export function FolderProject({ target, busy, onOpenVideo, onOpenAiSettings, onClose }: {
+type FolderTab = 'videos' | 'shots' | 'clips'
+
+export function FolderProject({ target, busy, dock, activeId, tab, onTab, onPlay, onOpenVideo,
+  withSpeech, onStop, onTranscript, onOpenAiSettings, onClose, onActiveShots, onBeforeRename }: {
   target: FolderTarget
   busy: boolean
-  /** Resolves true once the video is open, so waiting shots are handed over exactly once. */
-  onOpenVideo: (path: string, folderId: string, video: LibraryVideo) => Promise<boolean>
+  dock: HTMLDivElement | null
+  activeId: string | null
+  tab: FolderTab
+  onTab: (tab: FolderTab) => void
+  onPlay: () => void
+  withSpeech: <T>(owner: string, run: () => Promise<T>) => Promise<T>
+  onStop: () => void
+  onTranscript: (id: string, cues: CaptionCue[]) => void
+  onOpenVideo: (path: string, video: LibraryVideo, play: boolean) => Promise<boolean>
+  onActiveShots: (video: LibraryVideo) => void
+  onBeforeRename: () => Promise<void>
   onOpenAiSettings: () => void
   /** Called when the person leaves the folder, or cancels before it exists. */
   onClose: () => void
@@ -45,25 +55,42 @@ export function FolderProject({ target, busy, onOpenVideo, onOpenAiSettings, onC
   const [working, setWorking] = useState(false)
   const [notice, setNotice] = useState('')
   const [job, setJob] = useState<TranscribeJob | null>(null)
-  const [finding, setFinding] = useState(false)
+  const [filter, setFilter] = useState('')
+  const [expanded, setExpanded] = useState(false)
+  useEffect(() => {
+    if (!expanded) return
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !wizard) setExpanded(false)
+    }
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [expanded, wizard])
+  const [opening, setOpening] = useState(false)
+  const initialized = useRef(false)
+  const writes = useRef(Promise.resolve())
   const latest = useRef<Library | null>(null)
   const stopping = useRef(false)
-  useEffect(() => { latest.current = current }, [current])
 
-  const save = useCallback(async (library: Library, pairs: RenamePair[] = []) => {
-    const previous = readLibraries(localStorage)
-    if (!writeLibraries(localStorage, upsertLibrary(previous, metaOf(library)))) {
-      throw new Error('Could not save the project list. Free some storage and try again.')
-    }
-    try {
-      await invoke('library_save', { id: library.id, json: JSON.stringify(library), root: library.root, pairs })
-    } catch (error) {
-      if (!message(error).includes('Recovery required')) writeLibraries(localStorage, previous)
-      throw error
-    }
-    // Quick results (saved transcripts) can arrive before React re-renders, so don't wait for it.
-    latest.current = library
-    setCurrent(library)
+  // Resolve each update against the last successful write, including fast cached transcripts.
+  const save = useCallback((change: Library | ((previous: Library) => Library), pairs: RenamePair[] = []) => {
+    const write = writes.current.then(async () => {
+      const library = typeof change === 'function' ? change(latest.current!) : change
+      const previous = readLibraries(localStorage)
+      if (!writeLibraries(localStorage, upsertLibrary(previous, metaOf(library)))) {
+        throw new Error('Could not save the project list. Free some storage and try again.')
+      }
+      try {
+        await invoke('library_save', { id: library.id, json: JSON.stringify(library), root: library.root, pairs })
+      } catch (error) {
+        if (!message(error).includes('Recovery required')) writeLibraries(localStorage, previous)
+        throw error
+      }
+      // Quick results (saved transcripts) can arrive before React re-renders, so don't wait for it.
+      latest.current = library
+      setCurrent(library)
+    })
+    writes.current = write.catch(() => {})
+    return write
   }, [])
 
   useEffect(() => {
@@ -72,7 +99,7 @@ export function FolderProject({ target, busy, onOpenVideo, onOpenAiSettings, onC
     void invoke<string | null>('library_load', { id: target.id }).then(raw => {
       if (canceled) return
       const library = parseLibrary(raw)
-      if (library) setCurrent(library)
+      if (library) { latest.current = library; setCurrent(library) }
       else { setNotice('This folder’s saved index could not be found.') }
     }, error => { if (!canceled) setNotice(message(error)) })
     return () => { canceled = true }
@@ -91,13 +118,14 @@ export function FolderProject({ target, busy, onOpenVideo, onOpenAiSettings, onC
         if (stopping.current) break
         setJob(state => state && { ...state, uuid: video.uuid, stage: 'Preparing…', fraction: 0 })
         const progress = new Channel<CaptionProgress>()
-        progress.onmessage = update => setJob(state => state && { ...state, stage: stageText(update), fraction: 'fraction' in update ? update.fraction : state.fraction })
+        progress.onmessage = update => setJob(state => state?.uuid === video.uuid ? { ...state, stage: stageText(update), fraction: 'fraction' in update ? update.fraction : state.fraction } : state)
         let result: TranscriptState
         try {
-          const cues = await invoke<unknown[]>('generate_captions', {
+          const cues = await withSpeech('folder', () => stopping.current ? Promise.resolve(null) : invoke<CaptionCue[]>('generate_captions', {
             request: { path: joinPath(library.root, video.relPath), range: { start: 0, end: video.duration }, duration: video.duration, allowDownload: !model.installed },
             progress,
-          })
+          }))
+          if (!cues) break
           result = cues.length ? 'done' : 'nospeech'
         } catch (error) {
           if (stopping.current) break
@@ -105,8 +133,7 @@ export function FolderProject({ target, busy, onOpenVideo, onOpenAiSettings, onC
           result = text === 'This video has no audio track to caption.' ? 'nospeech' : 'failed'
           if (result === 'failed') setNotice(`${video.originalName}: ${text}`)
         }
-        const base = latest.current ?? library
-        await save({ ...base, videos: withTranscript(base.videos, video.uuid, result) })
+        await save(base => ({ ...base, videos: withTranscript(base.videos, video.uuid, result) }))
         setJob(state => state && { ...state, done: state.done + 1 })
       }
     } catch (error) {
@@ -117,35 +144,80 @@ export function FolderProject({ target, busy, onOpenVideo, onOpenAiSettings, onC
   }
 
   const addShots = async (picks: Pick[]) => {
-    let base = latest.current
-    if (!base) return
-    for (const pick of picks) base = { ...base, videos: withShots(base.videos, pick.uuid, [pick.shot]) }
-    await save(base)
+    if (busy || working || opening) throw new Error('Wait for the current video operation to finish.')
+    if (picks.some(pick => !latest.current?.videos.some(video => video.uuid === pick.uuid))) {
+      throw new Error('The folder changed. Search again to refresh the results.')
+    }
+    await save(base => {
+      let videos = base.videos
+      for (const pick of picks) videos = withShots(videos, pick.uuid, [pick.shot])
+      return { ...base, videos }
+    })
+    const active = latest.current?.videos.find(video => video.uuid === activeId)
+    if (active?.shots?.length) {
+      onActiveShots(active)
+      await clearShots(active.uuid)
+    }
   }
 
-  const openVideo = async (video: LibraryVideo) => {
+  const clearShots = (id: string) => save(base => ({ ...base, videos: withoutShots(base.videos, id) }))
+
+  const openVideo = async (video: LibraryVideo, play = true) => {
     const library = latest.current
-    if (!library) return
-    const opened = await onOpenVideo(joinPath(library.root, video.relPath), library.id, video)
-    if (!opened || !video.shots?.length) return
-    const base = latest.current ?? library
-    await save({ ...base, videos: withoutShots(base.videos, video.uuid) }).catch(() => {})
+    if (!library || opening) return
+    setExpanded(false)
+    if (activeId === video.uuid && dock) { onPlay(); return }
+    setOpening(true)
+    try {
+      const opened = await onOpenVideo(joinPath(library.root, video.relPath), video, play)
+      if (!opened) setNotice('Could not open this video. Check the file and try again.')
+      else if (video.shots?.length) await clearShots(video.uuid)
+    } catch (error) {
+      setNotice(message(error))
+    } finally {
+      setOpening(false)
+    }
   }
+
+  useEffect(() => {
+    if (!current || initialized.current) return
+    initialized.current = true
+    if (current.videos.length) void openVideo(current.videos[0], false)
+    void transcribeAll()
+  }, [current])
+
+  const selected = current?.videos.find(video => video.uuid === activeId)
+  const selectedPath = selected && current ? joinPath(current.root, selected.relPath) : ''
+  useEffect(() => {
+    if (!selected || selected.transcript !== 'done') return
+    let canceled = false
+    void invoke<CaptionCue[]>('folder_transcript', { path: selectedPath, duration: selected.duration })
+      .then(cues => { if (!canceled) onTranscript(selected.uuid, cues) })
+      .catch(error => {
+        if (canceled) return
+        setNotice(message(error))
+        void save(base => ({ ...base, videos: withTranscript(base.videos, selected.uuid, 'failed') }))
+          .catch(error => setNotice(message(error)))
+      })
+    return () => { canceled = true }
+  }, [selected, selectedPath, onTranscript, save])
 
   const stopTranscribing = () => {
     stopping.current = true
     setJob(state => state && { ...state, stopping: true })
-    void invoke('cancel_captions').catch(() => {})
+    onStop()
   }
 
   // Leaving the folder stops the listening.
   useEffect(() => () => {
-    if (!stopping.current) { stopping.current = true; void invoke('cancel_captions').catch(() => {}) }
+    stopping.current = true
+    onStop()
   }, [])
 
   const finishWizard = async (library: Library, pairs: RenamePair[]) => {
     await save(library, pairs)
     setWizard(null)
+    if (current) void transcribeAll()
   }
 
   const undoRenames = async () => {
@@ -155,7 +227,12 @@ export function FolderProject({ target, busy, onOpenVideo, onOpenAiSettings, onC
     })) return
     setWorking(true)
     try {
-      await save({ ...current, mode: 'indexed', videos: afterUndo(current.videos, current.renameLog), renameLog: [], updatedAt: Date.now() }, undoPairs(current.renameLog))
+      await onBeforeRename()
+      const videos = afterUndo(current.videos, current.renameLog).map(video => ({ ...video, transcript: undefined }))
+      await save({ ...current, mode: 'indexed', videos, renameLog: [], updatedAt: Date.now() }, undoPairs(current.renameLog))
+      const restored = videos.find(video => video.uuid === activeId)
+      if (restored) await onOpenVideo(joinPath(current.root, restored.relPath), restored, false)
+      void transcribeAll()
       setNotice('Original file names restored.')
     } catch (error) {
       setNotice(message(error))
@@ -171,6 +248,7 @@ export function FolderProject({ target, busy, onOpenVideo, onOpenAiSettings, onC
     })) return
     setWorking(true)
     try {
+      await writes.current
       await invoke('library_delete', { id: current.id })
       writeLibraries(localStorage, removeLibrary(readLibraries(localStorage), current.id))
       onClose()
@@ -180,12 +258,31 @@ export function FolderProject({ target, busy, onOpenVideo, onOpenAiSettings, onC
     }
   }
 
+  const rename = async (value: string) => {
+    const name = cleanLibraryName(value)
+    if (name) await save(base => ({ ...base, name, updatedAt: Date.now() }))
+  }
+
+  const removeVideo = async (video: LibraryVideo) => {
+    if (!await confirm(`Remove “${video.originalName}” from this project? The file stays on disk.`, { title: 'Remove video', okLabel: 'Remove' })) return
+    await save(base => ({ ...base, videos: base.videos.filter(item => item.uuid !== video.uuid), updatedAt: Date.now() }))
+  }
+
+  const gallery = current && <LibraryGallery library={current} busy={busy || working || opening} notice={notice} job={job}
+    activeId={activeId} filter={filter} onFilter={setFilter} expanded={expanded} onExpand={dock ? () => setExpanded(!expanded) : undefined}
+    onTranscribe={() => void transcribeAll()} onStopTranscribe={stopTranscribing}
+    onBack={onClose} onOpenVideo={video => void openVideo(video)}
+    onRename={name => void rename(name).catch(error => setNotice(message(error)))}
+    onRemoveVideo={video => void removeVideo(video).catch(error => setNotice(message(error)))}
+    onCheckNew={() => setWizard('check')} onUndo={() => void undoRenames()} onRemove={() => void removeCurrent()} />
+
   return <>
-    {current
-      ? <LibraryGallery library={current} busy={busy || working || Boolean(job)} notice={notice} job={job}
-        onTranscribe={() => void transcribeAll()} onStopTranscribe={stopTranscribing}
-        onBack={onClose} onOpenVideo={video => void openVideo(video).catch(error => setNotice(message(error)))} onFind={() => setFinding(true)}
-        onCheckNew={() => setWizard('check')} onUndo={() => void undoRenames()} onRemove={() => void removeCurrent()} />
+    {current && dock ? createPortal(<>
+      <div hidden={tab !== 'videos' || expanded} className="folder-browser">{!expanded && gallery}</div>
+      <div hidden={tab !== 'shots'} className="folder-search">
+        <LibraryFinder library={current} transcribing={Boolean(job)} onClose={() => onTab('videos')} onAdd={addShots} onOpenAiSettings={onOpenAiSettings} />
+      </div>
+    </>, dock) : current ? <div className="projects-home">{gallery}</div>
       : <section className="projects-home" aria-label="Folder project">
         <div className="projects-inner">
           {notice
@@ -193,7 +290,7 @@ export function FolderProject({ target, busy, onOpenVideo, onOpenAiSettings, onC
             : target.kind === 'open' && <p className="projects-status" role="status"><LoaderIcon size={14} className="spin" /> Opening folder…</p>}
         </div>
       </section>}
-    {finding && current && <LibraryFinder library={current} onClose={() => setFinding(false)} onAdd={addShots} onOpenAiSettings={onOpenAiSettings} />}
+    {expanded && dock && <div className="library-scrim"><div className="library-dialog expanded-videos">{gallery}</div></div>}
     {wizard && <LibraryWizard existing={wizard === 'check' ? current : null}
       onClose={() => { setWizard(null); if (!current) onClose() }} onDone={finishWizard} />}
   </>

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  afterUndo, appliedVideos, formatBytes, joinPath, longDuration, nameWithId, parseLibrary, parseLibraries,
+  afterUndo, appliedVideos, formatBytes, joinPath, matchesVideo, longDuration, nameWithId, parseLibrary, parseLibraries,
   planLibrary, plannedRenames, undoPairs, uuidFromName,
 } from '../src/library.ts'
 
@@ -130,4 +130,21 @@ test('waiting shots survive a rescan, load back from storage, and clear once han
   videos = withoutShots(videos, A)
   assert.equal(waitingShots(videos), 0)
   assert.equal('shots' in videos.find(video => video.uuid === A), false)
+})
+
+test('folder search matches the original name, path and stable ID', () => {
+  const [video] = appliedVideos(planLibrary([], [scan('Day 1/Interview.mp4')], 'renamed', ids(A)))
+  assert.ok(matchesVideo(video, '  INTERVIEW.mp4 '))
+  assert.ok(matchesVideo(video, 'day 1/'))
+  assert.ok(matchesVideo(video, A.slice(0, 8)))
+  assert.equal(matchesVideo(video, 'other'), false)
+})
+
+test('rescans keep the display name and invalidate stale transcript and shots on replacement', () => {
+  const [video] = appliedVideos(planLibrary([], [scan('Interview.mp4')], 'renamed', ids(A)))
+  const saved = { ...video, transcript: 'done', shots: [{ start: 1, end: 2 }] }
+  const [updated] = appliedVideos(planLibrary([saved], [scan(video.relPath, { modified: 9 })], 'renamed'))
+  assert.equal(updated.originalName, 'Interview.mp4')
+  assert.equal(updated.transcript, undefined)
+  assert.equal(updated.shots, undefined)
 })

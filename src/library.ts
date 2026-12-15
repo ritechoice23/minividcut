@@ -101,6 +101,11 @@ export function nameWithId(fileName: string, uuid: string) {
 const folderOf = (relPath: string) => relPath.includes('/') ? relPath.slice(0, relPath.lastIndexOf('/') + 1) : ''
 const fileOf = (relPath: string) => relPath.slice(relPath.lastIndexOf('/') + 1)
 
+export function matchesVideo(video: LibraryVideo, query: string) {
+  const term = query.trim().toLowerCase()
+  return [video.originalName, video.relPath, video.uuid].some(value => value.toLowerCase().includes(term))
+}
+
 export type RenamePlan = {
   /** Videos that already carry an ID, or are not being renamed. Kept as they are. */
   known: LibraryVideo[]
@@ -128,12 +133,16 @@ export function planLibrary(
 ): RenamePlan {
   const byPath = new Map(existing.map(video => [video.relPath.toLowerCase(), video]))
   const used = new Set(existing.map(video => video.uuid))
-  const taken = new Set(scanned.map(item => item.relPath.toLowerCase()))
   const known: LibraryVideo[] = []
   const fresh: RenamePlan['fresh'] = []
   for (const item of scanned) {
     const indexed = byPath.get(item.relPath.toLowerCase())
-    if (indexed) { known.push(toVideo(item, indexed.uuid, item.relPath, indexed)); continue }
+    if (indexed) {
+      const unchanged = indexed.modified === item.modified && indexed.bytes === item.bytes
+      const video = toVideo(item, indexed.uuid, item.relPath, unchanged ? indexed : {})
+      known.push({ ...video, originalName: indexed.originalName })
+      continue
+    }
     const embedded = uuidFromName(item.name)
     if (embedded && !used.has(embedded)) { used.add(embedded); known.push(toVideo(item, embedded)); continue }
     let uuid = makeId()
@@ -142,7 +151,6 @@ export function planLibrary(
     if (mode === 'indexed') { fresh.push({ video: toVideo(item, uuid), rename: null }); continue }
     const folder = folderOf(item.relPath)
     const to = folder + nameWithId(fileOf(item.relPath), uuid)
-    taken.add(to.toLowerCase())
     fresh.push({ video: toVideo(item, uuid, to), rename: { from: item.relPath, to } })
   }
   return { known, fresh }

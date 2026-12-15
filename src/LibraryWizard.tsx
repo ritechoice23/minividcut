@@ -23,7 +23,7 @@ export function LibraryWizard({ existing, onClose, onDone }: {
 }) {
   const [folder, setFolder] = useState(existing?.root ?? '')
   const [scan, setScan] = useState<ScanResult | null>(null)
-  const [mode, setMode] = useState<Library['mode']>(existing?.mode ?? 'indexed')
+  const [mode, setMode] = useState<Library['mode']>(existing?.mode ?? 'renamed')
   const [name, setName] = useState(existing?.name ?? '')
   const [working, setWorking] = useState<'scanning' | 'applying' | null>(null)
   const [error, setError] = useState('')
@@ -65,7 +65,7 @@ export function LibraryWizard({ existing, onClose, onDone }: {
       const picked = await open({ directory: true, title: 'Choose a folder of videos' })
       if (typeof picked === 'string') {
         setFolder(picked)
-        setName(current => current || cleanLibraryName(baseName(picked)) || 'Folder')
+        setName(cleanLibraryName(baseName(picked)) || 'Folder')
         await runScan(picked)
       } else if (!folder) {
         onClose()
@@ -109,7 +109,11 @@ export function LibraryWizard({ existing, onClose, onDone }: {
   }
 
   const rows = plan?.fresh.slice(0, PREVIEW_ROWS) ?? []
-  const canApply = Boolean(plan) && !working && (existing ? fresh > 0 || all.length !== existing.videos.length : all.length > 0)
+  const changed = existing && (all.length !== existing.videos.length || all.some((video, index) => {
+    const previous = existing.videos[index]
+    return video.uuid !== previous.uuid || video.modified !== previous.modified || video.bytes !== previous.bytes
+  }))
+  const canApply = Boolean(plan) && !working && (existing ? fresh > 0 || changed : all.length > 0)
 
   return <div className="library-scrim" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !working) onClose() }}>
     <div className="library-dialog" role="dialog" aria-modal="true" aria-labelledby="library-dialog-title">
@@ -127,7 +131,7 @@ export function LibraryWizard({ existing, onClose, onDone }: {
               <div><dt>{formatBytes(totalBytes(all))}</dt><dd>on disk</dd></div>
               <div><dt>{scan.skipped.length}</dt><dd>unreadable</dd></div>
             </dl>
-            {existing && <p className="library-lede">{fresh === 0 ? 'Nothing new. Every video here already has an ID.' : `${fresh} new ${fresh === 1 ? 'video' : 'videos'} found.`}</p>}
+            {existing && <p className="library-lede">{fresh === 0 ? 'No new files. Update to refresh the index if any files changed.' : `${fresh} new ${fresh === 1 ? 'video' : 'videos'} found.`}</p>}
             {fresh > 0 && <table className="library-table">
               <thead><tr><th>{mode === 'renamed' ? 'Original name' : 'File'}</th><th>Length</th>{mode === 'renamed' && <th>Becomes</th>}</tr></thead>
               <tbody>{rows.map(({ video, rename }) => <tr key={video.uuid}>

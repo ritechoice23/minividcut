@@ -53,6 +53,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             captions::caption_model,
             captions::generate_captions,
+            captions::folder_transcript,
             captions::cancel_captions,
             captions::set_speech_gpu,
             transcripts::transcript_cache_bytes,

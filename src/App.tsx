@@ -182,8 +182,6 @@ type ExportBatch = {
   ranges: readonly Clip[]; states: ExportState[]; weights: Range[]; running: boolean; options: ExportSettings
 }
 
-/** Set while a video from a folder project is open, so closing it returns to that folder. */
-const RETURN_FOLDER_KEY = 'minividcut.returnFolder'
 const EXTENSIONS = ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'mts', 'm2ts', 'wmv', 'mpg', 'mpeg', 'ts', '3gp']
 const FORMATS = {
   landscape: { ratio: '16:9', aspect: 16 / 9, size: '1920 × 1080', label: 'Landscape', icon: Monitor },
@@ -268,10 +266,9 @@ export function App() {
   const [projects, setProjects] = useState(startup.projects)
   const [renameSignal, setRenameSignal] = useState(0)
   const [projectName, setProjectName] = useState('')
-  const [folderTarget, setFolderTarget] = useState<FolderTarget | null>(() => {
-    const id = sessionStorage.getItem(RETURN_FOLDER_KEY)
-    return id ? { kind: 'open', id } : null
-  })
+  const [folderTarget, setFolderTarget] = useState<FolderTarget | null>(null)
+  const [folderTab, setFolderTab] = useState<'videos' | 'shots' | 'clips'>('videos')
+  const [folderDock, setFolderDock] = useState<HTMLDivElement | null>(null)
   const [folders, setFolders] = useState(() => readLibraries(localStorage))
   const activeProjectId = useRef<string | null>(null)
   const refreshProjects = useCallback(() => setProjects(readProjects(localStorage)), [])
@@ -1079,11 +1076,13 @@ export function App() {
     const draft = draftRef.current
     if (!draft) return
     if (diskTimer.current !== null) { window.clearTimeout(diskTimer.current); diskTimer.current = null }
-    await saveProjectFile({ ...draft, playhead: playbackClock.get() })
+    if (isTauri() && !await saveProjectFile({ ...draft, playhead: playbackClock.get() })) {
+      throw new Error('Could not save the current project. Free some space before switching videos.')
+    }
   }, [])
 
   // Opening a video without a saved draft starts a new project; the project being left is already saved.
-  const loadVideo = useCallback(async (path: string, draft?: Draft, replacementConfirmed = false, importedUrl?: string, seed?: { projectId: string; clips: Clip[] }) => {
+  const loadVideo = useCallback(async (path: string, draft?: Draft, replacementConfirmed = false, importedUrl?: string, seed?: { projectId: string; clips: Clip[] }, folderPlayback?: boolean) => {
     if (exportLock.current || importLock.current || (linkImportActive.current && !replacementConfirmed)) return false
     importLock.current = true
     try {
@@ -1095,6 +1094,11 @@ export function App() {
       const projectId = draft && isProjectId(draft.projectId) ? draft.projectId : seed?.projectId ?? newProjectId()
       const startClips = draft?.clips ?? seed?.clips ?? []
       const project = touchProject({ id: projectId, sourceName: info.name, sourcePath: info.path, duration: info.duration, clips: startClips.length })
+      resumeAfterSourceSwap.current = folderPlayback ?? false
+      if (folderPlayback === undefined) {
+        setFolderTarget(null)
+        setFolderTab('videos')
+      }
       activeProjectId.current = projectId
       setProjectName(project.name)
       refreshProjects()
@@ -1119,7 +1123,7 @@ export function App() {
       setRecovery(null)
       if (captionJob.current && !captionJob.current.cancelled) captionJob.current.cancelled = true
       if (listenJob.current) listenJob.current.canceled = true
-      if (speechOwner.current) void invoke('cancel_captions').catch(() => {})
+      if (speechOwner.current && speechOwner.current !== 'folder') void invoke('cancel_captions').catch(() => {})
       if (video.current) {
         video.current.pause()
         if (video.current.readyState > 0) video.current.currentTime = 0
@@ -1399,7 +1403,7 @@ export function App() {
    * Opens a video from a folder project. The project's id is the video's own ID, so
    * it comes back with its edits each time, and shots the AI picked arrive as clips.
    */
-  const openFolderVideo = useCallback(async (path: string, folderId: string, video: LibraryVideo) => {
+  const openFolderVideo = useCallback(async (path: string, video: LibraryVideo, play: boolean) => {
     let saved: Draft | null = null
     if (isTauri()) {
       const raw = await invoke<string | null>('project_load', { id: video.uuid })
@@ -1410,17 +1414,23 @@ export function App() {
         }
       }
     }
-    sessionStorage.setItem(RETURN_FOLDER_KEY, folderId)
     setVisibleHint(null)
     if (saved) {
       const firstId = Math.max(0, ...saved.clips.map(clip => clip.id)) + 1
       // A shot that lands on footage already clipped is a repeat, not a new idea.
       const fresh = (video.shots ?? []).filter(shot => !saved.clips.some(clip => shot.start < clip.end && shot.end > clip.start))
       const added = shotsToClips(fresh, firstId, saved.source.duration)
-      return loadVideo(path, { ...saved, projectId: video.uuid, source: { ...saved.source, path }, clips: [...saved.clips, ...added] })
+      if (saved.clips.length + added.length > MAX_CLIPS) throw new Error('This video has too many pending shots. Free space in its saved clips first.')
+      return loadVideo(path, { ...saved, projectId: video.uuid, source: { ...saved.source, path }, clips: [...saved.clips, ...added] }, false, undefined, undefined, play)
     }
-    return loadVideo(path, undefined, false, undefined, { projectId: video.uuid, clips: shotsToClips(video.shots ?? [], 1, video.duration) })
+    return loadVideo(path, undefined, false, undefined, { projectId: video.uuid, clips: shotsToClips(video.shots ?? [], 1, video.duration) }, play)
   }, [loadVideo])
+
+  const showFolderTranscript = useCallback((id: string, cues: CaptionCue[]) => {
+    if (activeProjectId.current !== id || !source || !cues.length) return
+    momentCache.current.batches = [{ range: { start: 0, end: source.duration }, cues }]
+    setTranscriptRevision(value => value + 1)
+  }, [source])
 
   /** Saves the project and returns to the projects list, with the editor reset. */
   const goHome = useCallback(async () => {
@@ -1429,6 +1439,8 @@ export function App() {
     try {
       await saveActiveProject()
       window.location.reload()
+    } catch (error) {
+      setNotice(message(error))
     } finally {
       importLock.current = false
     }
@@ -1450,7 +1462,9 @@ export function App() {
     const list = readProjects(localStorage)
     const project = list.find(item => item.id === id)
     if (!project) return
-    if (id === activeProjectId.current) await saveActiveProject()
+    if (id === activeProjectId.current) {
+      try { await saveActiveProject() } catch (error) { setNotice(message(error)); return }
+    }
     let raw: string | null = null
     try { raw = await invoke<string | null>('project_load', { id }) } catch { /* reported below */ }
     const original = parseDraft(raw)
@@ -3279,7 +3293,7 @@ export function App() {
   // downloading waits for its complete footage; canceling stops it for that video.
   const autoListened = useRef(new Set<number>())
   useEffect(() => {
-    if (!preferences.autoTranscribe || !source || source.partial || settingsOpen || loading || busy ||
+    if (folderTarget || !preferences.autoTranscribe || !source || source.partial || settingsOpen || loading || busy ||
       sourceHasNoAudio || listenJob.current || importLock.current || exportLock.current) return
     const revision = sourceRequest.current
     if (autoListened.current.has(revision)) return
@@ -3736,7 +3750,7 @@ export function App() {
     canExportEdits: clips.length > 0 || hasKeptEdit,
     canTighten: canTighten && !captionsRunning,
   })
-  const showHint = !settingsOpen && !loading && !busy && visibleHint === nextStep
+  const showHint = !(folderTarget && nextStep === 'transcribe') && !settingsOpen && !loading && !busy && visibleHint === nextStep
   useEffect(() => {
     if (settingsOpen || loading || busy || publisher.busy) return
     if (seenHints.current.has(nextStep)) {
@@ -3753,7 +3767,7 @@ export function App() {
     setMomentsOpen(true)
     if (tab === 'find') requestAnimationFrame(() => askInput.current?.focus())
   }
-  const stepButton = nextStep === 'export' ? null : {
+  const stepButton = nextStep === 'export' || (folderTarget && nextStep === 'transcribe') ? null : {
     import: { label: 'Import', icon: <FolderOpen size={15} />, run: () => void chooseVideo(), disabled: loading },
     transcribe: { label: listening === null ? 'Transcribe' : 'Transcribing…', icon: listening === null ? <AudioLines size={15} /> : <LoaderCircle size={15} className="spin" />,
       run: () => void listenToVideo(), disabled: loading || listening !== null },
@@ -3883,9 +3897,28 @@ export function App() {
           }
           void refreshCaptionModel().catch(() => {})
         }} />
-      {!hasSource && !settingsOpen && folderTarget && <FolderProject target={folderTarget} busy={projectBusy}
+      {folderTarget && <FolderProject target={folderTarget} busy={projectBusy} dock={folderDock}
+        activeId={activeProjectId.current} tab={folderTab} onTab={setFolderTab}
+        withSpeech={withSpeech} onStop={() => cancelSpeech('folder')} onTranscript={showFolderTranscript}
+        onBeforeRename={saveActiveProject}
+        onActiveShots={item => {
+          const fresh = (item.shots ?? []).filter(shot => !clips.some(clip => shot.start < clip.end && shot.end > clip.start))
+          const added = shotsToClips(fresh, nextId.current, duration)
+          if (clips.length + added.length > MAX_CLIPS) throw new Error('Remove some clips before adding these shots.')
+          if (added.length) {
+            recordEdit()
+            nextId.current += added.length
+            setClips(items => [...items, ...added])
+          }
+        }}
+        onPlay={() => void video.current?.play().catch(() => setPlaying(false))}
         onOpenVideo={openFolderVideo} onOpenAiSettings={openAiSettings}
-        onClose={() => { sessionStorage.removeItem(RETURN_FOLDER_KEY); setFolders(readLibraries(localStorage)); setFolderTarget(null) }} />}
+        onClose={() => {
+          if (hasSource) { void goHome(); return }
+          setFolders(readLibraries(localStorage))
+          setFolderTarget(null)
+          setFolderTab('videos')
+        }} />}
       {!hasSource && !settingsOpen && !folderTarget && <ProjectsHome projects={projects} folders={folders} busy={projectBusy}
         onNewFolder={() => setFolderTarget({ kind: 'new' })} onOpenFolder={id => setFolderTarget({ kind: 'open', id })}
         status={loading ? 'Opening video…' : linkProgress ? 'Preparing video… Editing opens as soon as footage is ready.' : ''}
@@ -4141,7 +4174,16 @@ export function App() {
           </div>
         </section>
 
-        {hasSource && <section className="sheet left clips-sheet" id="clips-panel" aria-labelledby="clips-title">
+        {hasSource && <section className="sheet left clips-sheet" id="clips-panel" aria-label={folderTarget ? "Folder project" : "Clips"}>
+          {folderTarget && <>
+            <nav className="folder-tabs" aria-label="Folder tools">
+              <button aria-pressed={folderTab === 'videos'} onClick={() => setFolderTab('videos')}><Film size={15} /> Videos</button>
+              <button aria-pressed={folderTab === 'shots'} onClick={() => setFolderTab('shots')}><Sparkles size={15} /> Find shots</button>
+              <button aria-pressed={folderTab === 'clips'} onClick={() => setFolderTab('clips')}><Scissors size={15} /> Clips ({clips.length})</button>
+            </nav>
+            <div ref={setFolderDock} className="folder-dock" hidden={folderTab === 'clips'} />
+          </>}
+          {(!folderTarget || folderTab === 'clips') && <>
           <header className="sheet-head">
             <div><h2 id="clips-title" className="display-title">Clips</h2>
               <p>{clips.length} {clips.length === 1 ? 'clip' : 'clips'} · {clipDuration(totalClipSeconds)} total</p></div>
@@ -4235,6 +4277,7 @@ export function App() {
                 {clips.length ? `Export all ${clips.length}` : 'Export'} <ChevronRight size={14} />
               </button>}
           </footer>
+          </>}
         </section>}
 
         {panel === 'captions' && <section className="sheet right captions-sheet" id="captions-panel" aria-labelledby="captions-title" onKeyDown={event => {

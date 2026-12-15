@@ -48,6 +48,14 @@ fn main() {
             }
         }
         "macos" if development => println!("cargo:rustc-link-arg=-Wl,-rpath,{}", libraries.display()),
+        // Cargo puts a build script's native search folders on the path used to
+        // run tests and `cargo run`, which is what lets Windows find the DLLs.
+        // Tauri's own copy of them lands in the wrong folder with newer Cargo
+        // layouts, so do not rely on it for development builds.
+        "windows" if development => println!(
+            "cargo:rustc-link-search=native={}",
+            manifest.join("binaries/speech-native/install/bin").display()
+        ),
         _ => {}
     }
 

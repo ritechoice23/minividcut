@@ -1,5 +1,5 @@
 {
-  "_comment": "Pinned third-party downloads. Regenerate hashes by hand only after checking the new files; see docs/cross-platform-builds.md.",
+  "_comment": "Pinned third-party downloads (mirrored). Regenerate hashes by hand only after checking the new files; see docs/cross-platform-builds.md.",
   "mirror": "https://github.com/ritechoice23/minividcut/releases/download/build-dependencies",
   "targets": {
     "x86_64-pc-windows-msvc": {

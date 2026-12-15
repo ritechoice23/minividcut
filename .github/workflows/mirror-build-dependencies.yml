@@ -8,7 +8,7 @@ name: Mirror build dependencies
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, ci/cross-platform-release] # TEMP: branch trigger
     paths:
       - scripts/binaries.lock.json
 

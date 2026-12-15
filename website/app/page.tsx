@@ -5,15 +5,15 @@ import { CutLine } from "@/components/CutLine";
 import { DownloadButton } from "@/components/DownloadButton";
 import { FaqList } from "@/components/FaqList";
 import { JsonLd } from "@/components/JsonLd";
-import { FreeChips } from "@/components/FreeChips";
 import { GUIDES, LANDING, pagePath } from "@/lib/pages";
-import { AUTHOR, DESCRIPTION, DOWNLOAD_URL, FAQS, INSTALLER_SIZE, RELEASED, SITE_NAME, VERSION, abs } from "@/lib/site";
+import { AUTHOR, DESCRIPTION, FAQS, RELEASED, SITE_NAME, VERSION, abs } from "@/lib/site";
 
 export const metadata: Metadata = {
   alternates: { canonical: abs("/") },
 };
 
 const MORE = [
+  ["Folder projects", "Transcribe a batch of recordings, then ask your AI assistant to find shots across the folder."],
   ["Titles that fit", "Each clip is named from what is said in it. Edit any title, or let the Auto-title button fill them all in."],
   ["Design your clips", "Layer text, images, and shapes on one clip or share them across all clips. Adjust opacity to make a logo or text watermark."],
   ["Music, your way", "Import your own tracks, or search a library of free CC0 music and sound effects. Set volume, start point and fades."],
@@ -36,7 +36,7 @@ export default function Home() {
             name: SITE_NAME,
             applicationCategory: "MultimediaApplication",
             applicationSubCategory: "Video editor",
-            operatingSystem: "Windows 10, Windows 11",
+            operatingSystem: "Windows 10, Windows 11, macOS, Linux",
             softwareVersion: VERSION,
             datePublished: "2026-11-12",
             alternateName: ["Mini Vid Cut", "MiniVidCut free video clipper"],
@@ -44,8 +44,8 @@ export default function Home() {
             dateModified: RELEASED,
             description: DESCRIPTION,
             url: abs("/"),
-            downloadUrl: DOWNLOAD_URL,
-            installUrl: DOWNLOAD_URL,
+            downloadUrl: abs("/download/"),
+            installUrl: abs("/download/"),
             image: abs("/og.png"),
             screenshot: [abs("/images/editor.webp"), abs("/images/smart-split.webp"), abs("/images/caption-style.webp")],
             license: "https://opensource.org/licenses/MIT",
@@ -58,7 +58,7 @@ export default function Home() {
               "Automatic clip titles and descriptions",
               "Text, image, and shape layers for one clip or all clips",
               "Vertical 9:16 and landscape 16:9 export",
-              "Publish to YouTube and TikTok",
+              "Publish to YouTube",
               "Local AI that works 100% offline after a one-time download",
               "Runs on your own PC",
             ],
@@ -83,17 +83,15 @@ export default function Home() {
           <em>Shorts</em> out.
         </h1>
         <p className="lede">
-          MiniVidCut finds the best moments in your recordings, adds captions and titles, and exports them as vertical
-          shorts. It is 100% free, with no watermark and no account, and the AI runs on your own PC, so it works offline.
+          Turn a recording or a whole folder of footage into captioned clips. Find moments by transcript, trim the cuts and export without a watermark.
         </p>
 
         <div className="hero-cta">
-          <DownloadButton size="lg" label="Download free for Windows" />
-          <FreeChips center />
+          <DownloadButton size="lg" label="Download free" />
           <p className="hero-meta" style={{ margin: 0 }}>
-            <span>Version {VERSION}</span>
-            <span>Windows 10 and 11</span>
-            <span>MIT licensed</span>
+            <Link href="/changelog/">What’s new in {VERSION}</Link>
+            <span>Windows · macOS · Linux</span>
+
           </p>
         </div>
 
@@ -141,7 +139,7 @@ export default function Home() {
           <div className="step">
             <span className="num">3</span>
             <h3>Export or publish</h3>
-            <p>Save every clip in one go, or send them straight to YouTube and TikTok from the Export window.</p>
+            <p>Save every clip in one go, or send them straight to YouTube from the Export window.</p>
           </div>
         </div>
       </section>
@@ -229,13 +227,12 @@ export default function Home() {
       <section className="section wrap" aria-labelledby="publish">
         <div className="section-head">
           <p className="eyebrow">Publish</p>
-          <h2 id="publish">Straight to YouTube and TikTok</h2>
+          <h2 id="publish">Publish to YouTube or export files</h2>
           <p>
-            Connect your channels and accounts once. Then send a whole batch from the Export window, to as many
-            accounts as you like at the same time.
+            Connect your YouTube channels once, then choose where to send each batch from Export.
           </p>
         </div>
-        <div className="grid" style={{ gridTemplateColumns: "repeat(2, 1fr)" }}>
+        <div className="grid publish-options">
           <div className="cell">
             <h3>YouTube</h3>
             <p>
@@ -246,8 +243,7 @@ export default function Home() {
           <div className="cell">
             <h3>TikTok</h3>
             <p>
-              Send clips to your TikTok drafts and the app checks that each one arrived. You sign in on TikTok&rsquo;s
-              own page, so MiniVidCut never sees your password.
+              Export vertical clips and upload them in TikTok. New TikTok, Facebook and Instagram connections are temporarily unavailable.
             </p>
           </div>
         </div>
@@ -311,9 +307,9 @@ export default function Home() {
           Cut your next video <em>in minutes.</em>
         </h2>
         <p>
-          100% free for Windows. No watermark, no account, no limits. Version {VERSION}, {INSTALLER_SIZE}.
+          100% free for Windows, macOS and Linux. No watermark, no account, no limits. Version {VERSION}.
         </p>
-        <DownloadButton size="lg" label="Download free for Windows" />
+        <DownloadButton size="lg" label="Download free" />
         <p className="small muted" style={{ marginTop: 18 }}>
           <Link href="/download/">Install help and system requirements</Link>
         </p>

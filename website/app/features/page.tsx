@@ -8,12 +8,22 @@ import { abs } from "@/lib/site";
 export const metadata: Metadata = {
   title: "Features: Free Clip Finder, Captions & Export",
   description:
-    "MiniVidCut features include Find Clips, automatic captions, text, image and shape layers, music, intro and outro, bulk export, and publishing to YouTube and TikTok.",
+    "MiniVidCut features include Find Clips, automatic captions, text, image and shape layers, music, intro and outro, bulk export, and publishing to YouTube.",
   alternates: { canonical: abs("/features/") },
   openGraph: { url: abs("/features/"), title: "MiniVidCut features" },
 };
 
 const GROUPS: { id: string; title: string; intro: string; items: [string, string][] }[] = [
+  {
+    id: "folders",
+    title: "Work with a whole folder",
+    intro: "Bring interviews, events or multiple takes into one project.",
+    items: [
+      ["Keep your file names", "Index recordings in place or add IDs to their names on supported drives. You can undo renames."],
+      ["Batch transcription", "Queue the recordings and track progress as each transcript is prepared."],
+      ["Find shots", "Ask your assistant to search across transcripts. Open a video to review selected moments as clips."],
+    ],
+  },
   {
     id: "find",
     title: "Find the moments",
@@ -61,8 +71,8 @@ const GROUPS: { id: string; title: string; intro: string; items: [string, string
       ["Bulk export", "Save every clip in one go as vertical 9:16 or landscape 16:9, at compact, compatible or lossless quality. File names combine the video name, clip number and title."],
       ["Hardware encoding", "Uses your graphics card when supported and falls back to the processor on its own. Cancel one clip or all of them and keep what is already saved."],
       ["YouTube", "Upload as Private, Unlisted or Public with each clip’s own title and description. Schedule how many go public each day. Uploads resume after a dropped connection or a restart."],
-      ["TikTok", "Send clips to your TikTok drafts and let the app check that they arrived."],
-      ["Many accounts at once", "Choose more than one channel and account for the same export and every one is uploaded to at the same time."],
+      ["TikTok", "Export a vertical file and upload it in TikTok."],
+      ["Many accounts at once", "Select multiple YouTube channels for the same export."],
     ],
   },
   {
@@ -118,7 +128,7 @@ export default function FeaturesPage() {
 
         <section className="cta">
           <h2>Try it on your next video</h2>
-          <p>Free for Windows. See the <Link href="/download/">install steps</Link> first if you like.</p>
+          <p>Free for Windows, macOS and Linux. See the <Link href="/download/">install steps</Link> first if you like.</p>
           <DownloadButton size="lg" />
         </section>
       </div>

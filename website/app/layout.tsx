@@ -1,21 +1,10 @@
-import { LatestRelease } from "@/components/LatestRelease";
+import "@fontsource-variable/dm-sans/index.css";
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { JsonLd } from "@/components/JsonLd";
 import { AUTHOR, AUTHOR_URL, BASE_PATH, DESCRIPTION, SITE_NAME, abs } from "@/lib/site";
 import "./globals.css";
-
-const sans = Geist({ variable: "--font-sans", subsets: ["latin"], display: "swap" });
-const mono = Geist_Mono({ variable: "--font-mono", subsets: ["latin"], display: "swap" });
-const serif = Instrument_Serif({
-  variable: "--font-serif",
-  subsets: ["latin"],
-  weight: "400",
-  style: ["normal", "italic"],
-  display: "swap",
-});
 
 export const metadata: Metadata = {
   metadataBase: new URL(abs("/")),
@@ -70,12 +59,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${sans.variable} ${mono.variable} ${serif.variable}`}>
+    <html lang="en">
       <body>
         <a className="skip" href="#main">Skip to content</a>
         <Header />
         <main id="main">{children}</main>
-        <LatestRelease />
         <Footer />
         <JsonLd
           data={[

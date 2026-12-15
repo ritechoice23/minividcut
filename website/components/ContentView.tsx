@@ -65,7 +65,7 @@ export function ContentView({ page }: { page: ContentPage }) {
       >
         <p className="lede">{page.intro}</p>
         <div className="hero-actions">
-          <DownloadButton size="lg" label="Download free for Windows" />
+          <DownloadButton size="lg" label="Download free" />
           <FreeChips />
         </div>
         {isGuide && page.updated && (
@@ -127,9 +127,9 @@ export function ContentView({ page }: { page: ContentPage }) {
             Free, <em>for real.</em>
           </h2>
           <p>
-            MiniVidCut {VERSION} for Windows. No watermark, no account, no limits.
+            MiniVidCut {VERSION} for Windows, macOS and Linux. No watermark, no account, no limits.
           </p>
-          <DownloadButton size="lg" label="Download free for Windows" />
+          <DownloadButton size="lg" label="Download free" />
         </section>
       </div>
     </>

@@ -36,13 +36,13 @@ export const LANDING: ContentPage[] = [
     slug: "free",
     kind: "landing",
     h1: "MiniVidCut is 100% free. Really.",
-    title: "100% Free Video Clipper for Windows, No Catch | MiniVidCut",
+    title: "100% Free Video Clipper for Windows, macOS and Linux, No Catch | MiniVidCut",
     description:
       "MiniVidCut is completely free: no watermark, no subscription, no credits, no account and no time limits. See exactly what is free, what is not, and why.",
     keywords: ["100% free video clipper", "free video editor no watermark", "free video clipper no subscription", "free clip maker"],
     eyebrow: "Free, in plain words",
     intro:
-      "No trial. No watermark on your clips. No monthly plan, no credits that run out, no account to create. MiniVidCut is a free Windows app and every feature in it is free.",
+      "No trial. No watermark on your clips. No monthly plan, no credits that run out, no account to create. MiniVidCut is a free desktop app for Windows, macOS and Linux and every feature in it is free.",
     sections: [
       {
         h: "What you get for nothing",
@@ -91,10 +91,10 @@ export const LANDING: ContentPage[] = [
   {
     slug: "free-video-clipper",
     kind: "landing",
-    h1: "Free video clipper for Windows",
-    title: "Free Video Clipper for Windows, No Watermark | MiniVidCut",
+    h1: "Free video clipper for Windows, macOS and Linux",
+    title: "Free Video Clipper for Windows, macOS and Linux, No Watermark | MiniVidCut",
     description:
-      "Cut long videos into clips for free on Windows. MiniVidCut finds the best moments, adds captions and exports vertical or landscape clips. No watermark, no sign-up.",
+      "Cut long videos into clips for free on Windows, macOS and Linux. MiniVidCut finds the best moments, adds captions and exports vertical or landscape clips. No watermark, no sign-up.",
     keywords: ["free video clipper", "free video cutter Windows", "video clipper no watermark", "clip video for free", "free video splitter"],
     eyebrow: "Free video clipper",
     intro:
@@ -113,9 +113,9 @@ export const LANDING: ContentPage[] = [
         ],
       },
       {
-        h: "Built for Windows, runs on your PC",
+        h: "Edit on your computer",
         p: [
-          "MiniVidCut is a native Windows 10 and 11 app with FFmpeg included. Your video is never uploaded to cut it, so there is no upload wait, no file size cap and no queue. Long phone recordings are prepared in the background so you can start editing right away.",
+          "MiniVidCut is a desktop app for Windows, macOS and Linux with FFmpeg included. Your video is never uploaded to cut it, so there is no upload wait, no file size cap and no queue. Long phone recordings are prepared in the background so you can start editing right away.",
         ],
       },
       {
@@ -138,7 +138,7 @@ export const LANDING: ContentPage[] = [
     slug: "long-video-to-shorts",
     kind: "landing",
     h1: "Turn long videos into shorts, free",
-    title: "Long Video to Shorts Maker, 100% Free on Windows | MiniVidCut",
+    title: "Long Video to Shorts Maker, 100% Free on Windows, macOS and Linux | MiniVidCut",
     description:
       "Turn a long video into YouTube Shorts, TikToks and Reels for free. Describe the clips you want, review the suggestions, add captions and export. No watermark, no account.",
     keywords: ["long video to shorts", "convert long video to shorts free", "video to shorts", "repurpose long videos", "make shorts from long video"],
@@ -153,7 +153,7 @@ export const LANDING: ContentPage[] = [
           { t: "Describe the clips", d: "Pick a quick search such as key takeaways, funny moments or tips, or type your own. Set a maximum length." },
           { t: "Review the suggestions", d: "Every suggestion is ranked, comes with a short reason and sits on the timeline. Preview it, trim it, add the ones you like." },
           { t: "Caption and title", d: "Automatic captions in six looks, plus a title written from what is said in each clip." },
-          { t: "Export or publish", d: "Save every clip as 9:16 or 16:9, or send them to YouTube and TikTok from the same window." },
+          { t: "Export or publish", d: "Save every clip as 9:16 or 16:9, or send them to YouTube from the same window." },
         ],
       },
       {
@@ -172,7 +172,7 @@ export const LANDING: ContentPage[] = [
     faqs: [
       { q: "How long can the source video be?", a: "MiniVidCut sets no length limit. Longer videos take longer to transcribe, and suggestions appear as each chunk finishes so you can start reviewing early." },
       { q: "Can I choose how long each short is?", a: "Yes. Set a maximum length and clips are filled up to it instead of stopping at the last spoken word." },
-      { q: "Does it work for YouTube Shorts, TikTok and Reels?", a: "It exports standard vertical 9:16 video that works for all three, and it can publish directly to YouTube and TikTok." },
+      { q: "Does it work for YouTube Shorts, TikTok and Reels?", a: "It exports standard vertical 9:16 video that works for all three, and it can publish directly to YouTube." },
     ],
     related: ["youtube-shorts-maker", "tiktok-clip-maker", "podcast-clip-maker"],
   },
@@ -249,7 +249,7 @@ export const LANDING: ContentPage[] = [
       {
         h: "Publish where your audience is",
         p: [
-          "Send clips straight to YouTube as Private, Unlisted or Public, or schedule a few to go public each day. TikTok clips go to your drafts for a final look. Read the full guide: [clip a podcast for Shorts and TikTok](/guides/how-to-clip-a-podcast-for-youtube-shorts-and-tiktok/).",
+          "Send clips straight to YouTube as Private, Unlisted or Public, or schedule a few to go public each day. Export vertical clips to upload on TikTok. Read the full guide: [clip a podcast for Shorts and TikTok](/guides/how-to-clip-a-podcast-for-youtube-shorts-and-tiktok/).",
         ],
       },
     ],
@@ -304,13 +304,13 @@ export const LANDING: ContentPage[] = [
     slug: "tiktok-clip-maker",
     kind: "landing",
     h1: "Free TikTok clip maker for PC",
-    title: "Free TikTok Clip Maker for PC, Send to Drafts | MiniVidCut",
+    title: "Free TikTok Clip Maker for PC, Vertical Export | MiniVidCut",
     description:
-      "Make TikTok clips from long videos for free on Windows, with captions, then send them to your TikTok drafts from the app. No watermark, no sign-up.",
-    keywords: ["tiktok clip maker", "free tiktok video editor pc", "long video to tiktok", "send video to tiktok drafts", "tiktok editor windows"],
+      "Make vertical TikTok clips with captions on Windows, macOS and Linux. Export for free without a watermark.",
+    keywords: ["tiktok clip maker", "free tiktok video editor pc", "long video to tiktok", "export video for TikTok", "tiktok editor windows"],
     eyebrow: "TikTok",
     intro:
-      "Cut vertical clips, add captions and send them to your TikTok drafts to finish. Free, no watermark, and you sign in on TikTok's own page.",
+      "Cut vertical clips, add captions and export a file to upload in TikTok.",
     sections: [
       {
         h: "Made for the tall frame",
@@ -319,21 +319,15 @@ export const LANDING: ContentPage[] = [
         ],
       },
       {
-        h: "Send to TikTok drafts",
+        h: "Upload your export",
         p: [
-          "Connect a TikTok account in Settings, choose it in the Export window and MiniVidCut sends each clip to your TikTok drafts, then checks on TikTok that the video arrived. You open TikTok to add a final caption and post.",
-          "You can choose more than one TikTok account, and YouTube channels too, for the same export.",
-        ],
-      },
-      {
-        h: "Private and respectful of the platform",
-        p: [
-          "MiniVidCut uses TikTok's official Login Kit and Content Posting API, so it never sees your TikTok password. It is not affiliated with TikTok. See the [privacy policy](/privacy/).",
+          "Choose vertical 9:16 in Export. Check that captions fit inside the frame, save your clips, then select the files in TikTok to add music or post.",
+          "New TikTok connections are temporarily unavailable. Existing connections work until their tokens expire.",
         ],
       },
     ],
     faqs: [
-      { q: "Does it post publicly for me?", a: "Clips are sent to your TikTok drafts so you can review and post them yourself." },
+      { q: "Does it post publicly for me?", a: "No. You decide when to post your exported video in TikTok." },
       { q: "Is it free?", a: "Yes, [100% free](/free/), with no watermark." },
     ],
     related: ["youtube-shorts-maker", "long-video-to-shorts", "free-auto-captions"],
@@ -342,7 +336,7 @@ export const LANDING: ContentPage[] = [
     slug: "free-ai-clip-maker",
     kind: "landing",
     h1: "Free local AI that works 100% offline on your PC",
-    title: "Free Offline AI Video Clipper, Local AI for Windows | MiniVidCut",
+    title: "Free Offline AI Video Clipper, Local AI for Windows, macOS and Linux | MiniVidCut",
     description:
       "Local AI that finds clips, writes captions and titles with no internet needed after a one-time download. 100% free, no cloud upload, no watermark.",
     keywords: ["offline ai video clipper", "local ai video editor", "free ai clip maker", "offline auto captions", "ai video clipper no internet", "private ai video editor"],
@@ -369,7 +363,7 @@ export const LANDING: ContentPage[] = [
         h: "What needs a connection, and when",
         bullets: [
           "**A one-time model download**, about 1 GB in total for the speech and language models. You start it from Settings, and you can delete the models there too.",
-          "**Publishing** to YouTube or TikTok, because the clip has to reach them.",
+          "**Publishing** to YouTube, because the clip has to reach them.",
           "**Update checks**, which you can turn off in Settings → Updates.",
           "**The online music library**, if you search and download free tracks. Music you already imported works offline.",
           "**An external assistant**, only if you choose Claude Code, Codex or OpenCode instead of the on-device AI.",
@@ -407,7 +401,7 @@ export const GUIDES: ContentPage[] = [
     h1: "How to turn a long video into shorts (free, step by step)",
     title: "How to Turn a Long Video Into Shorts for Free | MiniVidCut",
     description:
-      "A step-by-step guide to turning one long video into several vertical shorts for free on Windows: find the moments, trim, caption, reframe and export.",
+      "A step-by-step guide to turning one long video into several vertical shorts for free on Windows, macOS and Linux: find the moments, trim, caption, reframe and export.",
     keywords: ["how to turn a long video into shorts", "cut long video into shorts", "make shorts from a long video free"],
     eyebrow: "Guide",
     intro:
@@ -418,7 +412,7 @@ export const GUIDES: ContentPage[] = [
       {
         h: "Before you start",
         bullets: [
-          "Install [MiniVidCut](/download/) for Windows 10 or 11. It is free and needs no account.",
+          "Install [MiniVidCut](/download/) for your operating system. It is free and needs no account.",
           "Have the long video on your PC. Longer is fine.",
           "The first time you generate captions or find clips, the app downloads a speech model once.",
         ],
@@ -433,7 +427,7 @@ export const GUIDES: ContentPage[] = [
           { t: "Check the captions", d: "Captions are generated automatically for each clip. Open Captions to fix any wrong words, then choose a look in Style. Use Apply to all clips so every clip matches." },
           { t: "Name the clips", d: "Turn on Auto-title new clips in Settings → AI to name clips from what is said in them. You can edit the generated titles." },
           { t: "Frame it vertically", d: "Pick 9:16, then use Frame to fill the vertical frame or fit the whole shot." },
-          { t: "Export", d: "Press Export, choose vertical or landscape and a quality, and save every clip in one go. Or tick Publish to send them to YouTube or TikTok." },
+          { t: "Export", d: "Press Export, choose vertical or landscape and a quality, and save every clip in one go. Or tick Publish to send them to YouTube." },
         ],
       },
       {
@@ -455,8 +449,8 @@ export const GUIDES: ContentPage[] = [
   {
     slug: "how-to-add-captions-to-a-video-for-free",
     kind: "guide",
-    h1: "How to add captions to a video for free on Windows",
-    title: "How to Add Captions to a Video for Free (Windows) | MiniVidCut",
+    h1: "How to add captions to a video for free on Windows, macOS and Linux",
+    title: "How to Add Captions to a Video for Free | MiniVidCut",
     description:
       "Add accurate, good-looking captions to any video for free without uploading it. Generate, correct, style and burn in captions with MiniVidCut.",
     keywords: ["how to add captions to a video", "add subtitles to video free", "burn in captions", "auto captions windows"],
@@ -505,7 +499,7 @@ export const GUIDES: ContentPage[] = [
     h1: "How to clip a podcast for YouTube Shorts and TikTok",
     title: "How to Clip a Podcast for Shorts & TikTok, Free | MiniVidCut",
     description:
-      "Find the best moments in a podcast episode and turn them into captioned vertical clips for YouTube Shorts and TikTok, using a free Windows app.",
+      "Find the best moments in a podcast episode and turn them into captioned vertical clips for YouTube Shorts and TikTok, using a free desktop app for Windows, macOS and Linux.",
     keywords: ["how to clip a podcast", "podcast clips for youtube shorts", "podcast to tiktok", "podcast highlights"],
     eyebrow: "Guide",
     intro:
@@ -531,7 +525,7 @@ export const GUIDES: ContentPage[] = [
           { t: "Tighten", d: "Trim dead air and false starts from each clip’s edges." },
           { t: "Make it watchable", d: "Add captions in a bold look, a title text block with the guest’s name, and optional music at a low volume." },
           { t: "Add your branding", d: "Use an intro or outro with your show’s name so every clip points back to the episode." },
-          { t: "Publish", d: "Export vertical clips, or send them to YouTube and TikTok from the Export window. Schedule YouTube clips to go public a few each day." },
+          { t: "Publish", d: "Export vertical clips, or send them to YouTube from the Export window. Schedule YouTube clips to go public a few each day." },
         ],
       },
       {

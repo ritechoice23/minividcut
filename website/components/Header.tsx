@@ -11,9 +11,8 @@ export function Header() {
           <LogoMark />
           <span>{SITE_NAME}</span>
         </Link>
-        <Link href="/free/" className="free-badge" aria-label="MiniVidCut is 100% free">100% free</Link>
         <nav aria-label="Main" className="main-nav">
-          {NAV.map((n) => (
+          {NAV.filter((item) => item.href !== "/download/").map((n) => (
             <Link key={n.href} href={n.href}>
               {n.label}
             </Link>

@@ -9,8 +9,6 @@ import release from "./release.json";
 // scripts/sync-release.mjs refreshes from the latest GitHub release on every build.
 export const VERSION: string = release.version;
 export const RELEASED: string = release.released;
-export const INSTALLER_SIZE = `about ${release.sizeMB} MB`;
-export const DOWNLOAD_URL: string = release.url;
 export const ISSUES_URL = "https://github.com/ritechoice23/minividcut/issues";
 export const SOURCE_URL = "https://github.com/ritechoice23/minividcut";
 export const AUTHOR = "Daramola Babatunde";
@@ -25,7 +23,7 @@ export const SITE_NAME = "MiniVidCut";
 export const TAGLINE = "Long videos in. Shorts out.";
 export const FREE_LINE = "100% free. No watermark, no account, no limits.";
 export const DESCRIPTION =
-  "100% free Windows app with local AI that works offline. Finds the best moments in long videos, adds captions, exports vertical shorts. No watermark, no account.";
+  "Turn long videos into captioned shorts on Windows, macOS and Linux. Free desktop editor with offline transcription, folder projects and no watermark.";
 
 export type Faq = { q: string; a: string };
 
@@ -48,7 +46,7 @@ export const FAQS: Faq[] = [
   },
   {
     q: "Which computers does it run on?",
-    a: "Windows 10 and 11 on 64-bit (x64) PCs. FFmpeg and FFprobe are included, so you do not need to install anything else. There is no Mac or Linux version yet.",
+    a: "Windows 10 and 11 (x64), macOS on Apple silicon or Intel, and Linux x64. FFmpeg and FFprobe come with the app.",
   },
   {
     q: "Does the AI work offline?",
@@ -56,7 +54,7 @@ export const FAQS: Faq[] = [
   },
   {
     q: "Do my videos get uploaded anywhere?",
-    a: "No. Editing, speech recognition, finding the speaker's face and the default clip finder run on your computer. A clip leaves your PC only when you choose to publish it to a YouTube channel or TikTok account you connected yourself.",
+    a: "No. Editing, speech recognition, finding the speaker's face and the default clip finder run on your computer. A clip leaves your PC only when you choose to publish it to a YouTube channel you connected yourself.",
   },
   {
     q: "How does Find Clips work?",
@@ -67,12 +65,12 @@ export const FAQS: Faq[] = [
     a: "No. Clips and titles are found on your PC by default after a one-time model download. If you already use Claude Code, Codex or OpenCode, you can choose it in Settings → AI instead. Only the transcript text is sent to it, never your video or audio, and usage counts toward your own plan or key.",
   },
   {
-    q: "Can it publish straight to YouTube and TikTok?",
-    a: "Yes. Connect channels and accounts in Settings, then publish from the Export window. YouTube clips can go up as Private, Unlisted or Public, or be scheduled to go public a few per day. TikTok clips are sent to your TikTok drafts. You can choose several accounts for one export.",
+    q: "Where can I publish my clips?",
+    a: "Publish or schedule directly on YouTube. Export files to upload elsewhere. New TikTok, Facebook and Instagram connections are paused. Existing TikTok connections work until their tokens expire.",
   },
   {
     q: "Why does Windows warn me when I install it?",
-    a: "The installer is not yet code-signed, so Windows SmartScreen may show a warning. Choose “More info” and then “Run anyway.” Updates inside the app are separately signed and verified before they install.",
+    a: "The installer is not yet code-signed, so Windows SmartScreen may show a warning. Updates inside the app are separately signed and verified before they install.",
   },
   {
     q: "How do updates work?",

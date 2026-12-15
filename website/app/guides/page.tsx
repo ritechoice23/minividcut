@@ -46,7 +46,7 @@ export default function GuidesIndex() {
         <section className="cta">
           <h2>Try it <em>free.</em></h2>
           <p>No watermark, no account, no limits.</p>
-          <DownloadButton size="lg" label="Download free for Windows" />
+          <DownloadButton size="lg" label="Download free" />
         </section>
       </div>
     </>

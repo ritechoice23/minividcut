@@ -2,31 +2,35 @@
 // person edit. Everything is pure (a function takes a document and returns a new
 // one) so it can be tested without the app. Times are in seconds.
 //
-// Tracks: Text (pop-ups, titles), Video (the footage), Captions (drawn from the
-// transcript, never stored) and Voice (the footage's own sound, never stored).
-// Cutting is ripple by default: taking a stretch out closes the gap on every track.
+// An edit owns a pool of media (videos, sounds, pictures) and any number of
+// tracks. A track is a stack of lanes: Video (footage, pictures), Audio (the
+// footage's own sound and any sound laid on the track), Captions (the words of the
+// track's footage, drawn from its transcript) and Text (pop-ups). Items are placed
+// on a lane of a track, never on top of another item of the same lane, and a
+// higher track covers a lower one in the picture.
 
 import type { CaptionCue, CaptionWord } from './captions'
 import type { Range } from './clip'
 import { wordsIn } from './tighten.ts'
 
-export const EDIT_VERSION = 1
+export const EDIT_VERSION = 2
 export const MAX_EDIT_ITEMS = 2000
+export const MAX_EDIT_MEDIA = 60
+export const MAX_EDIT_TRACKS = 12
 export const MAX_EDIT_NAME = 80
 export const MAX_TEXT = 200
 /** Pieces shorter than this are dropped when a cut leaves them behind. */
 export const MIN_ITEM = 0.04
 export const DEFAULT_TEXT_LENGTH = 2.5
+export const DEFAULT_IMAGE_LENGTH = 4
 export const MAX_TRANSITION = 1.5
 export const MIN_TRANSITION = 0.1
 export const DEFAULT_TRANSITION = 0.3
 
-export const VIDEO_TRACK = 'video'
-export const TEXT_TRACK = 'text'
-
 export type EffectKind = 'punch-in' | 'slow-zoom' | 'colour-pop' | 'black-white'
 export type TransitionKind = 'crossfade' | 'dip-black' | 'quick-zoom' | 'swipe'
-export type TrackKind = 'text' | 'video' | 'captions' | 'audio'
+export type MediaKind = 'video' | 'audio' | 'image'
+export type Lane = 'video' | 'audio' | 'captions' | 'text'
 
 export const EFFECTS: readonly { kind: EffectKind; label: string; hint: string }[] = [
   { kind: 'punch-in', label: 'Punch-in', hint: 'Zooms in a little for emphasis' },
@@ -42,131 +46,172 @@ export const TRANSITIONS: readonly { kind: TransitionKind; label: string }[] = [
 ]
 const EFFECT_KINDS = new Set<string>(EFFECTS.map(item => item.kind))
 const TRANSITION_KINDS = new Set<string>(TRANSITIONS.map(item => item.kind))
+const MEDIA_KINDS = new Set<string>(['video', 'audio', 'image'])
 
-export type Track = { id: string; kind: TrackKind; name: string }
-export type Transition = { kind: TransitionKind; length: number }
-/** Footage: `sourceStart` is where in the video this stretch begins. */
-export type ClipItem = {
-  id: string; track: typeof VIDEO_TRACK; kind: 'clip'
-  start: number; length: number; sourceStart: number
-  effects: EffectKind[]
-  /** Plays over the first `length` seconds of this clip, joining it to the one before. */
-  transition?: Transition
-}
-export type TextItem = { id: string; track: typeof TEXT_TRACK; kind: 'text'; start: number; length: number; text: string }
-export type Item = ClipItem | TextItem
-
-export type EditSource = {
-  path: string; name: string; duration: number; width: number; height: number
-  /** A version of the video the app can play smoothly, when one was made. */
+export type Media = {
+  id: string
+  kind: MediaKind
+  path: string
+  name: string
+  duration: number
+  width: number
+  height: number
+  /** What was said, in the media's own time. Captions and the words lane are drawn from it. */
+  transcript: CaptionCue[]
+  /** A copy the app can play smoothly, when one was made. */
   previewPath?: string
 }
-export type EditFormat = 'portrait' | 'landscape'
+export type Track = { id: string; name: string }
+export type Transition = { kind: TransitionKind; length: number }
 
+type Placed = { id: string; track: string; start: number; length: number }
+/** Footage. `sourceStart` is where in the media this stretch begins. */
+export type ClipItem = Placed & { kind: 'clip'; media: string; sourceStart: number; effects: EffectKind[]; transition?: Transition }
+export type ImageItem = Placed & { kind: 'image'; media: string; effects: EffectKind[]; transition?: Transition }
+export type AudioItem = Placed & { kind: 'audio'; media: string; sourceStart: number }
+export type TextItem = Placed & { kind: 'text'; text: string }
+export type Item = ClipItem | ImageItem | AudioItem | TextItem
+type Visual = ClipItem | ImageItem
+type Timed = ClipItem | AudioItem
+
+export type EditFormat = 'portrait' | 'landscape'
 export type EditDocument = {
   version: typeof EDIT_VERSION
   id: string
   name: string
-  source: EditSource
   format: EditFormat
+  media: Media[]
   tracks: Track[]
   items: Item[]
-  /** What was said, in source time. The Captions and Words lanes are drawn from it. */
-  transcript: CaptionCue[]
   createdAt: number
   updatedAt: number
 }
 
-export const DEFAULT_TRACKS: readonly Track[] = [
-  { id: TEXT_TRACK, kind: 'text', name: 'Text' },
-  { id: VIDEO_TRACK, kind: 'video', name: 'Video' },
-  { id: 'captions', kind: 'captions', name: 'Captions' },
-  { id: 'voice', kind: 'audio', name: 'Voice' },
-]
-
 const end = (item: { start: number; length: number }) => item.start + item.length
 const round = (value: number) => Math.round(value * 1000) / 1000
+const touch = (doc: EditDocument, patch: Partial<EditDocument>, now = Date.now()): EditDocument => ({ ...doc, ...patch, updatedAt: now })
 
 export const isClip = (item: Item): item is ClipItem => item.kind === 'clip'
 export const isText = (item: Item): item is TextItem => item.kind === 'text'
+export const isVisual = (item: Item): item is Visual => item.kind === 'clip' || item.kind === 'image'
+export const isTimed = (item: Item): item is Timed => item.kind === 'clip' || item.kind === 'audio'
 
-export function freshId(doc: Pick<EditDocument, 'items'>) {
-  let top = 0
-  for (const item of doc.items) {
-    const number = Number(item.id.slice(1))
-    if (Number.isInteger(number) && number > top) top = number
-  }
-  return `i${top + 1}`
-}
-
-/** An id that is free after the ones already handed out in the same operation. */
-function idMaker(doc: Pick<EditDocument, 'items'>) {
-  let top = Number(freshId(doc).slice(1)) - 1
-  return () => `i${++top}`
-}
-
-export function newEdit(input: { id: string; name: string; source: EditSource; transcript: readonly CaptionCue[]; now: number }): EditDocument {
-  const { source } = input
-  return {
-    version: EDIT_VERSION,
-    id: input.id,
-    name: cleanEditName(input.name) || 'Untitled edit',
-    source,
-    format: 'portrait',
-    tracks: DEFAULT_TRACKS.map(track => ({ ...track })),
-    items: [{
-      id: 'i1', track: VIDEO_TRACK, kind: 'clip', start: 0, length: source.duration, sourceStart: 0, effects: [],
-    }],
-    transcript: [...input.transcript],
-    createdAt: input.now,
-    updatedAt: input.now,
-  }
-}
+/** The lane an item sits on. Footage's own sound is drawn in the audio lane but belongs to the clip. */
+export const laneOf = (item: Item): Lane => item.kind === 'text' ? 'text' : item.kind === 'audio' ? 'audio' : 'video'
 
 export const cleanEditName = (value: string) => value.replace(/\s+/g, ' ').trim().slice(0, MAX_EDIT_NAME)
 
-// ------------------------------------------------------------------ reading
+// ------------------------------------------------------------------- ids
 
-export const videoClips = (doc: EditDocument): ClipItem[] =>
-  doc.items.filter(isClip).sort((a, b) => a.start - b.start)
-
-export const textItems = (doc: EditDocument): TextItem[] =>
-  doc.items.filter(isText).sort((a, b) => a.start - b.start)
-
-export function editDuration(doc: EditDocument) {
-  return videoClips(doc).reduce((top, item) => Math.max(top, end(item)), 0)
+function nextNumber(prefix: string, ids: readonly string[]) {
+  let top = 0
+  for (const id of ids) {
+    const number = id.startsWith(prefix) ? Number(id.slice(prefix.length)) : NaN
+    if (Number.isInteger(number) && number > top) top = number
+  }
+  return top + 1
 }
+export const freshId = (doc: Pick<EditDocument, 'items'>) => `i${nextNumber('i', doc.items.map(item => item.id))}`
+/** Ids that stay free for the several items one operation may create. */
+function idMaker(doc: Pick<EditDocument, 'items'>) {
+  let top = nextNumber('i', doc.items.map(item => item.id)) - 1
+  return () => `i${++top}`
+}
+
+// -------------------------------------------------------------- creating
+
+export function newEdit(input: { id: string; name: string; now: number }): EditDocument {
+  return {
+    version: EDIT_VERSION, id: input.id, name: cleanEditName(input.name) || 'Untitled edit', format: 'portrait',
+    media: [], tracks: [{ id: 't1', name: 'Track 1' }], items: [], createdAt: input.now, updatedAt: input.now,
+  }
+}
+
+export const mediaById = (doc: EditDocument, id: string) => doc.media.find(item => item.id === id)
+
+/** Adds a file to the edit's media. A file already in it is not added twice. */
+export function addMedia(doc: EditDocument, media: Omit<Media, 'id' | 'transcript'> & { transcript?: CaptionCue[] }): { doc: EditDocument; id: string } | null {
+  const existing = doc.media.find(item => item.path === media.path)
+  if (existing) return { doc, id: existing.id }
+  if (doc.media.length >= MAX_EDIT_MEDIA || !MEDIA_KINDS.has(media.kind)) return null
+  const id = `m${nextNumber('m', doc.media.map(item => item.id))}`
+  const entry: Media = { ...media, id, transcript: media.transcript ?? [] }
+  return { doc: touch(doc, { media: [...doc.media, entry] }), id }
+}
+
+export const setMediaTranscript = (doc: EditDocument, id: string, transcript: readonly CaptionCue[]) =>
+  touch(doc, { media: doc.media.map(item => item.id === id ? { ...item, transcript: [...transcript] } : item) })
+export const setMediaPreview = (doc: EditDocument, id: string, previewPath: string) =>
+  touch(doc, { media: doc.media.map(item => item.id === id ? { ...item, previewPath } : item) })
+
+/** Media that nothing on the timeline uses can be taken out of the pool. */
+export function removeMedia(doc: EditDocument, id: string): EditDocument {
+  if (doc.items.some(item => 'media' in item && item.media === id)) return doc
+  return touch(doc, { media: doc.media.filter(item => item.id !== id) })
+}
+
+export function addTrack(doc: EditDocument): { doc: EditDocument; id: string } | null {
+  if (doc.tracks.length >= MAX_EDIT_TRACKS) return null
+  const number = nextNumber('t', doc.tracks.map(track => track.id))
+  const track = { id: `t${number}`, name: `Track ${doc.tracks.length + 1}` }
+  return { doc: touch(doc, { tracks: [...doc.tracks, track] }), id: track.id }
+}
+
+/** Takes a track out with everything on it. The last track cannot be removed. */
+export function removeTrack(doc: EditDocument, id: string): EditDocument {
+  if (doc.tracks.length <= 1 || !doc.tracks.some(track => track.id === id)) return doc
+  return touch(doc, { tracks: doc.tracks.filter(track => track.id !== id), items: doc.items.filter(item => item.track !== id) })
+}
+
+export const renameTrack = (doc: EditDocument, id: string, name: string) => {
+  const clean = cleanEditName(name)
+  return clean ? touch(doc, { tracks: doc.tracks.map(track => track.id === id ? { ...track, name: clean } : track) }) : doc
+}
+
+// --------------------------------------------------------------- reading
 
 export const findItem = (doc: EditDocument, id: string | null) => doc.items.find(item => item.id === id)
+export const trackIndex = (doc: EditDocument, id: string) => doc.tracks.findIndex(track => track.id === id)
 
-/** The footage showing at timeline time `time`. The end of the last clip counts as inside it. */
-export function clipAt(doc: EditDocument, time: number): ClipItem | undefined {
-  const clips = videoClips(doc)
-  return clips.find(item => time >= item.start && time < end(item)) ?? (clips.length && time >= end(clips[clips.length - 1]) ? clips[clips.length - 1] : undefined)
+export function laneItems(doc: EditDocument, track: string, lane: Lane): Item[] {
+  return doc.items.filter(item => item.track === track && laneOf(item) === lane).sort((a, b) => a.start - b.start)
 }
 
-export function timelineToSource(doc: EditDocument, time: number): number | null {
-  const clip = clipAt(doc, time)
-  return clip ? clip.sourceStart + Math.min(time, end(clip)) - clip.start : null
+export const editDuration = (doc: EditDocument) => doc.items.reduce((top, item) => Math.max(top, end(item)), 0)
+
+/** Pictures showing at `time`, topmost track first. */
+export function visualsAt(doc: EditDocument, time: number): Visual[] {
+  return doc.items.filter(isVisual).filter(item => time >= item.start && time < end(item))
+    .sort((a, b) => trackIndex(doc, b.track) - trackIndex(doc, a.track))
+}
+/** The picture a viewer shows at `time`: the topmost track's. */
+export const topVisualAt = (doc: EditDocument, time: number): Visual | undefined => visualsAt(doc, time)[0]
+
+export function timelineToSource(item: Timed, time: number) {
+  return item.sourceStart + Math.min(Math.max(time, item.start), end(item)) - item.start
 }
 
-/** Every place on the timeline that shows part of the source range. A range used twice appears twice. */
-export function sourceToTimeline(doc: EditDocument, range: Range): Range[] {
+/** Every place on the timeline that shows part of the media range. A range used twice appears twice. */
+export function sourceToTimeline(doc: EditDocument, mediaId: string, range: Range): Range[] {
   const found: Range[] = []
-  for (const clip of videoClips(doc)) {
+  for (const clip of doc.items.filter(isClip)) {
+    if (clip.media !== mediaId) continue
     const from = Math.max(range.start, clip.sourceStart)
     const to = Math.min(range.end, clip.sourceStart + clip.length)
     if (to - from > 1e-6) found.push({ start: clip.start + from - clip.sourceStart, end: clip.start + to - clip.sourceStart })
   }
-  return found
+  return found.sort((a, b) => a.start - b.start)
 }
 
-/** The words of the transcript as they sit on the edited timeline. */
-export function timelineWords(doc: EditDocument): CaptionWord[] {
+/** The words of a track's footage as they sit on the edited timeline. */
+export function trackWords(doc: EditDocument, track: string): CaptionWord[] {
   const words: CaptionWord[] = []
-  for (const clip of videoClips(doc)) {
+  for (const clip of doc.items.filter(isClip)) {
+    if (clip.track !== track) continue
+    const media = mediaById(doc, clip.media)
+    if (!media) continue
     const range = { start: clip.sourceStart, end: clip.sourceStart + clip.length }
-    for (const word of wordsIn(doc.transcript, range)) {
+    for (const word of wordsIn(media.transcript, range)) {
       const start = clip.start + Math.max(word.start, range.start) - range.start
       const finish = clip.start + Math.min(word.end, range.end) - range.start
       if (finish - start >= 0.02) words.push({ text: word.text, start, end: finish })
@@ -176,8 +221,8 @@ export function timelineWords(doc: EditDocument): CaptionWord[] {
 }
 
 /** The same words grouped into short caption lines. */
-export function timelineCaptions(doc: EditDocument, perLine = 6): CaptionCue[] {
-  const words = timelineWords(doc)
+export function trackCaptions(doc: EditDocument, track: string, perLine = 6): CaptionCue[] {
+  const words = trackWords(doc, track)
   const lines: CaptionCue[] = []
   for (let index = 0; index < words.length; index += perLine) {
     const group = words.slice(index, index + perLine)
@@ -186,153 +231,240 @@ export function timelineCaptions(doc: EditDocument, perLine = 6): CaptionCue[] {
   return lines
 }
 
-// ----------------------------------------------------------------- changing
+/** Does any footage on this track have words to show? */
+export const trackHasWords = (doc: EditDocument, track: string) =>
+  doc.items.some(item => isClip(item) && item.track === track && Boolean(mediaById(doc, item.media)?.transcript.length))
 
-const touch = (doc: EditDocument, patch: Partial<EditDocument>, now = Date.now()): EditDocument => ({ ...doc, ...patch, updatedAt: now })
+// ----------------------------------------------------------------- placing
 
-export function updateItem(doc: EditDocument, id: string, patch: Partial<TextItem>): EditDocument {
+/** The start closest to `wanted` where `length` fits between the items already on a lane. */
+export function freeStart(taken: readonly { start: number; length: number }[], length: number, wanted: number) {
+  const fits = (start: number) => start >= 0 && !taken.some(item => start < end(item) - 1e-6 && start + length > item.start + 1e-6)
+  const options = [Math.max(0, wanted), ...taken.flatMap(item => [end(item), item.start - length])].filter(fits)
+  return round(options.sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted))[0] ?? Math.max(0, ...taken.map(end)))
+}
+
+/** Puts media on a track at `start`, or at the nearest free place. Video brings its sound with it. */
+export function placeMedia(doc: EditDocument, mediaId: string, where: { track: string; start: number }): { doc: EditDocument; id: string } | null {
+  const media = mediaById(doc, mediaId)
+  if (!media || doc.items.length >= MAX_EDIT_ITEMS || !doc.tracks.some(track => track.id === where.track) || !(media.duration > 0)) return null
+  const id = freshId(doc)
+  const base = { id, track: where.track }
+  const length = media.kind === 'image' ? DEFAULT_IMAGE_LENGTH : round(media.duration)
+  const lane: Lane = media.kind === 'audio' ? 'audio' : 'video'
+  const start = freeStart(laneItems(doc, where.track, lane), length, where.start)
+  const item: Item = media.kind === 'video' ? { ...base, kind: 'clip', media: media.id, start, length, sourceStart: 0, effects: [] }
+    : media.kind === 'audio' ? { ...base, kind: 'audio', media: media.id, start, length, sourceStart: 0 }
+      : { ...base, kind: 'image', media: media.id, start, length, effects: [] }
+  return { doc: touch(doc, { items: [...doc.items, item] }), id }
+}
+
+/** Moves an item, along its lane and to another track. It never lands on top of another item. */
+export function moveItem(doc: EditDocument, id: string, where: { start: number; track?: string }): EditDocument {
+  const item = findItem(doc, id)
+  if (!item) return doc
+  const track = where.track && doc.tracks.some(entry => entry.id === where.track) ? where.track : item.track
+  const others = laneItems(doc, track, laneOf(item)).filter(other => other.id !== id)
+  const start = freeStart(others, item.length, where.start)
+  if (start === item.start && track === item.track) return doc
+  const moved: Item = { ...item, track, start }
+  if ((moved.kind === 'clip' || moved.kind === 'image') && start <= 1e-6) delete moved.transition
+  return touch(doc, { items: doc.items.map(other => other.id === id ? moved : other) })
+}
+
+export function updateText(doc: EditDocument, id: string, patch: Partial<Pick<TextItem, 'text' | 'start' | 'length'>>): EditDocument {
   const item = findItem(doc, id)
   if (!item || !isText(item)) return doc
-  const next: TextItem = {
-    ...item, ...patch,
-    start: Math.max(0, patch.start ?? item.start),
-    length: Math.max(0.2, patch.length ?? item.length),
-    text: (patch.text ?? item.text).slice(0, MAX_TEXT),
-  }
+  const length = Math.max(0.2, patch.length ?? item.length)
+  const others = laneItems(doc, item.track, 'text').filter(other => other.id !== id)
+  const start = patch.start === undefined ? item.start : freeStart(others, length, Math.max(0, patch.start))
+  const next: TextItem = { ...item, start, length, text: (patch.text ?? item.text).slice(0, MAX_TEXT) }
   return touch(doc, { items: doc.items.map(other => other.id === id ? next : other) })
 }
 
-export function addText(doc: EditDocument, start: number, text = 'Your text', length = DEFAULT_TEXT_LENGTH): EditDocument {
-  if (doc.items.length >= MAX_EDIT_ITEMS) return doc
-  const total = editDuration(doc)
-  const from = Math.min(Math.max(0, start), Math.max(0, total - 0.2))
-  const item: TextItem = { id: freshId(doc), track: TEXT_TRACK, kind: 'text', start: from, length: Math.min(length, Math.max(0.2, total - from)), text: text.slice(0, MAX_TEXT) }
-  return touch(doc, { items: [...doc.items, item] })
+export function addText(doc: EditDocument, where: { track: string; start: number }, text = 'Your text', length = DEFAULT_TEXT_LENGTH): { doc: EditDocument; id: string } | null {
+  if (doc.items.length >= MAX_EDIT_ITEMS || !doc.tracks.some(track => track.id === where.track)) return null
+  const id = freshId(doc)
+  const start = freeStart(laneItems(doc, where.track, 'text'), length, where.start)
+  const item: TextItem = { id, track: where.track, kind: 'text', start, length, text: text.slice(0, MAX_TEXT) }
+  return { doc: touch(doc, { items: [...doc.items, item] }), id }
 }
+
+// ----------------------------------------------------------------- cutting
 
 /** Cuts one item in two at `time`. Footage keeps its effects; the second half has no transition. */
 export function splitAt(doc: EditDocument, id: string, time: number): EditDocument {
   const item = findItem(doc, id)
   if (!item || time <= item.start + MIN_ITEM || time >= end(item) - MIN_ITEM || doc.items.length >= MAX_EDIT_ITEMS) return doc
   const cut = round(time - item.start)
-  const second: Item = { ...item, id: freshId(doc), start: round(item.start + cut), length: round(item.length - cut) }
-  if (isClip(item) && isClip(second)) {
-    second.sourceStart = round(item.sourceStart + cut)
-    delete second.transition
-  }
+  const second = { ...item, id: freshId(doc), start: round(item.start + cut), length: round(item.length - cut) } as Item
+  if (isTimed(item) && isTimed(second)) second.sourceStart = round(item.sourceStart + cut)
+  if (isVisual(second)) delete second.transition
   const first: Item = { ...item, length: cut }
   return touch(doc, { items: doc.items.flatMap(other => other.id === id ? [first, second] : [other]) })
 }
 
 /**
- * Takes the timeline range out of every track and closes the gap. Footage that
- * straddles it is split, text that straddles it is shortened, and anything after
- * it moves earlier by the length removed.
+ * Takes the timeline range out and closes the gap. Items that straddle it are
+ * split or shortened, and anything after it moves earlier by the length removed.
+ * By default every track closes up together, which keeps them in step; pass
+ * `tracks` to close the gap on some tracks only.
  */
-export function rippleDelete(doc: EditDocument, range: Range): EditDocument {
+export function rippleDelete(doc: EditDocument, range: Range, tracks?: readonly string[]): EditDocument {
+  const affected = (item: Item) => !tracks || tracks.includes(item.track)
   let from = Math.max(0, range.start)
-  let to = Math.min(editDuration(doc), range.end)
+  let to = Math.min(doc.items.filter(affected).reduce((top, item) => Math.max(top, end(item)), 0), range.end)
   if (to - from <= 1e-6) return doc
-  // A sliver of footage left either side of a cut is not worth keeping: take it with the cut.
-  for (const clip of videoClips(doc)) {
-    if (clip.start < from && from - clip.start <= MIN_ITEM && end(clip) > from) from = clip.start
-    if (end(clip) > to && end(clip) - to <= MIN_ITEM && clip.start < to) to = end(clip)
+  // A sliver left either side of a cut is not worth keeping: take it with the cut.
+  for (const item of doc.items.filter(affected)) {
+    if (!isTimed(item) && !isVisual(item)) continue
+    if (item.start < from && from - item.start <= MIN_ITEM && end(item) > from) from = item.start
+    if (end(item) > to && end(item) - to <= MIN_ITEM && item.start < to) to = end(item)
   }
   const gap = to - from
   const nextId = idMaker(doc)
   const items: Item[] = []
   for (const item of doc.items) {
+    if (!affected(item)) { items.push(item); continue }
     const finish = end(item)
     if (finish <= from + 1e-9) { items.push(item); continue }
     if (item.start >= to - 1e-9) { items.push({ ...item, start: round(item.start - gap) }); continue }
     if (item.start >= from && finish <= to) continue
     const before = from - item.start
     const after = finish - to
-    if (isClip(item)) {
+    if (isTimed(item)) {
       if (before > MIN_ITEM) items.push({ ...item, length: round(before) })
       if (after > MIN_ITEM) {
-        const part: ClipItem = { ...item, id: before > MIN_ITEM ? nextId() : item.id, start: round(from), length: round(after), sourceStart: round(item.sourceStart + (to - item.start)) }
+        const part = { ...item, id: before > MIN_ITEM ? nextId() : item.id, start: round(from), length: round(after), sourceStart: round(item.sourceStart + (to - item.start)) }
         // A transition belongs to the start of a clip, and this piece no longer starts where the clip did.
-        delete part.transition
+        if (isClip(part)) delete part.transition
         items.push(part)
       }
     } else {
       const length = round((before > 0 ? before : 0) + (after > 0 ? after : 0))
-      if (length >= MIN_ITEM) items.push({ ...item, start: round(Math.min(item.start, from)), length })
+      if (length >= MIN_ITEM) {
+        const part = { ...item, start: round(Math.min(item.start, from)), length }
+        if (isVisual(part) && part.start >= from) delete part.transition
+        items.push(part)
+      }
     }
   }
   return touch(doc, { items })
 }
 
-/** Removes an item. Footage is ripple-deleted; text is just removed. */
+/** Removes an item. A clip's track closes up around it; text and sounds are just removed. */
 export function deleteItem(doc: EditDocument, id: string): EditDocument {
   const item = findItem(doc, id)
   if (!item) return doc
-  if (isClip(item)) return videoClips(doc).length <= 1 ? doc : rippleDelete(doc, { start: item.start, end: end(item) })
+  if (isVisual(item)) return rippleDelete(doc, { start: item.start, end: end(item) }, [item.track])
   return touch(doc, { items: doc.items.filter(other => other.id !== id) })
 }
 
-/** Removes stretches of the original video wherever they appear on the timeline. */
-export function cutSourceRanges(doc: EditDocument, ranges: readonly Range[]): EditDocument {
-  const onTimeline = ranges.flatMap(range => sourceToTimeline(doc, range)).sort((a, b) => b.start - a.start)
+/** Removes stretches of one media wherever they appear on the timeline. */
+export function cutSourceRanges(doc: EditDocument, mediaId: string, ranges: readonly Range[]): EditDocument {
+  const onTimeline = ranges.flatMap(range => sourceToTimeline(doc, mediaId, range)).sort((a, b) => b.start - a.start)
   let next = doc
   for (const range of onTimeline) next = rippleDelete(next, range)
   return next
 }
 
-/** Adds a copy of a stretch of the video at the very start, pushing everything else later. */
-export function prependHook(doc: EditDocument, range: Range): EditDocument {
+/** Adds a copy of a stretch of a video at the very start, pushing everything else later. */
+export function prependHook(doc: EditDocument, mediaId: string, range: Range): EditDocument {
+  const media = mediaById(doc, mediaId)
   const length = round(range.end - range.start)
-  if (length < MIN_ITEM || range.start < 0 || range.end > doc.source.duration || doc.items.length >= MAX_EDIT_ITEMS) return doc
-  const hook: ClipItem = { id: freshId(doc), track: VIDEO_TRACK, kind: 'clip', start: 0, length, sourceStart: round(range.start), effects: [] }
-  const items = doc.items.map(item => ({ ...item, start: round(item.start + length) }))
-  return touch(doc, { items: [hook, ...items] })
+  if (!media || media.kind !== 'video' || length < MIN_ITEM || range.start < 0 || range.end > media.duration + 0.01 || doc.items.length >= MAX_EDIT_ITEMS) return doc
+  const home = doc.items.filter(isClip).sort((a, b) => a.start - b.start).find(item => item.media === mediaId)?.track ?? doc.tracks[0].id
+  const hook: ClipItem = { id: freshId(doc), track: home, kind: 'clip', media: mediaId, start: 0, length, sourceStart: round(range.start), effects: [] }
+  return touch(doc, { items: [hook, ...doc.items.map(item => ({ ...item, start: round(item.start + length) }))] })
 }
+
+// ------------------------------------------------------- effects, transitions
 
 export function toggleEffect(doc: EditDocument, id: string, kind: EffectKind): EditDocument {
   const item = findItem(doc, id)
-  if (!item || !isClip(item) || !EFFECT_KINDS.has(kind)) return doc
+  if (!item || !isVisual(item) || !EFFECT_KINDS.has(kind)) return doc
   const effects = item.effects.includes(kind) ? item.effects.filter(effect => effect !== kind) : [...item.effects, kind]
   return touch(doc, { items: doc.items.map(other => other.id === id ? { ...item, effects } : other) })
 }
 
-/** Sets the transition into a clip. The first clip has nothing before it, so it cannot have one. */
+/** Sets the transition into a picture. The first thing on a track has nothing before it, so it cannot have one. */
 export function setTransition(doc: EditDocument, id: string, transition: Transition | null): EditDocument {
   const item = findItem(doc, id)
-  if (!item || !isClip(item) || item.start <= 1e-6) return doc
-  const next: ClipItem = { ...item }
+  if (!item || !isVisual(item) || item.start <= 1e-6) return doc
+  const next: Visual = { ...item }
   if (!transition || !TRANSITION_KINDS.has(transition.kind)) delete next.transition
   else next.transition = { kind: transition.kind, length: round(Math.min(MAX_TRANSITION, Math.max(MIN_TRANSITION, Math.min(transition.length, item.length / 2)))) }
   return touch(doc, { items: doc.items.map(other => other.id === id ? next : other) })
 }
 
+/** Gives an effect to the footage of a media within a range, splitting clips at the range's edges. */
+export function applyEffectToRange(doc: EditDocument, mediaId: string, range: Range, kind: EffectKind): EditDocument {
+  let next = doc
+  for (const part of sourceToTimeline(doc, mediaId, range).sort((a, b) => b.start - a.start)) {
+    const inside = (next.items.filter(isClip).find(item => item.media === mediaId && item.start <= part.start + 1e-6 && end(item) >= part.end - 1e-6))
+    if (!inside) continue
+    let id = inside.id
+    next = splitAt(next, id, part.end)
+    if (part.start > inside.start + MIN_ITEM) {
+      next = splitAt(next, id, part.start)
+      id = next.items.filter(isClip).find(item => item.media === mediaId && Math.abs(item.start - part.start) < 0.01)?.id ?? id
+    }
+    const target = findItem(next, id)
+    if (target && isClip(target) && !target.effects.includes(kind)) next = toggleEffect(next, id, kind)
+  }
+  return next
+}
+
+/** Starts a transition at a moment of the media: the clip is split there if the moment is inside it. */
+export function applyTransitionAt(doc: EditDocument, mediaId: string, sourceTime: number, transition: Transition): EditDocument {
+  const spot = sourceToTimeline(doc, mediaId, { start: sourceTime, end: sourceTime + MIN_ITEM * 2 })[0]
+  if (!spot) return doc
+  const clip = doc.items.filter(isClip).find(item => item.media === mediaId && item.start <= spot.start + 1e-6 && end(item) > spot.start)
+  if (!clip) return doc
+  let next = doc
+  let id = clip.id
+  if (spot.start > clip.start + MIN_ITEM) {
+    next = splitAt(doc, id, spot.start)
+    id = next.items.filter(isClip).find(item => item.media === mediaId && Math.abs(item.start - spot.start) < 0.01)?.id ?? id
+  }
+  return setTransition(next, id, transition)
+}
+
+/** Replaces the wording of one transcript line, spreading the new words evenly over its time. */
+export function fixCue(doc: EditDocument, mediaId: string, line: Range, text: string): EditDocument {
+  const media = mediaById(doc, mediaId)
+  const words = text.replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT).split(' ').filter(Boolean)
+  if (!media || !words.length) return doc
+  const index = media.transcript.findIndex(cue => Math.abs(cue.start - line.start) < 1e-3 && Math.abs(cue.end - line.end) < 1e-3)
+  if (index < 0) return doc
+  const cue = media.transcript[index]
+  const step = (cue.end - cue.start) / words.length
+  const fixed: CaptionCue = {
+    start: cue.start, end: cue.end, text: words.join(' '),
+    words: words.map((word, position) => ({ text: word, start: round(cue.start + step * position), end: round(cue.start + step * (position + 1)) })),
+  }
+  return setMediaTranscript(doc, mediaId, media.transcript.map((entry, position) => position === index ? fixed : entry))
+}
+
 export const setEditName = (doc: EditDocument, name: string) => touch(doc, { name: cleanEditName(name) || doc.name })
 export const setFormat = (doc: EditDocument, format: EditFormat) => format === doc.format ? doc : touch(doc, { format })
-export const setTranscript = (doc: EditDocument, transcript: readonly CaptionCue[]) => touch(doc, { transcript: [...transcript] })
 
-// ---------------------------------------------------------------- saving
+// ----------------------------------------------------------------- saving
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 const text = (value: unknown, max: number) => typeof value === 'string' ? value.slice(0, max) : ''
 
-function parseItem(value: unknown, duration: number): Item | null {
+function parseMedia(value: unknown): Media | null {
   if (!value || typeof value !== 'object') return null
   const item = value as Record<string, unknown>
-  if (typeof item.id !== 'string' || !/^i\d{1,9}$/.test(item.id)) return null
-  if (!finite(item.start) || !finite(item.length) || item.start < 0 || item.length < MIN_ITEM || item.start > 86_400 * 2 || item.length > 86_400 * 2) return null
-  if (item.kind === 'text') {
-    return { id: item.id, track: TEXT_TRACK, kind: 'text', start: item.start, length: item.length, text: text(item.text, MAX_TEXT) }
+  if (typeof item.id !== 'string' || !/^m\d{1,9}$/.test(item.id) || typeof item.path !== 'string' || !item.path) return null
+  if (typeof item.kind !== 'string' || !MEDIA_KINDS.has(item.kind) || !finite(item.duration) || item.duration <= 0) return null
+  const cues = Array.isArray(item.transcript) ? item.transcript.flatMap(cue => { const parsed = parseCue(cue); return parsed ? [parsed] : [] }) : []
+  return {
+    id: item.id, kind: item.kind as MediaKind, path: item.path, name: text(item.name, 260), duration: item.duration,
+    width: finite(item.width) ? item.width : 0, height: finite(item.height) ? item.height : 0, transcript: cues,
+    ...(typeof item.previewPath === 'string' && item.previewPath ? { previewPath: item.previewPath } : {}),
   }
-  if (item.kind !== 'clip' || !finite(item.sourceStart) || item.sourceStart < 0 || item.sourceStart + item.length > duration + 0.01) return null
-  const effects = Array.isArray(item.effects)
-    ? [...new Set(item.effects.filter((effect): effect is EffectKind => typeof effect === 'string' && EFFECT_KINDS.has(effect)))]
-    : []
-  const clip: ClipItem = { id: item.id, track: VIDEO_TRACK, kind: 'clip', start: item.start, length: item.length, sourceStart: item.sourceStart, effects }
-  const transition = item.transition as Record<string, unknown> | undefined
-  if (transition && typeof transition.kind === 'string' && TRANSITION_KINDS.has(transition.kind) && finite(transition.length)) {
-    clip.transition = { kind: transition.kind as TransitionKind, length: Math.min(MAX_TRANSITION, Math.max(MIN_TRANSITION, transition.length)) }
-  }
-  return clip
 }
 
 function parseCue(value: unknown): CaptionCue | null {
@@ -348,33 +480,61 @@ function parseCue(value: unknown): CaptionCue | null {
   return { start: cue.start, end: cue.end, text: cue.text, ...(words?.length ? { words } : {}) }
 }
 
-/** Reads a saved edit, or returns null when it is not a usable one. Footage that overlaps is dropped. */
+function parseVisualExtras(item: Record<string, unknown>) {
+  const effects = Array.isArray(item.effects)
+    ? [...new Set(item.effects.filter((effect): effect is EffectKind => typeof effect === 'string' && EFFECT_KINDS.has(effect)))]
+    : []
+  const transition = item.transition as Record<string, unknown> | undefined
+  const joined: Transition | undefined = transition && typeof transition.kind === 'string' && TRANSITION_KINDS.has(transition.kind) && finite(transition.length)
+    ? { kind: transition.kind as TransitionKind, length: Math.min(MAX_TRANSITION, Math.max(MIN_TRANSITION, transition.length)) } : undefined
+  return { effects, ...(joined ? { transition: joined } : {}) }
+}
+
+function parseItem(value: unknown, media: ReadonlyMap<string, Media>, tracks: ReadonlySet<string>): Item | null {
+  if (!value || typeof value !== 'object') return null
+  const item = value as Record<string, unknown>
+  if (typeof item.id !== 'string' || !/^i\d{1,9}$/.test(item.id) || typeof item.track !== 'string' || !tracks.has(item.track)) return null
+  if (!finite(item.start) || !finite(item.length) || item.start < 0 || item.length < MIN_ITEM || item.start > 86_400 * 2 || item.length > 86_400 * 2) return null
+  const base = { id: item.id, track: item.track, start: item.start, length: item.length }
+  if (item.kind === 'text') return { ...base, kind: 'text', text: text(item.text, MAX_TEXT) }
+  const source = typeof item.media === 'string' ? media.get(item.media) : undefined
+  if (!source) return null
+  if (item.kind === 'image') return source.kind === 'image' ? { ...base, kind: 'image', media: source.id, ...parseVisualExtras(item) } : null
+  if ((item.kind !== 'clip' && item.kind !== 'audio') || !finite(item.sourceStart) || item.sourceStart < 0 || item.sourceStart + item.length > source.duration + 0.01) return null
+  if (item.kind === 'audio') return source.kind === 'audio' ? { ...base, kind: 'audio', media: source.id, sourceStart: item.sourceStart } : null
+  return source.kind === 'video' ? { ...base, kind: 'clip', media: source.id, sourceStart: item.sourceStart, ...parseVisualExtras(item) } : null
+}
+
+/** Reads a saved edit, or returns null when it is not a usable one. An item that overlaps another on its lane is dropped. */
 export function parseEdit(raw: string | null): EditDocument | null {
   try {
     const data = JSON.parse(raw ?? 'null') as Record<string, unknown> | null
     if (!data || data.version !== EDIT_VERSION || typeof data.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(data.id)) return null
-    const source = data.source as Record<string, unknown> | undefined
-    if (!source || typeof source.path !== 'string' || !finite(source.duration) || source.duration <= 0) return null
-    const info: EditSource = {
-      path: source.path, name: text(source.name, 260), duration: source.duration,
-      width: finite(source.width) ? source.width : 0, height: finite(source.height) ? source.height : 0,
-      ...(typeof source.previewPath === 'string' && source.previewPath ? { previewPath: source.previewPath } : {}),
+    if (!Array.isArray(data.media) || !Array.isArray(data.tracks) || !Array.isArray(data.items) || data.items.length > MAX_EDIT_ITEMS) return null
+    const media = new Map<string, Media>()
+    for (const entry of data.media.slice(0, MAX_EDIT_MEDIA)) { const parsed = parseMedia(entry); if (parsed && !media.has(parsed.id)) media.set(parsed.id, parsed) }
+    const tracks: Track[] = []
+    for (const entry of data.tracks.slice(0, MAX_EDIT_TRACKS)) {
+      const track = entry as Record<string, unknown> | null
+      if (track && typeof track.id === 'string' && /^t\d{1,9}$/.test(track.id) && !tracks.some(other => other.id === track.id)) {
+        tracks.push({ id: track.id, name: cleanEditName(text(track.name, 200)) || `Track ${tracks.length + 1}` })
+      }
     }
-    if (!Array.isArray(data.items) || data.items.length > MAX_EDIT_ITEMS) return null
-    const seen = new Set<string>()
+    if (!tracks.length) return null
+    const known = new Set(tracks.map(track => track.id))
     const items: Item[] = []
+    const seen = new Set<string>()
     for (const entry of data.items) {
-      const item = parseItem(entry, info.duration)
-      if (item && !seen.has(item.id)) { seen.add(item.id); items.push(item) }
+      const item = parseItem(entry, media, known)
+      if (!item || seen.has(item.id)) continue
+      const clash = items.some(other => other.track === item.track && laneOf(other) === laneOf(item) && item.start < end(other) - 0.001 && end(item) > other.start + 0.001)
+      if (clash) continue
+      seen.add(item.id)
+      items.push(item)
     }
-    const clips = items.filter(isClip).sort((a, b) => a.start - b.start)
-    if (!clips.length || clips.some((clip, index) => index > 0 && clip.start < end(clips[index - 1]) - 0.001)) return null
-    const cues = Array.isArray(data.transcript) ? data.transcript.flatMap(cue => { const parsed = parseCue(cue); return parsed ? [parsed] : [] }) : []
     return {
-      version: EDIT_VERSION, id: data.id,
-      name: cleanEditName(text(data.name, 400)) || 'Untitled edit',
-      source: info, format: data.format === 'landscape' ? 'landscape' : 'portrait',
-      tracks: DEFAULT_TRACKS.map(track => ({ ...track })), items, transcript: cues,
+      version: EDIT_VERSION, id: data.id, name: cleanEditName(text(data.name, 400)) || 'Untitled edit',
+      format: data.format === 'landscape' ? 'landscape' : 'portrait', media: [...media.values()], tracks, items,
       createdAt: finite(data.createdAt) ? data.createdAt : 0, updatedAt: finite(data.updatedAt) ? data.updatedAt : 0,
     }
   } catch {
@@ -384,14 +544,14 @@ export function parseEdit(raw: string | null): EditDocument | null {
 
 export const serializeEdit = (doc: EditDocument) => JSON.stringify(doc)
 
-// --------------------------------------------------------------- the list
+// ---------------------------------------------------------------- the list
 
-export type EditMeta = { id: string; name: string; sourceName: string; sourcePath: string; duration: number; updatedAt: number }
+export type EditMeta = { id: string; name: string; media: number; tracks: number; duration: number; updatedAt: number }
 export const EDITS_KEY = 'minividcut.edits'
 export const editFileId = (id: string) => `edit-${id}`
 
 export const metaOf = (doc: EditDocument): EditMeta => ({
-  id: doc.id, name: doc.name, sourceName: doc.source.name, sourcePath: doc.source.path, duration: editDuration(doc), updatedAt: doc.updatedAt,
+  id: doc.id, name: doc.name, media: doc.media.length, tracks: doc.tracks.length, duration: editDuration(doc), updatedAt: doc.updatedAt,
 })
 
 export function parseEditList(raw: string | null): EditMeta[] {
@@ -406,8 +566,9 @@ export function parseEditList(raw: string | null): EditMeta[] {
       const name = typeof item.name === 'string' ? cleanEditName(item.name) : ''
       if (!name) continue
       seen.add(item.id)
+      const count = (value: unknown) => finite(value) && value >= 0 ? Math.floor(value) : 0
       list.push({
-        id: item.id, name, sourceName: text(item.sourceName, 260), sourcePath: text(item.sourcePath, 2000),
+        id: item.id, name, media: count(item.media), tracks: count(item.tracks),
         duration: finite(item.duration) && item.duration >= 0 ? item.duration : 0, updatedAt: finite(item.updatedAt) ? item.updatedAt : 0,
       })
     }

@@ -1,150 +1,295 @@
-import { memo, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { ArrowLeftRight } from 'lucide-react'
-import { editDuration, isClip, timelineCaptions, timelineWords, videoClips, type EditDocument, type Item } from './edit-doc.ts'
-import { visibleWords } from './timeline.ts'
-import { stamp } from './clip.ts'
+import { memo, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { invoke } from '@tauri-apps/api/core'
+import { Plus, X } from 'lucide-react'
+import { SoundLane } from './SoundLane'
+import { WordsLane } from './WordsLane'
+import { MEDIA_DRAG, mediaUrl } from './edit-url.ts'
+import {
+  editDuration, EFFECTS, isClip, isText, isVisual, laneOf, mediaById, trackHasWords, trackWords, TRANSITIONS,
+  type EditDocument, type Item, type Lane, type Media,
+} from './edit-doc.ts'
+import { MAX_TIMELINE_ZOOM, panTimeline, snapTime, timelineWindow, zoomAround } from './timeline.ts'
 
-export type WordSelection = { anchor: number; focus: number }
+export type TimelineView = { zoom: number; start: number }
 
-const TICKS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800]
-const LABEL_WIDTH = 104
-const ROWS = [
-  { id: 'text', label: 'Text', hint: 'pop-ups, titles' },
-  { id: 'video', label: 'Video', hint: 'your footage' },
-  { id: 'captions', label: 'Captions', hint: 'from the words' },
-  { id: 'words', label: 'Words', hint: 'click to select' },
-  { id: 'voice', label: 'Voice', hint: 'footage audio' },
-] as const
+/** Room left after the last item, in seconds, so there is always somewhere to drop the next one. */
+const TAIL = 6
+const MIN_SPAN = 10
+const DRAG_FROM = 4
+const SNAP_PIXELS = 7
+const TILE_WIDTH = 64
+const FRAME_CACHE = 300
 
-const effectLabel: Record<string, string> = { 'punch-in': 'punch-in', 'slow-zoom': 'slow zoom', 'colour-pop': 'colour', 'black-white': 'b&w' }
+/** The length of the axis the timeline draws: the edit plus room to add more. */
+export const timelineTotal = (doc: EditDocument) => Math.max(MIN_SPAN, editDuration(doc) + TAIL)
 
-export const EditTimeline = memo(function EditTimeline({ doc, time, zoom, selected, wordSelection, onSeek, onSelect, onMoveText, onWords }: {
+const clock = (seconds: number) => {
+  const whole = Math.max(0, Math.round(seconds))
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
+}
+const STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600]
+
+type Props = {
   doc: EditDocument
   time: number
-  zoom: number
+  view: TimelineView
   selected: string | null
-  wordSelection: WordSelection | null
+  /** Loudness per media id, drawn in the audio lanes. */
+  peaks: Readonly<Record<string, readonly number[]>>
+  /** 0 to 1 for each media being transcribed. */
+  transcribing: Readonly<Record<string, number>>
+  onView: (view: TimelineView) => void
   onSeek: (time: number) => void
   onSelect: (id: string | null) => void
-  onMoveText: (id: string, start: number, done: boolean) => void
-  onWords: (index: number, extend: boolean) => void
-}) {
-  const scroller = useRef<HTMLDivElement>(null)
-  const canvas = useRef<HTMLDivElement>(null)
+  onMove: (id: string, start: number, track: string, done: boolean) => void
+  onDropMedia: (media: string, track: string, start: number) => void
+  onAddTrack: () => void
+  onRemoveTrack: (id: string) => void
+  onTranscribe: (media: string) => void
+}
+
+type Drag = { id: string; lane: Lane; startX: number; origin: number; moved: boolean }
+
+export const EditTimeline = memo(function EditTimeline(props: Props) {
+  const { doc, time, view, selected, peaks, transcribing, onView, onSeek, onSelect, onMove, onDropMedia, onAddTrack, onRemoveTrack, onTranscribe } = props
+  const body = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(800)
-  const [scrollLeft, setScrollLeft] = useState(0)
-  const duration = Math.max(editDuration(doc), 0.1)
+  const [thumbs, setThumbs] = useState<Record<string, string>>({})
+  const drag = useRef<Drag | null>(null)
+  const scrub = useRef(false)
+
+  const total = timelineTotal(doc)
+  const win = timelineWindow(total, view.zoom, view.start)
+  const span = win.span
+  const pct = (t: number) => 100 * (t - win.start) / span
+  const timeAt = (clientX: number) => {
+    const box = body.current?.getBoundingClientRect()
+    return box && box.width > 0 ? win.start + span * Math.min(1, Math.max(0, (clientX - box.left) / box.width)) : 0
+  }
 
   useEffect(() => {
-    const node = scroller.current
-    if (!node) return
-    const measure = () => setWidth(Math.max(200, node.clientWidth - 2))
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(node)
+    const element = body.current
+    if (!element) return
+    const observer = new ResizeObserver(() => setWidth(element.clientWidth))
+    observer.observe(element)
+    setWidth(element.clientWidth)
     return () => observer.disconnect()
   }, [])
 
-  const pps = (width / duration) * zoom
-  const total = duration * pps
-
-  // Keep the playhead on screen while it moves.
+  // Ctrl and the wheel zoom around the pointer; Shift and the wheel (or a sideways wheel) pan.
+  const latest = useRef({ view, total })
+  latest.current = { view, total }
   useEffect(() => {
-    const node = scroller.current
-    if (!node || zoom <= 1) return
-    const x = time * pps
-    if (x < node.scrollLeft + 20 || x > node.scrollLeft + node.clientWidth - 40) node.scrollLeft = Math.max(0, x - node.clientWidth / 3)
-  }, [time, pps, zoom])
+    const element = body.current
+    if (!element) return
+    const onWheel = (event: WheelEvent) => {
+      const { view: current, total: length } = latest.current
+      const box = element.getBoundingClientRect()
+      const fraction = box.width > 0 ? (event.clientX - box.left) / box.width : 0
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault()
+        const zoom = Math.min(MAX_TIMELINE_ZOOM, Math.max(1, current.zoom * (event.deltaY < 0 ? 1.25 : 0.8)))
+        const old = timelineWindow(length, current.zoom, current.start)
+        const anchor = old.start + old.span * fraction
+        onView({ zoom, start: zoom === 1 ? 0 : zoomAround(length, zoom, anchor, fraction) })
+      } else if (current.zoom > 1 && (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY))) {
+        event.preventDefault()
+        const amount = (event.shiftKey ? event.deltaY : event.deltaX) / Math.max(1, box.width)
+        onView({ zoom: current.zoom, start: panTimeline(length, current.zoom, current.start, amount) })
+      }
+    }
+    element.addEventListener('wheel', onWheel, { passive: false })
+    return () => element.removeEventListener('wheel', onWheel)
+  }, [onView])
 
-  const words = useMemo(() => timelineWords(doc).map((word, index) => ({ ...word, index })), [doc])
-  const captions = useMemo(() => timelineCaptions(doc), [doc])
-  const shown = useMemo(() => visibleWords(words, scrollLeft / pps, (scrollLeft + width) / pps), [words, scrollLeft, width, pps])
-  const step = TICKS.find(value => value * pps >= 64) ?? TICKS[TICKS.length - 1]
-  const ticks = Array.from({ length: Math.floor(duration / step) + 1 }, (_, index) => index * step)
+  const words = useMemo(() => Object.fromEntries(doc.tracks.map(track => [track.id, trackWords(doc, track.id)])), [doc])
+  const edges = useMemo(() => doc.items.flatMap(item => [item.start, item.start + item.length]), [doc.items])
 
-  const timeAt = (clientX: number) => {
-    const box = canvas.current?.getBoundingClientRect()
-    return box ? Math.max(0, Math.min(duration, (clientX - box.left) / pps)) : 0
-  }
-  const scrub = (event: ReactPointerEvent) => {
+  // ------------------------------------------------------------ thumbnails
+  const tiles = useMemo(() => {
+    const wanted: { key: string; path: string; duration: number; time: number }[] = []
+    for (const item of doc.items) {
+      if (!isClip(item)) continue
+      const media = mediaById(doc, item.media)
+      if (!media) continue
+      const from = Math.max(item.start, win.start)
+      const to = Math.min(item.start + item.length, win.end)
+      if (to <= from) continue
+      const count = Math.max(1, Math.min(40, Math.round((to - from) / span * width / TILE_WIDTH)))
+      for (let index = 0; index < count; index++) {
+        const at = item.sourceStart + (from - item.start) + (to - from) * (index + 0.5) / count
+        const quantised = Math.min(Math.max(0, media.duration - 0.1), Math.round(at * 2) / 2)
+        wanted.push({ key: `${media.path}@${quantised}`, path: media.path, duration: media.duration, time: quantised })
+      }
+    }
+    return wanted
+  }, [doc, win.start, win.end, span, width])
+  const tileSignature = tiles.map(tile => tile.key).join('|')
+  const requested = useRef(new Set<string>())
+  useEffect(() => {
+    const missing = tiles.filter(tile => !(tile.key in thumbs) && !requested.current.has(tile.key))
+    if (!missing.length) return
+    const timer = window.setTimeout(() => {
+      const byPath = new Map<string, typeof missing>()
+      for (const tile of missing) byPath.set(tile.path, [...(byPath.get(tile.path) ?? []), tile])
+      for (const [path, group] of byPath) {
+        const unique = [...new Map(group.map(tile => [tile.key, tile])).values()]
+        unique.forEach(tile => requested.current.add(tile.key))
+        void invoke<string[]>('thumbnails', { path, duration: unique[0].duration, times: unique.map(tile => tile.time) })
+          .then(images => setThumbs(current => {
+            const next = { ...current }
+            unique.forEach((tile, index) => { next[tile.key] = images[index] ?? '' })
+            const keys = Object.keys(next)
+            for (const key of keys.slice(0, Math.max(0, keys.length - FRAME_CACHE))) { delete next[key]; requested.current.delete(key) }
+            return next
+          }))
+          .catch(() => unique.forEach(tile => requested.current.delete(tile.key)))
+      }
+    }, 160)
+    return () => window.clearTimeout(timer)
+    // The signature stands for the wanted tiles; the cache is read when it changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tileSignature])
+
+  // -------------------------------------------------------------- pointers
+  const scrubTo = (event: ReactPointerEvent) => onSeek(timeAt(event.clientX))
+  const startScrub = (event: ReactPointerEvent<HTMLElement>) => {
     if (event.button !== 0) return
-    const target = event.currentTarget as HTMLElement
-    target.setPointerCapture(event.pointerId)
-    onSeek(timeAt(event.clientX))
-    const move = (next: PointerEvent) => onSeek(timeAt(next.clientX))
-    const stop = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', stop); target.removeEventListener('pointercancel', stop) }
-    target.addEventListener('pointermove', move)
-    target.addEventListener('pointerup', stop)
-    target.addEventListener('pointercancel', stop)
+    event.currentTarget.setPointerCapture(event.pointerId)
+    scrub.current = true
+    scrubTo(event)
+  }
+  const moveScrub = (event: ReactPointerEvent) => { if (scrub.current) scrubTo(event) }
+  const endScrub = () => { scrub.current = false }
+
+  const trackAt = (x: number, y: number, fallback: string) => {
+    for (const element of document.elementsFromPoint(x, y)) {
+      const track = element instanceof HTMLElement ? element.closest<HTMLElement>('[data-track]')?.dataset.track : undefined
+      if (track) return track
+    }
+    return fallback
   }
 
-  const dragText = (event: ReactPointerEvent, item: Item) => {
+  const startDrag = (event: ReactPointerEvent<HTMLElement>, item: Item) => {
+    if (event.button !== 0) return
     event.stopPropagation()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    drag.current = { id: item.id, lane: laneOf(item), startX: event.clientX, origin: item.start, moved: false }
     onSelect(item.id)
-    if (event.button !== 0 || isClip(item)) return
-    const target = event.currentTarget as HTMLElement
-    target.setPointerCapture(event.pointerId)
-    const from = event.clientX
-    const origin = item.start
-    let moved = false
-    const move = (next: PointerEvent) => {
-      moved = true
-      onMoveText(item.id, Math.max(0, Math.min(duration - 0.2, origin + (next.clientX - from) / pps)), false)
-    }
-    const stop = () => {
-      target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', stop); target.removeEventListener('pointercancel', stop)
-      if (moved) onMoveText(item.id, -1, true)
-    }
-    target.addEventListener('pointermove', move)
-    target.addEventListener('pointerup', stop)
-    target.addEventListener('pointercancel', stop)
+  }
+  const moveDrag = (event: ReactPointerEvent<HTMLElement>, item: Item) => {
+    const state = drag.current
+    if (!state || state.id !== item.id) return
+    if (!state.moved && Math.abs(event.clientX - state.startX) < DRAG_FROM) return
+    state.moved = true
+    const box = body.current?.getBoundingClientRect()
+    if (!box) return
+    const shifted = state.origin + (event.clientX - state.startX) / box.width * span
+    const threshold = SNAP_PIXELS / box.width * span
+    const others = edges.filter(edge => edge !== item.start && edge !== item.start + item.length)
+    const snapped = snapTime(shifted, others, threshold)
+    const finish = snapTime(shifted + item.length, others, threshold)
+    const start = Math.max(0, snapped !== shifted ? snapped : finish !== shifted + item.length ? finish - item.length : shifted)
+    onMove(item.id, start, trackAt(event.clientX, event.clientY, item.track), false)
+  }
+  const endDrag = (event: ReactPointerEvent<HTMLElement>, item: Item) => {
+    const state = drag.current
+    drag.current = null
+    if (!state || state.id !== item.id) return
+    if (state.moved) onMove(item.id, item.start, item.track, true)
+    else onSeek(timeAt(event.clientX))
   }
 
-  const selection = wordSelection ? [Math.min(wordSelection.anchor, wordSelection.focus), Math.max(wordSelection.anchor, wordSelection.focus)] : null
-  const clips = videoClips(doc)
+  const dropOver = (event: ReactDragEvent) => { if (event.dataTransfer.types.includes(MEDIA_DRAG)) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy' } }
+  const dropOn = (event: ReactDragEvent, track: string) => {
+    const media = event.dataTransfer.getData(MEDIA_DRAG)
+    if (!media) return
+    event.preventDefault()
+    onDropMedia(media, track, timeAt(event.clientX))
+  }
 
-  return <div className="edit-timeline">
-    <div className="edit-tl-labels" style={{ width: LABEL_WIDTH }}>
-      <div className="edit-tl-ruler-spacer" />
-      {ROWS.map(row => <div key={row.id} className="edit-tl-label"><b>{row.label}</b><small>{row.hint}</small></div>)}
+  // ------------------------------------------------------------------ view
+  const step = STEPS.find(candidate => span / candidate <= 9) ?? STEPS[STEPS.length - 1]
+  const marks: number[] = []
+  for (let at = Math.ceil(win.start / step) * step; at < win.end; at += step) marks.push(at)
+
+  /** One item as a block on a lane, cut off at the edges of what is in view. */
+  const block = (item: Item, lane: Lane, media: Media | undefined) => {
+    const from = Math.max(item.start, win.start)
+    const to = Math.min(item.start + item.length, win.end)
+    if (to <= from) return null
+    const sourceStart = 'sourceStart' in item ? item.sourceStart + (from - item.start) : 0
+    const slice = to - from
+    const count = Math.max(1, Math.min(40, Math.round(slice / span * width / TILE_WIDTH)))
+    return <div key={`${item.id}:${lane}`} role="button" tabIndex={0}
+      aria-label={isText(item) ? `Text ${item.text}` : `${media?.name ?? 'Item'}, ${clock(item.start)} to ${clock(item.start + item.length)}`}
+      aria-pressed={selected === item.id}
+      className={`et-block ${item.kind}${selected === item.id ? ' on' : ''}${from > item.start ? ' cut-left' : ''}${to < item.start + item.length ? ' cut-right' : ''}`}
+      style={{ left: `${pct(from)}%`, width: `${100 * slice / span}%` }}
+      onPointerDown={event => startDrag(event, item)} onPointerMove={event => moveDrag(event, item)}
+      onPointerUp={event => endDrag(event, item)} onPointerCancel={() => { drag.current = null }}
+      onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(item.id) } }}>
+      {lane === 'video' && isClip(item) && media && <div className="et-film" aria-hidden="true">
+        {Array.from({ length: count }, (_, index) => {
+          const at = sourceStart + slice * (index + 0.5) / count
+          const key = `${media.path}@${Math.min(Math.max(0, media.duration - 0.1), Math.round(at * 2) / 2)}`
+          return <span key={index} style={{ width: `${100 / count}%` }}>{thumbs[key] && <img draggable={false} alt="" src={thumbs[key]} />}</span>
+        })}
+      </div>}
+      {lane === 'video' && item.kind === 'image' && media && <div className="et-film" aria-hidden="true"><span style={{ width: '100%' }}><img draggable={false} alt="" src={mediaUrl(media.path)} /></span></div>}
+      {lane === 'audio' && media && peaks[media.id] && <SoundLane peaks={peaks[media.id]} duration={media.duration}
+        view={{ start: sourceStart, end: sourceStart + slice }} range={{ start: 0, end: 0 }} highlight={false} />}
+      <span className="et-name">
+        {isText(item) ? item.text : lane === 'audio' && isVisual(item) ? '' : media?.name}
+        {isVisual(item) && item.transition && <em title="Transition into this picture">{TRANSITIONS.find(entry => entry.kind === item.transition!.kind)?.label}</em>}
+        {isVisual(item) && item.effects.map(effect => <em key={effect}>{EFFECTS.find(entry => entry.kind === effect)?.label}</em>)}
+      </span>
     </div>
-    <div className="edit-tl-scroll" ref={scroller} onScroll={event => setScrollLeft(event.currentTarget.scrollLeft)}>
-      <div className="edit-tl-canvas" ref={canvas} style={{ width: total }}>
-        <div className="edit-tl-ruler" onPointerDown={scrub}>
-          {ticks.map(tick => <span key={tick} style={{ left: tick * pps }}>{stamp(tick).replace(/^00:/, '')}</span>)}
-        </div>
-        <div className="edit-tl-row" onPointerDown={event => { if (event.target === event.currentTarget) { onSelect(null); onSeek(timeAt(event.clientX)) } }}>
-          {doc.items.filter(item => item.kind === 'text').map(item => <div key={item.id} role="button" tabIndex={0}
-            className={`edit-block text${selected === item.id ? ' selected' : ''}`} style={{ left: item.start * pps, width: Math.max(8, item.length * pps) }}
-            onPointerDown={event => dragText(event, item)} onKeyDown={event => { if (event.key === 'Enter') onSelect(item.id) }}>
-            {item.kind === 'text' ? item.text : ''}
-          </div>)}
-        </div>
-        <div className="edit-tl-row" onPointerDown={event => { if (event.target === event.currentTarget) { onSelect(null); onSeek(timeAt(event.clientX)) } }}>
-          {clips.map((clip, index) => <div key={clip.id} role="button" tabIndex={0}
-            className={`edit-block clip${selected === clip.id ? ' selected' : ''}`} style={{ left: clip.start * pps, width: Math.max(4, clip.length * pps) }}
-            onPointerDown={event => { event.stopPropagation(); onSelect(clip.id); onSeek(timeAt(event.clientX)) }}
-            onKeyDown={event => { if (event.key === 'Enter') onSelect(clip.id) }}>
-            <span>Clip {index + 1}</span>
-            {clip.effects.length > 0 && <em className="edit-fx">{clip.effects.map(kind => effectLabel[kind]).join(' · ')}</em>}
-            {clip.transition && <i className="edit-transition" title={`Transition in: ${clip.transition.kind}`}
-              style={{ width: Math.max(14, clip.transition.length * pps) }}><ArrowLeftRight size={11} aria-hidden="true" /></i>}
-          </div>)}
-        </div>
-        <div className="edit-tl-row" onPointerDown={scrub}>
-          {captions.map((line, index) => <div key={index} className="edit-block caption" style={{ left: line.start * pps, width: Math.max(4, (line.end - line.start) * pps) }}>{line.text}</div>)}
-        </div>
-        <div className="edit-tl-row">
-          {shown.map(word => <button key={word.index} type="button"
-            className={`edit-word${selection && word.index >= selection[0] && word.index <= selection[1] ? ' selected' : ''}`}
-            style={{ left: word.start * pps, width: Math.max(3, (word.end - word.start) * pps) }}
-            onClick={event => onWords(word.index, event.shiftKey)}>{(word.end - word.start) * pps > 26 ? word.text : ''}</button>)}
-          {!words.length && <span className="edit-lane-note">No words yet. Transcribe to see them here.</span>}
-        </div>
-        <div className="edit-tl-row" onPointerDown={scrub}>
-          {clips.map(clip => <div key={clip.id} className="edit-block voice" style={{ left: clip.start * pps, width: Math.max(4, clip.length * pps) }} />)}
-        </div>
-        <div className="edit-playhead" style={{ left: Math.min(time, duration) * pps }} aria-hidden="true" />
+  }
+
+  const rows = [...doc.tracks].reverse().flatMap(track => {
+    const items = doc.items.filter(item => item.track === track.id)
+    const visuals = items.filter(isVisual)
+    const sounds = items.filter(item => item.kind === 'clip' || item.kind === 'audio')
+    const texts = items.filter(isText)
+    const hasClips = items.some(isClip)
+    const lane = (kind: Lane, content: ReactNode, label: ReactNode, className = '') => [
+      <div key={`${track.id}:${kind}:h`} className={`et-head ${kind}`} data-track={track.id}>{label}</div>,
+      <div key={`${track.id}:${kind}`} className={`et-lane ${kind} ${className}`} data-track={track.id}
+        onPointerDown={event => { if (event.target === event.currentTarget) { onSelect(null); startScrub(event) } }}
+        onPointerMove={moveScrub} onPointerUp={endScrub} onPointerCancel={endScrub}
+        onDragOver={dropOver} onDrop={event => dropOn(event, track.id)}>{content}</div>,
+    ]
+    const emptyDrop = doc.items.length === 0 && track.id === doc.tracks[0].id
+    return [
+      ...lane('video', <>
+        {visuals.map(item => block(item, 'video', mediaById(doc, 'media' in item ? item.media : '')))}
+        {!visuals.length && <span className="et-hint">{emptyDrop ? 'Drop a video or picture here, or press + on a file' : 'Drop a video or picture here'}</span>}
+      </>, <><b title={track.name}>{track.name}</b>
+        {doc.tracks.length > 1 && <button type="button" className="et-x" aria-label={`Remove ${track.name}`} title="Remove this track and what is on it" onClick={() => onRemoveTrack(track.id)}><X size={11} aria-hidden="true" /></button>}</>),
+      ...lane('audio', sounds.map(item => block(item, 'audio', mediaById(doc, 'media' in item ? item.media : ''))), 'Audio'),
+      ...(hasClips ? lane('captions', <WordsLane cues={words[track.id] ?? []} viewStart={win.start} viewEnd={win.end} rangeStart={0} rangeEnd={0}
+        highlight={false} hasSource disabled={false} listening={(() => {
+          const pending = items.filter(isClip).map(item => transcribing[item.media]).find(value => value !== undefined)
+          return pending ?? null
+        })()} onSeek={onSeek} onListen={() => {
+          const first = items.filter(isClip).map(item => mediaById(doc, item.media)).find(media => media && !media.transcript.length)
+          if (first) onTranscribe(first.id)
+        }} />, 'Captions', trackHasWords(doc, track.id) ? '' : 'quiet') : []),
+      ...(texts.length ? lane('text', texts.map(item => block(item, 'text', undefined)), 'Text') : []),
+    ]
+  })
+
+  return <div className="edit-timeline" data-zoom={view.zoom}>
+    <div className="et-grid">
+      <div className="et-corner"><button type="button" className="et-add" onClick={onAddTrack} title="Add a track on top of the others"><Plus size={12} aria-hidden="true" /> Track</button></div>
+      <div className="ruler seekable et-ruler" ref={body} onPointerDown={startScrub} onPointerMove={moveScrub} onPointerUp={endScrub} onPointerCancel={endScrub}
+        aria-label="Timeline ruler. Click or drag to move the playhead.">
+        {marks.map(at => <span key={at} className="et-mark" style={{ left: `${pct(at)}%` }}>{clock(at)}</span>)}
+      </div>
+      {rows}
+      <div className="et-playhead-layer" aria-hidden="true">
+        {time >= win.start && time <= win.end && <div className="et-playhead" style={{ left: `${pct(time)}%` }} />}
       </div>
     </div>
   </div>

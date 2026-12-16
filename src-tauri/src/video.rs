@@ -716,6 +716,100 @@ pub async fn save_linked_video(app: AppHandle, path: PathBuf, destination: PathB
     }).await
 }
 
+const AUDIO_EXTENSIONS: [&str; 7] = ["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus"];
+const IMAGE_EXTENSIONS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
+
+/// What a file added to the Edits tab is. Unlike `open_video` it leaves the open video's preview state alone.
+#[derive(Serialize)]
+pub struct MediaInfo {
+    kind: &'static str,
+    path: PathBuf,
+    name: String,
+    duration: f64,
+    width: u64,
+    height: u64,
+}
+
+fn extension_of(path: &Path) -> String {
+    path.extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+
+/// A video, a sound or a picture. Its length and size are read, and the player is allowed to load it.
+#[tauri::command]
+pub async fn probe_media(app: AppHandle, path: PathBuf) -> Result<MediaInfo> {
+    background(move || {
+        if !path.is_absolute() || !path.is_file() {
+            return Err("Choose an existing media file.".into());
+        }
+        let extension = extension_of(&path);
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let (kind, duration, width, height) = if EXTENSIONS.contains(&extension.as_str()) {
+            let video = probe(path.clone())?;
+            ("video", video.duration, video.width, video.height)
+        } else if AUDIO_EXTENSIONS.contains(&extension.as_str()) {
+            let output = output(
+                command("ffprobe")
+                    .args(["-v", "error", "-protocol_whitelist", "file", "-show_entries", "format=duration", "-of", "json"])
+                    .arg(&path),
+                "ffprobe",
+                "Could not read this sound file",
+            )?;
+            let data: serde_json::Value =
+                serde_json::from_slice(&output.stdout).map_err(|error| error.to_string())?;
+            let duration = data["format"]["duration"]
+                .as_str()
+                .and_then(|value| value.parse::<f64>().ok())
+                .filter(|value| value.is_finite() && *value >= MIN_CLIP)
+                .ok_or("This file has no readable sound with a known length.")?;
+            ("audio", duration, 0, 0)
+        } else if IMAGE_EXTENSIONS.contains(&extension.as_str()) {
+            let output = output(
+                command("ffprobe")
+                    .args(["-v", "error", "-protocol_whitelist", "file", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json"])
+                    .arg(&path),
+                "ffprobe",
+                "Could not read this picture",
+            )?;
+            let data: serde_json::Value =
+                serde_json::from_slice(&output.stdout).map_err(|error| error.to_string())?;
+            let width = data["streams"][0]["width"].as_u64().unwrap_or_default();
+            let height = data["streams"][0]["height"].as_u64().unwrap_or_default();
+            if width == 0 || height == 0 {
+                return Err("This file is not a readable picture.".into());
+            }
+            ("image", 1.0, width, height)
+        } else {
+            return Err("Choose a video, a sound or a picture (PNG, JPG or WebP).".into());
+        };
+        app.asset_protocol_scope()
+            .allow_file(&path)
+            .map_err(|error| error.to_string())?;
+        Ok(MediaInfo { kind, path, name, duration, width, height })
+    })
+    .await
+}
+
+/// The waveform source check: a video, or a sound file added in the Edits tab.
+fn peak_source(path: &Path) -> Result<PathBuf> {
+    match source(path) {
+        Ok(video) => Ok(video),
+        Err(error) => {
+            if path.is_absolute() && path.is_file() && AUDIO_EXTENSIONS.contains(&extension_of(path).as_str()) {
+                Ok(path.to_path_buf())
+            } else {
+                Err(error)
+            }
+        }
+    }
+}
+
 /// Grant temporary asset-protocol access to a file used by the browser preview.
 #[tauri::command]
 pub fn allow_asset(app: AppHandle, path: PathBuf) -> Result<()> {
@@ -1212,7 +1306,7 @@ fn peak_buckets(mut samples: impl Read, total: u64, count: usize) -> std::io::Re
 #[tauri::command]
 pub async fn audio_peaks(path: PathBuf, duration: f64, count: usize) -> Result<Vec<u8>> {
     background(move || {
-        let path = source(&path)?;
+        let path = peak_source(&path)?;
         if !duration.is_finite() || duration < MIN_CLIP || count == 0 || count > MAX_PEAKS {
             return Err("Invalid waveform request.".into());
         }

@@ -16,3 +16,6 @@ docs/demo-*.mp4
 
 # screen recordings for Meta review (private)
 .review/
+
+# Private notes and ideas (local only)
+idea/

@@ -72,6 +72,10 @@ const TITLE_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"req
 /// Every property is required and every object closed so the stricter providers accept it.
 const EDIT_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["cuts","hook"],"properties":{"cuts":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["start","end","reason"],"properties":{"start":{"type":"integer"},"end":{"type":"integer"},"reason":{"type":"string"}}}},"hook":{"type":"object","additionalProperties":false,"required":["line","score","reason"],"properties":{"line":{"type":"integer"},"score":{"type":"number"},"reason":{"type":"string"}}}}}"#;
 
+/// A typed request in the Edits tab: a short reply and a list of operations. Every operation has the same flat shape
+/// (fields it does not use hold -1 or an empty string) so the schema stays closed and every property required.
+const ASSIST_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["reply","ops"],"properties":{"reply":{"type":"string"},"ops":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["op","start","end","line","text","seconds","kind","reason"],"properties":{"op":{"type":"string","enum":["cut","hook","text","effect","transition","fix"]},"start":{"type":"integer"},"end":{"type":"integer"},"line":{"type":"integer"},"text":{"type":"string"},"seconds":{"type":"number"},"kind":{"type":"string","enum":["","punch-in","slow-zoom","colour-pop","black-white","crossfade","dip-black","quick-zoom","swipe"]},"reason":{"type":"string"}}}}}}"#;
+
 /// OpenCode cannot enforce a schema or disable tools by flag, so each call
 /// runs as an agent that denies every permission. An unlocked OpenCode agent
 /// writes files when a transcript tells it to.
@@ -127,6 +131,7 @@ pub enum Task {
     Clips,
     Titles,
     Edit,
+    Assist,
 }
 
 impl Task {
@@ -135,6 +140,7 @@ impl Task {
             Task::Clips => SCHEMA,
             Task::Titles => TITLE_SCHEMA,
             Task::Edit => EDIT_SCHEMA,
+            Task::Assist => ASSIST_SCHEMA,
         }
     }
 }
@@ -1359,6 +1365,12 @@ mod tests {
             edit["properties"]["cuts"]["items"]["required"].as_array().unwrap().len(),
             3
         );
+        let assist: Value = serde_json::from_str(Task::Assist.schema()).unwrap();
+        assert_eq!(assist["required"].as_array().unwrap().len(), 2);
+        let op = &assist["properties"]["ops"]["items"];
+        assert_eq!(op["required"].as_array().unwrap().len(), 8);
+        assert_eq!(op["properties"]["op"]["enum"].as_array().unwrap().len(), 6);
+        assert_eq!(op["additionalProperties"], false);
     }
 
     #[test]

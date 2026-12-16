@@ -67,7 +67,6 @@ import { prepareClipExport } from './clip-export'
 import { CommandPalette } from './CommandPalette'
 import type { PaletteCommand } from './CommandPalette'
 import { ActivityPanel, EDITOR_ACTIVITY_ID } from './ActivityPanel'
-import { VideoImportMenu } from './VideoImportMenu'
 import { ProjectsHome } from './ProjectsHome'
 import { FolderProject } from './FolderProject'
 import type { FolderTarget } from './FolderProject'
@@ -259,7 +258,9 @@ export function App() {
   const updates = useAppUpdate()
   const [settingsOpen, setSettingsOpen] = useState(false)
   // Clips cuts short videos out of long ones; Edits is the multi-track editor. Both stay mounted so neither loses its place.
-  const [appTab, setAppTab] = useState<'clips' | 'edits'>('clips')
+  const [appTab, setAppTab] = useState<'projects' | 'clips' | 'edits'>('projects')
+  // Where the Edits tab puts its title in the top bar, so the title sits in the same place on every tab.
+  const [titleHost, setTitleHost] = useState<HTMLElement | null>(null)
   const [settingsSection, setSettingsSection] = useState<Section | undefined>()
   /** The assistant whose sign-in stopped working during the last search. */
   const [agentIssue, setAgentIssue] = useState<AgentId | null>(null)
@@ -1151,6 +1152,8 @@ export function App() {
       }
       const episodeUrl = episodeLink(importedUrl ?? draft?.source.episodeUrl)
       setSource(episodeUrl ? { ...info, episodeUrl, episodeProjectId: draft?.source.episodeProjectId ?? crypto.randomUUID() } : info)
+      // A project opened from the Projects tab opens in Clips; one opened from anywhere else stays where it is.
+      setAppTab(tab => tab === 'projects' && folderPlayback === undefined ? 'clips' : tab)
       setSourceHasNoAudio(false)
       setPreviewPath(info.path)
       setPreview('direct')
@@ -1453,19 +1456,22 @@ export function App() {
     setTranscriptRevision(value => value + 1)
   }, [source])
 
-  /** Saves the project and returns to the projects list, with the editor reset. */
+  /** Saves the project and shows the projects list. The open video stays loaded in Clips, so coming back to it is instant. */
   const goHome = useCallback(async () => {
     if (exportLock.current || importLock.current || linkImportActive.current) return
     importLock.current = true
     try {
       await saveActiveProject()
-      window.location.reload()
+      refreshProjects()
+      video.current?.pause()
+      setSettingsOpen(false)
+      setAppTab('projects')
     } catch (error) {
       setNotice(message(error))
     } finally {
       importLock.current = false
     }
-  }, [saveActiveProject])
+  }, [saveActiveProject, refreshProjects])
 
   const renameProject = useCallback((id: string, name: string) => {
     const list = readProjects(localStorage)
@@ -3355,6 +3361,23 @@ export function App() {
   listenToVideoRef.current = listenToVideo
   const listenToVideoStable = useCallback(() => void listenToVideoRef.current(), [])
 
+  // The Edits tab transcribes any file it holds, one at a time with the other speech work.
+  const transcribeMedia = useCallback(async (file: { path: string; duration: number }, onProgress: (fraction: number) => void, job: { canceled: boolean }) => {
+    const model = await refreshCaptionModel()
+    if (!model.installed && !await confirm(
+      `Download the ${Math.round(model.bytes / 1_000_000)} MB speech model to transcribe this file? It downloads once and runs on this PC.`,
+      { title: 'Download the speech model?', okLabel: 'Download & transcribe', cancelLabel: 'Not now' })) return null
+    const progress = new Channel<CaptionProgress>()
+    progress.onmessage = update => { if (!job.canceled && update.stage === 'transcribing') onProgress(update.fraction) }
+    const cues = await withSpeech('edits', () => job.canceled ? Promise.resolve([] as CaptionCue[])
+      : invoke<CaptionCue[]>('generate_captions', { request: { path: file.path, range: { start: 0, end: file.duration }, duration: file.duration, allowDownload: true }, progress }))
+    void refreshCaptionModel().catch(() => {})
+    return cues
+  }, [refreshCaptionModel, withSpeech])
+
+  // Leaving Clips stops its video, so it never plays on in the background.
+  useEffect(() => { if (appTab !== 'clips') video.current?.pause() }, [appTab])
+
   // Transcribe each video once, in the background, as soon as it opens. A video still
   // downloading waits for its complete footage; canceling stops it for that video.
   const autoListened = useRef(new Set<number>())
@@ -3906,14 +3929,15 @@ export function App() {
       <header className="topbar">
         <div className="brand" data-tauri-drag-region><span className="brand-mark"><Scissors size={17} /></span></div>
         <nav className="app-tabs" aria-label="Workspace">
-          <button type="button" aria-pressed={appTab === 'clips'} onClick={() => { setAppTab('clips'); setSettingsOpen(false) }}>Clips</button>
-          <button type="button" aria-pressed={appTab === 'edits'} onClick={() => { setAppTab('edits'); setSettingsOpen(false) }}>Edits</button>
+          {(['projects', 'clips', 'edits'] as const).map(tab => <button key={tab} type="button" aria-pressed={appTab === tab}
+            onClick={() => { setAppTab(tab); setSettingsOpen(false) }}>{tab === 'projects' ? 'Projects' : tab === 'clips' ? 'Clips' : 'Edits'}</button>)}
         </nav>
+        {appTab === 'projects' && <small className="project-stats" data-tauri-drag-region>
+          {projects.length} {projects.length === 1 ? 'project' : 'projects'}{folders.length ? ` · ${folders.length} ${folders.length === 1 ? 'folder' : 'folders'}` : ''}</small>}
         {appTab === 'clips' && source && <ProjectTitle name={projectName || baseName} disabled={projectBusy} renameSignal={renameSignal}
-          onBack={() => void goHome()} onRename={name => { if (activeProjectId.current) renameProject(activeProjectId.current, name) }} />}
+          onRename={name => { if (activeProjectId.current) renameProject(activeProjectId.current, name) }} />}
         {appTab === 'clips' && source && <small className="project-stats" data-tauri-drag-region title={source.name}>{stamp(duration)} · {clips.length} {clips.length === 1 ? 'clip' : 'clips'}</small>}
-        {appTab === 'clips' && source && <VideoImportMenu disabled={busy || loading || Boolean(linkProgress)}
-          openFile={() => void chooseVideo()} openLink={url => void importVideoLink(url)} />}
+        <div className="title-slot" ref={setTitleHost} hidden={appTab !== 'edits'} />
         {linkProgress && <button type="button" className="icon-button link-import-progress"
           aria-label={linkPercent === undefined ? 'Video import in progress. Show Activity' : `Video import ${linkPercent}%. Show Activity`}
           title="Show import progress" popoverTarget={EDITOR_ACTIVITY_ID}>
@@ -3990,17 +4014,27 @@ export function App() {
           if (hasSource) { void goHome(); return }
           setFolders(readLibraries(localStorage))
           setFolderTarget(null)
+          setAppTab('projects')
           setPanel(current => current === 'videos' ? 'captions' : current)
         }} />}
-      {appTab === 'clips' && !hasSource && !settingsOpen && !folderTarget && <ProjectsHome projects={projects} folders={folders} busy={projectBusy}
-        onNewFolder={() => setFolderTarget({ kind: 'new' })} onOpenFolder={id => setFolderTarget({ kind: 'open', id })}
+      {appTab === 'projects' && !settingsOpen && <ProjectsHome projects={projects} folders={folders} busy={projectBusy}
+        onNewFolder={() => { setFolderTarget({ kind: 'new' }); setAppTab('clips') }} onOpenFolder={id => { setFolderTarget({ kind: 'open', id }); setAppTab('clips') }}
         status={loading ? 'Opening video…' : linkProgress ? 'Preparing video… Editing opens as soon as footage is ready.' : ''}
         onNew={() => { setVisibleHint(null); void chooseVideo() }} onOpenLink={url => void importVideoLink(url)}
-        onOpen={id => void openProject(id)} onRename={renameProject}
+        onOpen={id => { if (id === activeProjectId.current && hasSource) setAppTab('clips'); else void openProject(id) }} onRename={renameProject}
         onDuplicate={id => void duplicateProject(id)} onDelete={id => void deleteProject(id)} />}
-      <EditsView hidden={settingsOpen || appTab !== 'edits'} source={source} previewPath={previewPath} transcript={transcript}
-        transcribing={listening} preferences={preferences} onPreferences={setPreferences} onOpenAiSettings={openAiSettings}
-        onTranscribe={listenToVideoStable} onOpenClips={() => setAppTab('clips')} />
+      {appTab === 'clips' && !hasSource && !settingsOpen && !folderTarget && <section className="tab-empty" aria-label="Clips">
+        <Scissors size={30} aria-hidden="true" />
+        <h2>No video open</h2>
+        <p>Open a video to cut it into clips, or pick a project you worked on before.</p>
+        <div className="tab-empty-actions">
+          <button type="button" className="button primary" disabled={projectBusy} onClick={() => { setVisibleHint(null); void chooseVideo() }}>Open a video</button>
+          <button type="button" className="button outline" onClick={() => setAppTab('projects')}>Go to Projects</button>
+        </div>
+      </section>}
+      <EditsView hidden={settingsOpen || appTab !== 'edits'} titleHost={titleHost} fromClips={source ? { path: source.path, name: source.name, duration: source.duration, width: source.width, height: source.height, previewPath, transcript } : null}
+        preferences={preferences} onPreferences={setPreferences} onOpenAiSettings={openAiSettings}
+        onTranscribe={transcribeMedia} onCancelTranscribe={() => cancelSpeech('edits')} onOpenProjects={() => setAppTab('projects')} />
       <main hidden={settingsOpen || !hasSource || appTab !== 'clips'} className={`workspace${timelineZoom > 1 ? ' timeline-zoomed' : ''}${sections.length ? ' reviewing' : ''}${hasSource ? ' docked' : ''}${momentsOpen && hasSource ? ' finding' : ''}`}>
         <nav className="rail" aria-label="Tools">
           {multipleVideos && <button id="rail-videos" className="rail-button" aria-pressed={!momentsOpen && panel === 'videos'}

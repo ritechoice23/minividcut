@@ -12,6 +12,8 @@ mod models;
 mod music_library;
 mod progressive_video;
 mod projects;
+mod range_fetch;
+mod recording;
 mod speaker;
 mod streams;
 mod tiktok;
@@ -92,6 +94,7 @@ pub fn run() {
             library::library_delete,
             video::audio_peaks,
             video::allow_asset,
+            video::probe_media,
             video::release_asset,
             video::open_music,
             video::import_music,

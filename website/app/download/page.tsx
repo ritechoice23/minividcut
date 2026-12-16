@@ -31,8 +31,8 @@ const platforms = [
 export default function DownloadPage() {
   return (
     <>
-      <PageHead title={<>Download <em>MiniVidCut</em></>} path="/download/" crumb="Download">
-        <p className="lede">Version {VERSION} · Released {RELEASED} · <Link href="/changelog/">What’s new</Link></p>
+      <PageHead title="Download MiniVidCut" path="/download/" crumb="Download">
+        <p className="lede">Version {VERSION}, released {RELEASED}. <Link href="/changelog/">What’s new</Link></p>
       </PageHead>
       <div className="wrap">
         <div className="platforms">

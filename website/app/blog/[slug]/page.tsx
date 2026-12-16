@@ -2,7 +2,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { posts, renderArticle } from "@/lib/blog";
 import { abs } from "@/lib/site";
-import { DownloadButton } from "@/components/DownloadButton";
 import { JsonLd } from "@/components/JsonLd";
 import { Byline, Cover, Stories } from "../Stories";
 
@@ -65,12 +64,12 @@ export default async function Article({ params }: Props) {
       <article>
         <header className="opening">
           <Link href="/blog/" className="kicker">
-            ← Blog / {p.category}
+            Blog / {p.category}
           </Link>
           <h1>{p.title}</h1>
           <p>{p.description}</p>
           <div>
-            {p.author} · <Byline post={p} />
+            {p.author}, <Byline post={p} />
           </div>
         </header>
         <Cover post={p} />
@@ -88,17 +87,16 @@ export default async function Article({ params }: Props) {
             <div className="try">
               <h2>Try MiniVidCut</h2>
               <p>
-                Turn a recording into captioned shorts on your PC. Free, with no
-                watermark.
+                Make captioned shorts on Windows, macOS or Linux. Free, with no watermark.
               </p>
-              <DownloadButton />
+              <Link className="btn btn-primary btn-md" href="/download/">
+                Choose your download
+              </Link>
             </div>
           </div>
         </div>
       </article>
-      <h2>
-        Keep <em>reading</em>
-      </h2>
+      <h2>Keep reading</h2>
       <Stories items={related} />
     </>
   );

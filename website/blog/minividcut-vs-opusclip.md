@@ -9,7 +9,7 @@ coverAlt: "Two opposing play buttons"
 
 Where is the recording right now? That question can settle the choice before you compare a single AI feature.
 
-If it’s a large camera file on a Windows desktop, I’d open it in MiniVidCut. If the producer sent a supported video link and you’re working on a Chromebook, I’d open OpusClip. Both can suggest short clips. Getting the footage to the editor is where the two jobs start to differ.
+If it’s a large camera file on a Mac, Windows PC or Linux desktop, I’d open it in MiniVidCut. If the producer sent a supported video link and you’re working on a Chromebook, I’d open OpusClip. Both can suggest short clips. Getting the footage to the editor is where the two jobs start to differ.
 
 We build MiniVidCut. Here’s how I’d weigh the trade-offs for a weekly interview show.
 
@@ -43,4 +43,4 @@ Keep a tally of the minutes you spend fixing the results. A great first suggesti
 
 For a client who prohibits uploads, use an approved local setup. MiniVidCut’s default finder and transcription run on your computer after setup. An optional external assistant can receive transcript text, which may contain the very information your client wants kept private. Leave the local option selected.
 
-For a distributed team that needs a shared online workflow, I’d review OpusClip’s team plans first. For a solo Windows editor delivering clean files every week, I’d start with MiniVidCut and put the time saved on transfers into reviewing the cuts.
+For a distributed team that needs a shared online workflow, I’d review OpusClip’s team plans first. For a solo editor delivering clean files every week, I’d start with MiniVidCut and put the time saved on transfers into reviewing the cuts.

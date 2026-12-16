@@ -11,9 +11,9 @@ The worst time to discover that your offline editor needs a download is halfway 
 
 A desktop icon tells you very little about which features will work without a connection. The timeline may open happily while the speech model, title font or music track is still somewhere online. Here’s the setup I’d pack for three different assignments.
 
-## Interviews on a Windows laptop
+## Interviews on a laptop
 
-**MiniVidCut** runs speech recognition and its default clip finder on your PC. We recommend opening a short recording while you still have a connection. Accept the speech model download and run Find Clips once to make sure the local setup is ready.
+**MiniVidCut** runs speech recognition and its default clip finder on your computer. We recommend opening a short recording while you still have a connection. Accept the speech model download and run Find Clips once to make sure the local setup is ready.
 
 In Settings → AI, keep the on-device option selected. An external assistant can receive the transcript. If your reason for staying offline is a client agreement, spoken names and figures deserve the same care as the footage.
 

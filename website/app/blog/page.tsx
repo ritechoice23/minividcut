@@ -33,16 +33,14 @@ export default function Blog() {
   return (
     <>
       <div className="mast">
-        <h1>
-          The <em>blog</em>
-        </h1>
-        <a href={abs("/blog/feed.xml")}>RSS ↗</a>
+        <h1>The blog</h1>
+        <a href={abs("/blog/feed.xml")}>RSS feed</a>
       </div>
       {lead && (
         <Link className="lead" href={lead.href}>
           <Cover post={lead} />
           <div>
-            <span className="kicker">Featured / {lead.category}</span>
+            <span className="kicker">{lead.category}</span>
             <h2>{lead.title}</h2>
             <p>{lead.description}</p>
             <Byline post={lead} />

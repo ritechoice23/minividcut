@@ -19,7 +19,6 @@ export type ContentPage = {
   title: string;
   description: string;
   keywords: string[];
-  eyebrow: string;
   intro: string;
   sections: Section[];
   faqs?: Faq[];
@@ -35,12 +34,11 @@ export const LANDING: ContentPage[] = [
   {
     slug: "free",
     kind: "landing",
-    h1: "MiniVidCut is 100% free. Really.",
+    h1: "MiniVidCut is 100% free",
     title: "100% Free Video Clipper for Windows, macOS and Linux, No Catch | MiniVidCut",
     description:
       "MiniVidCut is completely free: no watermark, no subscription, no credits, no account and no time limits. See exactly what is free, what is not, and why.",
     keywords: ["100% free video clipper", "free video editor no watermark", "free video clipper no subscription", "free clip maker"],
-    eyebrow: "Free, in plain words",
     intro:
       "No trial. No watermark on your clips. No monthly plan, no credits that run out, no account to create. MiniVidCut is a free desktop app for Windows, macOS and Linux and every feature in it is free.",
     sections: [
@@ -96,7 +94,6 @@ export const LANDING: ContentPage[] = [
     description:
       "Cut long videos into clips for free on Windows, macOS and Linux. MiniVidCut finds the best moments, adds captions and exports vertical or landscape clips. No watermark, no sign-up.",
     keywords: ["free video clipper", "free video cutter Windows", "video clipper no watermark", "clip video for free", "free video splitter"],
-    eyebrow: "Free video clipper",
     intro:
       "A video clipper that does not charge you to clip. Open a long recording, let MiniVidCut suggest the moments worth keeping, trim them, and export. Free, with no watermark and no account.",
     sections: [
@@ -142,7 +139,6 @@ export const LANDING: ContentPage[] = [
     description:
       "Turn a long video into YouTube Shorts, TikToks and Reels for free. Describe the clips you want, review the suggestions, add captions and export. No watermark, no account.",
     keywords: ["long video to shorts", "convert long video to shorts free", "video to shorts", "repurpose long videos", "make shorts from long video"],
-    eyebrow: "Long video to shorts",
     intro:
       "Hours of footage in, a batch of vertical shorts out. MiniVidCut finds the moments, captions them and exports them ready to post. 100% free, and it runs on your own PC.",
     sections: [
@@ -184,7 +180,6 @@ export const LANDING: ContentPage[] = [
     description:
       "Add automatic captions to any video for free, on your own PC. Edit word by word, pick from six styles and export with captions burned in. No watermark, no sign-up.",
     keywords: ["free auto captions", "free caption generator", "automatic subtitles free", "add captions to video free", "offline subtitle generator"],
-    eyebrow: "Free auto captions",
     intro:
       "Generate captions from the speech in your video without uploading it anywhere. Fix any word, choose a look, and burn them into every clip. Free, offline and watermark-free.",
     sections: [
@@ -225,7 +220,6 @@ export const LANDING: ContentPage[] = [
     description:
       "Turn podcast episodes into short clips for free. MiniVidCut reads the transcript, finds the strongest moments, adds captions and exports vertical clips. No watermark.",
     keywords: ["podcast clip maker", "free podcast clips", "podcast to shorts", "podcast video clips", "turn podcast into shorts"],
-    eyebrow: "Podcast clips",
     intro:
       "Your best ten seconds are buried in a two-hour episode. Describe the kind of moment you want and MiniVidCut finds it in the transcript. Free, with captions and no watermark.",
     sections: [
@@ -267,7 +261,6 @@ export const LANDING: ContentPage[] = [
     description:
       "Make YouTube Shorts from long videos for free on your PC, then upload and schedule them from the same app. Captions, titles and descriptions included. No watermark.",
     keywords: ["youtube shorts maker", "free youtube shorts maker pc", "make youtube shorts from long video", "schedule youtube shorts", "youtube shorts editor windows"],
-    eyebrow: "YouTube Shorts",
     intro:
       "Cut the shorts, caption them, and publish to your YouTube channel without leaving the app. 100% free, no watermark, and your channel sign-in stays with Google.",
     sections: [
@@ -308,7 +301,6 @@ export const LANDING: ContentPage[] = [
     description:
       "Make vertical TikTok clips with captions on Windows, macOS and Linux. Export for free without a watermark.",
     keywords: ["tiktok clip maker", "free tiktok video editor pc", "long video to tiktok", "export video for TikTok", "tiktok editor windows"],
-    eyebrow: "TikTok",
     intro:
       "Cut vertical clips, add captions and export a file to upload in TikTok.",
     sections: [
@@ -340,7 +332,6 @@ export const LANDING: ContentPage[] = [
     description:
       "Local AI that finds clips, writes captions and titles with no internet needed after a one-time download. 100% free, no cloud upload, no watermark.",
     keywords: ["offline ai video clipper", "local ai video editor", "free ai clip maker", "offline auto captions", "ai video clipper no internet", "private ai video editor"],
-    eyebrow: "Local AI, 100% offline",
     intro:
       "The AI runs on your own computer. Once the models are downloaded, MiniVidCut finds clips, writes captions and names them with the internet switched off. Free, private, and nothing leaves your PC.",
     sections: [
@@ -403,7 +394,6 @@ export const GUIDES: ContentPage[] = [
     description:
       "A step-by-step guide to turning one long video into several vertical shorts for free on Windows, macOS and Linux: find the moments, trim, caption, reframe and export.",
     keywords: ["how to turn a long video into shorts", "cut long video into shorts", "make shorts from a long video free"],
-    eyebrow: "Guide",
     intro:
       "You do not need to edit by hand for hours. This guide shows the whole path from a long recording to a batch of finished shorts using MiniVidCut, which is free.",
     published: "2026-12-01",
@@ -454,7 +444,6 @@ export const GUIDES: ContentPage[] = [
     description:
       "Add accurate, good-looking captions to any video for free without uploading it. Generate, correct, style and burn in captions with MiniVidCut.",
     keywords: ["how to add captions to a video", "add subtitles to video free", "burn in captions", "auto captions windows"],
-    eyebrow: "Guide",
     intro:
       "Most viewers watch with the sound off, so captions matter. Here is how to add them for free, on your own PC, with no watermark.",
     published: "2026-12-01",
@@ -501,7 +490,6 @@ export const GUIDES: ContentPage[] = [
     description:
       "Find the best moments in a podcast episode and turn them into captioned vertical clips for YouTube Shorts and TikTok, using a free desktop app for Windows, macOS and Linux.",
     keywords: ["how to clip a podcast", "podcast clips for youtube shorts", "podcast to tiktok", "podcast highlights"],
-    eyebrow: "Guide",
     intro:
       "A good clip makes a stranger want the whole episode. This guide covers choosing moments, making them watchable and getting them onto your channels, for free.",
     published: "2026-12-01",
@@ -548,7 +536,6 @@ export const GUIDES: ContentPage[] = [
     description:
       "A practical way to find the clips worth posting in hours of footage: what to look for, how long clips should be, and how a free tool can do the first pass.",
     keywords: ["how to find best moments in a video", "video highlights", "choose clips from long video", "best length for shorts"],
-    eyebrow: "Guide",
     intro:
       "Finding the moment is the slow part of making shorts. These are the signals worth looking for, and how to let software do the first pass.",
     published: "2026-12-01",

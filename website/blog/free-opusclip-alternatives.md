@@ -5,7 +5,6 @@ publishedAt: "2026-12-15"
 category: "Buying guide"
 cover: "/blog/free-opusclip-alternatives.png"
 coverAlt: "Seven overlapping film frames with a play symbol"
-featured: true
 ---
 
 You’ve got a guest’s permission to share a clip, a sponsor’s logo in the corner and very little room for somebody else’s branding. Finding out about a watermark at export is a particularly annoying way to finish the job.
@@ -18,13 +17,13 @@ You’ve got a guest’s permission to share a clip, a sponsor’s logo in the c
 
 That resolution matters if the clip shows small text. Ask the client for their delivery requirements before you commit to a whole episode.
 
-## When the recording is on your PC
+## When the recording is on your computer
 
 **2. MiniVidCut.** Open the recording and allow the speech model to download on first use. In Find Clips, try a request specific to the interview.
 
 > Find the moment the guest explains why the first shop closed. Keep the reason and the consequence together, under 45 seconds.
 
-Play the suggestion from the first word. If it starts with “because of that,” pull the start back to the event the guest is referring to. Choose a caption style, check the vertical crop and export. The default local workflow has no monthly allowance. You need a Windows PC and enough time for it to process the recording.
+Play the suggestion from the first word. If it starts with “because of that,” pull the start back to the event the guest is referring to. Choose a caption style, check the vertical crop and export. The default local workflow has no monthly allowance. It runs on Windows, macOS and Linux. Processing time depends on your hardware.
 
 ## When you have timestamps
 

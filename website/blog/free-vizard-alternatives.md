@@ -19,7 +19,7 @@ If you have a finished webinar and only need a few excerpts, try Clipping before
 
 ## For a weekly series with late approvals
 
-**MiniVidCut** is our Windows option. Open the original webinar, let transcription finish and ask for answers to a specific question. Save a draft before exporting the review copies. The default local workflow doesn’t consume monthly clipping credits.
+**MiniVidCut** runs locally on Windows, macOS and Linux. Open the original webinar, let transcription finish and ask for answers to a specific question. Save a draft before exporting the review copies. The default local workflow doesn’t consume monthly clipping credits.
 
 Give each clip a stable name such as “Returns policy” instead of “Clip 3.” When the guest replies, you can find the right answer even if you’ve changed the running order. Keep the original webinar in place until the last correction is signed off.
 

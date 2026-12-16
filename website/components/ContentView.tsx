@@ -60,7 +60,6 @@ export function ContentView({ page }: { page: ContentPage }) {
         title={page.h1}
         path={path}
         crumb={page.h1}
-        eyebrow={page.eyebrow}
         parent={isGuide ? { name: "Guides", path: "/guides/" } : undefined}
       >
         <p className="lede">{page.intro}</p>
@@ -70,7 +69,7 @@ export function ContentView({ page }: { page: ContentPage }) {
         </div>
         {isGuide && page.updated && (
           <p className="updated" style={{ marginTop: 20 }}>
-            By <a href={AUTHOR_URL} rel="noopener">{AUTHOR}</a> · Updated{" "}
+            By <a href={AUTHOR_URL} rel="noopener">{AUTHOR}</a>. Updated{" "}
             <time dateTime={page.updated}>{new Date(page.updated).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}</time>
           </p>
         )}
@@ -123,9 +122,7 @@ export function ContentView({ page }: { page: ContentPage }) {
         )}
 
         <section className="cta">
-          <h2>
-            Free, <em>for real.</em>
-          </h2>
+          <h2>Download MiniVidCut</h2>
           <p>
             MiniVidCut {VERSION} for Windows, macOS and Linux. No watermark, no account, no limits.
           </p>

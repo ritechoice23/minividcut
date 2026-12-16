@@ -17,7 +17,7 @@ const GROUPS: { id: string; title: string; intro: string; items: [string, string
   {
     id: "folders",
     title: "Work with a whole folder",
-    intro: "Bring interviews, events or multiple takes into one project.",
+    intro: "Put interviews, events or several takes in one project.",
     items: [
       ["Keep your file names", "Index recordings in place or add IDs to their names on supported drives. You can undo renames."],
       ["Batch transcription", "Queue the recordings and track progress as each transcript is prepared."],
@@ -27,7 +27,7 @@ const GROUPS: { id: string; title: string; intro: string; items: [string, string
   {
     id: "find",
     title: "Find the moments",
-    intro: "Start from what you want, not from scrubbing through an hour of footage.",
+    intro: "Describe what you want instead of scrubbing through an hour of footage.",
     items: [
       ["Local AI, fully offline", "Speech recognition, Find Clips and titles run on your PC. After a one-time model download of about 1 GB, they work with no internet at all."],
       ["Find Clips", "Describe the clips you want, such as “the funniest moments under 30 seconds.” MiniVidCut reads your video’s transcript and ranks matching moments."],
@@ -41,7 +41,7 @@ const GROUPS: { id: string; title: string; intro: string; items: [string, string
   {
     id: "captions",
     title: "Captions and titles",
-    intro: "Words on screen, written for you and easy to correct.",
+    intro: "Generated on your PC and editable word by word.",
     items: [
       ["Automatic captions", "Generated on your PC and editable word by word, with timing that stays aligned when you trim."],
       ["Six looks", "Classic, Highlight, Boxed, Word by word, Bold and Serif, with your choice of position, size, font and outline."],
@@ -53,7 +53,7 @@ const GROUPS: { id: string; title: string; intro: string; items: [string, string
   {
     id: "finish",
     title: "Finish each clip",
-    intro: "The details that make a short feel made.",
+    intro: "Text, music, intro and outro, and framing.",
     items: [
       ["Design layers", "Add text, import an image, or place a shape behind a title. Drag layers on the preview and adjust size, opacity, and position in Design."],
       ["Shared branding", "Turn on Apply to all to add a logo or text across every clip in the video, including clips you create later. Lower the layer’s opacity for a watermark."],
@@ -66,7 +66,7 @@ const GROUPS: { id: string; title: string; intro: string; items: [string, string
   {
     id: "export",
     title: "Export and publish",
-    intro: "Save files, or skip the files and publish.",
+    intro: "Save files or publish straight to YouTube.",
     items: [
       ["Bulk export", "Save every clip in one go as vertical 9:16 or landscape 16:9, at compact, compatible or lossless quality. File names combine the video name, clip number and title."],
       ["Hardware encoding", "Uses your graphics card when supported and falls back to the processor on its own. Cancel one clip or all of them and keep what is already saved."],
@@ -77,8 +77,8 @@ const GROUPS: { id: string; title: string; intro: string; items: [string, string
   },
   {
     id: "everyday",
-    title: "Everyday comfort",
-    intro: "Small things that add up over a long edit.",
+    title: "Everyday use",
+    intro: "Shortcuts and background jobs for long edits.",
     items: [
       ["Command palette", "Press Ctrl K to search every action, tool and setting."],
       ["Drafts", "Close the app and resume your clips, captions and edits later. If you moved the source video, locate it again."],
@@ -92,9 +92,9 @@ const GROUPS: { id: string; title: string; intro: string; items: [string, string
 export default function FeaturesPage() {
   return (
     <>
-      <PageHead title={<>Everything <em>MiniVidCut</em> does</>} path="/features/" crumb="Features">
+      <PageHead title="Everything MiniVidCut does" path="/features/" crumb="Features">
         <p className="lede">
-          One app for the whole path from a long recording to shorts that are ready to post.
+          One app takes a long recording to shorts ready to post.
         </p>
       </PageHead>
 

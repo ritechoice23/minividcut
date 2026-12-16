@@ -11,8 +11,8 @@ export function Byline({ post }: { post: Post }) {
           dateStyle: "medium",
           timeZone: "UTC",
         })}
-      </time>{" "}
-      · {post.minutes} min read
+      </time>
+      , {post.minutes} min read
     </div>
   );
 }

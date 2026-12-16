@@ -23,7 +23,7 @@ Check the [↗](https://www.descript.com/pricing) **plan allowances** for media 
 
 ## If the episode is already finished
 
-We built **MiniVidCut** around the next job. You have the approved recording on a Windows PC and need a handful of excerpts for social channels. Find Clips can search the transcript for a particular story or type of answer.
+We built **MiniVidCut** around the next job. You have the approved recording on your computer and need a handful of excerpts for social channels. Find Clips can search the transcript for a particular story or type of answer.
 
 For the shop opening example, ask for the moment the guest describes selling out. Include the date if it matters to the story. Then make the correction inside your chosen clip.
 

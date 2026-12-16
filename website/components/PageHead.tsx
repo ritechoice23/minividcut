@@ -8,14 +8,12 @@ export function PageHead({
   path,
   crumb,
   parent,
-  eyebrow,
   children,
 }: {
   title: ReactNode;
   path: string;
   crumb: string;
   parent?: { name: string; path: string };
-  eyebrow?: string;
   children?: ReactNode;
 }) {
   const items = [
@@ -48,7 +46,6 @@ export function PageHead({
         {" / "}
         <span aria-current="page">{crumb.length > 48 ? `${crumb.slice(0, 46)}…` : crumb}</span>
       </nav>
-      {eyebrow && <p className="eyebrow">{eyebrow}</p>}
       <h1>{title}</h1>
       {children}
     </div>

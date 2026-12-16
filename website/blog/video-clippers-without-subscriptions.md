@@ -13,7 +13,7 @@ For that kind of work, a monthly allowance is an awkward unit of measurement. Yo
 
 ## For automatic highlight suggestions
 
-**MiniVidCut** is the first option I’d try on Windows. We make it, and the part that matters here is the default local workflow. You can transcribe recordings, ask for highlights and export multiple clips without buying minutes or subscribing to an AI service.
+**MiniVidCut** runs on Windows, macOS and Linux. We make it, and the part that matters here is the default local workflow. You can transcribe recordings, ask for highlights and export multiple clips without buying minutes or subscribing to an AI service.
 
 After the initial model download, open one panel discussion. Ask for short answers to questions from the audience. Review the suggested passages before spending time on fonts or logos. A microphone in the audience can make a surprising difference to how much of the question survives transcription.
 

@@ -1,5 +1,9 @@
+/* Hallmark · shape: Journal, same system as globals.css · genre: modern-minimal · theme: custom · redesign: polish · job: try · idea: "A free offline desktop app that turns long recordings into captioned shorts." · vibe: "warm black, one lime signal, plain speech"
+ * paper: oklch(0.15 0.004 95) · accent: oklch(0.91 0.17 125) · display: DM Sans · body: DM Sans · hero: headline, one sentence and the download action over a waveform and the real editor · nav: wordmark left, six text links, one action · footer: five link columns over a licence line · imagery: the product, captured screenshots · signature: the waveform that a playhead sweeps and lights three clips in
+ * axes: dark/geometric-sans/chromatic-lime · posture: centred · contrast: pass · fold: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P3 H4 E4 S4 R4 V3 · weakest: P, this is a correction pass on a shipped design so the argument stays the original; removed eyebrows, accented heading words, glass and tracked caps instead */
 .journal {
-  padding-block: 52px 90px;
+  padding-block: 52px 92px;
 }
 .journal :is(h1, h2, h3) {
   font-family: var(--sans);
@@ -34,18 +38,16 @@
 .mast {
   grid-template-columns: 1fr auto;
   align-items: baseline;
-  margin-bottom: 38px;
+  margin-bottom: 40px;
 }
 .mast a,
 .kicker,
 .byline {
-  font: 12px/1.6 var(--mono);
+  font: 14px/1.6 var(--sans);
   color: var(--muted);
 }
 .kicker {
   color: var(--lime);
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
 }
 .lead {
   grid-template-columns: 1.35fr 1fr;
@@ -69,20 +71,20 @@
   margin-top: 44px;
 }
 .stories img {
-  margin-bottom: 18px;
+  margin-bottom: 20px;
 }
 .stories h2 {
   font-size: 24px;
 }
 .opening {
   max-width: 860px;
-  margin: 0 auto 38px;
+  margin: 0 auto 40px;
   text-align: center;
 }
 .opening h1 {
   font-size: clamp(32px, 5vw, 58px);
   text-wrap: balance;
-  margin: 22px 0;
+  margin: 24px 0;
 }
 .opening p {
   font-size: 20px;
@@ -101,8 +103,8 @@
 }
 .reading {
   grid-template-columns: 200px minmax(0, 660px);
-  gap: 66px;
-  margin: 58px auto 80px;
+  gap: 68px;
+  margin: 60px auto 80px;
   align-items: start;
 }
 .reading aside {
@@ -114,7 +116,7 @@
 .reading aside a {
   display: block;
   color: var(--muted);
-  margin-top: 14px;
+  margin-top: 16px;
   font-size: 14px;
 }
 .reading aside a:hover {
@@ -123,7 +125,7 @@
 .prose {
   font-size: 18px;
   line-height: 1.8;
-  color: #d2d0c7;
+  color: var(--prose);
 }
 .prose p:first-child {
   margin-top: 0;
@@ -131,9 +133,9 @@
   color: var(--text);
 }
 .prose h2 {
-  margin: 44px 0 18px;
+  margin: 44px 0 20px;
   font-size: 32px;
-  scroll-margin-top: 90px;
+  scroll-margin-top: 92px;
   color: var(--text);
 }
 .prose strong {
@@ -143,13 +145,14 @@
   margin-bottom: 12px;
 }
 .prose blockquote {
-  border-left: 3px solid var(--lime);
-  padding-left: 24px;
-  margin: 30px 0;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  padding: 16px 24px;
+  margin: 32px 0;
 }
 .try {
   background: var(--card);
-  padding: 30px;
+  padding: 32px;
   border-radius: 14px;
   margin-top: 44px;
 }
@@ -167,11 +170,11 @@
   border-radius: 4px;
   background: var(--lime-soft);
   border: 1px solid var(--line-2);
-  transition: all 0.15s ease;
+  transition: color 0.15s, border-color 0.15s, transform 0.15s;
   vertical-align: baseline;
 }
 .source-arrow-link:hover {
-  color: #dcff94;
+  color: var(--lime-hover);
   border-color: var(--lime);
   transform: translate(1px, -1px);
 }
@@ -184,7 +187,7 @@
   .reading {
     grid-template-columns: minmax(0, 660px);
     justify-content: center;
-    gap: 30px;
+    gap: 32px;
   }
   .reading aside {
     position: static;
@@ -193,7 +196,7 @@
 }
 @media (max-width: 650px) {
   .journal {
-    padding-block: 30px 60px;
+    padding-block: 32px 60px;
   }
   .lead,
   .stories {
@@ -214,5 +217,25 @@
   }
   .try {
     padding: 20px;
+  }
+}
+
+.source-arrow-link:focus-visible {
+  outline: 2px solid var(--lime);
+  outline-offset: 2px;
+}
+.source-arrow-link:active {
+  transform: translate(0, 0);
+}
+.stories a:active,
+.lead a:active {
+  opacity: 0.8;
+}
+@media (prefers-reduced-motion: reduce) {
+  .source-arrow-link {
+    transition: none;
+  }
+  .source-arrow-link:hover {
+    transform: none;
   }
 }

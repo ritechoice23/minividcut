@@ -14,15 +14,14 @@ export const metadata: Metadata = {
 
 const MORE = [
   ["Folder projects", "Transcribe a batch of recordings, then ask your AI assistant to find shots across the folder."],
-  ["Titles that fit", "Each clip is named from what is said in it. Edit any title, or let the Auto-title button fill them all in."],
-  ["Design your clips", "Layer text, images, and shapes on one clip or share them across all clips. Adjust opacity to make a logo or text watermark."],
-  ["Music, your way", "Import your own tracks, or search a library of free CC0 music and sound effects. Set volume, start point and fades."],
+  ["Automatic titles", "Each clip is named from what is said in it. Edit any title, or press Auto-title to fill them all in."],
+  ["Design layers", "Add text, images and shapes to one clip or to all of them. Lower the opacity to make a logo or text watermark."],
+  ["Music", "Import your own tracks, or search a library of free CC0 music and sound effects. Set volume, start point and fades."],
   ["Intro and outro", "Add a short opening or closing card to every clip, and preview the finished cut right in the player."],
-  ["Reframe the picture", "Fill a vertical frame or fit the whole shot, then check the result live before you export."],
-  ["Faster exports", "Uses your graphics card when it can and falls back to the processor. Save every clip in one go as vertical or landscape."],
-  ["A quick palette for everything", "Press Ctrl K to search every action, tool and setting without hunting through menus."],
-  ["Self-updating", "New versions download quietly and install when you close the app. Nothing interrupts your edit."],
-  ["Drafts that last", "Close the app and pick up where you left off. If you move the source video, just point the app at it again."],
+  ["Bulk export", "Save every clip in one go, vertical or landscape. It uses your graphics card when it can and the processor otherwise."],
+  ["Command palette", "Press Ctrl K to search every action, tool and setting."],
+  ["Self-updating", "New versions download in the background and install when you close the app."],
+  ["Saved drafts", "Close the app and pick up where you left off. If you move the source video, point the app at it again."],
 ] as const;
 
 export default function Home() {
@@ -76,22 +75,20 @@ export default function Home() {
       />
 
       <section className="hero wrap">
-        <p className="eyebrow">100% free · Local AI · Works offline</p>
         <h1>
           Long videos in.
           <br />
-          <em>Shorts</em> out.
+          Shorts out.
         </h1>
         <p className="lede">
-          Turn a recording or a whole folder of footage into captioned clips. Find moments by transcript, trim the cuts and export without a watermark.
+          Turn recordings into captioned clips, free, with no watermark.
         </p>
 
         <div className="hero-cta">
           <DownloadButton size="lg" label="Download free" />
           <p className="hero-meta" style={{ margin: 0 }}>
             <Link href="/changelog/">What’s new in {VERSION}</Link>
-            <span>Windows · macOS · Linux</span>
-
+            <span>Windows, macOS and Linux</span>
           </p>
         </div>
 
@@ -114,7 +111,7 @@ export default function Home() {
 
       <div className="free-band">
         <div className="wrap">
-          <span><strong>Free, really.</strong> No trial, no Pro plan, no credits.</span>
+          <span><strong>Free</strong> with no trial, Pro plan or credits.</span>
           <span>Clips export with <strong>no watermark</strong>.</span>
           <span><Link href="/free/">See exactly what is free</Link></span>
         </div>
@@ -122,7 +119,6 @@ export default function Home() {
 
       <section className="section wrap" aria-labelledby="how">
         <div className="section-head">
-          <p className="eyebrow">How it works</p>
           <h2 id="how">From one long recording to a batch of shorts</h2>
         </div>
         <div className="steps">
@@ -146,8 +142,7 @@ export default function Home() {
 
       <section className="section wrap" aria-labelledby="tools">
         <div className="section-head">
-          <p className="eyebrow">What you get</p>
-          <h2 id="tools">The parts that take the longest, done for you</h2>
+          <h2 id="tools">Find the clips, caption them, set the look</h2>
         </div>
 
         <div className="feature" style={{ marginTop: 0 }}>
@@ -208,8 +203,7 @@ export default function Home() {
 
       <section className="section wrap" aria-labelledby="more">
         <div className="section-head">
-          <p className="eyebrow">And the rest</p>
-          <h2 id="more">Finish every clip, then send it on</h2>
+          <h2 id="more">More in the editor</h2>
         </div>
         <div className="grid">
           {MORE.map(([t, d]) => (
@@ -226,7 +220,6 @@ export default function Home() {
 
       <section className="section wrap" aria-labelledby="publish">
         <div className="section-head">
-          <p className="eyebrow">Publish</p>
           <h2 id="publish">Publish to YouTube or export files</h2>
           <p>
             Connect your YouTube channels once, then choose where to send each batch from Export.
@@ -252,16 +245,16 @@ export default function Home() {
       <section className="section wrap" aria-labelledby="private">
         <div className="panel">
           <div>
-            <p className="eyebrow">Local AI</p>
             <h2 id="private">
-              Works <em>100% offline</em> on your PC
+              Works 100% offline on your PC
             </h2>
             <p>
-              The AI lives on your computer. After a one-time model download of about 1 GB, speech recognition,
+              The AI runs on your computer. After a one-time model download of about 1 GB, speech recognition,
               captions, clip finding and titles all run with the internet switched off. Your videos never leave your PC.
             </p>
-            <p>
-              <Link href="/free-ai-clip-maker/">How the local AI works</Link> · <Link href="/privacy/">Privacy policy</Link>
+            <p className="link-row">
+              <Link href="/free-ai-clip-maker/">How the local AI works</Link>
+              <Link href="/privacy/">Privacy policy</Link>
             </p>
           </div>
           <div className="flow" aria-label="What works offline and what needs a connection">
@@ -275,8 +268,7 @@ export default function Home() {
 
       <section className="section wrap" aria-labelledby="guides">
         <div className="section-head">
-          <p className="eyebrow">Free tools and guides</p>
-          <h2 id="guides">Whatever you are clipping</h2>
+          <h2 id="guides">Guides for each kind of recording</h2>
         </div>
         <div className="grid">
           {[...LANDING.filter((p) => p.slug !== "free").slice(0, 6), ...GUIDES.slice(0, 3)].map((p) => (
@@ -293,8 +285,7 @@ export default function Home() {
 
       <section className="section wrap" aria-labelledby="faq">
         <div className="section-head">
-          <p className="eyebrow">Questions</p>
-          <h2 id="faq">Good to know</h2>
+          <h2 id="faq">Common questions</h2>
         </div>
         <FaqList items={FAQS.slice(0, 8)} />
         <p className="muted" style={{ marginTop: 20 }}>
@@ -303,11 +294,9 @@ export default function Home() {
       </section>
 
       <section className="cta wrap">
-        <h2>
-          Cut your next video <em>in minutes.</em>
-        </h2>
+        <h2>Cut your next video</h2>
         <p>
-          100% free for Windows, macOS and Linux. No watermark, no account, no limits. Version {VERSION}.
+          Free for Windows, macOS and Linux. No watermark, no account, no limits. Version {VERSION}.
         </p>
         <DownloadButton size="lg" label="Download free" />
         <p className="small muted" style={{ marginTop: 18 }}>

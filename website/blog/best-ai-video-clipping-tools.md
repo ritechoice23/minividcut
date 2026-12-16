@@ -13,7 +13,7 @@ These ten picks are grouped by the material you bring in and the work left after
 
 ## Interviews and podcasts
 
-**1. MiniVidCut** suits a Windows editor sitting on a folder of interviews. Describe the answer you’re looking for, review the suggested passages and export the keepers together. The local finder works from speech, so it helps to have a guest who explains what’s happening.
+**1. MiniVidCut** suits anyone with a folder of interviews on Windows, macOS or Linux. Describe the answer you’re looking for, review the suggested passages and export the keepers together. The local finder works from speech, so it helps to have a guest who explains what’s happening.
 
 **2. [↗](https://riverside.com/magic-clips) Riverside Magic Clips** is a natural first try if you already record with Riverside. Start there before moving large recordings between services. Check whether the cut includes enough of the interviewer’s question.
 

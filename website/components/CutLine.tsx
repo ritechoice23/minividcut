@@ -4,9 +4,9 @@
 const BARS = 56;
 // [start, end) bar ranges for the three highlighted clips
 const CLIPS: [number, number, string][] = [
-  [7, 16, "01 · 23s"],
-  [24, 33, "02 · 27s"],
-  [41, 48, "03 · 11s"],
+  [7, 16, "23s"],
+  [24, 33, "27s"],
+  [41, 48, "11s"],
 ];
 
 function height(i: number) {

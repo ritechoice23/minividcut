@@ -15,7 +15,7 @@ A caption burned into the picture looks the same wherever you post it. An SRT fi
 
 ## For word-by-word social captions
 
-We built **MiniVidCut** for short clips on Windows. Let the video transcribe, correct the words and open the style controls. Start with Highlight when the speaker talks quickly. A stable line with one highlighted word gives the eye somewhere to rest. Try Word by word on a slower delivery with distinct pauses.
+We built **MiniVidCut** for short clips on Windows, macOS and Linux. Let the video transcribe, correct the words and open the style controls. Start with Highlight when the speaker talks quickly. A stable line with one highlighted word gives the eye somewhere to rest. Try Word by word on a slower delivery with distinct pauses.
 
 Apply the look across your clips, then check each one for collisions. A guest’s name graphic may occupy the bottom third for just five seconds. Those five seconds are often where the captions introduce them.
 

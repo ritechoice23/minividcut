@@ -4,7 +4,7 @@ import { LoaderCircle } from 'lucide-react'
 import type { CaptionCue } from './captions'
 import { AGENT_WINDOW_SECONDS, AgentFormatError, agentMessage, agentMeta, buildAgentPrompt, parseAgentClips, pickBest, windowCues } from './agents'
 import type { Moment } from './moments'
-import { momentCandidates, momentLimit, momentRequest, momentWorthy } from './moments'
+import { momentCandidates, momentLimit, momentRequest, momentWindow, momentWorthy } from './moments'
 import { readPreferences } from './preferences'
 import { chooseShots, estimateRequests } from './folder-shots'
 import type { Found, Pick, Spread } from './folder-shots'
@@ -59,7 +59,8 @@ export function LibraryFinder({ library, transcribing, searchRequest, onSearchDo
     setError('')
     setSkipped(0)
     setStage('running')
-    const topic = momentRequest(request)
+    // "from 5 hours" or "between 20 and 40 minutes" limits the search in every video.
+    const topic = momentRequest(momentWindow(request, 1e9)?.rest ?? request)
     const seconds = momentLimit(request, limit)
     const perVideo = Math.min(total, Math.max(3, Math.ceil((total * 2) / Math.max(1, eligible.length))))
     const found: Found[] = []
@@ -78,9 +79,14 @@ export function LibraryFinder({ library, transcribing, searchRequest, onSearchDo
         if (canceled.current) break
         setProgress({ done: index, total: eligible.length, name: video.originalName, detail: 'Reading the transcript' })
         // The transcript is already saved, so this returns without listening again.
-        const cues = await invoke<CaptionCue[]>('folder_transcript', {
+        const window = momentWindow(request, video.duration)
+        // A video too short to reach the named part has nothing to search.
+        if (window && 'error' in window) continue
+        const part = window && 'range' in window ? window.range : { start: 0, end: video.duration }
+        const all = await invoke<CaptionCue[]>('folder_transcript', {
           path: joinPath(library.root, video.relPath), duration: video.duration,
         }).catch(() => null)
+        const cues = all?.filter(cue => cue.start >= part.start && cue.end <= part.end)
         if (!cues?.length) {
           failed++
           continue
@@ -88,7 +94,7 @@ export function LibraryFinder({ library, transcribing, searchRequest, onSearchDo
         if (canceled.current) break
         const moments: Moment[] = []
         if (!agentId) {
-          const candidates = momentCandidates(cues, { start: 0, end: video.duration }, seconds)
+          const candidates = momentCandidates(cues, part, seconds)
             .filter(candidate => momentWorthy(candidate.text))
           for (let start = 0; start < candidates.length && !canceled.current; start += 4) {
             setProgress({ done: index, total: eligible.length, name: video.originalName, detail: 'Searching on this device' })
@@ -104,10 +110,10 @@ export function LibraryFinder({ library, transcribing, searchRequest, onSearchDo
           continue
         }
         let videoFailed = false
-        for (const part of windowCues(cues)) {
+        for (const slice of windowCues(cues)) {
           if (canceled.current) break
           setProgress({ done: index, total: eligible.length, name: video.originalName, detail: `Asking ${agentMeta(agentId).name}` })
-          const prompt = buildAgentPrompt({ cues: part, request: topic, limit: seconds, count: perVideo })
+          const prompt = buildAgentPrompt({ cues: slice, request: topic, limit: seconds, count: perVideo })
           let clips: Moment[] | undefined
           for (let attempt = 0; attempt < 2 && !clips; attempt++) {
             const raw = await invoke<string>('run_agent_search', {
@@ -115,7 +121,7 @@ export function LibraryFinder({ library, transcribing, searchRequest, onSearchDo
             })
             if (canceled.current) break
             try {
-              clips = parseAgentClips(raw, part, seconds, perVideo)
+              clips = parseAgentClips(raw, slice, seconds, perVideo)
             } catch (caught) {
               if (!(caught instanceof AgentFormatError)) throw caught
               if (attempt) videoFailed = true

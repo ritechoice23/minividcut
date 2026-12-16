@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Find Clips (one video or a whole folder) now searches only the part of the video you name, such as “from 5 hours”, “between 20 and 40 minutes”, “until 1:30:00” or “in the last hour”. Nothing outside it is transcribed or read.
+- Find Clips on this device now reads the whole range before choosing, so the best clips can come from anywhere in it instead of stopping once the first few minutes filled the list.
+- Find Clips is faster: speech is transcribed in larger blocks, the next block is transcribed while the current one is being searched, and groups of lines that clearly hold nothing relevant are skipped without a second check.
+
 ## 1.34.1 — 2026-12-15
 
 - Open a folder straight in the editor. Preview the IDs added to file names before confirming, or keep names unchanged.

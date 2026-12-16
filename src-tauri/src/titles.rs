@@ -740,10 +740,22 @@ pub async fn prepare_language_model(
 
 /// The model's choice for one group of excerpts. `confident` is true when it
 /// picked the same excerpt with the order reversed.
-#[derive(serde::Serialize, Debug, PartialEq, Eq)]
+/// `strength` (0 to 1) is the picked excerpt's share of all the odds, "none"
+/// included, so picks from different groups can be ranked against each other.
+#[derive(serde::Serialize, Debug, PartialEq)]
 pub struct MomentPick {
     index: Option<usize>,
     confident: bool,
+    strength: f64,
+}
+
+/// The share of `odds` (none first, then each excerpt) held by excerpt `index`.
+fn share(odds: &[f64], index: Option<usize>) -> f64 {
+    let total: f64 = odds.iter().sum();
+    match index {
+        Some(index) if total > 0.0 => odds[index + 1] / total,
+        _ => 0.0,
+    }
 }
 
 /// Small models lean hard toward one position (the 350M toward the last
@@ -757,9 +769,21 @@ fn vote_excerpt(server: &Server, request: &str, excerpts: &[String]) -> Result<M
     if excerpts.len() < 2 {
         return Ok(combine_odds(&forward, None));
     }
+    // Most groups in a long video hold nothing that fits. "None" has no slot, so
+    // the lean toward one position does not touch it: when it already holds
+    // nearly all the odds, the reversed pass cannot change the answer.
+    if clearly_none(&forward) {
+        return Ok(MomentPick { index: None, confident: false, strength: 0.0 });
+    }
     let reversed: Vec<String> = excerpts.iter().rev().cloned().collect();
     let backward = excerpt_odds(server, request, &reversed)?;
     Ok(combine_odds(&forward, Some(&backward)))
+}
+
+/// Whether "none" holds at least 90% of all the odds.
+fn clearly_none(odds: &[f64]) -> bool {
+    let total: f64 = odds.iter().sum();
+    total > 0.0 && odds[0] / total >= 0.9
 }
 
 /// Odds for "none" (index 0) then each excerpt in the order shown.
@@ -810,7 +834,7 @@ fn best_of(odds: &[f64]) -> Option<usize> {
 fn combine_odds(forward: &[f64], backward: Option<&[f64]>) -> MomentPick {
     let Some(backward) = backward else {
         let index = best_of(forward);
-        return MomentPick { index, confident: index.is_some() };
+        return MomentPick { index, confident: index.is_some(), strength: share(forward, index) };
     };
     let count = forward.len() - 1;
     let mapped: Vec<f64> = std::iter::once(backward[0])
@@ -819,7 +843,7 @@ fn combine_odds(forward: &[f64], backward: Option<&[f64]>) -> MomentPick {
     let summed: Vec<f64> = forward.iter().zip(&mapped).map(|(a, b)| a + b).collect();
     let index = best_of(&summed);
     let agree = index.is_some() && best_of(forward) == index && best_of(&mapped) == index;
-    MomentPick { index, confident: agree }
+    MomentPick { index, confident: agree, strength: share(&summed, index) }
 }
 
 /// Runs `run` against the loaded model, downloading and starting it first if
@@ -1031,15 +1055,24 @@ mod tests {
     }
 
     #[test]
+    fn a_group_the_model_is_sure_has_nothing_is_skipped_without_a_second_pass() {
+        assert!(clearly_none(&[0.95, 0.02, 0.02, 0.01]));
+        assert!(!clearly_none(&[0.6, 0.1, 0.2, 0.1]));
+        assert!(!clearly_none(&[0.0, 0.0, 0.0]));
+    }
+
+    #[test]
     fn both_orders_naming_the_same_excerpt_is_confident() {
         let pick = combine_odds(&[0.0, 0.1, 0.8, 0.1], Some(&[0.0, 0.1, 0.8, 0.1]));
-        assert_eq!(pick, MomentPick { index: Some(1), confident: true });
+        assert_eq!((pick.index, pick.confident), (Some(1), true));
+        assert!(pick.strength > 0.7, "a clear winner holds most of the odds");
     }
 
     #[test]
     fn none_wins_when_it_has_the_most_odds_and_a_lone_excerpt_needs_no_vote() {
         assert_eq!(combine_odds(&[0.9, 0.05, 0.05], Some(&[0.8, 0.1, 0.1])).index, None);
-        assert_eq!(combine_odds(&[0.1, 0.7], None), MomentPick { index: Some(0), confident: true });
+        let lone = combine_odds(&[0.1, 0.7], None);
+        assert_eq!((lone.index, lone.confident), (Some(0), true));
         assert_eq!(combine_odds(&[0.0, 0.0], None).index, None);
     }
 

@@ -32,7 +32,7 @@ import { clipReviewStatus, keptClipIds, REVIEW_OPTIONS, reviewPosition } from '.
 import type { ClipReviewStatus } from './clip-review'
 import { ContextMenu } from './ContextMenu'
 import type { MenuItem, MenuState } from './ContextMenu'
-type MomentPick = { index: number | null; confident: boolean }
+type MomentPick = { index: number | null; confident: boolean; strength: number }
 import { Settings } from './Settings'
 import type { Section } from './Settings'
 import { AgentSetup } from './AgentSetup'
@@ -56,7 +56,7 @@ import type { TextOverlay } from './text-overlay'
 import type { CaptionModel, CaptionProgress } from './CaptionEditor'
 import { captionCut, captionSlice, captionsForKept, clipsNeedingCaptions, DEFAULT_CAPTION_STYLE, offsetCaption, restyleCaptionedClip } from './captions'
 import type { CaptionCue, CaptionStyle, CaptionTrack } from './captions'
-import { DEFAULT_MOMENT_QUERY, missingTranscriptRanges, MOMENT_BATCH_SECONDS, MOMENT_PRESETS, momentCandidates, momentLimit, momentRequest, momentStatusText, momentWorthy } from './moments'
+import { DEFAULT_MOMENT_QUERY, missingTranscriptRanges, MOMENT_BATCH_SECONDS, MOMENT_PRESETS, momentCandidates, momentLimit, momentRequest, momentStatusText, momentWindow, momentWorthy } from './moments'
 import type { Moment, MomentSearchStatus } from './moments'
 import { MusicMenu } from './MusicMenu'
 import { Waveform } from './Waveform'
@@ -2062,12 +2062,21 @@ export function App() {
   const searchMoments = async (request: string, maximum: number, maxResults: number) => {
     if (!source || momentJob.current || importLock.current) return
     const limit = momentLimit(request, maximum)
-    const topic = momentRequest(request)
+    // "from 5 hours", "between 20 and 40 minutes": only that part of the video is searched.
+    const timeWindow = momentWindow(request, source.duration)
+    const topic = momentRequest(timeWindow?.rest ?? request)
+    const searchRange: Range = timeWindow && 'range' in timeWindow ? timeWindow.range : { start: 0, end: source.duration }
+    const searchSpan = searchRange.end - searchRange.start
+    const fraction = (time: number) => Math.min(1, Math.max(0, (time - searchRange.start) / searchSpan))
     // An assistant is used only after the user agreed to send it transcript text.
     const agentId = preferences.aiProvider !== 'local' && preferences.aiConsent[preferences.aiProvider] ? preferences.aiProvider : null
     const agentName = agentId ? agentMeta(agentId).name : ''
     setAgentIssue(null)
     setMomentQuery(request)
+    if (timeWindow && 'error' in timeWindow) {
+      setMomentStatus(timeWindow.error)
+      return
+    }
     if (!Number.isFinite(limit) || limit < 0.05 || limit > 120 ||
       !Number.isInteger(maxResults) || maxResults < 1 || maxResults > MAX_CLIPS) {
       setMomentStatus('Choose a valid clip length and number of suggestions.')
@@ -2080,12 +2089,12 @@ export function App() {
     momentJob.current = job
     setMomentRunning(true)
     setMomentProgress(null)
-    setMomentStatus('Getting ready to find clips…')
+    setMomentStatus(timeWindow ? `Getting ready to search ${stamp(searchRange.start)}–${stamp(searchRange.end)}…` : 'Getting ready to find clips…')
     // Load the on-device model while the video is being transcribed, so the first picks don't wait for it.
     if (!agentId) void invoke('prepare_language_model', { gpu: preferences.aiUseGpu, progress: new Channel<string>() }).catch(() => {})
     const current = () => sourceRequest.current === revision
     const active = () => current() && !job.canceled
-    const videoRange = { start: 0, end: source.duration }
+    const videoRange = searchRange
     if (momentCache.current.revision !== revision) {
       momentCache.current = { revision, batches: [], matches: new Map() }
     }
@@ -2103,13 +2112,15 @@ export function App() {
     for (const clip of clips) addKnown(clip, clip.captions)
     addKnown(videoRange, draftCaptions.range)
     for (const section of sections) addKnown(section, draftCaptions[`section-${section.start}-${section.end}`])
-    // Confident picks (the model chose the same excerpt both ways) come
-    // first; likely picks fill the list so a search never comes back empty-handed
-    // just because the small model hesitated.
+    // The whole range is searched before the list is final, so the best picks
+    // can come from anywhere in it, not just from the first minutes. Confident
+    // picks (the model chose the same excerpt both ways) rank above likely ones,
+    // and a stronger pick above a weaker one, so a search never comes back
+    // empty-handed just because the small model hesitated.
     const found: Moment[] = []
-    const likely: Moment[] = []
-    let scanned = 0
-    const enough = () => found.length >= maxResults || (found.length + likely.length >= maxResults && scanned >= 4)
+    const pool: { moment: Moment; confident: boolean; strength: number }[] = []
+    const better = (a: { confident: boolean; strength: number }, b: { confident: boolean; strength: number }) =>
+      a.confident !== b.confident ? a.confident : a.strength > b.strength
     const leftovers: Moment[] = []
     const askGroup = async (group: Moment[]) => {
       const excerpts = group.map(item => item.text)
@@ -2124,11 +2135,16 @@ export function App() {
       }
       const picked = match.index === null ? undefined : group[match.index]
       leftovers.push(...group.filter(item => item !== picked))
-      // Stretched candidates can span a batch boundary, so keep a later
-      // pick from repeating footage already suggested from an earlier one.
-      if (active() && picked && ![...found, ...likely].some(item => rangesOverlap(item, picked))) {
-        ;(match.confident ? found : likely).push(picked)
-        publish()
+      if (active() && picked) {
+        // Stretched candidates can span a batch boundary, so a pick that repeats
+        // footage already suggested replaces it only if it is the stronger one.
+        const entry = { moment: picked, confident: match.confident, strength: match.strength ?? 0 }
+        const clash = pool.filter(item => rangesOverlap(item.moment, picked))
+        if (!clash.length || clash.every(item => better(entry, item))) {
+          for (const item of clash) pool.splice(pool.indexOf(item), 1)
+          pool.push(entry)
+          publish()
+        }
       }
     }
     // With an installed assistant, the video is transcribed in chunks and each
@@ -2196,7 +2212,8 @@ export function App() {
       }
     }
     const publish = () => {
-      const shown = [...found, ...likely].slice(0, maxResults)
+      const shown = agentId ? found.slice(0, maxResults)
+        : [...pool].sort((a, b) => better(a, b) ? -1 : better(b, a) ? 1 : a.moment.start - b.moment.start).slice(0, maxResults).map(item => item.moment)
       setMoments(shown)
       setMomentPicks(new Set(shown.map(item => `${item.start}:${item.end}`)))
     }
@@ -2207,78 +2224,99 @@ export function App() {
       if (!active()) return
       setMoments([])
       setMomentPicks(new Set())
-      for (let start = 0; start < source.duration && active() && agentError === null && (agentId ? true : !enough()); start += MOMENT_BATCH_SECONDS) {
-        const batch = { start, end: Math.min(start + MOMENT_BATCH_SECONDS, source.duration) }
+      // Each stretch of speech costs an audio extraction and a speech-model run, so
+      // it is heard in blocks of several batches instead of one batch at a time.
+      const LISTEN_SECONDS = MOMENT_BATCH_SECONDS * 6
+      const blockOf = (time: number) => searchRange.start + Math.floor((time - searchRange.start) / LISTEN_SECONDS) * LISTEN_SECONDS
+      const heard = new Map<number, Promise<void>>()
+      let focus = searchRange.start
+      let listening = 0
+      const listenTo = (blockStart: number) => {
+        const done = heard.get(blockStart)
+        if (done) return done
+        const block = { start: blockStart, end: Math.min(blockStart + LISTEN_SECONDS, searchRange.end) }
+        const gaps = missing.filter(gap => rangesOverlap(gap, block)).map(gap => ({
+          start: Math.max(gap.start, block.start), end: Math.min(gap.end, block.end),
+        })).filter(gap => gap.end - gap.start >= 0.05)
+        const turn = (async () => {
+          for (const gap of gaps) {
+            if (!active()) return
+            listening++
+            job.transcribing = true
+            const listeningStatus = () => agentId ? agentStatus(`Listening ${stamp(gap.start)}–${stamp(gap.end)}`) : 'Listening for moments in this part of the video…'
+            if (blockStart === focus) setMomentStatus(listeningStatus())
+            try {
+              const progress = new Channel<CaptionProgress>()
+              progress.onmessage = update => {
+                if (!active() || blockStart !== focus) return
+                if (update.stage === 'downloading') setMomentStatus(`Downloading speech tools · ${Math.round(update.fraction * 100)}%`)
+                else if (update.stage === 'transcribing') {
+                  setMomentStatus(listeningStatus())
+                  setMomentProgress(previous => Math.max(previous ?? 0, fraction(gap.start + (gap.end - gap.start) * update.fraction * (agentId ? 1 : 0.8))))
+                }
+              }
+              const result = await Promise.race([
+                withSpeech('moments', () => active()
+                  ? invoke<CaptionCue[]>('generate_captions', {
+                    request: { path: source.path, range: gap, duration: source.duration, allowDownload: true }, progress,
+                  })
+                  : Promise.resolve([] as CaptionCue[])),
+                stopped.then(() => [] as CaptionCue[]),
+              ])
+              if (!active()) return
+              cache.push({ range: gap, cues: result.map(cue => offsetCaption(cue, gap.start)) })
+              setTranscriptRevision(revision => revision + 1)
+            } finally {
+              job.transcribing = --listening > 0
+            }
+          }
+        })()
+        heard.set(blockStart, turn)
+        return turn
+      }
+      chunkStart = searchRange.start
+      for (let start = searchRange.start; start < searchRange.end && active() && agentError === null; start += MOMENT_BATCH_SECONDS) {
+        const batch = { start, end: Math.min(start + MOMENT_BATCH_SECONDS, searchRange.end) }
         const status = () => agentId
-          ? agentStatus(`Reading ${stamp(batch.start)}–${stamp(batch.end)} of ${stamp(source.duration)}`)
-          : { phase: `Searching ${stamp(batch.start)}–${stamp(batch.end)}`, target: maxResults }
+          ? agentStatus(`Reading ${stamp(batch.start)}–${stamp(batch.end)} of ${stamp(searchRange.end)}`)
+          : { phase: `Searching ${stamp(batch.start)}–${stamp(batch.end)} of ${stamp(searchRange.end)}`, target: maxResults }
         setMomentStatus(status())
-        setMomentProgress(start / source.duration)
+        setMomentProgress(fraction(start))
         const cues = known.filter(item => item.range.start >= batch.start && item.range.start < batch.end).flatMap(item => item.cues)
         const includeGenerated = (generated: CaptionCue[]) => {
           const existing = cues.slice()
           cues.push(...generated.filter(cue => !existing.some(saved => rangesOverlap(saved, cue))))
         }
+        // Speech is heard a block at a time, and the next block is heard while the
+        // model is still choosing from this one, so neither waits for the other.
+        focus = blockOf(start)
+        await listenTo(focus)
+        if (!active()) break
+        if (!agentId && blockOf(start) + LISTEN_SECONDS < searchRange.end) void listenTo(blockOf(start) + LISTEN_SECONDS).catch(() => {})
         for (const cached of cache) {
           if (rangesOverlap(cached.range, batch)) includeGenerated(cached.cues.filter(cue => cue.start >= batch.start && cue.start < batch.end))
-        }
-        const gaps = missing.filter(gap => rangesOverlap(gap, batch)).map(gap => ({
-          start: Math.max(gap.start, batch.start), end: Math.min(gap.end, batch.end),
-        })).filter(gap => gap.end - gap.start >= 0.05)
-        for (const gap of gaps) {
-          if (!active()) break
-          job.transcribing = true
-          setMomentStatus(agentId ? agentStatus(`Listening ${stamp(gap.start)}–${stamp(gap.end)}`) : 'Listening for moments in this part of the video…')
-          try {
-            const progress = new Channel<CaptionProgress>()
-            progress.onmessage = update => {
-              if (!active()) return
-              if (update.stage === 'downloading') setMomentStatus(`Downloading speech tools · ${Math.round(update.fraction * 100)}%`)
-              else if (update.stage === 'transcribing') {
-                setMomentStatus(agentId ? agentStatus(`Listening ${stamp(gap.start)}–${stamp(gap.end)}`) : 'Listening for moments in this part of the video…')
-                const scanned = gap.start - batch.start + (gap.end - gap.start) * update.fraction
-                setMomentProgress(previous => Math.max(previous ?? 0, (batch.start + scanned * (agentId ? 1 : 0.8)) / source.duration))
-              }
-            }
-            const result = await Promise.race([
-              withSpeech('moments', () => active()
-                ? invoke<CaptionCue[]>('generate_captions', {
-                  request: { path: source.path, range: gap, duration: source.duration, allowDownload: true }, progress,
-                })
-                : Promise.resolve([] as CaptionCue[])),
-              stopped.then(() => [] as CaptionCue[]),
-            ])
-            if (!active()) break
-            const generated = result.map(cue => offsetCaption(cue, gap.start))
-            cache.push({ range: gap, cues: generated })
-            setTranscriptRevision(revision => revision + 1)
-            includeGenerated(generated)
-          } finally {
-            job.transcribing = false
-          }
         }
         if (!active()) break
         setMomentStatus(status())
         const unique = [...new Map(cues.map(cue => [`${cue.start}:${cue.end}`, cue])).values()].sort((a, b) => a.start - b.start)
         if (agentId) {
           if (unique.length) { pending.push(...unique); fresh = true }
-          if (fresh && (batch.end - chunkStart >= AGENT_CHUNK_SECONDS || batch.end >= source.duration)) dispatchChunk(agentId, batch.end)
+          if (fresh && (batch.end - chunkStart >= AGENT_CHUNK_SECONDS || batch.end >= searchRange.end)) dispatchChunk(agentId, batch.end)
           continue
         }
-        const candidates = momentCandidates(unique, { ...batch, end: Math.min(source.duration, batch.end + limit) }, limit)
+        const candidates = momentCandidates(unique, { ...batch, end: Math.min(searchRange.end, batch.end + limit) }, limit)
           .filter(candidate => momentWorthy(candidate.text))
-        for (let index = 0; index < candidates.length && active() && found.length < maxResults; index += 4) {
+        for (let index = 0; index < candidates.length && active(); index += 4) {
           const group = candidates.slice(index, index + 4)
           await askGroup(group)
           if (active()) {
             setMomentStatus(status())
-            setMomentProgress((batch.start + (batch.end - batch.start) * (0.8 + 0.2 * Math.min(1, (index + 4) / candidates.length))) / source.duration)
+            setMomentProgress(fraction(batch.start + (batch.end - batch.start) * (0.8 + 0.2 * Math.min(1, (index + 4) / candidates.length))))
           }
         }
-        scanned++
       }
       if (agentId) {
-        if (fresh && active() && agentError === null) dispatchChunk(agentId, source.duration)
+        if (fresh && active() && agentError === null) dispatchChunk(agentId, searchRange.end)
         setMomentProgress(1)
         setMomentStatus(agentStatus('Finishing'))
         await chain
@@ -2286,16 +2324,16 @@ export function App() {
       // The model picks one excerpt per group of four, so a short video can
       // run out of groups before reaching the requested count. Ask again about
       // the candidates it passed over until the count is met or none are left.
-      for (let pass = 0; pass < 3 && !agentId && active() && found.length + likely.length < maxResults; pass++) {
-        const remaining = leftovers.filter(item => ![...found, ...likely].some(chosen => rangesOverlap(chosen, item)))
+      for (let pass = 0; pass < 3 && !agentId && active() && pool.length < maxResults; pass++) {
+        const remaining = leftovers.filter(item => !pool.some(chosen => rangesOverlap(chosen.moment, item)))
         leftovers.length = 0
         if (remaining.length < 2) break
         setMomentStatus({ phase: 'Looking for more', target: maxResults })
-        for (let index = 0; index < remaining.length && active() && found.length + likely.length < maxResults; index += 4) {
+        for (let index = 0; index < remaining.length && active() && pool.length < maxResults; index += 4) {
           await askGroup(remaining.slice(index, index + 4))
         }
       }
-      const total = Math.min(maxResults, found.length + likely.length)
+      const total = Math.min(maxResults, agentId ? found.length : pool.length)
       if (agentError !== null) { if (active()) reportAgentError(agentError) }
       else if (active()) setMomentStatus(total ? `Review ${total} suggested ${total === 1 ? 'moment' : 'moments'}.` : 'No matching moments found. Try another quick search or a shorter description.')
     } catch (error) {
@@ -4019,7 +4057,7 @@ export function App() {
                   {momentRunning ? <LoaderCircle size={15} className="spin" aria-label="Finding clips" /> : <Sparkles size={15} />}
                 </button>
                 <input ref={askInput} name="prompt" maxLength={240} aria-label="Describe the clips to find"
-                  autoComplete="off" defaultValue={momentQuery} disabled={Boolean(folderSearch) || !hasSource || loading} placeholder="Describe the clips, or type / for ideas"
+                  autoComplete="off" defaultValue={momentQuery} disabled={Boolean(folderSearch) || !hasSource || loading} placeholder="Describe the clips. Add “from 5:00:00” or “between 20 and 40 minutes” to search only part of the video"
                   onChange={event => {
                     const text = event.target.value
                     if (text.startsWith('/')) { setPresetMenu(true); setPresetFilter(text.slice(1).trim().toLowerCase()) }

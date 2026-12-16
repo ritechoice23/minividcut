@@ -35,6 +35,72 @@ export function momentLimit(prompt: string, fallback: number) {
   return Math.min(fallback, ...durations.map(([, amount, unit]) => Number(amount) * (/^m/i.test(unit) ? 60 : 1)))
 }
 
+const CLOCK = String.raw`\d+:\d{2}(?::\d{2})?`
+const UNIT = String.raw`(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)(?![a-z])`
+const AMOUNT = String.raw`\d+(?:\.\d+)?\s*${UNIT}(?:\s*(?:and\s+)?\d+(?:\.\d+)?\s*${UNIT})*`
+const POINT = String.raw`(?:${CLOCK}|${AMOUNT})`
+const HEAD = String.raw`(?:,?\s*(?:and\s+)?(?:only\s+)?(?:start(?:ing)?|begin(?:ning)?|search(?:ing)?|look(?:ing)?)?\s*)`
+
+const unitSeconds = (unit: string) => /^h/i.test(unit) ? 3600 : /^m/i.test(unit) ? 60 : 1
+
+/** "1:30:00", "5 hours", "1h30m" or "1 hour 30 minutes" as seconds. `fallback` is the unit for a bare number. */
+function pointSeconds(text: string, fallback?: string) {
+  const clock = text.trim().match(new RegExp(`^${CLOCK}$`))
+  if (clock) return text.trim().split(':').reduce((total, part) => total * 60 + Number(part), 0)
+  const parts = [...text.matchAll(/(\d+(?:\.\d+)?)\s*([a-z]+)?/gi)]
+  if (!parts.length) return NaN
+  return parts.reduce((total, [, amount, unit]) => total + Number(amount) * unitSeconds(unit ?? fallback ?? 's'), 0)
+}
+
+export type MomentWindow = { range: Range; rest: string } | { error: string; rest: string } | null
+
+/**
+ * Reads where in the video the user wants to search ("from 5 hours", "after
+ * 1:30:00", "between 20 and 40 minutes", "until 2h", "in the first 10 minutes",
+ * "in the last hour"). `rest` is the prompt with that wording removed. Returns
+ * null when the prompt names no part of the video, and an error when the part
+ * it names does not fit inside the video.
+ */
+export function momentWindow(prompt: string, duration: number): MomentWindow {
+  let rest = prompt
+  let start: number | undefined
+  let end: number | undefined
+  const take = (pattern: RegExp, use: (match: RegExpMatchArray) => void) => {
+    const match = rest.match(pattern)
+    if (!match) return
+    use(match)
+    rest = rest.replace(match[0], ' ')
+  }
+  // "between 5 and 10 hours", "from 1:00:00 to 2:00:00", "5h to 10h": the first
+  // point borrows the second one's unit when it has none.
+  const span = (first: string, second: string) => {
+    const unit = second.match(/[a-z]+\s*$/i)?.[0].trim()
+    const from = new RegExp(`^${CLOCK}$`).test(first.trim()) || /[a-z]/i.test(first) ? pointSeconds(first) : pointSeconds(first, unit)
+    start = from
+    end = pointSeconds(second)
+  }
+  take(new RegExp(`${HEAD}\\b(?:between|from)\\s+(${POINT}|\\d+(?:\\.\\d+)?)\\s*(?:to|until|till|and|-|–)\\s*(${POINT})`, 'i'), match => span(match[1], match[2]))
+  take(new RegExp(`${HEAD}\\b(?:in|within|during)\\s+the\\s+first\\s+(${AMOUNT})`, 'i'), match => { start = 0; end = pointSeconds(match[1]) })
+  take(new RegExp(`${HEAD}\\b(?:in|within|during|from)\\s+the\\s+last\\s+(${AMOUNT}|hour|minute)(?:\\s+of\\s+the\\s+(?:video|recording|stream))?`, 'i'), match => {
+    start = duration - (/^\d/.test(match[1]) ? pointSeconds(match[1]) : unitSeconds(match[1]))
+    end = duration
+  })
+  if (start === undefined) {
+    take(new RegExp(`${HEAD}\\b(?:from|after|beyond|past|starting at|starting from|starting after|begin(?:ning)? at|begin(?:ning)? from)\\s+(?:the\\s+)?(${POINT})(?:\\s+(?:mark|onward|onwards))?`, 'i'), match => { start = pointSeconds(match[1]) })
+  }
+  if (end === undefined) {
+    take(new RegExp(`${HEAD}\\b(?:until|till|before|ending (?:at|by)|stop(?:ping)? at|up to the)\\s+(?:the\\s+)?(${POINT})(?:\\s+mark)?`, 'i'), match => { end = pointSeconds(match[1]) })
+  }
+  if (start === undefined && end === undefined) return null
+  rest = rest.replace(/\s+/g, ' ').replace(/^[\s,;]+|[\s,;]+$/g, '')
+  const from = start ?? 0
+  const to = Math.min(end ?? duration, duration)
+  if (!Number.isFinite(from) || !Number.isFinite(to) || from < 0) return { error: 'Enter a start and end time that make sense.', rest }
+  if (from >= duration) return { error: `That starts after the video ends (${Math.round(duration)} seconds long).`, rest }
+  if (to - from < 5) return { error: 'The part of the video to search must be at least a few seconds long.', rest }
+  return { range: { start: from, end: to }, rest }
+}
+
 /**
  * Turns what the user typed into the plain description the model handles
  * best: length limits (already applied by momentLimit) and request filler

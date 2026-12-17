@@ -52,7 +52,7 @@ export function TranscriptEditor({ cues, segments, clipName, listening, disabled
       {listening !== null ? <p role="status">Transcribing… {Math.round(listening * 100)}%</p> :
         words.length ? <p className="sheet-note">Click or drag across words. Shift-click to extend.</p> :
           <p className="sheet-note">{noAudio ? 'This video has no audio to transcribe.' : canListen ? 'Transcribe the video to select words.' : 'No speech was found in this footage.'}</p>}
-      {!noAudio && canListen && listening === null && <button type="button" className="link-button transcript-listen" disabled={locked} onClick={onListen}>
+      {!noAudio && canListen && listening === null && <button type="button" className="button outline small transcript-listen" disabled={locked} onClick={onListen}>
         <AudioLines size={13} /> {words.length ? 'Transcribe remaining audio' : 'Transcribe video'}</button>}
       {words.length > 0 && <div className="transcript-words" ref={list} role="group" aria-label="Transcript words"
         onPointerUp={event => {

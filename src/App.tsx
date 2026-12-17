@@ -8,7 +8,7 @@ import {
   ArrowDownToLine, AudioLines, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Crop, Ellipsis, FastForward, Film, FolderOpen,
   Keyboard, Layers, LoaderCircle, Minus, Monitor, Move, Music2, Pause, Pencil, Play, Plus, Redo2, Rewind, RotateCcw,
   Scissors, ScissorsLineDashed, ScanFace, Search, Settings as SettingsIcon, SlidersHorizontal, Smartphone, Sparkles, Split, Square, Subtitles, Trash2,
-  Undo2, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut, FolderPlus,
+  Undo2, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut, FolderPlus, Activity, Video,
   BookOpen, Flame, Heart, Laugh, Lightbulb, ListChecks, Quote, Rocket, Sun, Zap,
 } from 'lucide-react'
 import {
@@ -75,6 +75,11 @@ import type { LibraryVideo } from './library'
 import { shotsToClips } from './folder-shots'
 import { ProjectTitle } from './ProjectTitle'
 import { EditsView } from './EditsView'
+import { RecordView } from './recording/RecordView'
+import { momentClips } from './recording/studio'
+import { TAB_LABELS, workspaceTabs, type AppTab } from './workspace'
+
+const TABS = workspaceTabs(navigator.userAgent)
 import { cleanProjectName, isProjectId, nameFromVideo, newProjectId, readProjects, removeProject, uniqueName, upsertProject, writeProjects } from './projects'
 import type { ProjectMeta } from './projects'
 import type { ActivityJob } from './ActivityPanel'
@@ -204,7 +209,7 @@ function ClockDisplay({ duration, toView }: { duration: number; toView: (time: n
   const sequenceTime = useEditor(state => state.sequenceTime)
   const sequenceDuration = useEditor(state => state.sequenceDuration)
   const sequenceActive = useEditor(state => state.sequenceActive)
-  return <span className="clock"><strong>{stamp(sequenceActive ? sequenceTime : toView(time), true)}</strong><span>/</span>{stamp(sequenceActive ? sequenceDuration : duration)}</span>
+  return <span className="clock"><strong>{stamp(sequenceActive ? sequenceTime : toView(time), true)}</strong><span>/ {stamp(sequenceActive ? sequenceDuration : duration)}</span></span>
 }
 
 function TimelinePlayhead({ pct, inView, onDrag, onMove }: {
@@ -258,7 +263,13 @@ export function App() {
   const updates = useAppUpdate()
   const [settingsOpen, setSettingsOpen] = useState(false)
   // Clips cuts short videos out of long ones; Edits is the multi-track editor. Both stay mounted so neither loses its place.
-  const [appTab, setAppTab] = useState<'projects' | 'clips' | 'edits'>('projects')
+  const [appTab, setAppTab] = useState<AppTab>('projects')
+  // Record starts on its first visit, then keeps running behind the other tabs.
+  const [recordOpened, setRecordOpened] = useState(false)
+  const [recordingNow, setRecordingNow] = useState(false)
+  const [recordRename, setRecordRename] = useState(0)
+  useEffect(() => { if (appTab === 'record') setRecordOpened(true) }, [appTab])
+  const showRecord = useCallback(() => { setAppTab('record'); setSettingsOpen(false) }, [])
   // Where the Edits tab puts its title in the top bar, so the title sits in the same place on every tab.
   const [titleHost, setTitleHost] = useState<HTMLElement | null>(null)
   const [settingsSection, setSettingsSection] = useState<Section | undefined>()
@@ -2983,7 +2994,7 @@ export function App() {
         setPaletteOpen(open => !open)
         return
       }
-      if (document.querySelector('.settings-page:not([hidden]), .edits-view:not([hidden])') || state.paletteOpen || state.exportOpen) return
+      if (document.querySelector('.settings-page:not([hidden]), .edits-view:not([hidden]), .rec-view:not([hidden])') || state.paletteOpen || state.exportOpen) return
 
       if (event.key === 'Escape') {
         if (document.querySelector('.activity-panel:popover-open')) return
@@ -3059,7 +3070,7 @@ export function App() {
     const playbackShortcut = (event: KeyboardEvent) => {
       const state = shortcutState.current
       if (!isPlaybackShortcut(event,
-        { hasSource: Boolean(state.source) && !document.querySelector('.edits-view:not([hidden])'), settingsOpen: state.settingsOpen, shortcutsOpen: state.shortcuts || state.paletteOpen || state.exportOpen },
+        { hasSource: Boolean(state.source) && !document.querySelector('.edits-view:not([hidden]), .rec-view:not([hidden])'), settingsOpen: state.settingsOpen, shortcutsOpen: state.shortcuts || state.paletteOpen || state.exportOpen },
         event.target instanceof Element ? event.target : null,
         selector => document.querySelector(selector))) return
       event.preventDefault()
@@ -3184,7 +3195,7 @@ export function App() {
   // (the Captions panel offers the one-time download). Each clip is attempted once per source.
   const autoCaptioned = useRef(new Set<string>())
   useEffect(() => {
-    if (!source || settingsOpen || loading || captionsRunning || !captionModel?.installed ||
+    if (!source || settingsOpen || loading || captionsRunning || recordingNow || !captionModel?.installed ||
       captionJob.current || importLock.current) return
     const revision = sourceRequest.current
     const clip = clipsNeedingCaptions(clips).find(item => !clipLocked(item.id) && !autoCaptioned.current.has(`${revision}:${item.id}:${item.start}:${item.end}`))
@@ -3382,7 +3393,7 @@ export function App() {
   // downloading waits for its complete footage; canceling stops it for that video.
   const autoListened = useRef(new Set<number>())
   useEffect(() => {
-    if (folderTarget || !preferences.autoTranscribe || !source || source.partial || settingsOpen || loading || busy ||
+    if (folderTarget || !preferences.autoTranscribe || !source || source.partial || settingsOpen || loading || busy || recordingNow ||
       sourceHasNoAudio || listenJob.current || importLock.current || exportLock.current) return
     const revision = sourceRequest.current
     if (autoListened.current.has(revision)) return
@@ -3919,6 +3930,10 @@ export function App() {
     { id: 'cancel-export', group: 'Output', label: 'Cancel export', icon: <X size={16} />, disabled: !busy || cancelingExport, run: cancelExport },
     { id: 'export-folder', group: 'Output', label: 'Open export folder', icon: <FolderOpen size={16} />, disabled: !summary?.saved, run: () => void invoke('open_export_folder').catch(error => setNotice(message(error))) },
     { id: 'choose-folder', group: 'Output', label: 'Change export folder…', icon: <FolderOpen size={16} />, run: () => void chooseExportFolder() },
+    ...(TABS.includes('record') ? [
+      { id: 'record', group: 'Record', label: 'Record cameras or your screen', icon: <Video size={16} />, keywords: 'webcam podcast screen capture microphone studio', run: showRecord },
+      { id: 'rename-recording', group: 'Record', label: 'Rename recording…', icon: <Pencil size={16} />, keywords: 'file name take', disabled: appTab !== 'record' || recordingNow, run: () => setRecordRename(count => count + 1) },
+    ] : []),
     { id: 'settings', group: 'App', label: 'Settings', icon: <SettingsIcon size={16} />, keywords: 'preferences models updates', run: () => setSettingsOpen(true) },
     { id: 'shortcuts', group: 'App', label: 'Keyboard shortcuts', icon: <Keyboard size={16} />, run: () => setShortcuts(true) },
     { id: 'updates', group: 'App', label: 'Check for updates', icon: <RotateCcw size={16} />, run: () => void updates.checkForUpdates(true) },
@@ -3926,18 +3941,18 @@ export function App() {
 
   return (
     <div className="app" onContextMenu={openContextMenu}>
-      <header className="topbar">
+      <header className={`topbar${appTab === 'record' && !settingsOpen ? ' recording' : ''}`}>
         <div className="brand" data-tauri-drag-region><span className="brand-mark"><Scissors size={17} /></span></div>
         <nav className="app-tabs" aria-label="Workspace">
-          {(['projects', 'clips', 'edits'] as const).map(tab => <button key={tab} type="button" aria-pressed={appTab === tab}
-            onClick={() => { setAppTab(tab); setSettingsOpen(false) }}>{tab === 'projects' ? 'Projects' : tab === 'clips' ? 'Clips' : 'Edits'}</button>)}
+          {TABS.map(tab => <button key={tab} type="button" aria-pressed={appTab === tab}
+            onClick={() => { setAppTab(tab); setSettingsOpen(false) }}>{TAB_LABELS[tab]}</button>)}
         </nav>
         {appTab === 'projects' && <small className="project-stats" data-tauri-drag-region>
           {projects.length} {projects.length === 1 ? 'project' : 'projects'}{folders.length ? ` · ${folders.length} ${folders.length === 1 ? 'folder' : 'folders'}` : ''}</small>}
         {appTab === 'clips' && source && <ProjectTitle name={projectName || baseName} disabled={projectBusy} renameSignal={renameSignal}
           onRename={name => { if (activeProjectId.current) renameProject(activeProjectId.current, name) }} />}
         {appTab === 'clips' && source && <small className="project-stats" data-tauri-drag-region title={source.name}>{stamp(duration)} · {clips.length} {clips.length === 1 ? 'clip' : 'clips'}</small>}
-        <div className="title-slot" ref={setTitleHost} hidden={appTab !== 'edits'} />
+        <div className="title-slot" ref={setTitleHost} hidden={appTab !== 'edits' && appTab !== 'record' && !recordingNow} />
         {linkProgress && <button type="button" className="icon-button link-import-progress"
           aria-label={linkPercent === undefined ? 'Video import in progress. Show Activity' : `Video import ${linkPercent}%. Show Activity`}
           title="Show import progress" popoverTarget={EDITOR_ACTIVITY_ID}>
@@ -3949,12 +3964,13 @@ export function App() {
         <div className="titlebar-space" data-tauri-drag-region />
         <button type="button" className="ask" onClick={() => setPaletteOpen(true)} aria-haspopup="dialog" title="Search every action (Ctrl K)">
           <Search size={16} aria-hidden="true" />
-          <span>Search actions, tools and settings…</span>
+          <span>{appTab === 'record' && !settingsOpen ? 'Search actions' : 'Search actions, tools and settings…'}</span>
           <kbd aria-hidden="true">Ctrl K</kbd>
         </button>
         <div className="titlebar-space" data-tauri-drag-region />
         <div className="top-actions">
           <UpdatePrompt update={updates} />
+          {appTab === 'record' && !settingsOpen && <button type="button" className="icon-button" aria-label="Activity" title="Activity" popoverTarget={EDITOR_ACTIVITY_ID}><Activity size={16} /></button>}
           {appTab === 'clips' && hasSource && folderTarget && !multipleVideos && <button className="button outline small" onClick={() => togglePanel('videos')}>Folder</button>}
           <button className="icon-button pill-icon settings-trigger" aria-label="Settings" title="Settings"
             aria-pressed={settingsOpen} onClick={() => { setMomentsOpen(false); setSettingsOpen(open => !open) }}><SettingsIcon size={16} /></button>
@@ -4032,9 +4048,11 @@ export function App() {
           <button type="button" className="button outline" onClick={() => setAppTab('projects')}>Go to Projects</button>
         </div>
       </section>}
-      <EditsView hidden={settingsOpen || appTab !== 'edits'} titleHost={titleHost} fromClips={source ? { path: source.path, name: source.name, duration: source.duration, width: source.width, height: source.height, previewPath, transcript } : null}
+      {recordOpened && <RecordView hidden={settingsOpen || appTab !== 'record'} titleHost={titleHost} exporting={busy} renameSignal={recordRename}
+        onActive={setRecordingNow} onShow={showRecord} onOpenInClips={(path, marks, length) => void loadVideo(path, undefined, false, undefined, marks.length ? { projectId: newProjectId(), clips: momentClips(marks, length) } : undefined).then(opened => { if (opened) setAppTab('clips') })} />}
+      {TABS.includes('edits') && <EditsView hidden={settingsOpen || appTab !== 'edits'} titleHost={titleHost} fromClips={source ? { path: source.path, name: source.name, duration: source.duration, width: source.width, height: source.height, previewPath, transcript } : null}
         preferences={preferences} onPreferences={setPreferences} onOpenAiSettings={openAiSettings}
-        onTranscribe={transcribeMedia} onCancelTranscribe={() => cancelSpeech('edits')} onOpenProjects={() => setAppTab('projects')} />
+        onTranscribe={transcribeMedia} onCancelTranscribe={() => cancelSpeech('edits')} onOpenProjects={() => setAppTab('projects')} />}
       <main hidden={settingsOpen || !hasSource || appTab !== 'clips'} className={`workspace${timelineZoom > 1 ? ' timeline-zoomed' : ''}${sections.length ? ' reviewing' : ''}${hasSource ? ' docked' : ''}${momentsOpen && hasSource ? ' finding' : ''}`}>
         <nav className="rail" aria-label="Tools">
           {multipleVideos && <button id="rail-videos" className="rail-button" aria-pressed={!momentsOpen && panel === 'videos'}
@@ -4270,12 +4288,12 @@ export function App() {
                 aria-pressed={option === format} disabled={selectedLocked} onClick={() => setFormat(option)}>{FORMATS[option].ratio}</button>).reverse()}
             </div>
             <button className="icon-button compact" aria-label="Seek back 5 seconds" title="Back 5 seconds (Shift ←)" disabled={disabled} onClick={() => seekPlayback(-5)}><Rewind size={15} /></button>
-            <button className="icon-button compact" aria-label="Seek back 1 second" title="Back 1 second (←)" disabled={disabled} onClick={() => seekPlayback(-1)}><ChevronLeft size={16} /></button>
+            <button className="icon-button compact" aria-label="Seek back 1 second" data-step title="Back 1 second (←)" disabled={disabled} onClick={() => seekPlayback(-1)}><ChevronLeft size={16} /></button>
             <button className="icon-button play" aria-label={sequence.preparing ? 'Cancel clip preview' : playerPlaying ? 'Pause' : 'Play'} title="Play / pause (Space)"
               onClick={togglePlay} disabled={!source || (!sequenceKey && !canMixPreview)}>
               {sequence.preparing ? <Square size={14} /> : playerPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
             </button>
-            <button className="icon-button compact" aria-label="Seek forward 1 second" title="Forward 1 second (→)" disabled={disabled} onClick={() => seekPlayback(1)}><ChevronRight size={16} /></button>
+            <button className="icon-button compact" aria-label="Seek forward 1 second" data-step title="Forward 1 second (→)" disabled={disabled} onClick={() => seekPlayback(1)}><ChevronRight size={16} /></button>
             <button className="icon-button compact" aria-label="Seek forward 5 seconds" title="Forward 5 seconds (Shift →)" disabled={disabled} onClick={() => seekPlayback(5)}><FastForward size={15} /></button>
             <ClockDisplay duration={compact ? timelineDuration : duration} toView={toView} />
             {sequence.path && <button className="icon-button compact" title="Return to source preview" aria-label="Return to source preview" onClick={closeClipPreview}><X size={16} /></button>}
@@ -4287,7 +4305,8 @@ export function App() {
               }}>
                 {muted || !previewVolume ? <VolumeX size={17} /> : <Volume2 size={17} />}
               </button>
-              <input aria-label="Preview volume" title="Preview volume" type="range" min={0} max={100}
+              <input className="slim-range" style={{ '--fill': (muted ? 0 : previewVolume) / 100 } as CSSProperties}
+                aria-label="Preview volume" title="Preview volume" type="range" min={0} max={100}
                 value={muted ? 0 : previewVolume} disabled={!source}
                 onChange={event => {
                   setPreviewVolume(event.target.valueAsNumber)
@@ -4304,8 +4323,8 @@ export function App() {
         {hasSource && <section className="sheet left clips-sheet" id="clips-panel" aria-labelledby="clips-title">
           <header className="sheet-head">
             <div><h2 id="clips-title" className="display-title">Clips</h2>
-              <p>{clips.length} {clips.length === 1 ? 'clip' : 'clips'} · {clipDuration(totalClipSeconds)} total</p></div>
-            <button className="button outline small" disabled={disabled} onClick={() => { setMomentsOpen(true); askInput.current?.focus() }}><Sparkles size={14} /> Find more</button>
+              <p>{clips.length ? `${clips.length} ${clips.length === 1 ? 'clip' : 'clips'} · ${clipDuration(totalClipSeconds)} total` : 'Nothing cut yet'}</p></div>
+            <button className="button outline small" disabled={disabled} onClick={() => { setMomentsOpen(true); askInput.current?.focus() }}><Sparkles size={14} /> {clips.length ? 'Find more' : 'Find clips'}</button>
             <button type="button" className="icon-button compact boxed" title="Clips actions" aria-label="Clips actions"
               aria-expanded={toolbarMenu === 'clips'} aria-controls={toolbarMenu === 'clips' ? 'clips-toolbar-actions' : undefined}
               disabled={disabled} onClick={() => setToolbarMenu(current => current === 'clips' ? null : 'clips')}><Ellipsis size={17} /></button>
@@ -4477,9 +4496,11 @@ export function App() {
                 <PercentInput min={0} max={100} step={1} value={Math.round(position[positionAxis])}
                   label={positionAxis === 'x' ? 'Horizontal frame position' : 'Vertical frame position'}
                   onCommit={value => setFramePosition({ ...position, [positionAxis]: value })} /></label>
+              <div className="sheet-actions frame-actions">
               <button className="button outline small" onClick={() => setFramePosition(CENTER)}><Move size={14} /> Center picture</button>
               <button className="button outline small" aria-describedby="center-speaker-outcome" disabled={findingSpeaker} onClick={() => void centerOnSpeaker()}>
                 {findingSpeaker ? <LoaderCircle size={14} className="spin" /> : <ScanFace size={14} />} Center on speaker</button>
+              </div>
               <p className="sheet-note" id="center-speaker-outcome">{CENTER_OUTCOME} You can also drag the picture in the preview.</p>
             </> : <p className="sheet-note">The whole picture already fits this frame, so there is nothing to move.</p>}
             <p className="sheet-note mono">{activeFormat.ratio} · {activeFormat.size}</p>
@@ -4529,7 +4550,7 @@ export function App() {
             <div className="timeline-zoom" role="group" aria-label="Timeline zoom">
               <button className="icon-button compact" aria-label="Zoom out timeline" title="Zoom out (Ctrl -)"
                 disabled={disabled || timelineZoom === 1} onClick={() => zoomTimelineTo(timelineZoom / 2)}><ZoomOut size={15} /></button>
-              <input type="range" aria-label="Timeline zoom" min={0} max={ZOOM_STEPS.length - 1} step={1} value={zoomLevel} disabled={disabled}
+              <input type="range" className="slim-range" style={{ '--fill': zoomLevel / (ZOOM_STEPS.length - 1) } as CSSProperties} aria-label="Timeline zoom" min={0} max={ZOOM_STEPS.length - 1} step={1} value={zoomLevel} disabled={disabled}
                 onChange={event => zoomTimelineTo(ZOOM_STEPS[event.target.valueAsNumber])} />
               <button className="icon-button compact" aria-label="Zoom in timeline" title="Zoom in (Ctrl +)"
                 disabled={disabled || timelineZoom === MAX_TIMELINE_ZOOM} onClick={() => zoomTimelineTo(timelineZoom * 2)}><ZoomIn size={15} /></button>

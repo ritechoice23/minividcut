@@ -89,6 +89,8 @@ export const ClipRow = memo(function ClipRow({
   thumbnail, hasMusic, hasDesign, hasBookends, needsCaptions, state, menuOpen, canUpdate, canDuplicate, canRemove, actions,
 }: ClipRowProps) {
   const captioned = !needsCaptions
+  // Hours only where the clip reaches them, so both times fit on one line.
+  const time = (seconds: number) => stamp(seconds).slice(clip.end < 3600 ? 3 : 0)
   return <li data-clip-id={clip.id} className={selected ? 'selected' : ''}
     draggable={savedIndex >= 0 && !busy && !editing && reorderable}
     onDragStart={event => { actions.dragStart(savedIndex); event.dataTransfer.effectAllowed = 'move' }}
@@ -135,7 +137,7 @@ export const ClipRow = memo(function ClipRow({
       <span className="clip-details">
         <strong>{title}</strong>
         {clip.reviewStatus && <small className="clip-review-status">{REVIEW_OPTIONS.find(option => option.value === clip.reviewStatus)?.label}</small>}
-        <small><span className="duration-chip" style={{ '--clip-color': clipColor(clip.id) } as CSSProperties}>{clipDuration(clip.end - clip.start)}</span> {stamp(clip.start)} – {stamp(clip.end)}</small>
+        <small><span className="duration-chip" style={{ '--clip-color': clipColor(clip.id) } as CSSProperties}>{clipDuration(clip.end - clip.start)}</span> <span className="clip-times">{time(clip.start)} – {time(clip.end)}</span></small>
         <span className="clip-flags">
           <span className={`clip-flag${captioned ? ' on' : ' warn'}`} title={captioned ? 'Has captions' : 'No captions yet'}><Subtitles size={12} /></span>
           <span className={`clip-flag${hasMusic ? ' on' : ''}`} title={hasMusic ? 'Has music' : 'No music'}><Music2 size={12} /></span>

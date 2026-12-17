@@ -1888,3 +1888,52 @@ button.ask kbd { color: var(--mute); }
 
 @media (max-width: 1180px) { .edits-view { grid-template-columns: 250px minmax(0, 1fr) 290px; } }
 @media (max-height: 760px) { .et-head.video, .et-lane.video { height: 44px; } .et-head.audio, .et-lane.audio { height: 24px; } }
+
+/* Clips tab: the same frame as Record --------------------------------------
+   One top bar height on every tab, solid side panels, lime for what is chosen. */
+.topbar { height: 52px; padding-left: 18px; border-bottom: 1px solid #322f29; background: #141310; }
+.app-tabs { padding: 3px; border-color: #322f29; border-radius: 9px; background: #100f0d; }
+.app-tabs button { padding: 5px 15px; font-size: var(--type-base); line-height: 18px; }
+.workspace.docked > :is(.rail, .sheet, .editor-media-panel, .find-panel) { background: #151411; border-color: #322f29; }
+.workspace.docked .sheet.left { margin-right: 0; }
+.seg, .workspace.docked :is(.music-tabs, .kaino-tabs) { border-color: #322f29; border-radius: 9px; background: #100f0d; }
+.seg button, .workspace.docked :is(.music-tab, .kaino-tabs button) { border-radius: var(--radius-sm); font-weight: 600; }
+.seg button[aria-pressed="true"], .workspace.docked :is(.music-tab, .kaino-tabs button)[aria-selected="true"] { background: #cefa7218; color: var(--lime); }
+.captions-sheet .caption-tabs { margin-inline: 14px; }
+.rail-button:is(#rail-videos, #rail-smart-split) { width: 66px; }
+
+.slim-range { appearance: none; height: 14px; background: none; cursor: pointer; }
+.slim-range::-webkit-slider-runnable-track { height: 4px; border-radius: 5px; background: linear-gradient(90deg, var(--lime) calc(6px + var(--fill) * (100% - 12px)), #444039 0); }
+.slim-range::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: var(--lime); }
+.slim-range:disabled { cursor: default; opacity: .45; }
+
+/* The panels are permanent, so none has a close button. */
+.workspace.docked :is([aria-label="Close transcript"], [aria-label="Close Design"]) { display: none; }
+.workspace.docked.docked > :is(.editor-media-panel, .sheet) select { appearance: none; padding-right: 30px; text-overflow: ellipsis; background: #1d1a16 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%23bdb7ab' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center; }
+.percent-input input { min-height: 30px; padding: 0 8px; border: 1px solid var(--edge); border-radius: var(--radius-md); background: #0f0d0b; color: var(--ink); }
+.percent-input input:focus-visible { outline: 0; border-color: var(--lime); box-shadow: 0 0 0 3px #cefa7214; }
+.workspace.docked .music-track-card.empty { border-color: var(--hair); background: var(--card); }
+.music-track-card.empty .music-track-actions:empty { display: none; }
+.frame-actions { grid-template-columns: 1fr 1fr; }
+.frame-actions .button { padding-inline: 6px; }
+
+/* Clip rows, timeline and player stay readable at every window size. */
+.clip-times { white-space: nowrap; }
+.clip-flag:not(.on, .warn) { color: #6b655a; }
+.timeline-grid { grid-template-columns: 84px minmax(0, 1fr); }
+.timeline-pan { margin-left: 84px; }
+.time-input input { width: 108px; }
+.viewer { container: viewer / inline-size; }
+@container viewer (max-width: 560px) {
+  .transport { gap: 4px 6px; }
+  .transport [data-step], .transport-audio input, .clock span { display: none; }
+  .icon-button.play { width: 30px; height: 30px; }
+}
+/* The next and previous clips only show where a whole one fits. */
+@container (max-aspect-ratio: 7/5) { .stage.portrait .neighbor { display: none; } }
+@container (max-aspect-ratio: 19/5) { .stage.landscape .neighbor { display: none; } }
+@media (max-width: 1100px) { .frame-actions { grid-template-columns: 1fr; } }
+@media (max-width: 900px) {
+  .workspace.docked .seg.wide button { gap: 4px; padding-inline: 4px; }
+  .workspace.docked .seg.wide button svg { display: none; }
+}

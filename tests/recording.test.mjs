@@ -1,0 +1,192 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import * as layout from '../src/recording/layout.ts'
+import * as studio from '../src/recording/studio.ts'
+import { workspaceTabs } from '../src/workspace.ts'
+
+const none = () => false
+const inside = rect => rect.x >= -1e-9 && rect.y >= -1e-9 && rect.x + rect.w <= 1 + 1e-9 && rect.y + rect.h <= 1 + 1e-9
+const overlap = (a, b) => a.x < b.x + b.w - 1e-9 && b.x < a.x + a.w - 1e-9 && a.y < b.y + b.h - 1e-9 && b.y < a.y + a.h - 1e-9
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} is not ${b}`)
+
+test('every preset fits one to four sources in both orientations', () => {
+  for (const { id } of layout.PRESETS) for (const portrait of [false, true]) for (let count = 0; count <= 6; count++) {
+    const rects = layout.presetRects(id, count, portrait)
+    assert.equal(rects.length, Math.min(count, layout.capacity(id)))
+    assert.ok(rects.every(inside), `${id} ${count} ${portrait}`)
+    if (id !== 'pip') rects.forEach((rect, i) => rects.slice(i + 1).forEach(other => assert.ok(!overlap(rect, other), `${id} ${count}`)))
+    else rects.slice(1).forEach((rect, i) => rects.slice(i + 2).forEach(other => assert.ok(!overlap(rect, other))))
+  }
+})
+
+test('presets keep the spacing of the approved design', () => {
+  const [left, right] = layout.presetRects('side', 2, false)
+  near(left.w, right.w)
+  near((right.x - left.w) * 1920, 8)
+  const [top, bottom] = layout.presetRects('stacked', 2, true)
+  near((bottom.y - top.h) * 1920, 8)
+  for (const portrait of [false, true]) {
+    const inset = layout.presetRects('pip', 2, portrait)[1]
+    const size = layout.frameSize(portrait)
+    near(inset.w * size.w, inset.h * size.h)
+    near((1 - inset.x - inset.w) * size.w, (1 - inset.y - inset.h) * size.h)
+  }
+})
+
+test('adding sources picks a fitting layout and a screen leads', () => {
+  let scene = layout.include(layout.emptyArrangement(), 'host', false, none)
+  assert.equal(scene.preset, 'solo')
+  scene = layout.include(scene, 'guest', false, none)
+  assert.deepEqual([scene.preset, scene.order], ['side', ['host', 'guest']])
+  assert.equal(layout.include(layout.include(layout.emptyArrangement(), 'a', true, none), 'b', true, none).preset, 'stacked')
+  const screen = id => id === 'slides'
+  const shared = layout.include(layout.include(layout.emptyArrangement(), 'host', false, screen), 'slides', false, screen)
+  const tiles = layout.arrange(shared, false, screen)
+  assert.deepEqual(tiles.map(tile => [tile.source, tile.fit, tile.circle, tile.border]), [['slides', true, false, false], ['host', false, true, true]])
+})
+
+test('swapping trades places and keeps each source\'s own crop', () => {
+  let scene = { ...layout.emptyArrangement(), preset: 'side', order: ['a', 'b'] }
+  scene = layout.reframe(scene, 'a', { zoom: 2, mirror: true }, false)
+  scene = layout.swap(scene)
+  const tiles = layout.arrange(scene, false, none)
+  assert.deepEqual(tiles.map(tile => [tile.source, tile.zoom]), [['b', 1], ['a', 2]])
+  const manual = layout.swap({ ...scene, manual: tiles })
+  assert.deepEqual(manual.manual.map(tile => [tile.source, tile.zoom, tile.rect.x]), [['a', 2, tiles[0].rect.x], ['b', 1, tiles[1].rect.x]])
+  assert.deepEqual(layout.swap({ ...scene, preset: 'solo' }).order, ['a', 'b'])
+})
+
+test('a hidden or missing source leaves the frame', () => {
+  const scene = { ...layout.emptyArrangement(), preset: 'grid', order: ['a', 'b', 'c'] }
+  assert.deepEqual(layout.exclude(scene, 'b').order, ['a', 'c'])
+  assert.deepEqual(layout.prune(scene, id => id === 'c').order, ['c'])
+  assert.equal(layout.prune(scene, () => true), scene)
+  assert.equal(layout.promote({ ...scene, preset: 'solo' }, 'c').order[0], 'c')
+})
+
+test('dragging keeps pictures inside, large enough and round', () => {
+  const start = { x: .5, y: .5, w: .2, h: .3 }
+  for (const handle of ['move', 'nw', 'ne', 'sw', 'se']) for (const [dx, dy] of [[5, 5], [-5, -5], [5, -5], [.03, -.04]]) for (const round of [false, true]) {
+    const rect = layout.drag(start, handle, dx, dy, false, round && handle !== 'move')
+    assert.ok(inside(rect) && rect.w >= .03 && rect.h >= .05, `${handle} ${dx} ${dy} ${JSON.stringify(rect)}`)
+    if (round && handle !== 'move') near(rect.w * 1920, rect.h * 1080)
+  }
+  const grown = layout.drag(start, 'nw', -.1, -.1, false, false)
+  near(grown.x + grown.w, .7)
+  near(grown.y + grown.h, .8)
+})
+
+test('moved pictures snap to the centre and to neighbours', () => {
+  const centred = layout.snap({ x: .395, y: .23, w: .2, h: .3 }, [], false)
+  near(centred.rect.x, .4)
+  assert.deepEqual(centred.guides, [{ axis: 'x', at: .5 }])
+  near(layout.snap({ x: .505, y: .23, w: .2, h: .3 }, [{ x: .1, y: .1, w: .4, h: .1 }], false).rect.x, .5)
+  assert.deepEqual(layout.snap({ x: .33, y: .23, w: .2, h: .3 }, [], false).guides, [])
+})
+
+test('layers and shapes change one picture at a time', () => {
+  const tiles = ['a', 'b', 'c'].map(source => ({ source, rect: { x: 0, y: 0, w: .5, h: .5 } }))
+  assert.deepEqual(layout.reorder(tiles, 'a', true).map(tile => tile.source), ['b', 'a', 'c'])
+  assert.equal(layout.reorder(tiles, 'c', true), tiles)
+  const round = layout.rounded(tiles[0], true, false)
+  near(round.rect.w * 1920, round.rect.h * 1080)
+})
+
+test('labels, sizes and times read as in the design', () => {
+  const high = { resolution: 1080, fps: 30, quality: 'high' }
+  assert.equal(studio.megabits(high), 12)
+  assert.equal(studio.hourlySize(high), '5.5 GB / hr')
+  assert.equal(studio.clockLabel(768.9), '00:12:48')
+  assert.equal(studio.bytesLabel(1_160_000_000), '1.16 GB')
+  assert.equal(studio.bytesLabel(86_200_000_000), '86.2 GB')
+  assert.equal(studio.exposureLabel(.3), '+0.3 EV')
+  assert.equal(studio.adjustmentLabel(-12), '−12')
+  assert.equal(studio.levelLabel(-12.2), '−12 dB')
+  assert.equal(Math.round(studio.meterFill(-12)), 74)
+  assert.equal(studio.folderLabel('C:\\Users\\me\\Videos\\MiniVidCut'), 'Videos / MiniVidCut')
+  const named = []
+  for (const expected of ['Host camera', 'Guest camera', 'Camera 3']) {
+    assert.equal(studio.nextLabel('camera', named), expected)
+    named.push({ kind: 'camera', label: expected })
+  }
+})
+
+test('damaged preferences fall back one by one', () => {
+  assert.deepEqual(studio.readPreferences('{'), studio.DEFAULTS)
+  assert.deepEqual(studio.readPreferences(JSON.stringify({ version: 9, fps: 60 })), studio.DEFAULTS)
+  const read = studio.readPreferences(JSON.stringify({
+    version: 1, name: ' ', fps: 25, container: 'mkv', countdown: 99, presets: { landscape: 'grid', portrait: 'cube' },
+    looks: { good: { ...studio.NEUTRAL, exposure: 1 }, bad: { exposure: 9 } }, gains: { mic: 3, loud: 99 },
+  }))
+  assert.deepEqual([read.name, read.fps, read.container, read.countdown], ['Recording', 30, 'mkv', 3])
+  assert.deepEqual(read.presets, { landscape: 'grid', portrait: 'stacked' })
+  assert.deepEqual([Object.keys(read.looks), Object.keys(read.gains)], [['good'], ['mic']])
+})
+
+test('the status line names the most urgent problem', () => {
+  const source = { id: 'a', kind: 'camera', label: 'Host camera', status: 'live', failure: null }
+  const session = { phase: 'recording', sources: [source], progress: { secondsLeft: 9000, frames: 900, late: 0, paused: null } }
+  assert.equal(studio.health(session, ['a']).text, 'Saving locally')
+  assert.match(studio.health({ ...session, sources: [{ ...source, status: 'lost' }] }, ['a']).text, /Host camera is disconnected/)
+  assert.equal(studio.health({ ...session, sources: [{ ...source, status: 'lost' }] }, []).tone, 'good')
+  assert.match(studio.health({ ...session, progress: { ...session.progress, secondsLeft: 200 } }, ['a']).text, /Disk almost full/)
+  assert.match(studio.health({ ...session, progress: { ...session.progress, late: 90 } }, ['a']).text, /falling behind/)
+  assert.equal(studio.health({ ...session, phase: 'setup' }, ['a']).text, 'Ready to record')
+})
+
+test('Record takes the place of Edits only where recording works', () => {
+  assert.deepEqual(workspaceTabs('Mozilla/5.0 (Windows NT 10.0; Win64; x64)'), ['projects', 'clips', 'record'])
+  assert.deepEqual(workspaceTabs('Mozilla/5.0 (Macintosh; Intel Mac OS X)'), ['projects', 'clips', 'edits'])
+})
+
+test('a region keeps its shape and never leaves the source', () => {
+  const start = { x: .2, y: .2, w: .4, h: .4 }
+  for (const edge of ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw']) for (const shape of [null, 1, .3, 2.5]) for (const by of [-2, -.1, .05, 2]) {
+    const rect = layout.stretch(shape ? layout.shaped(start, shape) : start, edge, by, -by, shape)
+    assert.ok(inside(rect) && rect.w > .005 && rect.h > .005, `${edge} ${shape} ${by} ${JSON.stringify(rect)}`)
+    if (shape) near(rect.w / rect.h, shape)
+  }
+  assert.deepEqual(layout.stretch(start, 'e', .1, .3, null), { x: .2, y: .2, w: .5, h: .4 })
+  const wide = layout.shaped(layout.FULL, 9 / 16 * 9 / 16)
+  near(wide.h, 1)
+  near(wide.x, (1 - wide.w) / 2)
+  assert.ok(layout.isFull(layout.FULL) && !layout.isFull(start))
+})
+
+test('expanding a picture puts it behind the others', () => {
+  const tile = source => ({ source, rect: { x: .5, y: .5, w: .2, h: .2 }, ...layout.defaultFraming(false), circle: true, border: true })
+  const [back, front] = layout.expand([tile('a'), tile('b')], 'b')
+  assert.deepEqual([back.source, back.rect, back.circle, front.source], ['b', layout.FULL, false, 'a'])
+})
+
+test('faders reach silence, rest at 0 dB and come back to the same place', () => {
+  near(studio.faderGain(0), -60)
+  near(studio.faderGain(.75), 0)
+  near(studio.faderGain(1), 12)
+  for (let place = 0; place <= 1; place += .05) near(studio.faderPlace(studio.faderGain(place)), place)
+  assert.deepEqual([studio.gainLabel(-60), studio.gainLabel(-6.2), studio.gainLabel(3)], ['−∞ dB', '−6 dB', '+3 dB'])
+})
+
+test('moments become clips that stay inside the recording', () => {
+  const clips = studio.momentClips([4, 100, 118], 120)
+  assert.deepEqual(clips.map(clip => [clip.start, clip.end, clip.title]), [[0, 9, 'Moment 1'], [75, 105, 'Moment 2'], [93, 120, 'Moment 3']])
+  assert.deepEqual(studio.momentClips([0.01], 0.02), [])
+})
+
+test('corrections saved by an earlier version still load', () => {
+  const old = { exposure: 1, brightness: 2, contrast: 0, warmth: 0, saturation: 0 }
+  const read = look => studio.readPreferences(JSON.stringify({ version: 1, looks: { a: look } })).looks.a
+  assert.deepEqual(read(old), { ...studio.NEUTRAL, ...old })
+  assert.equal(read({ ...old, tint: 90 }), undefined)
+  assert.equal(read({ ...old, balance: [[2, 0], [0, 0], [0, 0]] }), undefined)
+  const { shield, minimize, master, clean } = studio.readPreferences('{"version":1}')
+  assert.deepEqual([shield, minimize, master, clean], [true, true, 0, []])
+  assert.ok(studio.LOOKS.every(({ look }) => look.balance.every(([x, y]) => Math.hypot(x, y) <= 1)))
+})
+
+test('colour wheels say which way they point', () => {
+  assert.equal(studio.balanceLabel([0, 0]), 'Neutral')
+  assert.equal(studio.balanceLabel([0, .5]), 'Red 50%')
+  assert.equal(studio.balanceLabel([.4, 0]), 'Blue 40%')
+  assert.equal(studio.balanceLabel([-.3, -.3]), 'Green 42%')
+})

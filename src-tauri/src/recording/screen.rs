@@ -1,0 +1,201 @@
+//! Windows Graphics Capture. A capture stays attached to the one window or display
+//! the person picked and ends when that target goes away.
+use super::{
+    clock::now,
+    compositor::{from_bgra, Frame},
+    feed::{lock, Failure, Reason, VideoFeed},
+};
+use std::{
+    sync::{atomic::Ordering::Relaxed, mpsc, Arc},
+    time::Duration,
+};
+use windows::{
+    core::{factory, Error, Interface, Result},
+    Foundation::TypedEventHandler,
+    Graphics::{
+        Capture::{Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCapturePicker},
+        DirectX::{Direct3D11::IDirect3DDevice, DirectXPixelFormat},
+        SizeInt32,
+    },
+    Win32::{
+        Foundation::{HMODULE, HWND, LPARAM, RECT},
+        Graphics::{
+            Direct3D::{D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP},
+            Direct3D11::*,
+            Dxgi::IDXGIDevice,
+            Gdi::{EnumDisplayMonitors, HDC, HMONITOR},
+        },
+        System::WinRT::{
+            Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess},
+            Graphics::Capture::IGraphicsCaptureItemInterop,
+        },
+        UI::Shell::IInitializeWithWindow,
+    },
+};
+
+/// Shows the system picker. Call on the window's own thread, then wait elsewhere.
+pub(super) fn pick(owner: HWND) -> Result<windows_future::IAsyncOperation<GraphicsCaptureItem>> {
+    let picker = GraphicsCapturePicker::new()?;
+    // SAFETY: `owner` is the app's live main window.
+    unsafe { picker.cast::<IInitializeWithWindow>()?.Initialize(owner)? };
+    picker.PickSingleItemAsync()
+}
+
+pub(super) fn monitors() -> Vec<GraphicsCaptureItem> {
+    unsafe extern "system" fn add(monitor: HMONITOR, _: HDC, _: *mut RECT, list: LPARAM) -> windows::core::BOOL {
+        (*(list.0 as *mut Vec<HMONITOR>)).push(monitor);
+        true.into()
+    }
+    let mut handles: Vec<HMONITOR> = Vec::new();
+    // SAFETY: the callback only runs during this call, while `handles` is alive.
+    unsafe {
+        let _ = EnumDisplayMonitors(None, None, Some(add), LPARAM(&raw mut handles as isize));
+        let Ok(interop) = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>() else { return Vec::new() };
+        handles.into_iter().filter_map(|monitor| interop.CreateForMonitor(monitor).ok()).collect()
+    }
+}
+
+/// The picker does not say what was chosen, so compare it with the real displays.
+pub(super) fn is_display(item: &GraphicsCaptureItem) -> bool {
+    let name = |item: &GraphicsCaptureItem| item.DisplayName().ok().zip(item.Size().ok());
+    let picked = name(item);
+    picked.is_none() || monitors().iter().any(|monitor| name(monitor) == picked)
+}
+
+pub(super) fn open(item: GraphicsCaptureItem, fps: u32) -> Arc<VideoFeed> {
+    super::feed::apartment();
+    let feed = VideoFeed::new(false);
+    let shared = feed.clone();
+    let worker = std::thread::Builder::new().name("recording-screen".into()).spawn(move || {
+        // SAFETY: every capture object lives and dies on this thread.
+        let result = unsafe { capture(&item, fps, &shared) };
+        drop(item);
+        shared.line.close(result, "screen");
+    });
+    if let Err(error) = worker {
+        feed.line.close(Err(error.into()), "screen");
+    }
+    feed
+}
+
+unsafe fn graphics() -> Result<(ID3D11Device, ID3D11DeviceContext)> {
+    let create = |kind: D3D_DRIVER_TYPE| {
+        let (mut device, mut context) = (None, None);
+        let flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+        D3D11CreateDevice(None, kind, HMODULE::default(), flags, None, D3D11_SDK_VERSION, Some(&mut device), None, Some(&mut context))?;
+        device.zip(context).ok_or_else(Error::empty)
+    };
+    create(D3D_DRIVER_TYPE_HARDWARE).or_else(|_| create(D3D_DRIVER_TYPE_WARP))
+}
+
+unsafe fn capture(item: &GraphicsCaptureItem, fps: u32, feed: &VideoFeed) -> Result<()> {
+    const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
+    let (device, context) = graphics()?;
+    let shared: IDirect3DDevice = CreateDirect3D11DeviceFromDXGIDevice(&device.cast::<IDXGIDevice>()?)?.cast()?;
+    let mut size = item.Size()?;
+    let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&shared, FORMAT, 2, size)?;
+    let (sender, arrivals) = mpsc::sync_channel::<()>(1);
+    let wake = sender.clone();
+    pool.FrameArrived(&TypedEventHandler::new(move |_, _| {
+        let _ = wake.try_send(());
+        Ok(())
+    }))?;
+    let closed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = closed.clone();
+    item.Closed(&TypedEventHandler::new(move |_, _| {
+        flag.store(true, Relaxed);
+        let _ = sender.try_send(());
+        Ok(())
+    }))?;
+    let session = pool.CreateCaptureSession(item)?;
+    let mut cursor = feed.cursor.load(Relaxed);
+    let _ = session.SetIsCursorCaptureEnabled(cursor);
+    session.StartCapture()?;
+
+    let mut staging: Option<(ID3D11Texture2D, u32, u32)> = None;
+    let mut result = Ok(());
+    let mut due = 0;
+    while !feed.line.stopping() {
+        let _ = arrivals.recv_timeout(Duration::from_millis(100));
+        if closed.load(Relaxed) {
+            let message = "The shared window or display was closed.".into();
+            feed.line.fail(Failure { reason: Reason::Lost, message });
+            break;
+        }
+        if cursor != feed.cursor.load(Relaxed) {
+            cursor = !cursor;
+            let _ = session.SetIsCursorCaptureEnabled(cursor);
+        }
+        let mut newest = None;
+        while let Ok(frame) = pool.TryGetNextFrame() {
+            newest = Some(frame);
+        }
+        let Some(frame) = newest else { continue };
+        let content = frame.ContentSize()?;
+        // A screen can refresh far faster than the recording needs. The last change
+        // always arrives, because skipped frames are followed by another within `due`.
+        let wait = due - now();
+        if wait > 0 {
+            std::thread::sleep(Duration::from_nanos(wait as u64 * 100));
+        }
+        due = now() + super::clock::SECOND / i64::from(fps) * 3 / 4;
+        result = copy(&device, &context, &frame, content, &mut staging, feed);
+        let _ = frame.Close();
+        if result.is_err() {
+            break;
+        }
+        if content != size && content.Width > 1 && content.Height > 1 {
+            size = content;
+            pool.Recreate(&shared, FORMAT, 2, size)?;
+        }
+    }
+    let _ = session.Close();
+    let _ = pool.Close();
+    result
+}
+
+unsafe fn copy(
+    device: &ID3D11Device,
+    context: &ID3D11DeviceContext,
+    frame: &Direct3D11CaptureFrame,
+    content: SizeInt32,
+    staging: &mut Option<(ID3D11Texture2D, u32, u32)>,
+    feed: &VideoFeed,
+) -> Result<()> {
+    let texture: ID3D11Texture2D = frame.Surface()?.cast::<IDirect3DDxgiInterfaceAccess>()?.GetInterface()?;
+    let mut layout = D3D11_TEXTURE2D_DESC::default();
+    texture.GetDesc(&mut layout);
+    if staging.as_ref().is_none_or(|(_, w, h)| (*w, *h) != (layout.Width, layout.Height)) {
+        let wanted = D3D11_TEXTURE2D_DESC {
+            Usage: D3D11_USAGE_STAGING,
+            BindFlags: 0,
+            CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+            MiscFlags: 0,
+            ..layout
+        };
+        let mut made = None;
+        device.CreateTexture2D(&wanted, None, Some(&mut made))?;
+        *staging = made.map(|texture| (texture, layout.Width, layout.Height));
+    }
+    let (target, ..) = staging.as_ref().ok_or_else(Error::empty)?;
+    context.CopyResource(target, &texture);
+    let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+    context.Map(target, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
+    let width = (content.Width.max(0) as u32).min(layout.Width) as usize & !1;
+    let height = (content.Height.max(0) as u32).min(layout.Height) as usize & !1;
+    if width >= 2 && height >= 2 {
+        let stride = mapped.RowPitch as usize;
+        let pixels = std::slice::from_raw_parts(mapped.pData.cast::<u8>(), stride * height);
+        let mut data = feed.buffer();
+        from_bgra(pixels, stride, width, height, &mut data);
+        let time = frame.SystemRelativeTime().map_or_else(|_| now(), |time| time.Duration.min(now()));
+        *lock(&feed.mode) = format!("{width} × {height}");
+        feed.push(Frame { width, height, data, time, bt709: true, full_range: false });
+    }
+    context.Unmap(target, 0);
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "screen_tests.rs"]
+mod tests;

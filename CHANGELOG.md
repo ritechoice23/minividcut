@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Record (Windows).** Record up to four cameras, windows or displays with your microphones and system audio. Arrange them live in six layouts, landscape or portrait, correct each camera’s light and colour, and save one MP4 or MKV on your computer. Interrupted recordings can be recovered. The Edits tab is hidden on Windows for now; saved edits are kept.
+  - **Screen area and camera region.** Record only part of a screen or camera, or expand one camera to fill the whole frame.
+  - **Audio mixer.** Every microphone and the system audio have a volume fader on their live meter, with a master level for the mix.
+  - **Clean voice.** Removes background noise from a microphone and evens out its level.
+  - **Color.** Looks, automatic correction, and color balance wheels for shadows, midtones and highlights on each camera.
+  - **Moments.** Press M while recording to mark a good part. Each one opens as a ready-made clip.
+  - **MiniVidCut hides itself** from display recordings. You can turn this off in the recording settings.
+- Clips now shares the look of Record: one top bar height, solid side panels and the same tabs and sliders. Trim times, clip times and timeline labels are no longer cut off, and the player controls fit small windows.
 - Find Clips (one video or a whole folder) now searches only the part of the video you name, such as “from 5 hours”, “between 20 and 40 minutes”, “until 1:30:00” or “in the last hour”. Nothing outside it is transcribed or read.
 - Find Clips on this device now reads the whole range before choosing, so the best clips can come from anywhere in it instead of stopping once the first few minutes filled the list.
 - Find Clips is faster: speech is transcribed in larger blocks, the next block is transcribed while the current one is being searched, and groups of lines that clearly hold nothing relevant are skipped without a second check.

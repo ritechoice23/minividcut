@@ -1,0 +1,172 @@
+use super::super::{
+    fixtures::{render, tone},
+    writer::Writer,
+};
+use super::*;
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+const SMALL: Profile = Profile { width: 320, height: 180, fps: 30, megabits: 1 };
+const SOFTWARE: usize = 4;
+
+/// Encodes a flash and a tone on every whole second, as fast as the encoder allows.
+fn record(folder: &Path, frames: u32, container: Container) -> (Take, Writer) {
+    let take = Take::create(folder, "Fixture", container, SMALL, "libx264").unwrap();
+    let writer = Writer::start(&take.folder, &SMALL, SOFTWARE).unwrap();
+    for tick in 0..frames {
+        let mut frame = vec![0; 320 * 180 * 3 / 2];
+        render(&mut frame, 320, 180, tick);
+        while writer.waiting() > 4 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        writer.push(Arc::new(frame), tone(tick).to_vec()).unwrap();
+    }
+    (take, writer)
+}
+
+fn decode(path: &Path, args: &[&str]) -> Vec<u8> {
+    let output = command("ffmpeg").args(["-nostdin", "-v", "error", "-xerror", "-i"]).arg(path).args(args).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    output.stdout
+}
+
+/// Seconds at which flashes are seen and tones are heard.
+pub(in super::super) fn markers(path: &Path, fps: f64) -> (Vec<f64>, Vec<f64>) {
+    // Frames and samples keep their own timestamps, so gaps cannot hide.
+    let frames = decode(path, &["-map", "0:v", "-vf", "fps=30,scale=64:36,format=gray", "-f", "rawvideo", "-"]);
+    let levels: Vec<_> = frames.chunks_exact(64 * 36).map(|f| f.iter().map(|&y| u32::from(y)).sum::<u32>() / (64 * 36)).collect();
+    let flash = |index: usize| levels[index] > 150 && (index == 0 || levels[index - 1] <= 150);
+    let seen = (0..levels.len()).filter(|&index| flash(index)).map(|index| index as f64 / fps).collect();
+    let sound = decode(path, &["-map", "0:a", "-af", "aresample=async=1:first_pts=0", "-f", "s16le", "-ac", "1", "-ar", "48000", "-"]);
+    let mut heard: Vec<f64> = Vec::new();
+    for (index, sample) in sound.chunks_exact(2).enumerate() {
+        let time = index as f64 / 48_000.0;
+        let loud = i16::from_le_bytes([sample[0], sample[1]]).unsigned_abs() > 3000;
+        if loud && heard.last().is_none_or(|last| time - last > 0.3) {
+            heard.push(time);
+        }
+    }
+    (seen, heard)
+}
+
+fn assert_aligned(path: &Path, seconds: usize) {
+    let (seen, heard) = markers(path, 30.0);
+    assert_eq!((seen.len(), heard.len()), (seconds, seconds), "{seen:?} {heard:?}");
+    for (index, (flash, click)) in seen.iter().zip(&heard).enumerate() {
+        assert!((flash - index as f64).abs() < 0.001, "flash {index} at {flash}");
+        assert!((flash - click).abs() < 0.002, "second {index}: {flash} and {click}");
+    }
+}
+
+#[test]
+fn joined_takes_keep_every_frame_and_stay_in_sync() {
+    let folder = tempfile::tempdir().unwrap();
+    for container in [Container::Mp4, Container::Mkv] {
+        let (take, writer) = record(folder.path(), 30 * 30 + 7, container);
+        writer.finish(Duration::from_secs(30)).unwrap();
+        let working = take.folder.clone();
+        assert_eq!(parts(&working).len(), 8);
+        let saved = take.publish(Some(907)).unwrap();
+        assert!(saved.note.is_none() && !working.exists());
+        assert!((saved.duration - 907.0 / 30.0).abs() < 0.001);
+        assert_aligned(&saved.path, 31);
+    }
+}
+
+#[test]
+fn an_existing_recording_is_never_replaced() {
+    let folder = tempfile::tempdir().unwrap();
+    fs::write(folder.path().join("Fixture.mp4"), "mine").unwrap();
+    for expected in ["Fixture (2)", "Fixture (3)"] {
+        let (take, writer) = record(folder.path(), 30, Container::Mp4);
+        writer.finish(Duration::from_secs(30)).unwrap();
+        assert_eq!(take.publish(None).unwrap().name, expected);
+    }
+    assert_eq!(fs::read_to_string(folder.path().join("Fixture.mp4")).unwrap(), "mine");
+}
+
+#[test]
+fn a_killed_encoder_loses_only_its_last_moments() {
+    let folder = tempfile::tempdir().unwrap();
+    for (frames, container) in [(310, Container::Mp4), (475, Container::Mkv)] {
+        let (take, writer) = record(folder.path(), frames, container);
+        std::thread::sleep(Duration::from_millis(300));
+        writer.abort();
+        drop(take);
+        let found = unfinished(&[folder.path().into()]);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].seconds >= u64::from(frames) / 30 - 8, "{found:?}");
+        let saved = Take::open(&found[0].folder).unwrap().publish(None).unwrap();
+        eprintln!("{frames} frames sent, {:.2} s recovered", saved.duration);
+        assert!(saved.duration > f64::from(frames) / 30.0 - 4.5);
+        assert_aligned(&saved.path, saved.duration.ceil() as usize);
+        assert!(unfinished(&[folder.path().into()]).is_empty());
+    }
+}
+
+#[test]
+fn a_torn_last_part_is_left_out_and_the_rest_survives_retries() {
+    let folder = tempfile::tempdir().unwrap();
+    let (take, writer) = record(folder.path(), 270, Container::Mp4);
+    writer.finish(Duration::from_secs(30)).unwrap();
+    let working = take.folder.clone();
+    OpenOptions::new().write(true).open(working.join("part-00002.mkv")).unwrap().set_len(64).unwrap();
+    drop(take);
+    // A damaged journal hides the take instead of guessing, and deletes nothing.
+    let journal = fs::read(working.join(JOURNAL)).unwrap();
+    for bad in ["{}".to_string(), String::from_utf8_lossy(&journal).replace("Fixture", "..\\\\..\\\\escape")] {
+        fs::write(working.join(JOURNAL), bad).unwrap();
+        assert!(unfinished(&[folder.path().into()]).is_empty());
+        assert_eq!(parts(&working).len(), 3);
+    }
+    fs::write(working.join(JOURNAL), journal).unwrap();
+    let saved = Take::open(&working).unwrap().publish(None).unwrap();
+    assert!((saved.duration - 8.0).abs() < 0.001 && saved.note.is_some());
+    assert_aligned(&saved.path, 8);
+}
+
+#[test]
+fn a_take_in_use_cannot_be_recovered_or_listed() {
+    let folder = tempfile::tempdir().unwrap();
+    let (take, writer) = record(folder.path(), 60, Container::Mp4);
+    assert!(unfinished(&[folder.path().into()]).is_empty());
+    assert!(Take::open(&take.folder).is_err());
+    writer.abort();
+    let working = take.folder.clone();
+    fs::write(working.join("notes.txt"), "not ours").unwrap();
+    take.discard();
+    assert_eq!(fs::read_dir(&working).unwrap().count(), 1);
+}
+
+#[test]
+fn a_stuck_encoder_is_reported_within_the_limit() {
+    let folder = tempfile::tempdir().unwrap();
+    let take = Take::create(folder.path(), "Stuck", Container::Mp4, SMALL, "libx264").unwrap();
+    // Opening the parts folder as a file path makes FFmpeg fail while frames queue.
+    fs::create_dir(take.folder.join("part-00000.mkv")).unwrap();
+    let writer = Writer::start(&take.folder, &SMALL, SOFTWARE).unwrap();
+    let start = Instant::now();
+    let error = loop {
+        if let Err(error) = writer.push(Arc::new(vec![16; 320 * 180 * 3 / 2]), vec![0; 6400]) {
+            break error;
+        }
+        assert!(start.elapsed() < Duration::from_secs(10));
+    };
+    eprintln!("{error} after {:?}", start.elapsed());
+    assert!(start.elapsed() < Duration::from_secs(6));
+}
+
+#[test]
+fn names_folders_and_space_are_checked() {
+    assert_eq!(file_name("Episode: 8/9?"), "Episode_ 8_9_");
+    assert_eq!(file_name(" .. "), "Recording");
+    assert_eq!(file_name("con.notes"), "_con.notes");
+    assert!(prepare_folder(Path::new("relative")).is_err());
+    let free = free_space(&std::env::temp_dir().join("missing").join("deeper")).unwrap();
+    assert!(free > 0);
+    assert_eq!(seconds_left(RESERVE, 0, &SMALL), 0);
+    let hour = SMALL.bytes_per_second() * 3600;
+    assert_eq!(seconds_left(RESERVE + hour * 2, 0, &SMALL), 3600);
+}

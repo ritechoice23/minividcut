@@ -1,6 +1,8 @@
 node_modules/
 dist/
 src-tauri/target/
+src-tauri/picture/target/
+src-tauri/picture/Cargo.lock
 src-tauri/gen/
 src-tauri/binaries/
 *.log

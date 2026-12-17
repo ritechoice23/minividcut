@@ -1,0 +1,71 @@
+/** What the native recording session reports. It owns this state, the window only shows it. */
+export type Phase = 'setup' | 'preparing' | 'countdown' | 'recording' | 'paused' | 'finalizing'
+export type SourceKind = 'camera' | 'window' | 'display' | 'microphone' | 'system'
+export type SourceStatus = 'opening' | 'live' | 'stalled' | 'lost' | 'released'
+
+export type Rect = { x: number; y: number; w: number; h: number }
+
+/** One picture in the frame, listed from the back to the front. Positions run from 0 to 1. */
+export type Tile = {
+  source: string; rect: Rect
+  /** The only part of the source that is drawn. Zoom and pan work inside it. */
+  crop: Rect; zoom: number; panX: number; panY: number
+  fit: boolean; mirror: boolean; circle: boolean; border: boolean
+}
+
+export type Look = {
+  exposure: number; brightness: number; contrast: number; warmth: number; saturation: number
+  tint: number; shadows: number; highlights: number
+  /** Colour added to the shadows, midtones and highlights: blue to the right, red upwards. */
+  balance: [Point, Point, Point]
+}
+export type Point = [number, number]
+
+/** A setting the camera itself offers. */
+export type Control = {
+  id: 'exposure' | 'whiteBalance' | 'focus'
+  min: number; max: number; step: number; value: number; auto: boolean; canAuto: boolean; canManual: boolean
+}
+
+export type Source = {
+  id: string; kind: SourceKind; label: string; device: string; deviceId: string
+  status: SourceStatus
+  failure: { reason: 'denied' | 'busy' | 'lost' | 'failed'; message: string } | null
+  mode: string; controls: Control[]; look: Look; gain: number; muted: boolean; clean: boolean; cursor: boolean
+  /** Pixels it delivers, or zero before the first picture. */
+  width: number; height: number
+}
+
+export type Container = 'mp4' | 'mkv'
+export type Quality = 'standard' | 'high' | 'best'
+export type Output = {
+  resolution: 720 | 1080; portrait: boolean; fps: 30 | 60; quality: Quality; container: Container; folder: string; name: string
+}
+
+export type Saved = { path: string; name: string; duration: number; bytes: number; width: number; height: number; note: string | null; marks: number[] }
+export type Unfinished = { id: string; name: string; started: number; seconds: number; bytes: number }
+
+export type Session = {
+  sequence: number
+  phase: Phase
+  sources: Source[]
+  scene: { revision: number; tiles: Tile[] }
+  output: Output
+  monitoring: boolean
+  master: number
+  /** Keeps this window out of every screen capture. */
+  shield: boolean
+  /** Seconds marked in the running take. */
+  marks: number[]
+  countdown: number
+  progress: { frames: number; seconds: number; bytes: number; late: number; waiting: number; encoder: string; secondsLeft: number | null; paused: string | null }
+  saved: Saved | null
+  problem: string | null
+  unfinished: Unfinished[]
+  free: number | null
+}
+
+export type Input = { id: string; name: string; kind: 'camera' | 'microphone' }
+
+export const isPicture = (kind: SourceKind) => kind === 'camera' || kind === 'window' || kind === 'display'
+export const isScreen = (kind: SourceKind) => kind === 'window' || kind === 'display'

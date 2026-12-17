@@ -20,7 +20,7 @@ base64 = "0.22"
 tempfile = "3"
 reqwest = { version = "0.13", features = ["stream"] }
 futures-util = "0.3"
-tokio = { version = "1", features = ["time", "process", "io-util", "rt", "net", "fs", "sync"] }
+tokio = { version = "1", features = ["macros", "time", "process", "io-util", "rt", "net", "fs", "sync"] }
 bytes = "1"
 sha2 = "0.10"
 # The native speech runtime is a prebuilt package with CPU and Vulkan backends
@@ -36,6 +36,24 @@ rustface = "0.1.7"
 
 
 [target.'cfg(windows)'.dependencies]
+# Draws recorded frames. See [profile.dev.package] below.
+recording-picture = { path = "picture" }
+# Removes background noise from microphones while recording.
+nnnoiseless = { version = "0.5.2", default-features = false }
+# JPEG frames for the live recording preview.
+jpeg-encoder = { version = "0.6", features = ["simd"] }
+windows = { version = "0.61.3", features = [
+    "Devices_Enumeration", "Foundation", "Graphics", "Graphics_Capture", "Graphics_DirectX", "Graphics_DirectX_Direct3D11",
+    "Media_Capture", "Media_Devices", "Media_MediaProperties",
+    "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Media_DirectShow", "Win32_Media_KernelStreaming", "Win32_Media_MediaFoundation",
+    "Win32_Media_Multimedia", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem",
+    "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Performance", "Win32_System_Power",
+    "Win32_System_Threading", "Win32_System_WinRT", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture",
+    "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
+] }
+# Awaiting the screen picker. Must match the version the windows crate uses.
+windows-future = "0.2"
 windows-native-keyring-store = "1.1.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -52,3 +70,11 @@ custom-protocol = ["tauri/custom-protocol"]
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }
+
+# A recording has 33 ms per frame, also while developing.
+[profile.dev.package.recording-picture]
+opt-level = 3
+[profile.dev.package.nnnoiseless]
+opt-level = 3
+[profile.dev.package.jpeg-encoder]
+opt-level = 3

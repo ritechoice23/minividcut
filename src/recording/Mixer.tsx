@@ -1,0 +1,113 @@
+import { useEffect, useRef } from 'react'
+import type { MouseEvent, RefObject } from 'react'
+import { AudioLines, Ellipsis, Headphones, Mic, MicOff, Plus, RotateCw, SlidersVertical, Volume2, VolumeX } from 'lucide-react'
+import { onLevels } from './client'
+import { NameInput, Switch } from './parts'
+import { faderGain, faderPlace, gainLabel, levelLabel, meterFill } from './studio'
+import type { Input, Session, Source } from './types'
+
+export type MixerActions = {
+  mix: (id: string, gain: number, muted: boolean) => void; master: (gain: number) => void; clean: (id: string, on: boolean) => void
+  monitor: (on: boolean) => void; addSystem: () => void; add: (input: Input) => void; remove: (id: string) => void
+  reconnect: (id: string) => void; rename: (id: string, label: string) => void; menu: (event: MouseEvent) => void
+}
+
+/** Writes straight to the page fifteen times a second, so levels never re-render the tab. */
+function useLevel(id: string | undefined, off: string | null) {
+  const bar = useRef<HTMLDivElement>(null)
+  const text = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    const fill = (level: number) => bar.current?.style.setProperty('--p', `${meterFill(level)}%`)
+    const write = (label: string) => { if (text.current) text.current.textContent = label }
+    fill(-99)
+    write(off ?? levelLabel(-99))
+    if (!id || off) return
+    let level = -99
+    let peak = -99
+    let written = 0
+    const stop = onLevels(levels => {
+      if (!(id in levels)) return
+      level = Math.max(levels[id], level - 2)
+      peak = Math.max(peak, levels[id])
+      fill(level)
+      if (performance.now() - written < 350) return
+      write(levelLabel(peak))
+      written = performance.now()
+      peak = -99
+    })
+    return () => { void stop.then(off => off()) }
+  }, [id, off])
+  return { bar, text }
+}
+
+/** A meter with the level control riding on it, so what is heard and what is set share one line. */
+function Fader({ label, gain, bar, disabled, onChange }: {
+  label: string; gain: number; bar: RefObject<HTMLDivElement | null>; disabled?: boolean; onChange: (gain: number) => void
+}) {
+  return <div className="rec-fader" title={disabled ? undefined : `${gainLabel(gain)} · Double-click for 0 dB`}>
+    <div className="rec-meter" ref={bar} aria-hidden="true"><div /></div><i aria-hidden="true" />
+    <input type="range" min={0} max={1} step={.005} value={faderPlace(gain)} disabled={disabled} aria-label={label} aria-valuetext={gainLabel(gain)}
+      onChange={event => {
+        const next = faderGain(Number(event.target.value))
+        // 0 dB is easy to land on.
+        onChange(Math.abs(next) < .35 ? 0 : Math.round(next * 10) / 10)
+      }} onDoubleClick={() => onChange(0)} />
+  </div>
+}
+
+const Gain = ({ value }: { value: number }) => Math.round(value) ? <span className="rec-gain" title="Change made by the fader">{gainLabel(value)}</span> : null
+
+function Channel({ source, label, naming, setNaming, actions }: {
+  source?: Source; label: string; naming: boolean; setNaming: (id: string | null) => void; actions: MixerActions
+}) {
+  const system = !source || source.kind === 'system'
+  const off = !source ? 'Off' : source.muted ? 'Muted' : null
+  const { bar, text } = useLevel(source?.id, off)
+  const broken = Boolean(source?.failure) || source?.status === 'lost'
+  const toggle = () => source ? actions.mix(source.id, source.gain, !source.muted) : actions.addSystem()
+  const what = !source ? `Turn on ${label}` : `${source.muted ? 'Unmute' : 'Mute'} ${label}`
+  const icon = system ? off ? <VolumeX size={16} /> : <Volume2 size={16} /> : off ? <MicOff size={16} /> : <Mic size={16} />
+  return <div className={`rec-channel${off ? ' off' : ''}`} data-menu={source ? `channel:${source.id}` : 'system'}>
+    <div className="rec-row">
+      <button type="button" className="rec-icon" aria-label={what} aria-pressed={!off} onClick={toggle}
+        title={source ? what : 'Record everything this computer plays, from every app'}>{icon}</button>
+      {naming && source
+        ? <NameInput value={source.label} onDone={name => { if (name) actions.rename(source.id, name); setNaming(null) }} />
+        : <b title={source?.device}>{label}</b>}<i />
+      {source && !broken && <Gain value={source.gain} />}
+      <span ref={text} className="rec-mono" hidden={broken} />
+      {broken && source && <button type="button" className="rec-link bad" title={source.failure?.message} onClick={() => actions.reconnect(source.id)}>
+        <RotateCw size={12} /> Reconnect</button>}
+      {source && !system && <button type="button" className={`rec-icon rec-clean${source.clean ? ' on' : ''}`} aria-label={`Clean voice for ${label}`} aria-pressed={source.clean}
+        title={`Clean voice: ${source.clean ? 'on' : 'off'}. Removes background noise and evens out how loud this person is.`} onClick={() => actions.clean(source.id, !source.clean)}><AudioLines size={15} /></button>}
+      {source && <button type="button" className="rec-icon" aria-label={`More for ${label}`} aria-haspopup="menu" title={`More for ${label}`} onClick={actions.menu}><Ellipsis size={15} /></button>}
+    </div>
+    <Fader label={`${label} volume`} gain={source?.gain ?? 0} bar={bar} disabled={!source} onChange={gain => source && actions.mix(source.id, gain, source.muted)} />
+  </div>
+}
+
+export function Mixer({ session, spare, naming, setNaming, actions }: {
+  session: Session; spare: Input[]; naming: string | null; setNaming: (id: string | null) => void; actions: MixerActions
+}) {
+  const microphones = session.sources.filter(source => source.kind === 'microphone')
+  const system = session.sources.find(source => source.kind === 'system')
+  const echoes = Boolean(system && !system.muted)
+  const live = microphones.length || system
+  const { bar, text } = useLevel('mix', live ? null : 'No sound')
+  return <section data-menu="mixer">
+    <div className="rec-row"><strong>Audio mixer</strong></div>
+    {microphones.map(source => <Channel key={source.id} source={source} label={source.label} naming={naming === source.id} setNaming={setNaming} actions={actions} />)}
+    {!microphones.length && <div className="rec-channel off">
+      <div className="rec-row"><MicOff size={16} /><b>No microphone</b><i />
+        {spare[0] && <button type="button" className="rec-link" title={spare[0].name} onClick={() => actions.add(spare[0])}><Plus size={14} /> Add</button>}</div>
+    </div>}
+    <Channel source={system} label="System audio" naming={false} setNaming={setNaming} actions={actions} />
+    <div className={`rec-channel rec-master${live ? '' : ' off'}`} data-menu="master">
+      <div className="rec-row"><SlidersVertical size={16} /><b>Master</b><i /><Gain value={session.master} /><span ref={text} className="rec-mono" /></div>
+      <Fader label="Master volume" gain={session.master} bar={bar} onChange={actions.master} />
+    </div>
+    <div className="rec-row rec-muted rec-monitor"><Headphones size={16} /> Monitor audio <i />
+      <Switch label="Monitor audio" on={session.monitoring} onChange={actions.monitor} disabled={echoes && !session.monitoring}
+        title={echoes ? 'Unavailable while system audio is recorded, because it would echo' : 'Hear the mix. Use headphones so the microphones don’t pick it up.'} /></div>
+  </section>
+}

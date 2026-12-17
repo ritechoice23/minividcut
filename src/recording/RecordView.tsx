@@ -116,8 +116,8 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
       void connectPreview().catch(problem => setError(reason(problem)))
       void refresh()
       if (adopted) return
-      const { resolution, portrait, fps, quality, container, name } = preferences
-      await run(recorder.output({ resolution, portrait, fps, quality, container, name, folder: preferences.folder || current.output.folder }))
+      const { resolution, portrait, fps, quality, container, separateTracks, name } = preferences
+      await run(recorder.output({ resolution, portrait, fps, quality, container, separateTracks, name, folder: preferences.folder || current.output.folder }))
       await run(recorder.shield(preferences.shield))
       await run(recorder.master(preferences.master))
       await run(recorder.monitorLevel(preferences.monitorLevel))

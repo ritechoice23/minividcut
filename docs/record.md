@@ -45,6 +45,12 @@ waits to match it, and you can set the delay by ear to whatever your headphones 
 Choose an output that is not the one being recorded, or the two would echo. MiniVidCut says
 so when they would.
 
+**Keep each sound on its own track**, in the recording settings, writes every microphone and
+the system audio into the file separately, beside the finished mix, together with whatever
+was played out while you were monitoring. Use it when you expect to fix somebody's level
+afterwards. The mix is still the first track, so a player that shows only one shows the mix.
+The file is larger, and to continue a recording you have to record the same sounds again.
+
 ## While it runs
 
 - Press **M** to mark a good moment, or Ctrl + Shift + F10 from any other app. Each mark

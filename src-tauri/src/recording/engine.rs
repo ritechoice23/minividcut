@@ -6,7 +6,7 @@ use super::{
     clock::{now, tick, RATE, SECOND},
     compositor::{compose, frame_bytes, neutralize, Layer, Painters},
     feed::{lock, AudioFeed, Control, Failure, Status, VideoFeed},
-    mixer::{decibels, gain, ramp, Limiter, Sample},
+    mixer::{decibels, gain, ramp, to_pcm, Limiter, Ring, Sample},
     monitor::{Channel, Monitor},
     preview::Preview,
     scene::{Look, Scene, Tile},
@@ -14,7 +14,7 @@ use super::{
     take::{free_space, keep_marks, prepare_folder, seconds_left, unfinished, Saved, Take, Unfinished},
     usage::{timed, Stage, Usage, Watcher},
     voice::{Voice, LATENCY},
-    writer::{choose, encoder_name, Container, Profile, Writer},
+    writer::{choose, encoder_name, Container, Profile, Track, Writer},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -73,6 +73,9 @@ pub(crate) struct Output {
     pub container: Container,
     pub folder: PathBuf,
     pub name: String,
+    /// Keep every sound on its own track beside the mix, and the played sound with them.
+    /// It costs disk and confuses simple players, so it is off unless asked for.
+    pub separate_tracks: bool,
 }
 
 impl Output {
@@ -206,6 +209,10 @@ struct State {
     monitor_path: Option<String>,
     /// Trims the headphones alone, so you can turn yourself down and record the same take.
     monitor_level: f64,
+    /// Sounds kept on their own tracks for this take, and the loopback the reference comes
+    /// from. Both are set when a take starts and dropped when it ends.
+    spares: Vec<Spare>,
+    reference: Option<Arc<AudioFeed>>,
     /// Level of the whole mix, in decibels.
     master: f64,
     /// Keeps this app's window out of every screen capture.
@@ -356,6 +363,37 @@ impl State {
         })
     }
 
+    /// Decides which sounds get a track of their own for the take about to start, and
+    /// opens the loopback the reference comes from. Each tap is the sound as it arrived:
+    /// no fader, no clean voice, no limiter, so any of it can be redone afterwards.
+    ///
+    /// The reference follows the output monitoring was using when the take began. Changing
+    /// that output later leaves the reference on the first one, because the encoder's
+    /// inputs cannot be changed once it is running.
+    fn open_tracks(&mut self) {
+        self.spares.clear();
+        self.reference = None;
+        if !self.output.separate_tracks {
+            return;
+        }
+        for source in &self.sources {
+            if let Some(Input::Audio(feed)) = &source.input {
+                self.spares.push(Spare { title: source.label.clone(), ring: feed.tap() });
+            }
+        }
+        if self.monitor.is_some() {
+            let feed = super::audio::listen(self.monitor_path.clone(), true);
+            self.spares.push(Spare { title: "Reference".into(), ring: feed.tap() });
+            self.reference = Some(feed);
+        }
+    }
+
+    /// Lets go of the take's tracks. The taps die with them, and the feed forgets them.
+    fn close_tracks(&mut self) {
+        self.spares.clear();
+        self.reference = None;
+    }
+
     /// Tells the headphones about levels and devices that changed.
     fn tune(&self) {
         let Some(monitor) = &self.monitor else { return };
@@ -392,6 +430,7 @@ impl State {
     fn end(&mut self, reason: Option<String>) {
         self.phase = Phase::Finalizing;
         self.ending = self.ending.take().or(reason);
+        // The writer keeps queueing until it is finished, so the taps stay until then.
     }
 }
 
@@ -411,12 +450,22 @@ pub(crate) struct Engine {
     marking: Mutex<()>,
 }
 
+/// One extra track of a take: a sound kept beside the mix, read from its own tap so the
+/// recorded mix is not touched. The slots are fixed when the take starts, because FFmpeg's
+/// inputs are, and every one is written every frame, silence included.
+#[derive(Clone)]
+struct Spare {
+    title: String,
+    ring: Arc<Mutex<Ring>>,
+}
+
 /// What one frame is made from, copied out so the state is never held while drawing.
 struct Plan {
     phase: Phase,
     profile: Option<Profile>,
     layers: Vec<(Tile, Arc<VideoFeed>, Look)>,
     sounds: Vec<(String, Arc<AudioFeed>, f32, bool)>,
+    spares: Vec<Spare>,
     master: f32,
     focus: Option<(Arc<VideoFeed>, Look)>,
 }
@@ -431,6 +480,7 @@ impl Engine {
             container: Container::Mp4,
             folder,
             name: "Recording".into(),
+            separate_tracks: false,
         };
         let state = State {
             phase: Phase::Setup,
@@ -441,6 +491,8 @@ impl Engine {
             monitor: None,
             monitor_path: None,
             monitor_level: 0.0,
+            spares: Vec::new(),
+            reference: None,
             master: 0.0,
             shield: true,
             focus: None,
@@ -833,6 +885,7 @@ impl Engine {
     pub fn start_take(self: &Arc<Self>, countdown: u32, silent: bool, continue_from: Option<String>) -> Result<Snapshot, String> {
         let mut previous = None;
         let mut output = None;
+        let mut tracks: Vec<Track> = Vec::new();
         self.change(|state| {
             state.unlocked()?;
             if countdown > 10 {
@@ -864,6 +917,15 @@ impl Engine {
                 }
                 previous = Some(saved.clone());
             }
+            // FFmpeg's inputs are fixed once it starts, so the tracks are decided here and
+            // stay for the whole take. A source added later is still in the mix.
+            state.open_tracks();
+            tracks = state.spares.iter().map(|spare| Track { title: spare.title.clone() }).collect();
+            // Joining two recordings needs the same streams in both.
+            if previous.as_ref().is_some_and(|saved| saved.tracks != tracks.len()) {
+                state.close_tracks();
+                return Err("To continue, record the same sounds on their own tracks as the first part.".into());
+            }
             state.phase = Phase::Preparing;
             (state.problem, state.ending) = (None, None);
             state.progress = Progress::default();
@@ -873,7 +935,7 @@ impl Engine {
             Ok(())
         })?;
         let Some(output) = output else { return Ok(self.snapshot()) };
-        match self.prepare(&output, previous) {
+        match self.prepare(&output, previous, &tracks) {
             Ok((take, writer, encoder)) => {
                 let mut unused = None;
                 let view = self.change(|state| {
@@ -906,7 +968,7 @@ impl Engine {
         }
     }
 
-    fn prepare(&self, output: &Output, previous: Option<Saved>) -> Result<(Take, Writer, &'static str), String> {
+    fn prepare(&self, output: &Output, previous: Option<Saved>, tracks: &[Track]) -> Result<(Take, Writer, &'static str), String> {
         let profile = output.profile()?;
         prepare_folder(&output.folder)?;
         let free = free_space(&output.folder).unwrap_or(u64::MAX);
@@ -923,7 +985,8 @@ impl Engine {
         let encoder = choose(&profile)?;
         let mut take = Take::create(&output.folder, &output.name, output.container, profile, encoder_name(encoder))?;
         take.previous = previous;
-        match Writer::start(&take.folder, &profile, encoder) {
+        take.tracks = tracks.len();
+        match Writer::start(&take.folder, &profile, encoder, tracks) {
             Ok(writer) => Ok((take, writer, encoder_name(encoder))),
             Err(error) => {
                 take.discard();
@@ -1118,6 +1181,7 @@ impl Engine {
             profile: state.output.profile().ok(),
             layers: layers.collect(),
             sounds: sounds.collect(),
+            spares: state.spares.clone(),
             master: gain(state.master),
             focus,
         })
@@ -1228,7 +1292,8 @@ impl Engine {
                         frame
                     }
                 };
-                result = timed(Stage::Push, || writer.push(frame, pcm));
+                let spares = timed(Stage::Sound, || self.spares(&plan, time, samples));
+                result = timed(Stage::Push, || writer.push(frame, pcm, spares));
                 if result.is_err() {
                     break;
                 }
@@ -1301,6 +1366,22 @@ impl Engine {
         pcm
     }
 
+    /// One block for each extra track, in the order the encoder opened them. A source that
+    /// has gone gives silence rather than nothing, because the streams would drift apart.
+    fn spares(&self, plan: &Plan, time: i64, samples: usize) -> Vec<Vec<u8>> {
+        let mut block = vec![[0.0; 2]; samples];
+        plan.spares
+            .iter()
+            .map(|spare| {
+                block.iter_mut().for_each(|sample| *sample = [0.0; 2]);
+                lock(&spare.ring).read(time, &mut block);
+                let mut pcm = Vec::with_capacity(samples * 4);
+                to_pcm(&block, &mut pcm);
+                pcm
+            })
+            .collect()
+    }
+
     fn save(&self, take: Take, writer: Writer, frames: u64) {
         // Giving up loses the open part, so a busy computer gets plenty of time.
         let ended = writer.finish(Duration::from_secs(120)).err();
@@ -1320,6 +1401,7 @@ impl Engine {
                 }
                 Err(error) => state.problem = Some(error),
             }
+            state.close_tracks();
             state.phase = Phase::Setup;
             Ok(())
         });

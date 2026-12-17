@@ -89,8 +89,16 @@ impl Studio {
     }
 
     fn output(&self, resolution: u32, portrait: bool, fps: u32, container: Container) {
+        self.record_output(resolution, portrait, fps, container, false);
+    }
+
+    /// `separate` keeps each sound on its own track beside the mix.
+    fn record_output(&self, resolution: u32, portrait: bool, fps: u32, container: Container, separate: bool) {
         let folder = self.folder.path().join("out");
-        let output = Output { resolution, portrait, fps, quality: "standard".into(), container, folder, name: "Take".into() };
+        let output = Output {
+            resolution, portrait, fps, quality: "standard".into(), container, folder,
+            name: "Take".into(), separate_tracks: separate,
+        };
         choose(&output.profile().unwrap()).unwrap();
         self.engine.set_output(output).unwrap();
     }
@@ -264,6 +272,29 @@ fn live_layout_changes_reach_the_file_whole() {
     let saved = studio.finish();
     assert_eq!((saved.width, saved.height), (720, 1280));
     assert!(saved.path.extension().is_some_and(|kind| kind == "mkv"));
+}
+
+#[test]
+fn every_sound_can_be_kept_on_its_own_track() {
+    let studio = Studio::new(1, 2, (320, 180));
+    studio.record_output(720, false, 30, Container::Mkv, true);
+    let saved = studio.record(Duration::from_millis(1500));
+    // One track for each microphone. Nothing is being monitored, so there is no reference.
+    assert_eq!(saved.tracks, 2);
+    assert!(saved.note.is_none(), "{saved:?}");
+    // Continuing needs the same tracks in both files, or the two could not be joined.
+    studio.record_output(720, false, 30, Container::Mkv, false);
+    let refused = studio.engine.start_take(0, false, Some(saved.path.display().to_string()));
+    assert!(refused.is_err_and(|error| error.contains("same sounds")), "a mismatch was allowed");
+    // Refusing leaves nothing behind and the session usable.
+    assert_eq!(studio.engine.snapshot().phase, Phase::Setup);
+    studio.record_output(720, false, 30, Container::Mkv, true);
+    studio.engine.start_take(0, false, Some(saved.path.display().to_string())).unwrap();
+    studio.phase(Phase::Recording);
+    std::thread::sleep(Duration::from_millis(1200));
+    let combined = studio.finish();
+    assert_eq!(combined.tracks, 2);
+    assert!(combined.duration > saved.duration + 0.9, "{combined:?}");
 }
 
 #[test]

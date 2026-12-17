@@ -143,9 +143,34 @@ impl Limiter {
     }
 }
 
+/// One sound as it arrived, turned into the bytes a track is written with. No limiter and
+/// no fader: an extra track is the untouched capture, so anything can be redone from it.
+pub(super) fn to_pcm(block: &[Sample], out: &mut Vec<u8>) {
+    out.clear();
+    for sample in block {
+        for value in sample {
+            out.extend(((value * 32_767.0).clamp(-32_768.0, 32_767.0) as i16).to_le_bytes());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_extra_track_is_the_sound_as_it_arrived() {
+        let mut out = Vec::new();
+        to_pcm(&[[0.0, 1.0], [-1.0, 0.5]], &mut out);
+        let read: Vec<i16> = out.chunks_exact(2).map(|pair| i16::from_le_bytes([pair[0], pair[1]])).collect();
+        assert_eq!(read, [0, 32_767, -32_767, 16_383]);
+        // Anything past full scale is held there rather than wrapping round to the other end.
+        to_pcm(&[[4.0, -4.0]], &mut out);
+        let read: Vec<i16> = out.chunks_exact(2).map(|pair| i16::from_le_bytes([pair[0], pair[1]])).collect();
+        assert_eq!(read, [32_767, -32_768]);
+        // Writing again replaces what was there, so a block is never sent twice.
+        assert_eq!(out.len(), 4);
+    }
 
     /// Plays `seconds` of a device whose clock runs `ppm` fast, with a click every second.
     fn device(ppm: f64, seconds: usize, jitter: bool) -> Vec<(usize, f32)> {

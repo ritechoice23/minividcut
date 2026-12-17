@@ -1,5 +1,9 @@
-//! Feeds composed frames and mixed sound to one FFmpeg encoder through two private
-//! pipes. Both carry a constant rate, so FFmpeg derives timing from what it counts.
+//! Feeds composed frames and mixed sound to one FFmpeg encoder through private pipes.
+//! All of them carry a constant rate, so FFmpeg derives timing from what it counts.
+//!
+//! The first audio pipe is the mix, and it is always there. Any others are single sounds
+//! kept beside it on their own tracks, which is why every push must carry a block for each
+//! one, silence included: the streams would otherwise drift apart.
 use super::{clock::RATE, compositor::frame_bytes};
 use crate::video::command;
 use serde::{Deserialize, Serialize};
@@ -52,6 +56,8 @@ pub(crate) struct Profile {
 }
 
 pub(super) const AUDIO_KILOBITS: u32 = 192;
+/// Extra tracks are for working with, not for listening to, so they are given less.
+const SPARE_KILOBITS: u32 = 128;
 
 impl Profile {
     /// Checks a request against the combinations this version has been tested with.
@@ -169,6 +175,26 @@ pub(super) fn encoder_name(index: usize) -> &'static str {
     ENCODERS[index].0
 }
 
+/// A sound kept on its own track beside the mix: a microphone as it arrived, or what was
+/// played out, so a take can be re-mixed or its echo measured afterwards.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Track {
+    /// What the track is called in the file.
+    pub title: String,
+}
+
+/// Mix first, then the extra tracks in order, at a kinder rate: they are working copies.
+fn audio_args(tracks: usize) -> Vec<String> {
+    let mut args: Vec<String> = ["-c:a", "aac", "-b:a:0", &format!("{AUDIO_KILOBITS}k"), "-metadata:s:a:0", "title=Mix"]
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    for index in 1..=tracks {
+        args.extend([format!("-b:a:{index}"), format!("{SPARE_KILOBITS}k")]);
+    }
+    args
+}
+
 /// Lets only the current user open the pipe.
 fn pipe(name: &str, buffer: usize) -> std::io::Result<NamedPipeServer> {
     use windows::{
@@ -216,6 +242,8 @@ async fn drain(mut pipe: NamedPipeServer, mut queue: mpsc::Receiver<Arc<Vec<u8>>
 pub(super) struct Writer {
     video: mpsc::Sender<Arc<Vec<u8>>>,
     audio: mpsc::Sender<Arc<Vec<u8>>>,
+    /// One per extra track, in the order they were opened. Each needs a block every push.
+    tracks: Vec<mpsc::Sender<Arc<Vec<u8>>>>,
     result: results::Receiver<Result<(), String>>,
     kill: Arc<tokio::sync::Notify>,
     startup_deadline: Instant,
@@ -225,9 +253,11 @@ pub(super) const PART: u32 = 4;
 
 impl Writer {
     /// Starts encoding numbered parts into `folder`.
-    pub fn start(folder: &Path, profile: &Profile, encoder: usize) -> Result<Self, String> {
+    pub fn start(folder: &Path, profile: &Profile, encoder: usize, tracks: &[Track]) -> Result<Self, String> {
         let id = getrandom::u64().map_err(|error| error.to_string())?;
         let [video_pipe, audio_pipe] = ["video", "audio"].map(|kind| format!(r"\\.\pipe\minividcut-{kind}-{id:016x}"));
+        let track_pipes: Vec<String> =
+            (0..tracks.len()).map(|index| format!(r"\\.\pipe\minividcut-track{index}-{id:016x}")).collect();
         // Keep roughly the same memory ceiling even at 8K (about 48 MiB per NV12 frame).
         let backlog = (375_000_000 / frame_bytes(profile.width, profile.height)).clamp(2, BACKLOG);
         let (video, frames) = mpsc::channel(backlog);
@@ -245,9 +275,20 @@ impl Writer {
         encode.args(["-thread_queue_size", "4", "-probesize", "32", "-analyzeduration", "1", "-f", "rawvideo", "-pixel_format", "nv12", "-video_size", &size]);
         encode.args(["-color_range", "tv", "-colorspace", "bt709", "-framerate", &profile.fps.to_string(), "-i", &video_pipe]);
         encode.args(["-thread_queue_size", "32", "-probesize", "32", "-analyzeduration", "1", "-f", "s16le"]);
-        encode.args(["-ar", &RATE.to_string(), "-ch_layout", "stereo", "-i", &audio_pipe, "-map", "0:v", "-map", "1:a"]);
+        encode.args(["-ar", &RATE.to_string(), "-ch_layout", "stereo", "-i", &audio_pipe]);
+        for pipe in &track_pipes {
+            encode.args(["-thread_queue_size", "32", "-probesize", "32", "-analyzeduration", "1", "-f", "s16le"]);
+            encode.args(["-ar", &RATE.to_string(), "-ch_layout", "stereo", "-i", pipe]);
+        }
+        encode.args(["-map", "0:v", "-map", "1:a"]);
+        for index in 0..tracks.len() {
+            encode.args(["-map", &format!("{}:a", index + 2)]);
+        }
         encode.args(encoder_args(encoder, profile));
-        encode.args(["-c:a", "aac", "-b:a", &format!("{AUDIO_KILOBITS}k")]);
+        encode.args(audio_args(tracks.len()));
+        for (index, track) in tracks.iter().enumerate() {
+            encode.args([format!("-metadata:s:a:{}", index + 1), format!("title={}", track.title)]);
+        }
         // Parts keep the take's own clock, so joining them never guesses a duration.
         encode.args(["-f", "segment", "-segment_time", &PART.to_string(), "-segment_format", "matroska"]);
         encode.args(["-segment_format_options", "cluster_time_limit=1000:flush_packets=1"]);
@@ -255,10 +296,15 @@ impl Writer {
 
         let bytes = frame_bytes(profile.width, profile.height);
         let stop = kill.clone();
+        let (track_senders, track_queues): (Vec<_>, Vec<_>) = track_pipes.iter().map(|_| mpsc::channel(backlog + 2)).unzip();
         tauri::async_runtime::spawn(async move {
             let work = async {
-                let pipes = pipe(&video_pipe, bytes).and_then(|video| Ok((video, pipe(&audio_pipe, 65_536)?)));
-                let (video, audio) = pipes.map_err(|error| format!("Could not reach the video encoder: {error}"))?;
+                let pipes = pipe(&video_pipe, bytes).and_then(|video| {
+                    let audio = pipe(&audio_pipe, 65_536)?;
+                    let extra = track_pipes.iter().map(|name| pipe(name, 65_536)).collect::<std::io::Result<Vec<_>>>()?;
+                    Ok((video, audio, extra))
+                });
+                let (video, audio, extra) = pipes.map_err(|error| format!("Could not reach the video encoder: {error}"))?;
                 let mut child = encode.spawn().map_err(|error| crate::video::launch_error("ffmpeg", error))?;
                 let mut log = child.stderr.take();
                 let messages = async {
@@ -269,7 +315,10 @@ impl Writer {
                     text
                 };
                 let feeds = async {
-                    let _ = tokio::join!(drain(video, frames, Some(connected)), drain(audio, sounds, None));
+                    let others = futures_util::future::join_all(
+                        extra.into_iter().zip(track_queues).map(|(pipe, queue)| drain(pipe, queue, None)),
+                    );
+                    let _ = tokio::join!(drain(video, frames, Some(connected)), drain(audio, sounds, None), others);
                     // Whatever made a pipe fail is in the encoder's own message.
                     std::future::pending::<()>().await
                 };
@@ -301,15 +350,27 @@ impl Writer {
         // UHD queues hold fewer frames. Give the hardware driver time to initialize
         // on the first frame without raising the memory limit during a stall.
         let startup_deadline = Instant::now() + Duration::from_secs(3);
-        Ok(Self { video, audio, result, kill, startup_deadline })
+        Ok(Self { video, audio, tracks: track_senders, result, kill, startup_deadline })
     }
 
-    /// Queues one frame and its sound together. Fails once the encoder stays `BACKLOG` behind.
-    pub fn push(&self, frame: Arc<Vec<u8>>, sound: Vec<u8>) -> Result<(), String> {
+    /// How many extra tracks every push has to carry.
+    #[cfg(test)]
+    pub fn tracks(&self) -> usize {
+        self.tracks.len()
+    }
+
+    /// Queues one frame and its sound together. Fails once the encoder stays `BACKLOG`
+    /// behind. `tracks` holds one block per extra track, silence included, or the streams
+    /// drift apart.
+    pub fn push(&self, frame: Arc<Vec<u8>>, sound: Vec<u8>, tracks: Vec<Vec<u8>>) -> Result<(), String> {
+        debug_assert_eq!(tracks.len(), self.tracks.len(), "every track needs a block");
         let end = (Instant::now() + PATIENCE).max(self.startup_deadline);
         let late = || Instant::now() >= end;
         send(&self.video, frame, late, || self.failure())?;
         send(&self.audio, Arc::new(sound), late, || self.failure())?;
+        for (queue, block) in self.tracks.iter().zip(tracks) {
+            send(queue, Arc::new(block), late, || self.failure())?;
+        }
         Ok(())
     }
 
@@ -324,8 +385,8 @@ impl Writer {
 
     /// Ends both streams and waits for the last part to close.
     pub fn finish(self, limit: Duration) -> Result<(), String> {
-        let Self { video, audio, result, kill, .. } = self;
-        drop((video, audio));
+        let Self { video, audio, tracks, result, kill, .. } = self;
+        drop((video, audio, tracks));
         result.recv_timeout(limit).unwrap_or_else(|_| {
             kill.notify_one();
             Err("The encoder did not finish in time.".into())

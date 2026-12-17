@@ -14,6 +14,7 @@
   - **Type any value.** Every value beside a slider is a field you can type in, with up and down steppers and arrow keys. Zoom, placement, exposure, white balance and every colour adjustment take an exact number.
   - **No ceiling on the headphone delay.** Headphones are not alike, so the delay takes any number you need rather than stopping at 600 ms. A delay you set is kept for next time.
   - **Headphone level.** Turn your headphones up or down without changing what is recorded.
+  - **Keep each sound on its own track.** In the recording settings, keep every microphone, system audio, and the sound played while monitoring, as its own track beside the finished mix, so a level can be fixed afterwards. Off unless you ask for it. The mix stays the first track, so anything that plays one track plays the mix.
   - **Place the picture by dragging it.** Crop & position is always open, and with Arrange off you can drag a zoomed or cropped picture inside its tile, or move it with the arrow keys.
   - **See what it costs.** The activity corner shows processor and memory use while you record. Open it for where each frame's time goes — capture, compose, sound, writing and preview — against the time one frame has.
   - **Sound and picture line up at 60 fps.** Above 30 fps the picture could run up to 50 ms ahead of the sound. Every rate is now held long enough to line up.

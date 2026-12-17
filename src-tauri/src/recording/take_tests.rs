@@ -1,6 +1,6 @@
 use super::super::{
     fixtures::{render, tone},
-    writer::Writer,
+    writer::{Track, Writer},
 };
 use super::*;
 use std::{
@@ -13,17 +13,59 @@ const SOFTWARE: usize = 4;
 
 /// Encodes a flash and a tone on every whole second, as fast as the encoder allows.
 fn record(folder: &Path, frames: u32, container: Container) -> (Take, Writer) {
-    let take = Take::create(folder, "Fixture", container, SMALL, "libx264").unwrap();
-    let writer = Writer::start(&take.folder, &SMALL, SOFTWARE).unwrap();
+    with_tracks(folder, frames, container, &[])
+}
+
+/// The same, with sounds kept on their own tracks beside the mix.
+fn with_tracks(folder: &Path, frames: u32, container: Container, titles: &[&str]) -> (Take, Writer) {
+    let tracks: Vec<Track> = titles.iter().map(|title| Track { title: (*title).into() }).collect();
+    let mut take = Take::create(folder, "Fixture", container, SMALL, "libx264").unwrap();
+    take.tracks = tracks.len();
+    let writer = Writer::start(&take.folder, &SMALL, SOFTWARE, &tracks).unwrap();
+    assert_eq!(writer.tracks(), tracks.len());
     for tick in 0..frames {
         let mut frame = vec![0; 320 * 180 * 3 / 2];
         render(&mut frame, 320, 180, tick);
         while writer.waiting() > 4 {
             std::thread::sleep(Duration::from_millis(1));
         }
-        writer.push(Arc::new(frame), tone(tick).to_vec()).unwrap();
+        let spares = tracks.iter().map(|_| tone(tick).to_vec()).collect();
+        writer.push(Arc::new(frame), tone(tick).to_vec(), spares).unwrap();
     }
     (take, writer)
+}
+
+/// What each audio stream of a finished file is called, the mix first.
+fn track_titles(path: &Path) -> Vec<String> {
+    let data = probe(path, "stream=codec_type:stream_tags=title").expect("the file could not be read");
+    data["streams"]
+        .as_array()
+        .expect("no streams")
+        .iter()
+        .filter(|stream| stream["codec_type"] == "audio")
+        .map(|stream| stream["tags"]["title"].as_str().unwrap_or_default().to_string())
+        .collect()
+}
+
+#[test]
+fn sounds_kept_on_their_own_tracks_survive_the_join() {
+    let folder = tempfile::tempdir().unwrap();
+    let (take, writer) = with_tracks(folder.path(), 24, Container::Mkv, &["Mic 1", "Reference"]);
+    writer.finish(Duration::from_secs(60)).unwrap();
+    let saved = take.publish(Some(24)).unwrap();
+    assert_eq!(saved.tracks, 2);
+    // The mix stays first, so anything that reads one track still reads the mix.
+    assert_eq!(track_titles(&saved.path), ["Mix", "Mic 1", "Reference"]);
+}
+
+#[test]
+fn a_take_without_them_still_has_exactly_one_sound() {
+    let folder = tempfile::tempdir().unwrap();
+    let (take, writer) = record(folder.path(), 24, Container::Mp4);
+    writer.finish(Duration::from_secs(60)).unwrap();
+    let saved = take.publish(Some(24)).unwrap();
+    assert_eq!(saved.tracks, 0);
+    assert_eq!(track_titles(&saved.path).len(), 1);
 }
 
 #[test]
@@ -35,9 +77,9 @@ fn eight_k_hevc_saves_and_continues() {
     let capture = |previous| {
         let mut take = Take::create(folder.path(), "UHD", Container::Mp4, profile, "hevc_nvenc").unwrap();
         take.previous = previous;
-        let writer = Writer::start(&take.folder, &profile, 5).unwrap();
+        let writer = Writer::start(&take.folder, &profile, 5, &[]).unwrap();
         for tick in 0..12 {
-            writer.push(frame.clone(), tone(tick).to_vec()).unwrap();
+            writer.push(frame.clone(), tone(tick).to_vec(), Vec::new()).unwrap();
         }
         writer.finish(Duration::from_secs(30)).unwrap();
         let saved = take.publish(Some(12)).unwrap();
@@ -169,10 +211,10 @@ fn a_stuck_encoder_is_reported_within_the_limit() {
     let take = Take::create(folder.path(), "Stuck", Container::Mp4, SMALL, "libx264").unwrap();
     // Opening the parts folder as a file path makes FFmpeg fail while frames queue.
     fs::create_dir(take.folder.join("part-00000.mkv")).unwrap();
-    let writer = Writer::start(&take.folder, &SMALL, SOFTWARE).unwrap();
+    let writer = Writer::start(&take.folder, &SMALL, SOFTWARE, &[]).unwrap();
     let start = Instant::now();
     let error = loop {
-        if let Err(error) = writer.push(Arc::new(vec![16; 320 * 180 * 3 / 2]), vec![0; 6400]) {
+        if let Err(error) = writer.push(Arc::new(vec![16; 320 * 180 * 3 / 2]), vec![0; 6400], Vec::new()) {
             break error;
         }
         assert!(start.elapsed() < Duration::from_secs(10));

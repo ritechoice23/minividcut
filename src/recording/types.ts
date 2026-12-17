@@ -40,6 +40,8 @@ export type Container = 'mp4' | 'mkv'
 export type Quality = 'standard' | 'high' | 'best'
 export type Output = {
   resolution: 720 | 1080 | 2160 | 4320; portrait: boolean; fps: 30 | 60; quality: Quality; container: Container; folder: string; name: string
+  /** Keep every sound on its own track beside the mix, with the played sound. */
+  separateTracks: boolean
 }
 
 export type Saved = { fps: number; path: string; name: string; duration: number; bytes: number; width: number; height: number; note: string | null; marks: number[] }

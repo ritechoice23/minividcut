@@ -123,6 +123,9 @@ export function Inspector({ session, source, inputs, visible, framing, minimize,
       {checked && 'Err' in checked && <p className="rec-hint rec-upscale" role="alert">{checked.Err}</p>}
       {scaled && <p className="rec-hint rec-upscale">A source is being enlarged. For sharper detail, use a higher resolution input or reduce zoom.</p>}
       <div className="rec-row rec-muted rec-estimate"><HardDrive size={16} /> Estimated size <i />{hourlySize(output)}</div>
+      <div className="rec-row rec-muted rec-inline" title="Keeps every microphone, and the sound your computer played, on its own track beside the finished mix, so levels can be fixed afterwards. The file is larger and some players show only the first track.">Keep each sound on its own track<i />
+        <Switch label="Keep each sound on its own track" on={output.separateTracks} disabled={locked} onChange={separateTracks => actions.output({ separateTracks })} /></div>
+      {output.separateTracks && <p className="rec-hint">One track for each microphone and for system audio, plus what was played out while monitoring. To continue a recording, record the same ones again.</p>}
       <div className="rec-row rec-muted rec-inline" title="Windows leaves this window out when it captures a display, so what is behind it is recorded instead. Screenshots can’t see it either while a display is shared.">Hide MiniVidCut from recordings<i />
         <Switch label="Hide MiniVidCut from recordings" on={session.shield} onChange={actions.shield} /></div>
       <div className="rec-row rec-muted rec-inline" title="Minimizes when a take with a display in it starts, and comes back when it ends">Minimize for display takes<i />

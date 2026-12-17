@@ -143,7 +143,7 @@ export const wouldEcho = (sources: Pick<Source, 'kind' | 'muted'>[], { device, o
 export type Preferences = {
   version: 1
   name: string; folder: string; portrait: boolean; resolution: Output['resolution']; fps: 30 | 60
-  quality: Output['quality']; container: Output['container']; countdown: number
+  quality: Output['quality']; container: Output['container']; separateTracks: boolean; countdown: number
   presets: { landscape: Preset; portrait: Preset }
   /** Picture corrections and levels by device. */
   looks: Record<string, Look>
@@ -164,7 +164,7 @@ export type Preferences = {
 }
 
 export const DEFAULTS: Preferences = {
-  version: 1, name: 'Recording', folder: '', portrait: false, resolution: 1080, fps: 30, quality: 'high', container: 'mp4', countdown: 3,
+  version: 1, name: 'Recording', folder: '', portrait: false, resolution: 1080, fps: 30, quality: 'high', container: 'mp4', separateTracks: false, countdown: 3,
   presets: { landscape: 'side', portrait: 'stacked' }, looks: {}, gains: {}, clean: [], unheard: [], monitorDevice: '', monitorDelays: {}, monitorLevel: 0, master: 0, shield: true, minimize: true,
 }
 
@@ -196,6 +196,7 @@ export function readPreferences(text: string | null): Preferences {
     fps: pick(data.fps, [30, 60] as const, 30),
     quality: pick(data.quality, ['standard', 'high', 'best'] as const, 'high'),
     container: pick(data.container, ['mp4', 'mkv'] as const, 'mp4'),
+    separateTracks: data.separateTracks === true,
     countdown: pick(data.countdown, [0, 3, 5], 3),
     presets: { landscape: pick(presets.landscape, ids, 'side'), portrait: pick(presets.portrait, ids, 'stacked') },
     looks: Object.fromEntries(looks.slice(-30)) as Record<string, Look>,

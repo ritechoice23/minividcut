@@ -42,6 +42,8 @@ pub(crate) struct Saved {
     pub note: Option<String>,
     /// Seconds into the file that were marked while recording.
     pub marks: Vec<f64>,
+    /// Extra audio tracks beside the mix. Continuing needs the same ones in both files.
+    pub tracks: usize,
 }
 
 /// A take that never became a finished file.
@@ -60,6 +62,8 @@ pub(super) struct Take {
     pub folder: PathBuf,
     pub journal: Journal,
     pub previous: Option<Saved>,
+    /// Extra audio tracks the writer opened for this take.
+    pub tracks: usize,
     /// Held while this app is using the take, so a second one leaves it alone.
     _lock: File,
 }
@@ -128,14 +132,14 @@ impl Take {
             Ok::<_, std::io::Error>(lock)
         };
         let lock = make().map_err(|_| "MiniVidCut can’t save to that folder. Choose another one.".to_string())?;
-        Ok(Self { folder: path, journal, previous: None, _lock: lock })
+        Ok(Self { folder: path, journal, previous: None, tracks: 0, _lock: lock })
     }
 
     /// Opens a take left behind earlier. Fails while another window is still using it.
     pub fn open(folder: &Path) -> Result<Self, String> {
         let journal = read(folder).ok_or("This recording can’t be read.")?;
         let lock = hold(folder).map_err(|_| "This recording is still in use.".to_string())?;
-        Ok(Self { folder: folder.into(), journal, previous: None, _lock: lock })
+        Ok(Self { folder: folder.into(), journal, previous: None, tracks: 0, _lock: lock })
     }
 
     /// Size of everything written so far.
@@ -165,6 +169,7 @@ impl Take {
     /// The parts stay on disk if any step fails.
     pub fn publish(self, expected: Option<u64>) -> Result<Saved, String> {
         let Journal { name, container, profile, .. } = self.journal.clone();
+        let tracks = self.tracks;
         let mut segments = Vec::new();
         let mut damaged = false;
         for path in parts(&self.folder) {
@@ -205,7 +210,7 @@ impl Take {
         let path = claim(&output, folder, &name, container.extension())?;
         let name = path.file_stem().map_or(name, |stem| stem.to_string_lossy().into_owned());
         self.discard();
-        Ok(Saved { path, name, duration, fps: profile.fps, bytes, width: profile.width, height: profile.height, note, marks })
+        Ok(Saved { path, name, duration, fps: profile.fps, bytes, width: profile.width, height: profile.height, note, marks, tracks })
     }
 }
 
@@ -328,7 +333,8 @@ fn join(folder: &Path, segments: &[Segment], target: &Path, container: Container
     let mut cmd = command("ffmpeg");
     cmd.current_dir(folder)
         .args(["-nostdin", "-v", "error", "-n", "-protocol_whitelist", "file", "-f", "concat", "-safe", "1", "-i", "join.txt"])
-        .args(["-map", "0:v:0", "-map", "0:a:0", "-c", "copy"]);
+        // Every audio stream, so tracks kept beside the mix survive the join.
+        .args(["-map", "0:v:0", "-map", "0:a", "-c", "copy"]);
     if segments[0].file == "part-00000.mkv" {
         // Parts store whole milliseconds. Put frames and AAC blocks back on their exact
         // grids, with the encoder's one silent lead-in block before the first frame.
@@ -414,7 +420,7 @@ file 'second.{ext}'
     let target = folder.join(format!("finished.combined.{ext}"));
     let result = command("ffmpeg").current_dir(stage.path())
         .args(["-nostdin", "-v", "error", "-n", "-protocol_whitelist", "file", "-f", "concat", "-safe", "1", "-i", "parts.txt",
-               "-map", "0:v:0", "-map", "0:a:0", "-c", "copy", "-avoid_negative_ts", "disabled"])
+               "-map", "0:v:0", "-map", "0:a", "-c", "copy", "-avoid_negative_ts", "disabled"])
         .arg(&target).output().map_err(|e| e.to_string())?;
     if !result.status.success() { return Err("The recordings could not be joined.".into()); }
     let prior_frames = (previous.duration * f64::from(profile.fps)).round() as u64;

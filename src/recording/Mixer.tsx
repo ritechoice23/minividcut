@@ -3,7 +3,8 @@ import type { MouseEvent, RefObject } from 'react'
 import { AudioLines, Ellipsis, Headphones, Mic, MicOff, Plus, RotateCw, SlidersVertical, Volume2, VolumeX } from 'lucide-react'
 import { onLevels } from './client'
 import { Choice, NameInput, Slider, Switch } from './parts'
-import { faderGain, faderPlace, gainLabel, levelLabel, LONGEST_DELAY, meterFill, wouldEcho, type Listening } from './studio'
+import { sliderReach } from './figure'
+import { faderGain, faderPlace, gainLabel, levelLabel, LONG_DELAY, meterFill, USUAL_DELAY, wouldEcho, type Listening } from './studio'
 import type { Input, Session, Source, Speaker } from './types'
 
 export type MixerActions = {
@@ -105,9 +106,12 @@ function Listen({ session, outputs, listening, microphones, actions }: {
       options={[{ value: '', label: `Windows default${usual ? ` · ${usual.name}` : ''}` }, ...outputs.map(item => ({ value: item.id, label: item.name }))]} />
       : <p className="rec-hint">Connect headphones or speakers to listen.</p>}
     {echoes && <p className="rec-hint">System audio is recorded from this output. Choose another one to listen while you record.</p>}
-    {on && <Slider label="Headphone delay" shown={automatic ? `Auto · ${delay} ms` : `${delay} ms`} value={delay} min={0} max={LONGEST_DELAY} step={10}
-      title="Holds the preview back until it matches what you hear. Your recording is never changed. Double-click for automatic."
+    {on && <Slider label="Headphone delay" shown={`${delay} ms`} note={automatic ? 'Auto' : undefined} value={delay} min={0}
+      max={sliderReach(USUAL_DELAY, delay, 10)} step={10}
+      edit={{ value: delay, unit: 'ms', min: 0, step: 10, onChange: actions.delay }}
+      title="Holds the preview back until it matches what you hear. Your recording is never changed. Type any delay your headphones need. Double-click for automatic."
       onChange={actions.delay} onReset={() => actions.delay(null)} />}
+    {on && delay >= LONG_DELAY && <p className="rec-hint">The preview is held {(delay / 1000).toFixed(1)} s behind to match your headphones. The recording keeps its own timing.</p>}
     {on && wireless && <p className="rec-hint">Wireless headphones play a little late, so the preview waits for them. Your recording stays in sync.
       {microphones.length > 0 && <> {heard ? 'If hearing yourself late is distracting, ' : 'Your microphones are left out. '}
         <button type="button" className="rec-link" onClick={() => actions.hear(ids, !heard)}>{heard ? 'leave your voice out' : 'Hear them again'}</button></>}</p>}

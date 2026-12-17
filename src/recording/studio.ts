@@ -111,7 +111,13 @@ export function momentClips(marks: number[], duration: number): Clip[] {
     .filter(clip => clip.end - clip.start >= MIN_CLIP)
 }
 
-export const LONGEST_DELAY = 600
+/**
+ * Where the delay slider's usual range ends. **Not a limit.** Headphones differ far more
+ * than we can guess, so a larger number is kept, dragged and remembered like any other.
+ */
+export const USUAL_DELAY = 600
+/** Past this the preview visibly lags, so the panel says what it is doing. */
+export const LONG_DELAY = 1000
 /** What Bluetooth headphones usually add. Windows does not report the real figure. */
 const WIRELESS_DELAY = 200
 /** A recording is previewed this long after it happened, because late pictures are waited for. */
@@ -195,7 +201,10 @@ export function readPreferences(text: string | null): Preferences {
     clean: names(data.clean),
     unheard: names(data.unheard),
     monitorDevice: typeof data.monitorDevice === 'string' ? data.monitorDevice : '',
-    monitorDelays: Object.fromEntries(Object.entries(record(data.monitorDelays)).filter(([, value]) => within(value, 0, LONGEST_DELAY)).slice(-30)) as Record<string, number>,
+    // Any delay that was set is kept. Dropping a large one would silently undo the
+    // correction someone made by ear for headphones we have never seen.
+    monitorDelays: Object.fromEntries(Object.entries(record(data.monitorDelays))
+      .filter(([, value]) => typeof value === 'number' && Number.isFinite(value) && value >= 0).slice(-30)) as Record<string, number>,
     master: within(data.master, -60, 12) ? data.master as number : 0,
     shield: data.shield !== false,
     minimize: data.minimize !== false,

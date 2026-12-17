@@ -23,8 +23,10 @@ const controlValue = (control: Control) => control.auto ? 'Auto' : control.id ==
 function CameraControls({ source, onControl }: { source: Source; onControl: InspectorActions['control'] }) {
   if (!source.controls.length) return <p className="rec-hint">This camera has no settings that Windows can change.</p>
   return <>{source.controls.map(control => <div key={control.id}>
-    <Slider label={CONTROL_LABEL[control.id]} shown={controlValue(control)} value={control.value} min={control.min} max={control.max} step={control.step}
-      disabled={!control.canManual} onChange={value => onControl(source.id, control.id, value)} />
+    <Slider label={CONTROL_LABEL[control.id]} shown={controlValue(control)} note={control.auto ? 'Auto' : undefined}
+      value={control.value} min={control.min} max={control.max} step={control.step} disabled={!control.canManual}
+      edit={control.auto ? undefined : { value: control.value, unit: control.id === 'whiteBalance' ? 'K' : undefined, min: control.min, max: control.max, step: control.step, onChange: value => onControl(source.id, control.id, value) }}
+      onChange={value => onControl(source.id, control.id, value)} />
     {control.canAuto && <label className="rec-auto"><input type="checkbox" checked={control.auto} disabled={!control.canManual}
       onChange={event => onControl(source.id, control.id, event.target.checked ? null : control.value)} /> Automatic</label>}
   </div>)}</>
@@ -69,9 +71,15 @@ function SourcePanel({ source, spare, visible, framing, naming, setNaming, actio
         <div className="rec-tabs" role="group" aria-label="Picture size">
           <button type="button" aria-pressed={!framing.fit} onClick={() => frame({ fit: false })}>Fill</button>
           <button type="button" aria-pressed={framing.fit} onClick={() => frame({ fit: true })}>Fit</button></div>
-        <Slider label="Zoom" shown={`${framing.zoom.toFixed(1)}×`} value={framing.zoom} min={1} max={4} step={.05} onChange={zoom => frame({ zoom })} onReset={() => frame({ zoom: 1 })} />
-        <Slider label="Horizontal" shown={adjustmentLabel((framing.panX - .5) * 100)} value={framing.panX} min={0} max={1} step={.01} onChange={panX => frame({ panX })} onReset={() => frame({ panX: .5 })} />
-        <Slider label="Vertical" shown={adjustmentLabel((framing.panY - .5) * 100)} value={framing.panY} min={0} max={1} step={.01} onChange={panY => frame({ panY })} onReset={() => frame({ panY: .5 })} />
+        <Slider label="Zoom" shown={`${framing.zoom.toFixed(1)}×`} value={framing.zoom} min={1} max={4} step={.05}
+          edit={{ value: framing.zoom, unit: '×', decimals: 1, min: 1, max: 4, step: .1, onChange: zoom => frame({ zoom }) }}
+          onChange={zoom => frame({ zoom })} onReset={() => frame({ zoom: 1 })} />
+        <Slider label="Horizontal" shown={adjustmentLabel((framing.panX - .5) * 100)} value={framing.panX} min={0} max={1} step={.01}
+          edit={{ value: (framing.panX - .5) * 100, unit: '%', min: -50, max: 50, step: 1, onChange: percent => frame({ panX: percent / 100 + .5 }) }}
+          onChange={panX => frame({ panX })} onReset={() => frame({ panX: .5 })} />
+        <Slider label="Vertical" shown={adjustmentLabel((framing.panY - .5) * 100)} value={framing.panY} min={0} max={1} step={.01}
+          edit={{ value: (framing.panY - .5) * 100, unit: '%', min: -50, max: 50, step: 1, onChange: percent => frame({ panY: percent / 100 + .5 }) }}
+          onChange={panY => frame({ panY })} onReset={() => frame({ panY: .5 })} />
         <div className="rec-row rec-muted rec-inline">Mirror<i /><Switch label="Mirror" on={framing.mirror} onChange={mirror => frame({ mirror })} /></div>
         <button type="button" className="rec-link" onClick={() => frame(defaultFraming(screen))}>Reset crop</button>
       </div>}

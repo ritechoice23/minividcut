@@ -52,6 +52,7 @@ export function Colour({ source, onLook, onAuto, onControl }: {
   const change = (part: Partial<Look>) => onLook({ ...look, ...part })
   const adjust = (label: string, key: 'brightness' | 'contrast' | 'warmth' | 'saturation' | 'tint' | 'shadows' | 'highlights', title?: string) =>
     <Slider label={label} shown={adjustmentLabel(look[key])} value={look[key]} min={-50} max={50} step={1} title={title}
+      edit={{ value: look[key], min: -50, max: 50, step: 1, onChange: next => change({ [key]: next }) }}
       onChange={next => change({ [key]: next })} onReset={() => change({ [key]: 0 })} />
   const preset = LOOKS.find(item => sameLook(item.look, look))?.id ?? 'custom'
   return <section className="rec-looks" data-menu={`colour:${source.id}`}>
@@ -66,11 +67,14 @@ export function Colour({ source, onLook, onAuto, onControl }: {
       <button type="button" className="rec-button" title="Removes a color cast and evens out the exposure, judged from what the camera sees now" onClick={onAuto}><WandSparkles size={15} /> Auto</button>
     </div>
     <Slider label="Exposure" shown={exposureLabel(look.exposure)} value={look.exposure} min={-2} max={2} step={.1}
+      edit={{ value: look.exposure, unit: 'EV', decimals: 1, min: -2, max: 2, step: .1, onChange: exposure => change({ exposure }) }}
       title="Adjusts the picture. The camera’s own exposure is under Camera settings." onChange={exposure => change({ exposure })} onReset={() => change({ exposure: 0 })} />
     {adjust('Brightness', 'brightness')}
     {adjust('Contrast', 'contrast')}
     {camera
-      ? <Slider label="Temperature" shown={value(camera)} value={camera.value} min={camera.min} max={camera.max} step={camera.step} title="Sets the camera’s own white balance"
+      ? <Slider label="Temperature" shown={value(camera)} note={camera.auto ? 'Auto' : undefined} value={camera.value} min={camera.min} max={camera.max} step={camera.step}
+        title="Sets the camera’s own white balance"
+        edit={camera.auto ? undefined : { value: camera.value, unit: 'K', min: camera.min, max: camera.max, step: camera.step, onChange: next => onControl('whiteBalance', next) }}
         onChange={next => onControl('whiteBalance', next)} onReset={() => { if (camera.canAuto) onControl('whiteBalance', null) }} />
       : adjust('Temperature', 'warmth', 'Adjusts the picture. This camera has no white balance setting.')}
     {adjust('Saturation', 'saturation')}

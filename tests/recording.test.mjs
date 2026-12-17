@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as layout from '../src/recording/layout.ts'
 import * as listbox from '../src/recording/listbox.ts'
+import * as figure from '../src/recording/figure.ts'
 import * as studio from '../src/recording/studio.ts'
 import { workspaceTabs } from '../src/workspace.ts'
 
@@ -198,8 +199,32 @@ test('monitoring picks the output and its delay by itself', () => {
   const system = [{ kind: 'system', muted: false }]
   assert.deepEqual([studio.wouldEcho(system, on('')), studio.wouldEcho(system, on('desk')), studio.wouldEcho(system, on('buds'))], [true, true, false])
   assert.equal(studio.wouldEcho([{ kind: 'system', muted: true }], on('')), false)
-  const read = studio.readPreferences(JSON.stringify({ version: 1, monitorDevice: 4, monitorDelays: { a: 120, b: -1, c: 9000 }, unheard: ['mic', 3] }))
-  assert.deepEqual([read.monitorDevice, read.monitorDelays, read.unheard], ['', { a: 120 }, ['mic']])
+  // A delay someone set by ear is kept however large, because headphones differ.
+  const read = studio.readPreferences(JSON.stringify({ version: 1, monitorDevice: 4, monitorDelays: { a: 120, b: -1, c: 9000, d: 'x' }, unheard: ['mic', 3] }))
+  assert.deepEqual([read.monitorDevice, read.monitorDelays, read.unheard], ['', { a: 120, c: 9000 }, ['mic']])
+  assert.equal(on('buds', { buds: 2400 }).delay, 2400)
+  assert.equal(studio.previewHold(2400, true), 2250)
+})
+
+test('a typed number is read, bounded only where there is a bound', () => {
+  assert.equal(figure.readFigure('200 ms'), 200)
+  assert.equal(figure.readFigure('1,5×'), 1.5)
+  assert.equal(figure.readFigure('-12'), -12)
+  assert.equal(figure.readFigure('   '), null)
+  assert.equal(figure.readFigure('ms'), null)
+  // Zoom has real ends and is held inside them.
+  assert.equal(figure.clampFigure(9, { min: 1, max: 4, decimals: 1 }), 4)
+  assert.equal(figure.clampFigure(0.2, { min: 1, max: 4, decimals: 1 }), 1)
+  // The headphone delay has a floor and no ceiling at all.
+  assert.equal(figure.clampFigure(5000, { min: 0 }), 5000)
+  assert.equal(figure.clampFigure(-40, { min: 0 }), 0)
+  // Stepping rounds away float dust, and Shift moves ten times as far.
+  assert.equal(figure.stepFigure(1.2, 1, 0.1, false, { min: 1, max: 4, decimals: 1 }), 1.3)
+  assert.equal(figure.stepFigure(200, 1, 10, true, { min: 0 }), 300)
+  assert.equal(figure.stepFigure(0, -1, 10, false, { min: 0 }), 0)
+  // The slider reaches as far as it has been set, so a long delay stays draggable.
+  assert.equal(figure.sliderReach(600, 200, 10), 600)
+  assert.equal(figure.sliderReach(600, 905, 10), 910)
 })
 
 test('the drop-down can be worked without a mouse', () => {

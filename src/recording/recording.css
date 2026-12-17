@@ -56,6 +56,19 @@
 .rec-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .rec-slider > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--soft); font-size: 13px; line-height: 17.7px; }
 .rec-slider output { font: 13px Consolas, var(--mono); }
+.rec-value { display: flex; align-items: center; gap: 7px; }
+.rec-value small { color: var(--soft); font-size: 11.5px; }
+/* A value you can type in, where the figure alone used to sit. */
+.rec-figure { display: inline-flex; align-items: center; gap: 1px; height: 21px; padding: 0 1px 0 5px; border: 1px solid transparent; border-radius: 5px; font: 13px Consolas, var(--mono); }
+.rec-figure:hover { border-color: #403c35; background: #201e1a; }
+.rec-figure:focus-within { border-color: #92af52; background: #100f0d; }
+.rec-figure input { min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: right; }
+.rec-figure input:focus-visible { outline: none; }
+.rec-figure input:disabled { color: var(--soft); }
+.rec-steps { display: flex; flex-direction: column; visibility: hidden; }
+.rec-figure:hover .rec-steps, .rec-figure:focus-within .rec-steps { visibility: visible; }
+.rec-steps button { display: grid; place-items: center; width: 15px; height: 10px; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--soft); }
+.rec-steps button:hover:not(:disabled) { color: var(--ink); background: #2b2823; }
 .rec-slider input { appearance: none; display: block; width: 100%; height: 12px; margin: 8px 0 -4px; background: none; cursor: pointer; }
 .rec-slider input::-webkit-slider-runnable-track { height: 4px; border-radius: 5px; background: linear-gradient(90deg, var(--lime) calc(6px + var(--fill) * (100% - 12px)), #444039 0); }
 .rec-slider input::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: var(--lime); }

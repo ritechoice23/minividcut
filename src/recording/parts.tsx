@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ChevronDown } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp } from 'lucide-react'
+import { clampFigure, readFigure, stepFigure, type Bounds } from './figure.ts'
 import { isTyping, listPlace, matching, nextActive, typedText } from './listbox.ts'
 
 export type Option<T> = { value: T; label: string; detail?: string }
@@ -127,13 +128,60 @@ export function Choice<T extends string | number>({ label, value, options, disab
   </div>
 }
 
-export function Slider({ label, shown, value, min, max, step, disabled, title, onChange, onReset }: {
+/** A value that can be typed instead of dragged, in whatever unit it is shown in. */
+export type Edit = Bounds & { value: number; unit?: string; step?: number; onChange: (value: number) => void }
+
+/**
+ * A number with steppers. Arrow keys move it, Shift moves it ten times as far, Enter keeps
+ * what was typed and Escape puts the old value back. A missing bound is no bound: nothing
+ * here decides that a device cannot need a larger number than we expected.
+ */
+export function Figure({ label, value, unit, min, max, decimals = 0, step = 1, disabled, onChange }: Edit & { label: string; disabled?: boolean }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const bounds = { min, max, decimals }
+  const shown = `${value.toFixed(decimals)}${unit ? ` ${unit}` : ''}`
+  const move = (direction: number, big: boolean) => onChange(stepFigure(value, direction, step, big, bounds))
+  const commit = (text: string) => {
+    setDraft(null)
+    const read = readFigure(text)
+    if (read !== null) onChange(clampFigure(read, bounds))
+  }
+  return <span className="rec-figure">
+    <input type="text" inputMode="decimal" aria-label={label} disabled={disabled} value={draft ?? shown} size={1}
+      style={{ width: `${Math.max(3, (draft ?? shown).length)}ch` }}
+      onChange={event => setDraft(event.target.value)}
+      onFocus={event => { setDraft(value.toFixed(decimals)); queueMicrotask(() => event.target.select()) }}
+      onBlur={event => commit(event.target.value)}
+      onKeyDown={event => {
+        event.stopPropagation()
+        if (event.key === 'Escape') { setDraft(null); event.currentTarget.blur() }
+        if (event.key === 'Enter') event.currentTarget.blur()
+        const direction = event.key === 'ArrowUp' ? 1 : event.key === 'ArrowDown' ? -1 : 0
+        if (!direction) return
+        event.preventDefault()
+        setDraft(null)
+        move(direction, event.shiftKey)
+      }} />
+    <span className="rec-steps" aria-hidden="true">
+      <button type="button" tabIndex={-1} disabled={disabled} onClick={() => move(1, false)}><ChevronUp size={11} /></button>
+      <button type="button" tabIndex={-1} disabled={disabled} onClick={() => move(-1, false)}><ChevronDown size={11} /></button>
+    </span>
+  </span>
+}
+
+export function Slider({ label, shown, note, value, min, max, step, disabled, title, edit, onChange, onReset }: {
   label: string; shown: string; value: number; min: number; max: number; step: number; disabled?: boolean; title?: string
+  /** A word before the value, such as Auto. */
+  note?: string
+  /** Makes the value beside the label a field you can type in. */
+  edit?: Edit
   onChange: (value: number) => void; onReset?: () => void
 }) {
   const id = useId()
   return <div className="rec-slider" title={title}>
-    <div><label htmlFor={id}>{label}</label><output htmlFor={id}>{shown}</output></div>
+    <div><label htmlFor={id}>{label}</label>
+      <span className="rec-value">{note && <small>{note}</small>}
+        {edit ? <Figure label={`${label}, exact value`} disabled={disabled} {...edit} /> : <output htmlFor={id}>{shown}</output>}</span></div>
     <input id={id} type="range" min={min} max={max} step={step} value={value} disabled={disabled} aria-valuetext={shown}
       style={{ '--fill': (value - min) / (max - min || 1) } as CSSProperties}
       onChange={event => onChange(Number(event.target.value))} onDoubleClick={onReset} />

@@ -13,7 +13,7 @@ export type MenuContext = {
   session: Session; inputs: Input[]; tiles: Tile[]; order: string[]; preset: Preset | null; portrait: boolean; arranging: boolean; canUndo: boolean
   minimize: boolean; copied: Look | null; canStart: boolean
   add: (input: Input) => void; addSystem: () => void; addCamera: () => void; share: () => void; shareArea: () => void; refresh: () => void
-  toggle: (id: string) => void; crop: (id: string) => void; expand: (id: string) => void; frame: (id: string, change: Partial<Pick<Tile, 'fit' | 'mirror' | 'crop'>>) => void
+  toggle: (id: string) => void; crop: (id: string) => void; expand: (id: string) => void; frame: (id: string, change: Partial<Pick<Tile, 'fit' | 'mirror' | 'crop' | 'panX' | 'panY'>>) => void
   round: (id: string, circle: boolean) => void; raise: (id: string, forward: boolean) => void; place: () => void; undo: () => void; reset: () => void
   auto: (id: string) => void; look: (id: string, look: Look) => void; copy: (look: Look) => void; cursor: (id: string, shown: boolean) => void
   pickScreen: (id: string) => void; rename: (id: string) => void; reconnect: (id: string) => void; remove: (id: string) => void
@@ -78,6 +78,7 @@ function tile(picture: Tile, source: Source, c: MenuContext): MenuItem[] {
       !isFull(picture.rect) && { label: 'Expand to the whole frame', icon: <Expand size={S} />, run: () => c.expand(id) },
       { label: picture.fit ? 'Fill its place' : 'Fit without cropping', icon: <Square size={S} />, run: () => c.frame(id, { fit: !picture.fit }) },
       { label: picture.mirror ? 'Stop mirroring' : 'Mirror', icon: <FlipHorizontal2 size={S} />, run: () => c.frame(id, { mirror: !picture.mirror }) },
+      (picture.panX !== .5 || picture.panY !== .5) && { label: 'Centre the picture', icon: <Move size={S} />, run: () => c.frame(id, { panX: .5, panY: .5 }) },
       !isFull(picture.rect) && { label: picture.circle ? 'Make it a rectangle' : 'Make it a circle', icon: <Circle size={S} />, run: () => c.round(id, !picture.circle) },
     ],
     [

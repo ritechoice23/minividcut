@@ -5,7 +5,7 @@ import {
   RotateCcw, RotateCw, Square, SquareStack, Undo2, Video,
 } from 'lucide-react'
 import { paint } from './client'
-import { capacity, drag, isFull, PRESETS, snap, type Guide, type Handle, type Preset } from './layout'
+import { canPan, capacity, drag, framingSlack, isFull, panBy, PRESETS, snap, type Guide, type Handle, type Preset, type Slack } from './layout'
 import { isPicture, type Session, type Tile } from './types'
 
 const DIAGRAMS: Record<Preset, number[][]> = {
@@ -21,6 +21,8 @@ export type StageActions = {
   orient: (portrait: boolean) => void; choose: (preset: Preset) => void; swap: () => void; select: (id: string) => void
   /** `first` marks the start of a drag, so the whole drag is undone at once. */
   place: (tiles: Tile[], first: boolean) => void
+  /** Moves the picture inside its tile, rather than the tile inside the frame. */
+  pan: (id: string, panX: number, panY: number, first: boolean) => void
   undo: () => void; reset: () => void; raise: (id: string, forward: boolean) => void; round: (id: string, circle: boolean) => void
   hide: (id: string) => void; crop: (id: string) => void; expand: (id: string) => void; addCamera: () => void; share: () => void; reconnect: (id: string) => void; panel: (side: 'left' | 'right') => void
 }
@@ -36,7 +38,7 @@ export function Stage({ session, portrait, preset, order, tiles, selected, arran
   cropper: ReactNode; actions: StageActions
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const held = useRef<{ pointer: number; handle: Handle; x: number; y: number; tiles: Tile[]; id: string; moved: boolean } | null>(null)
+  const held = useRef<{ pointer: number; handle: Handle | 'pan'; x: number; y: number; tiles: Tile[]; id: string; moved: boolean; slack: Slack } | null>(null)
   const [guides, setGuides] = useState<Guide[]>([])
   useEffect(() => paint('', picture => {
     const target = canvas.current
@@ -53,12 +55,21 @@ export function Stage({ session, portrait, preset, order, tiles, selected, arran
   const chosen = tiles.find(tile => tile.source === selected)
   const front = tiles.length > 1 && tiles.at(-1)?.source === selected
 
-  const grab = (event: PointerEvent, tile: Tile, handle: Handle) => {
-    if (!arranging || event.button !== 0) return
+  /** How much of this source is out of sight, which is what there is to drag through. */
+  const slackOf = (tile: Tile) => {
+    const source = sources.find(item => item.id === tile.source)
+    return framingSlack(tile, { width: source?.width ?? 0, height: source?.height ?? 0 }, portrait)
+  }
+  const grab = (event: PointerEvent, tile: Tile, handle: Handle | 'pan') => {
+    if (event.button !== 0) return
+    const slack = slackOf(tile)
+    // Arranging moves the tile. Otherwise dragging moves the picture inside it, when there
+    // is anything to move.
+    if (handle === 'pan' ? arranging || !canPan(slack) : !arranging) return
     actions.select(tile.source)
     event.stopPropagation()
     event.currentTarget.setPointerCapture(event.pointerId)
-    held.current = { pointer: event.pointerId, handle, x: event.clientX, y: event.clientY, tiles, id: tile.source, moved: false }
+    held.current = { pointer: event.pointerId, handle, x: event.clientX, y: event.clientY, tiles, id: tile.source, moved: false, slack }
   }
   const pull = (event: PointerEvent) => {
     const start = held.current
@@ -68,7 +79,15 @@ export function Stage({ session, portrait, preset, order, tiles, selected, arran
     const first = !start.moved
     start.moved = true
     const tile = start.tiles.find(item => item.source === start.id)!
-    let rect = drag(tile.rect, start.handle, (event.clientX - start.x) / bounds.width, (event.clientY - start.y) / bounds.height, portrait, tile.circle)
+    // Shift moves the picture a fifth as far, for placing a face exactly.
+    const fine = start.handle === 'pan' && event.shiftKey ? .2 : 1
+    const [dx, dy] = [(event.clientX - start.x) / bounds.width * fine, (event.clientY - start.y) / bounds.height * fine]
+    if (start.handle === 'pan') {
+      const { panX, panY } = panBy(tile, start.slack, dx, dy)
+      actions.pan(start.id, panX, panY, first)
+      return
+    }
+    let rect = drag(tile.rect, start.handle, dx, dy, portrait, tile.circle)
     // Holding Alt places freely.
     if (start.handle === 'move' && !event.altKey) {
       const snapped = snap(rect, start.tiles.filter(item => item !== tile).map(item => item.rect), portrait)
@@ -79,10 +98,19 @@ export function Stage({ session, portrait, preset, order, tiles, selected, arran
   }
   const release = () => { held.current = null; setGuides([]) }
   const keys = (event: KeyboardEvent, tile: Tile) => {
-    if (!arranging) return
     const step = event.shiftKey ? .05 : .01
     const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0
     const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0
+    if (!arranging) {
+      // The same keys move the picture when the tiles themselves are not being arranged.
+      const slack = slackOf(tile)
+      if (!dx && !dy) return
+      if (!canPan(slack)) return
+      event.preventDefault()
+      const { panX, panY } = panBy(tile, slack, dx, dy)
+      actions.pan(tile.source, panX, panY, !event.repeat)
+      return
+    }
     if (dx || dy) {
       event.preventDefault()
       const rect = drag(tile.rect, event.ctrlKey ? 'se' : 'move', dx, dy, portrait, tile.circle)
@@ -130,11 +158,14 @@ export function Stage({ session, portrait, preset, order, tiles, selected, arran
           const source = sources.find(item => item.id === tile.source)
           const broken = source && (source.failure || source.status === 'lost') ? source : null
           const { x, y, w, h } = tile.rect
+          const movable = !arranging && canPan(slackOf(tile))
           return <div key={tile.source} data-menu={`tile:${tile.source}`} className={`rec-tile${tile.circle ? ' circle' : ''}${selected === tile.source ? ' selected' : ''}`}
             style={{ left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` }}>
-            <button type="button" className="rec-tile-body"
-              aria-label={arranging ? `Move ${label(tile.source)}. Arrow keys move it and Ctrl with arrow keys resizes it.` : `Select ${label(tile.source)}`}
-              onPointerDown={event => grab(event, tile, 'move')} onPointerMove={pull} onPointerUp={release} onPointerCancel={release}
+            <button type="button" className={`rec-tile-body${movable ? ' movable' : ''}`}
+              aria-label={arranging
+                ? `Move ${label(tile.source)}. Arrow keys move it and Ctrl with arrow keys resizes it.`
+                : movable ? `${label(tile.source)}. Drag to place the picture, or use the arrow keys.` : `Select ${label(tile.source)}`}
+              onPointerDown={event => grab(event, tile, arranging ? 'move' : 'pan')} onPointerMove={pull} onPointerUp={release} onPointerCancel={release}
               onClick={() => actions.select(tile.source)} onDoubleClick={() => actions.crop(tile.source)} onKeyDown={event => keys(event, tile)} />
             {broken && <div className="rec-lost"><b>{broken.label} is off</b><span>{broken.failure?.message ?? 'No picture is arriving.'}</span>
               <button type="button" className="rec-button" onClick={() => actions.reconnect(broken.id)}><RotateCw size={14} /> Reconnect</button></div>}

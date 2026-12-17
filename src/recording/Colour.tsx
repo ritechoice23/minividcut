@@ -1,11 +1,31 @@
 import { useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
-import { ChevronRight, Palette, WandSparkles } from 'lucide-react'
+import { ChevronRight, Palette, SlidersHorizontal, WandSparkles } from 'lucide-react'
 import { Choice, Slider } from './parts'
 import { adjustmentLabel, balanceLabel, exposureLabel, LOOKS, NEUTRAL, sameLook } from './studio'
 import type { Control, Look, Point, Source } from './types'
 
 const WHEELS = ['Shadows', 'Midtones', 'Highlights'] as const
+
+const CONTROL_LABEL = { exposure: 'Camera exposure', whiteBalance: 'White balance', focus: 'Focus' } as const
+const controlValue = (control: Control) => control.auto ? 'Auto' : control.id === 'whiteBalance' ? `${control.value} K` : String(control.value)
+
+/**
+ * What the camera itself offers, apart from the corrections made to the picture. White
+ * balance has its own control above, so it is not repeated here.
+ */
+function CameraSettings({ source, onControl }: { source: Source; onControl: (control: string, value: number | null) => void }) {
+  const controls = source.controls.filter(control => control.id !== 'whiteBalance')
+  if (!controls.length) return <p className="rec-hint">This camera has no other settings that Windows can change.</p>
+  return <>{controls.map(control => <div key={control.id}>
+    <Slider label={CONTROL_LABEL[control.id]} shown={controlValue(control)} note={control.auto ? 'Auto' : undefined}
+      value={control.value} min={control.min} max={control.max} step={control.step} disabled={!control.canManual}
+      edit={control.auto ? undefined : { value: control.value, min: control.min, max: control.max, step: control.step, onChange: value => onControl(control.id, value) }}
+      onChange={value => onControl(control.id, value)} />
+    {control.canAuto && <label className="rec-auto"><input type="checkbox" checked={control.auto} disabled={!control.canManual}
+      onChange={event => onControl(control.id, event.target.checked ? null : control.value)} /> Automatic</label>}
+  </div>)}</>
+}
 
 /** Pushes one part of the tones towards a colour. The middle changes nothing. */
 function Wheel({ label, value, onChange }: { label: string; value: Point; onChange: (value: Point) => void }) {
@@ -45,6 +65,7 @@ export function Colour({ source, onLook, onAuto, onControl }: {
   source: Source; onLook: (look: Look) => void; onAuto: () => void; onControl: (control: string, value: number | null) => void
 }) {
   const [open, setOpen] = useState(false)
+  const [cameraOpen, setCameraOpen] = useState(false)
   const { look } = source
   const camera = source.controls.find(control => control.id === 'whiteBalance' && control.canManual)
   const value = (control: Control) => control.auto ? 'Auto' : `${control.value} K`
@@ -87,5 +108,8 @@ export function Colour({ source, onLook, onAuto, onControl }: {
       {adjust('Shadows', 'shadows', 'Brightens or darkens only the dark parts')}
       {adjust('Highlights', 'highlights', 'Brightens or darkens only the bright parts')}
     </div>}
+    <button type="button" className="rec-row rec-disclose" aria-expanded={cameraOpen} onClick={() => setCameraOpen(!cameraOpen)}>
+      <SlidersHorizontal size={16} /> Camera settings<i /><ChevronRight size={16} /></button>
+    {cameraOpen && <div className="rec-panel"><CameraSettings source={source} onControl={onControl} /></div>}
   </section>
 }

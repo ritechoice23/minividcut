@@ -385,6 +385,8 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     orient: tall => { setPast([]); setArranging(false); setOutput({ portrait: tall }) },
     choose, swap: () => commit(swap(scene)), select: setSelected, hide: toggle,
     place: (next, first) => commit({ ...scene, manual: next }, first),
+    // Placing the picture belongs to the source, and each orientation keeps its own.
+    pan: (id, panX, panY, first) => commit(reframe(scene, id, { panX, panY }, isScreenId(id)), first),
     crop: id => { setDrawer(null); setSelected(id); setCropping(id) }, expand: id => { setSelected(id); manual(items => expand(items, id)) },
     undo: () => {
       const last = past.at(-1)

@@ -272,6 +272,55 @@ test('the drop-down list stays on screen', () => {
   assert.equal(listbox.listPlace(box(100), 3, { width: 180, height: 800 }).left, 12)
 })
 
+test('what a tile shows of its source, and what is left to move', () => {
+  const tile = (change = {}) => ({ rect: { x: 0, y: 0, w: 1, h: 1 }, crop: layout.FULL, zoom: 1, fit: false, panX: .5, panY: .5, ...change })
+  const wide = { width: 1920, height: 1080 }
+  // A 16:9 camera filling a 16:9 frame shows all of itself, so there is nothing to move.
+  const whole = layout.framingSlack(tile(), wide, false)
+  near(whole.seenX, 1)
+  near(whole.seenY, 1)
+  assert.equal(layout.canPan(whole), false)
+  // Zooming twice shows half of each side.
+  const zoomed = layout.framingSlack(tile({ zoom: 2 }), wide, false)
+  near(zoomed.seenX, .5)
+  near(zoomed.seenY, .5)
+  assert.equal(layout.canPan(zoomed), true)
+  // A 16:9 camera filling a 9:16 portrait frame keeps its height and loses its sides.
+  const portrait = layout.framingSlack(tile(), wide, true)
+  near(portrait.seenY, 1)
+  near(portrait.seenX, (1080 * (1080 / 1920)) / 1920)
+  assert.equal(layout.canPan(portrait), true)
+  // Fit keeps the whole picture and draws it smaller, so there is still nothing to move.
+  const fitted = layout.framingSlack(tile({ fit: true }), wide, true)
+  near(fitted.seenX, 1)
+  near(fitted.drawnH, 1080 * (1080 / 1920) / 1920)
+  assert.equal(layout.canPan(fitted), false)
+  // Fit with zoom crops in again, and then there is.
+  assert.equal(layout.canPan(layout.framingSlack(tile({ fit: true, zoom: 1.5 }), wide, true)), true)
+  // A source that has not delivered a picture yet claims nothing.
+  assert.equal(layout.canPan(layout.framingSlack(tile({ zoom: 3 }), { width: 0, height: 0 }, false)), false)
+})
+
+test('dragging a picture moves it with the pointer and stops at its edges', () => {
+  const tile = { rect: { x: 0, y: 0, w: 1, h: 1 }, crop: layout.FULL, zoom: 2, fit: false, panX: .5, panY: .5 }
+  const wide = { width: 1920, height: 1080 }
+  const slack = layout.framingSlack(tile, wide, false)
+  // Half the visible width is seen, so dragging a quarter of the frame right moves the
+  // window a quarter of a frame left: a quarter of the visible half, over a half of slack.
+  const right = layout.panBy(tile, slack, .25, 0)
+  near(right.panX, .5 - .25)
+  near(right.panY, .5)
+  // Dragging the other way goes back the same distance.
+  near(layout.panBy(tile, slack, -.25, 0).panX, .75)
+  // A drag across everything that can move lands exactly on the edge, and no further.
+  near(layout.panBy(tile, slack, .5, 0).panX, 0)
+  near(layout.panBy(tile, slack, 5, 0).panX, 0)
+  near(layout.panBy(tile, slack, -5, 0).panX, 1)
+  // With nothing to move, nothing moves.
+  const still = layout.framingSlack({ ...tile, zoom: 1 }, wide, false)
+  assert.deepEqual(layout.panBy(tile, still, .3, .3), { panX: .5, panY: .5 })
+})
+
 test('colour wheels say which way they point', () => {
   assert.equal(studio.balanceLabel([0, 0]), 'Neutral')
   assert.equal(studio.balanceLabel([0, .5]), 'Red 50%')

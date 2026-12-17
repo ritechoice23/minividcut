@@ -265,3 +265,51 @@ export function drawRegion(x: number, y: number, endX: number, endY: number, rat
   const edge: Edge = north ? west ? 'nw' : 'ne' : west ? 'sw' : 'se'
   return stretch(start, edge, endX - start.x, endY - start.y, ratio)
 }
+
+/**
+ * What a tile actually shows of its source. `seen` is the share of the cropped source on
+ * each axis, so anything below 1 is room for Horizontal and Vertical to move across, and
+ * `drawn` is how large the picture itself is as a share of the whole frame, which is smaller
+ * than the tile when Fit leaves bars beside it. This mirrors `geometry` in the compositor.
+ */
+export function framingSlack(tile: Pick<Tile, 'rect' | 'crop' | 'zoom' | 'fit'>, source: { width: number; height: number }, portrait: boolean) {
+  const size = frameSize(portrait)
+  const [sw, sh] = [tile.crop.w * source.width, tile.crop.h * source.height]
+  const [w, h] = [tile.rect.w * size.w, tile.rect.h * size.h]
+  if (!(sw > 0 && sh > 0 && w > 0 && h > 0)) return { seenX: 1, seenY: 1, drawnW: tile.rect.w, drawnH: tile.rect.h }
+  const aspect = w / h
+  const wide = sw / sh > aspect
+  let [cw, ch] = [sw, sh]
+  let [drawnW, drawnH] = [tile.rect.w, tile.rect.h]
+  if (tile.fit) {
+    // Fit keeps the whole source and leaves the rest of the tile empty.
+    if (wide) drawnH = w * sh / sw / size.h
+    else drawnW = h * sw / sh / size.w
+  } else if (wide) {
+    cw = sh * aspect
+  } else {
+    ch = sw / aspect
+  }
+  cw /= tile.zoom
+  ch /= tile.zoom
+  return { seenX: Math.min(1, cw / sw), seenY: Math.min(1, ch / sh), drawnW, drawnH }
+}
+
+export type Slack = ReturnType<typeof framingSlack>
+
+const STILL = .999
+/** True when any of the source is out of sight, so there is something to move. */
+export const canPan = (slack: Slack) => slack.seenX < STILL || slack.seenY < STILL
+
+/**
+ * Moves the picture inside its tile. `dx` and `dy` are shares of the whole frame, and the
+ * picture follows the pointer: drag right and the picture goes right, showing more of its
+ * left. A drag across the whole picture moves everything there is to move.
+ */
+export function panBy(from: Pick<Tile, 'panX' | 'panY'>, slack: Slack, dx: number, dy: number) {
+  const move = (seen: number, span: number, d: number) => span <= 0 || seen >= STILL ? 0 : -(d / span) * seen / (1 - seen)
+  return {
+    panX: clamp(from.panX + move(slack.seenX, slack.drawnW, dx), 0, 1),
+    panY: clamp(from.panY + move(slack.seenY, slack.drawnH, dy), 0, 1),
+  }
+}

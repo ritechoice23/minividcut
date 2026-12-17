@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import { ChevronRight, Crop, Ellipsis, Expand, HardDrive, Lock, Monitor, Pencil, RotateCw, Settings2, ShieldCheck, SlidersHorizontal, Trash2, Video } from 'lucide-react'
+import { ChevronRight, Crop, Ellipsis, Expand, HardDrive, Lock, Monitor, Move, Pencil, RotateCw, Settings2, ShieldCheck, SlidersHorizontal, Trash2, Video } from 'lucide-react'
 import { Colour } from './Colour'
-import { defaultFraming, isFull, type Framing } from './layout'
+import { canPan, defaultFraming, framingSlack, isFull, type Framing, type Slack } from './layout'
 import { Choice, Menu, PanelTabs, NameInput, Slider, Switch } from './parts'
 import { adjustmentLabel, hourlySize, megabits, QUALITY_LABEL } from './studio'
-import { isScreen, type Control, type Input, type Look, type Output, type Session, type Source } from './types'
+import { isScreen, type Input, type Look, type Output, type Session, type Source } from './types'
 
 export type InspectorActions = {
   replace: (id: string, device: string) => void; pickScreen: (id: string) => void; reconnect: (id: string) => void
@@ -16,26 +16,10 @@ export type InspectorActions = {
   output: (change: Partial<Output>) => void; recommended: () => void; privacy: () => void
 }
 
-const CONTROL_LABEL = { exposure: 'Camera exposure', whiteBalance: 'White balance', focus: 'Focus' } as const
-const controlValue = (control: Control) => control.auto ? 'Auto' : control.id === 'whiteBalance' ? `${control.value} K` : String(control.value)
-
-/** What the camera itself offers, apart from the corrections made in the picture. */
-function CameraControls({ source, onControl }: { source: Source; onControl: InspectorActions['control'] }) {
-  if (!source.controls.length) return <p className="rec-hint">This camera has no settings that Windows can change.</p>
-  return <>{source.controls.map(control => <div key={control.id}>
-    <Slider label={CONTROL_LABEL[control.id]} shown={controlValue(control)} note={control.auto ? 'Auto' : undefined}
-      value={control.value} min={control.min} max={control.max} step={control.step} disabled={!control.canManual}
-      edit={control.auto ? undefined : { value: control.value, unit: control.id === 'whiteBalance' ? 'K' : undefined, min: control.min, max: control.max, step: control.step, onChange: value => onControl(source.id, control.id, value) }}
-      onChange={value => onControl(source.id, control.id, value)} />
-    {control.canAuto && <label className="rec-auto"><input type="checkbox" checked={control.auto} disabled={!control.canManual}
-      onChange={event => onControl(source.id, control.id, event.target.checked ? null : control.value)} /> Automatic</label>}
-  </div>)}</>
-}
-
-function SourcePanel({ source, spare, visible, framing, naming, setNaming, actions }: {
-  source: Source; spare: Input[]; visible: boolean; framing: Framing; naming: boolean; setNaming: (id: string | null) => void; actions: InspectorActions
+function SourcePanel({ source, spare, visible, framing, slack, naming, setNaming, showColour, actions }: {
+  source: Source; spare: Input[]; visible: boolean; framing: Framing; slack: Slack
+  naming: boolean; setNaming: (id: string | null) => void; showColour: () => void; actions: InspectorActions
 }) {
-  const [open, setOpen] = useState<'crop' | 'camera' | null>(null)
   const { id } = source
   const screen = isScreen(source.kind)
   const cropped = !isFull(framing.crop)
@@ -48,7 +32,7 @@ function SourcePanel({ source, spare, visible, framing, naming, setNaming, actio
           : <strong title={source.mode ? `${source.label} · ${source.mode}` : source.label}>{source.label}</strong>}<i />
         <Menu label={`More for ${source.label}`} className="rec-icon" items={[
           { label: 'Rename', icon: <Pencil size={15} />, run: () => setNaming(id) },
-          ...screen ? [] : [{ label: 'Camera settings', icon: <SlidersHorizontal size={15} />, run: () => setOpen('camera') }],
+          ...screen ? [] : [{ label: 'Camera settings', icon: <SlidersHorizontal size={15} />, run: showColour }],
           { label: 'Reconnect', icon: <RotateCw size={15} />, run: () => actions.reconnect(id) },
           ...screen ? [] : [{ label: 'Windows camera privacy', icon: <ShieldCheck size={15} />, run: actions.privacy }],
           { label: 'Remove', icon: <Trash2 size={15} />, danger: true, run: () => actions.remove(id) },
@@ -60,13 +44,12 @@ function SourcePanel({ source, spare, visible, framing, naming, setNaming, actio
           options={[{ value: source.deviceId, label: source.device }, ...spare.map(input => ({ value: input.id, label: input.name }))]} />}
       {source.width > 0 && <p className="rec-hint">{source.width} × {source.height} source</p>}
       {screen && <div className="rec-row rec-muted rec-inline">Show the pointer<i /><Switch label="Show the pointer" on={source.cursor} onChange={shown => actions.cursor(id, shown)} /></div>}
-      {screen && <button type="button" className="rec-button wide" onClick={() => actions.crop(id)}><Crop size={16} /> {cropped ? 'Change the recorded area' : 'Record only an area'}</button>}
-      <button type="button" className="rec-row rec-disclose" aria-expanded={open === 'crop'} onClick={() => setOpen(open === 'crop' ? null : 'crop')}>
-        <Crop size={16} /> Crop & position<i /><ChevronRight size={16} /></button>
-      {open === 'crop' && <div className="rec-panel">
+      <div className="rec-row rec-head"><Crop size={16} /> Crop & position</div>
+      <div className="rec-panel">
         {!visible && <p className="rec-hint">Hidden from the recording right now.</p>}
         <div className="rec-pair">
-          <button type="button" className={`rec-button${cropped ? ' on' : ''}`} onClick={() => actions.crop(id)}><Crop size={15} /> {cropped ? 'Change' : 'Region'}</button>
+          <button type="button" className={`rec-button${cropped ? ' on' : ''}`} title={screen ? 'Record only part of this screen' : 'Record only part of this camera'} onClick={() => actions.crop(id)}>
+            <Crop size={15} /> {cropped ? 'Change' : screen ? 'Area' : 'Region'}</button>
           <button type="button" className="rec-button" disabled={!visible} title="Make this picture fill the whole frame, behind the others" onClick={() => actions.expand(id)}><Expand size={15} /> Expand</button></div>
         <div className="rec-tabs" role="group" aria-label="Picture size">
           <button type="button" aria-pressed={!framing.fit} onClick={() => frame({ fit: false })}>Fill</button>
@@ -80,11 +63,12 @@ function SourcePanel({ source, spare, visible, framing, naming, setNaming, actio
         <Slider label="Vertical" shown={adjustmentLabel((framing.panY - .5) * 100)} value={framing.panY} min={0} max={1} step={.01}
           edit={{ value: (framing.panY - .5) * 100, unit: '%', min: -50, max: 50, step: 1, onChange: percent => frame({ panY: percent / 100 + .5 }) }}
           onChange={panY => frame({ panY })} onReset={() => frame({ panY: .5 })} />
+        {canPan(slack)
+          ? <p className="rec-hint"><Move size={13} /> Drag the picture in the preview to place it, or use the arrow keys.</p>
+          : <p className="rec-hint">Zoom in, or choose Fill, to have something to place.</p>}
         <div className="rec-row rec-muted rec-inline">Mirror<i /><Switch label="Mirror" on={framing.mirror} onChange={mirror => frame({ mirror })} /></div>
         <button type="button" className="rec-link" onClick={() => frame(defaultFraming(screen))}>Reset crop</button>
-      </div>}
-      {open === 'camera' && <div className="rec-panel"><CameraControls source={source} onControl={actions.control} />
-        <button type="button" className="rec-link" onClick={() => setOpen(null)}>Close camera settings</button></div>}
+      </div>
     </section>
   </>
 }
@@ -114,10 +98,13 @@ export function Inspector({ session, source, inputs, visible, framing, minimize,
     return scale(w / (input.width * tile.crop.w), h / (input.height * tile.crop.h)) * tile.zoom > 1.01
   })
   const spare = inputs.filter(input => input.kind === 'camera' && !session.sources.some(item => item.deviceId === input.id))
+  const tile = session.scene.tiles.find(item => item.source === source?.id)
+  const slack = framingSlack(tile ?? { rect: { x: 0, y: 0, w: 1, h: 1 }, ...framing }, { width: source?.width ?? 0, height: source?.height ?? 0 }, output.portrait)
   return <aside className="rec-side right" aria-label="Source and recording settings">
     {source && <PanelTabs label="Inspector tools" tabs={tabs} value={current} onSelect={setPanel} />}
     {source && current === 'Color' && <Colour source={source} onLook={look => actions.look(source.id, look)} onAuto={() => actions.auto(source.id)} onControl={(control, value) => actions.control(source.id, control, value)} />}
-    {source && current === 'Source' && <SourcePanel key={source.id} source={source} spare={spare} visible={visible} framing={framing} naming={naming === source.id} setNaming={setNaming} actions={actions} />}
+    {source && current === 'Source' && <SourcePanel key={source.id} source={source} spare={spare} visible={visible} framing={framing} slack={slack}
+      naming={naming === source.id} setNaming={setNaming} showColour={() => setPanel('Color')} actions={actions} />}
     <section data-menu="settings" hidden={current !== 'Output'}>
       <div className="rec-row"><strong>Recording settings</strong><i />
         {locked ? <span className="rec-icon" role="img" aria-label="Locked while recording" title="Locked while recording"><Lock size={16} /></span>

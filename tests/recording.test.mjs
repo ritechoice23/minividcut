@@ -204,6 +204,9 @@ test('monitoring picks the output and its delay by itself', () => {
   assert.deepEqual([read.monitorDevice, read.monitorDelays, read.unheard], ['', { a: 120, c: 9000 }, ['mic']])
   assert.equal(on('buds', { buds: 2400 }).delay, 2400)
   assert.equal(studio.previewHold(2400, true), 2250)
+  // The headphone level is kept apart from the recording's master, and bounded.
+  assert.equal(studio.readPreferences(JSON.stringify({ version: 1, monitorLevel: -12.5 })).monitorLevel, -12.5)
+  assert.equal(studio.readPreferences(JSON.stringify({ version: 1, monitorLevel: -80 })).monitorLevel, 0)
 })
 
 test('a typed number is read, bounded only where there is a bound', () => {

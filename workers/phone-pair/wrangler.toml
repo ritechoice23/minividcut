@@ -1,0 +1,27 @@
+name = "minividcut-pair"
+main = "worker.js"
+compatibility_date = "2026-12-17"
+workers_dev = true
+
+# One level of subdomain on purpose. Free Universal SSL covers the apex and one level
+# only, so pair.minividcut.zionstack.com would need the paid Advanced Certificate
+# Manager. Wrangler makes the DNS record and the certificate itself.
+routes = [{ pattern = "minividcut-pair.zionstack.com", custom_domain = true }]
+
+# Nothing about a pairing is worth keeping, so nothing is kept. Turning this on would
+# put addresses and paths in a log, which is the one thing this worker promises not to do.
+[observability]
+enabled = false
+
+[vars]
+SITE = "https://minividcut.zionstack.com"
+# ALSO = "https://something.trycloudflare.com"   one more origin while working on the page
+
+# The free plan's Durable Objects are SQLite-backed, which is what the migration says.
+[[durable_objects.bindings]]
+name = "MAILBOX"
+class_name = "Mailbox"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Mailbox"]

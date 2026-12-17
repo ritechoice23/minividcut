@@ -21,3 +21,6 @@ docs/demo-*.mp4
 
 # Private notes and ideas (local only)
 idea/
+
+# Wrangler's local state for the pairing worker
+.wrangler/

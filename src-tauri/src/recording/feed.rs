@@ -139,7 +139,15 @@ pub(crate) struct Control {
     pub can_manual: bool,
 }
 
-const SLOTS: usize = 6;
+/// How much of the past a feed keeps. The frame loop composes what was captured a
+/// `engine::DELAY` ago, so anything shorter than that quietly serves a newer picture and
+/// the video runs ahead of the sound. Six frames covered 200 ms at 30 fps and only 100 ms
+/// at 60, which is why this is a length of time and not a number of frames.
+pub(super) const HELD: i64 = SECOND / 5;
+/// Never fewer, so a source that delivers slowly still has something to show.
+const LEAST: usize = 3;
+/// Nor more memory than this per source, whatever the rate: about a second of 4K.
+const HOARD: usize = 192 * 1024 * 1024;
 
 #[derive(Default)]
 pub(super) struct VideoFeed {
@@ -165,10 +173,15 @@ impl VideoFeed {
     }
 
     pub fn push(&self, frame: Frame) {
+        let most = (HOARD / frame.data.len().max(1)).clamp(LEAST, 64);
+        let newest = frame.time;
         let mut frames = lock(&self.frames);
         frames.push_back(Arc::new(frame));
-        if frames.len() > SLOTS {
-            if let Some(Ok(old)) = frames.pop_front().map(Arc::try_unwrap) {
+        // Everything older than the delay goes, and so does anything over the memory the
+        // frames are allowed, whichever comes first.
+        while frames.len() > LEAST && (frames.len() > most || frames.front().is_some_and(|old| newest - old.time > HELD)) {
+            let Some(old) = frames.pop_front() else { break };
+            if let Ok(old) = Arc::try_unwrap(old) {
                 let mut spare = lock(&self.spare);
                 if spare.len() < 2 {
                     spare.push(old.data);
@@ -176,6 +189,11 @@ impl VideoFeed {
             }
         }
         self.line.arrived();
+    }
+
+    #[cfg(test)]
+    fn oldest(&self) -> i64 {
+        lock(&self.frames).front().map_or(0, |frame| frame.time)
     }
 
     /// The newest picture, or the newest one captured by `time`.
@@ -240,14 +258,43 @@ mod tests {
     }
 
     #[test]
-    fn frames_are_bounded_and_chosen_by_capture_time() {
+    fn frames_are_chosen_by_capture_time() {
         let feed = VideoFeed::new(true);
         assert_eq!(feed.line.status(true), Status::Opening);
-        (1..=20).for_each(|time| feed.push(frame(time * 10)));
-        assert_eq!(lock(&feed.frames).len(), SLOTS);
-        assert_eq!(feed.frame(None).unwrap().time, 200);
-        assert_eq!(feed.frame(Some(185)).unwrap().time, 180);
-        assert_eq!(feed.frame(Some(1)).unwrap().time, 150);
+        let step = SECOND / 30;
+        (1..=20).for_each(|number| feed.push(frame(number * step)));
+        assert_eq!(feed.frame(None).unwrap().time, 20 * step);
+        assert_eq!(feed.frame(Some(step * 15 + 5)).unwrap().time, 15 * step);
+        // Asked for something older than anything held, the oldest is better than nothing.
+        assert_eq!(feed.frame(Some(1)).unwrap().time, feed.oldest());
+    }
+
+    #[test]
+    fn the_delayed_frame_is_still_there_at_every_rate() {
+        for fps in [24, 30, 60, 120] {
+            let feed = VideoFeed::new(true);
+            let step = SECOND / fps;
+            (1..=200).for_each(|number| feed.push(frame(number * step)));
+            let wanted = feed.frame(None).unwrap().time - super::super::engine::DELAY;
+            let found = feed.frame(Some(wanted)).unwrap();
+            // What the frame loop asks for is held, not quietly replaced by a newer one.
+            assert!(found.time <= wanted && wanted - found.time < step, "{fps} fps: got {} for {wanted}", found.time);
+            // And no more of it than the delay needs.
+            let held = lock(&feed.frames).len();
+            assert!(held <= (fps * HELD / SECOND) as usize + 2, "{fps} fps kept {held}");
+        }
+    }
+
+    #[test]
+    fn a_feed_never_holds_more_than_its_share_of_memory() {
+        let feed = VideoFeed::new(true);
+        let huge = |time: i64| Frame { width: 7680, height: 4320, data: vec![0; 7680 * 4320 * 3 / 2], time, bt709: true, full_range: false };
+        let step = SECOND / 60;
+        (1..=30).for_each(|number| feed.push(huge(number * step)));
+        let held = lock(&feed.frames).len();
+        // 8K frames are about 50 MB each, so the delay's worth would be far too much.
+        assert!((LEAST..=4).contains(&held), "kept {held}");
+        assert!(held * 7680 * 4320 * 3 / 2 <= HOARD);
     }
 
     #[test]

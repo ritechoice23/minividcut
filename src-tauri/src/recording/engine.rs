@@ -27,7 +27,9 @@ use windows::Graphics::Capture::GraphicsCaptureItem;
 
 /// Every input gets this long to deliver before its moment is written. Webcams in low
 /// light were measured up to 120 ms late.
-const DELAY: i64 = SECOND * 15 / 100;
+pub(super) const DELAY: i64 = SECOND * 15 / 100;
+/// A feed must still be holding what was captured a delay ago, or the picture runs ahead.
+const _: () = assert!(DELAY < super::feed::HELD);
 const MAX_VIDEO: usize = 4;
 const MAX_AUDIO: usize = 4;
 /// Longer gaps mean the computer slept. The take pauses instead of filling them.

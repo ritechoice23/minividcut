@@ -1,5 +1,6 @@
 //! Draws a scene into one NV12 frame on the CPU. Encoders take NV12 directly, so
 //! nothing is read back from a graphics card and tests compare exact pixels.
+pub use super::painters::Painters;
 use super::scene::{Look, Rect, Tile};
 use std::borrow::Cow;
 
@@ -482,7 +483,7 @@ pub fn frame_bytes(width: usize, height: usize) -> usize {
 }
 
 /// Draws every layer, back to front, into an NV12 frame of `width` × `height`.
-pub fn compose(out: &mut [u8], width: usize, height: usize, layers: &[Layer], workers: usize) {
+pub fn compose(out: &mut [u8], width: usize, height: usize, layers: &[Layer], painters: &Painters) {
     // A full-resolution SDR display with no corrections is already encoder-ready.
     // Preserve its exact pixels and avoid resampling text and UI edges.
     if let [layer] = layers {
@@ -500,12 +501,13 @@ pub fn compose(out: &mut [u8], width: usize, height: usize, layers: &[Layer], wo
     let covered = placed.first().is_some_and(|layer| layer.x == 0 && layer.y == 0
         && layer.w == width && layer.h == height && layer.mask.is_none());
     let (luma, chroma) = out.split_at_mut(width * height);
-    let rows = (height / 2).div_ceil(workers.max(1));
-    std::thread::scope(|scope| {
-        let placed = &placed;
-        let bands = luma.chunks_mut(rows * 2 * width).zip(chroma.chunks_mut(rows * width));
-        for (band, (luma, chroma)) in bands.enumerate() {
-            let mut paint = move || {
+    let rows = (height / 2).div_ceil(painters.hands());
+    let placed = &placed;
+    let bands = luma.chunks_mut(rows * 2 * width).zip(chroma.chunks_mut(rows * width));
+    let work: Vec<Box<dyn FnOnce() + Send>> = bands
+        .enumerate()
+        .map(|(band, (luma, chroma))| {
+            Box::new(move || {
                 let mut scratch = Scratch::default();
                 let pairs = luma.chunks_exact_mut(width * 2).zip(chroma.chunks_exact_mut(width));
                 for (pair, (luma, chroma)) in pairs.enumerate() {
@@ -521,25 +523,22 @@ pub fn compose(out: &mut [u8], width: usize, height: usize, layers: &[Layer], wo
                         layer.draw(y - layer.y, [first, second], chroma, &mut scratch);
                     }
                 }
-            };
-            if workers > 1 {
-                scope.spawn(paint);
-            } else {
-                paint();
-            }
-        }
-    });
+            }) as Box<dyn FnOnce() + Send>
+        })
+        .collect();
+    painters.scatter(work);
 }
 
 /// BGRA screen pixels to BT.709 NV12. `stride` is in bytes.
-pub fn from_bgra(bgra: &[u8], stride: usize, width: usize, height: usize, out: &mut Vec<u8>) {
+pub fn from_bgra(bgra: &[u8], stride: usize, width: usize, height: usize, out: &mut Vec<u8>, painters: &Painters) {
     out.resize(frame_bytes(width, height), 0);
     let (luma, chroma) = out.split_at_mut(width * height);
-    let rows = (height / 2).div_ceil(3);
-    std::thread::scope(|scope| {
-        let bands = luma.chunks_mut(rows * 2 * width).zip(chroma.chunks_mut(rows * width));
-        for (band, (luma, chroma)) in bands.enumerate() {
-            scope.spawn(move || {
+    let rows = (height / 2).div_ceil(painters.hands());
+    let bands = luma.chunks_mut(rows * 2 * width).zip(chroma.chunks_mut(rows * width));
+    let work: Vec<Box<dyn FnOnce() + Send>> = bands
+        .enumerate()
+        .map(|(band, (luma, chroma))| {
+            Box::new(move || {
                 let pairs = luma.chunks_exact_mut(width * 2).zip(chroma.chunks_exact_mut(width));
                 for (pair, (luma, chroma)) in pairs.enumerate() {
                     let y = (band * rows + pair) * 2;
@@ -562,14 +561,23 @@ pub fn from_bgra(bgra: &[u8], stride: usize, width: usize, height: usize, out: &
                         cell[1] = ((1799 * red - 1634 * green - 165 * blue + 2_105_344) >> 14) as u8;
                     }
                 }
-            });
-        }
-    });
+            }) as Box<dyn FnOnce() + Send>
+        })
+        .collect();
+    painters.scatter(work);
 }
 
 /// BT.709 NV12 to packed RGB, for the preview only.
 pub fn to_rgb_pixels(nv12: &[u8], width: usize, height: usize) -> Vec<u8> {
-    let mut rgb = vec![0; width * height * 3];
+    let mut rgb = Vec::new();
+    to_rgb_pixels_into(nv12, width, height, &mut rgb);
+    rgb
+}
+
+/// The same, into a buffer that is kept between frames instead of made for each one.
+pub fn to_rgb_pixels_into(nv12: &[u8], width: usize, height: usize, rgb: &mut Vec<u8>) {
+    rgb.clear();
+    rgb.resize(width * height * 3, 0);
     let (luma, chroma) = nv12.split_at(width * height);
     for (row, (line, target)) in luma.chunks_exact(width).zip(rgb.chunks_exact_mut(width * 3)).enumerate() {
         let uv = &chroma[row / 2 * width..][..width];
@@ -584,7 +592,6 @@ pub fn to_rgb_pixels(nv12: &[u8], width: usize, height: usize) -> Vec<u8> {
             }
         }
     }
-    rgb
 }
 
 #[cfg(test)]

@@ -3,6 +3,7 @@
 use super::{
     clock::now,
     compositor::{from_bgra, Frame},
+    compositor::Painters,
     feed::{lock, Failure, Reason, VideoFeed},
     usage::{timed, Stage},
 };
@@ -151,6 +152,8 @@ unsafe fn capture(item: &GraphicsCaptureItem, fps: u32, feed: &VideoFeed) -> Res
     let (mut pool, mut session) = begin(size, cursor)?;
 
     let mut staging: Option<(ID3D11Texture2D, u32, u32)> = None;
+    // Made once for this capture, instead of three fresh threads per frame.
+    let painters = Painters::new(3);
     let mut result = Ok(());
     let mut due = 0;
     while !feed.line.stopping() {
@@ -186,7 +189,7 @@ unsafe fn capture(item: &GraphicsCaptureItem, fps: u32, feed: &VideoFeed) -> Res
         due = now() + super::clock::SECOND / i64::from(fps) * 3 / 4;
         if cursor && !pointer_allowed(feed) { let _ = frame.Close(); continue; }
         // Reading back from the GPU and turning BGRA into NV12 is the capture's own cost.
-        result = timed(Stage::Capture, || copy(&device, &context, &frame, content, &mut staging, feed));
+        result = timed(Stage::Capture, || copy(&device, &context, &frame, content, &mut staging, feed, &painters));
         let _ = frame.Close();
         if result.is_err() {
             break;
@@ -208,6 +211,7 @@ unsafe fn copy(
     content: SizeInt32,
     staging: &mut Option<(ID3D11Texture2D, u32, u32)>,
     feed: &VideoFeed,
+    painters: &Painters,
 ) -> Result<()> {
     let texture: ID3D11Texture2D = frame.Surface()?.cast::<IDirect3DDxgiInterfaceAccess>()?.GetInterface()?;
     let mut layout = D3D11_TEXTURE2D_DESC::default();
@@ -234,7 +238,7 @@ unsafe fn copy(
         let stride = mapped.RowPitch as usize;
         let pixels = std::slice::from_raw_parts(mapped.pData.cast::<u8>(), stride * height);
         let mut data = feed.buffer();
-        from_bgra(pixels, stride, width, height, &mut data);
+        from_bgra(pixels, stride, width, height, &mut data, painters);
         let time = frame.SystemRelativeTime().map_or_else(|_| now(), |time| time.Duration.min(now()));
         *lock(&feed.mode) = format!("{width} × {height}");
         feed.push(Frame { width, height, data, time, bt709: true, full_range: false });

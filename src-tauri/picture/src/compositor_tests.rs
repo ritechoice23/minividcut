@@ -10,7 +10,7 @@ fn solid(width: usize, height: usize, yuv: [u8; 3]) -> Frame {
 
 fn draw(layers: &[Layer], width: usize, height: usize) -> Vec<u8> {
     let mut out = vec![0; frame_bytes(width, height)];
-    compose(&mut out, width, height, layers, 3);
+    compose(&mut out, width, height, layers, &Painters::new(3));
     out
 }
 
@@ -40,7 +40,7 @@ fn worker_count_never_changes_the_picture() {
     let tile = Tile { rect, circle: true, border: true, ..Tile::new("a") };
     let results = [1, 2, 5].map(|workers| {
         let mut out = vec![0; frame_bytes(426, 240)];
-        compose(&mut out, 426, 240, &[layer(&frame, &tile)], workers);
+        compose(&mut out, 426, 240, &[layer(&frame, &tile)], &Painters::new(workers));
         out
     });
     assert!(results[0] == results[1] && results[1] == results[2]);
@@ -124,7 +124,7 @@ fn screen_colours_survive_the_round_trip() {
     for colour in [[255u8, 255, 255], [0, 0, 0], [200, 40, 30], [20, 90, 220]] {
         let bgra: Vec<u8> = (0..16 * 16).flat_map(|_| [colour[2], colour[1], colour[0], 255]).collect();
         let mut nv12 = Vec::new();
-        from_bgra(&bgra, 64, 16, 16, &mut nv12);
+        from_bgra(&bgra, 64, 16, 16, &mut nv12, &Painters::new(3));
         let rgb = to_rgb_pixels(&nv12, 16, 16);
         for (got, want) in rgb[..3].iter().zip(colour) {
             assert!(got.abs_diff(want) <= 3, "{:?} {colour:?}", &rgb[..3]);
@@ -178,7 +178,7 @@ fn automatic_balance_removes_a_colour_cast() {
     // A grey wall under warm light, with a little green in it.
     let bgra: Vec<u8> = (0..64 * 64).flat_map(|i| { let k = 60 + i % 80; [k as u8, (k as f64 * 1.12) as u8, (k as f64 * 1.2) as u8, 255] }).collect();
     let mut data = Vec::new();
-    from_bgra(&bgra, 256, 64, 64, &mut data);
+    from_bgra(&bgra, 256, 64, 64, &mut data, &Painters::alone());
     let frame = Frame { width: 64, height: 64, data, time: 0, bt709: true, full_range: false };
     let look = neutralize(&frame.view(), Look { contrast: 10.0, ..Look::default() }).unwrap();
     assert!(look.warmth < -10.0 && look.tint > 0.0 && look.contrast == 10.0, "{look:?}");
@@ -204,11 +204,12 @@ fn compositor_benchmark() {
     let inset = Tile { rect, circle: true, border: true, ..Tile::new("a") };
     let scenes = [("side by side", [(&a, &left), (&b, &right)]), ("screen + inset", [(&b, &screen), (&a, &inset)])];
     for workers in [1, 2, 4, 6] {
+        let painters = Painters::new(workers);
         for (name, tiles) in scenes {
             let mut out = vec![0; frame_bytes(1920, 1080)];
             let mut run = || {
                 let start = std::time::Instant::now();
-                compose(&mut out, 1920, 1080, &tiles.map(|(frame, tile)| Layer { frame: frame.view(), tile, look }), workers);
+                compose(&mut out, 1920, 1080, &tiles.map(|(frame, tile)| Layer { frame: frame.view(), tile, look }), &painters);
                 start.elapsed().as_secs_f64() * 1000.0
             };
             let mut times: Vec<_> = (0..200).map(|_| run()).collect();

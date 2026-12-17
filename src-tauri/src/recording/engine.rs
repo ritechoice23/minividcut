@@ -4,7 +4,7 @@ use super::{
     audio::{default_speaker, listen},
     camera,
     clock::{now, tick, RATE, SECOND},
-    compositor::{compose, frame_bytes, neutralize, Layer},
+    compositor::{compose, frame_bytes, neutralize, Layer, Painters},
     feed::{lock, AudioFeed, Control, Failure, Status, VideoFeed},
     mixer::{decibels, gain, ramp, Limiter, Sample},
     monitor::{Channel, Monitor},
@@ -1112,7 +1112,8 @@ impl Engine {
         unsafe {
             let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
         }
-        let workers = std::thread::available_parallelism().map_or(2, |count| count.get() / 2).clamp(1, 6);
+        // Made once for the whole take: the same threads paint every frame.
+        let painters = Painters::new(std::thread::available_parallelism().map_or(2, |count| count.get() / 2).clamp(1, 6));
         let mut sound = Sound::default();
         let mut active: Option<(Take, Writer)> = None;
         let mut pool = Pool::default();
@@ -1175,7 +1176,7 @@ impl Engine {
                     let portrait = lock(&self.state).output.portrait;
                     let (width, height) = if portrait { (720, 1280) } else { (1280, 720) };
                     let mut frame = pool.get(frame_bytes(width, height));
-                    timed(Stage::Compose, || draw(&plan, None, Arc::make_mut(&mut frame).as_mut_slice(), width, height, workers));
+                    timed(Stage::Compose, || draw(&plan, None, Arc::make_mut(&mut frame).as_mut_slice(), width, height, &painters));
                     pool.keep(&frame);
                     self.preview.send(frame, width, height);
                 }
@@ -1201,7 +1202,7 @@ impl Engine {
                     _ => {
                         let mut frame = pool.get(frame_bytes(profile.width, profile.height));
                         let half = SECOND / i64::from(fps) / 2;
-                        timed(Stage::Compose, || draw(&plan, Some(time + half), Arc::make_mut(&mut frame).as_mut_slice(), profile.width, profile.height, workers));
+                        timed(Stage::Compose, || draw(&plan, Some(time + half), Arc::make_mut(&mut frame).as_mut_slice(), profile.width, profile.height, &painters));
                         pool.keep(&frame);
                         last = Some(frame.clone());
                         frame
@@ -1338,7 +1339,7 @@ impl Pool {
     }
 }
 
-fn draw(plan: &Plan, time: Option<i64>, out: &mut [u8], width: usize, height: usize, workers: usize) {
+fn draw(plan: &Plan, time: Option<i64>, out: &mut [u8], width: usize, height: usize, painters: &Painters) {
     let frames: Vec<_> = plan.layers.iter().map(|(_, feed, _)| feed.frame(time)).collect();
     let layers: Vec<_> = plan
         .layers
@@ -1346,7 +1347,7 @@ fn draw(plan: &Plan, time: Option<i64>, out: &mut [u8], width: usize, height: us
         .zip(&frames)
         .filter_map(|((tile, _, look), frame)| Some(Layer { frame: frame.as_ref()?.view(), tile, look: *look }))
         .collect();
-    compose(out, width, height, &layers, workers);
+    compose(out, width, height, &layers, painters);
 }
 
 fn size_of_parts(folder: &Path) -> u64 {

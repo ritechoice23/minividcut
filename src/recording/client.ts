@@ -17,6 +17,7 @@ export const recorder = {
   look: (id: string, look: Look) => call('look', { id, look }),
   mix: (id: string, gain: number, muted: boolean) => call('mix', { id, gain, muted }),
   master: (gain: number) => call('master', { gain }),
+  monitorLevel: (gain: number) => call('monitor_level', { gain }),
   clean: (id: string, on: boolean) => call('clean', { id, on }),
   shield: (on: boolean) => call('shield', { on }),
   /** Previews one whole source for the crop tool. The file never changes. */

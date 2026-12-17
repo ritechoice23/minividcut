@@ -9,6 +9,7 @@ import type { Input, Session, Source, Speaker } from './types'
 
 export type MixerActions = {
   mix: (id: string, gain: number, muted: boolean) => void; master: (gain: number) => void; clean: (id: string, on: boolean) => void
+  monitorLevel: (gain: number) => void
   monitor: (on: boolean) => void; listenOn: (device: string) => void; delay: (milliseconds: number | null) => void; hear: (ids: string[], on: boolean) => void
   addSystem: () => void; add: (input: Input) => void; remove: (id: string) => void
   reconnect: (id: string) => void; rename: (id: string, label: string) => void; menu: (event: MouseEvent) => void
@@ -111,6 +112,10 @@ function Listen({ session, outputs, listening, microphones, actions }: {
       edit={{ value: delay, unit: 'ms', min: 0, step: 10, onChange: actions.delay }}
       title="Holds the preview back until it matches what you hear. Your recording is never changed. Type any delay your headphones need. Double-click for automatic."
       onChange={actions.delay} onReset={() => actions.delay(null)} />}
+    {on && <Slider label="Headphone level" shown={gainLabel(session.monitorLevel)} value={session.monitorLevel} min={-40} max={12} step={.5}
+      title="How loud your headphones are. The recording keeps the levels the faders show."
+      edit={{ value: session.monitorLevel, unit: 'dB', decimals: 1, min: -40, max: 12, step: 1, onChange: actions.monitorLevel }}
+      onChange={actions.monitorLevel} onReset={() => actions.monitorLevel(0)} />}
     {on && delay >= LONG_DELAY && <p className="rec-hint">The preview is held {(delay / 1000).toFixed(1)} s behind to match your headphones. The recording keeps its own timing.</p>}
     {on && wireless && <p className="rec-hint">Wireless headphones play a little late, so the preview waits for them. Your recording stays in sync.
       {microphones.length > 0 && <> {heard ? 'If hearing yourself late is distracting, ' : 'Your microphones are left out. '}

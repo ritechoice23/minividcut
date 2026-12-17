@@ -291,6 +291,7 @@ fn moments_are_saved_with_the_take() {
 fn the_crop_preview_and_the_mixer_never_disturb_a_take() {
     let mut studio = Studio::new(2, 2, (640, 360));
     assert!(studio.engine.set_clean("s1", true).is_err() && studio.engine.set_master(40.0).is_err());
+    assert!(studio.engine.set_monitor_level(-80.0).is_err());
     assert!(studio.engine.focus(Some("gone".into())).is_err());
     let sent = Arc::new(Mutex::new(Vec::new()));
     let seen = sent.clone();
@@ -302,10 +303,12 @@ fn the_crop_preview_and_the_mixer_never_disturb_a_take() {
     until(|| lock(&sent).iter().any(|id| id == b"whole"));
     studio.scene(vec![Tile { crop: Rect { x: 0.5, y: 0.5, w: 0.25, h: 0.25 }, ..Tile::new("s1") }]);
     studio.engine.set_master(-6.0).unwrap();
+    // Turning the headphones down mid-take leaves the recording's own level alone.
+    studio.engine.set_monitor_level(-18.0).unwrap();
     studio.engine.focus(None).unwrap();
     std::thread::sleep(Duration::from_millis(1500));
     let view = studio.engine.snapshot();
-    assert!(view.master == -6.0 && view.shield && !view.shielded() && view.progress.late < 10);
+    assert!(view.master == -6.0 && view.monitor_level == -18.0 && view.shield && !view.shielded() && view.progress.late < 10);
     assert!(studio.finish().duration > 1.4);
 }
 

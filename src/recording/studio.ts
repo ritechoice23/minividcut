@@ -154,6 +154,8 @@ export type Preferences = {
   unheard: string[]
   /** Where to listen, or empty for the Windows default, and the delay set by hand for each output. */
   monitorDevice: string
+  /** Headphone level in decibels, kept apart from the recording's own master. */
+  monitorLevel: number
   monitorDelays: Record<string, number>
   master: number
   /** Keep this window out of screen recordings, and out of the way while a display is recorded. */
@@ -163,7 +165,7 @@ export type Preferences = {
 
 export const DEFAULTS: Preferences = {
   version: 1, name: 'Recording', folder: '', portrait: false, resolution: 1080, fps: 30, quality: 'high', container: 'mp4', countdown: 3,
-  presets: { landscape: 'side', portrait: 'stacked' }, looks: {}, gains: {}, clean: [], unheard: [], monitorDevice: '', monitorDelays: {}, master: 0, shield: true, minimize: true,
+  presets: { landscape: 'side', portrait: 'stacked' }, looks: {}, gains: {}, clean: [], unheard: [], monitorDevice: '', monitorDelays: {}, monitorLevel: 0, master: 0, shield: true, minimize: true,
 }
 
 const pick = <T>(value: unknown, allowed: readonly T[], fallback: T) => allowed.includes(value as T) ? value as T : fallback
@@ -201,6 +203,7 @@ export function readPreferences(text: string | null): Preferences {
     clean: names(data.clean),
     unheard: names(data.unheard),
     monitorDevice: typeof data.monitorDevice === 'string' ? data.monitorDevice : '',
+    monitorLevel: within(data.monitorLevel, -40, 12) ? data.monitorLevel as number : 0,
     // Any delay that was set is kept. Dropping a large one would silently undo the
     // correction someone made by ear for headphones we have never seen.
     monitorDelays: Object.fromEntries(Object.entries(record(data.monitorDelays))

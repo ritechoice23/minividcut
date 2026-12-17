@@ -58,6 +58,8 @@ export type Session = {
   scene: { revision: number; tiles: Tile[] }
   output: Output
   monitoring: boolean
+  /** Headphone level in decibels. The recording never changes with it. */
+  monitorLevel: number
   master: number
   /** Keeps this window out of every screen capture. */
   shield: boolean

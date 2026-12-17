@@ -85,6 +85,7 @@ pub fn run() {
             recording::commands::recording_mix,
             #[cfg(windows)]
             recording::commands::recording_master,
+            recording::commands::recording_monitor_level,
             #[cfg(windows)]
             recording::commands::recording_clean,
             #[cfg(windows)]

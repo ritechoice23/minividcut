@@ -167,6 +167,11 @@ pub(crate) async fn recording_master(engine: Shared<'_>, gain: f64) -> Reply {
 }
 
 #[tauri::command]
+pub(crate) async fn recording_monitor_level(engine: Shared<'_>, gain: f64) -> Reply {
+    engine.set_monitor_level(gain)
+}
+
+#[tauri::command]
 pub(crate) async fn recording_clean(engine: Shared<'_>, id: String, on: bool) -> Reply {
     engine.set_clean(&id, on)
 }

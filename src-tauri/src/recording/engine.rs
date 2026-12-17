@@ -202,6 +202,8 @@ struct State {
     monitor: Option<Monitor>,
     /// The output that was chosen for it. `None` follows Windows.
     monitor_path: Option<String>,
+    /// Trims the headphones alone, so you can turn yourself down and record the same take.
+    monitor_level: f64,
     /// Level of the whole mix, in decibels.
     master: f64,
     /// Keeps this app's window out of every screen capture.
@@ -261,6 +263,8 @@ pub(crate) struct Snapshot {
     scene: Scene,
     pub output: Output,
     monitoring: bool,
+    /// Headphone level in decibels. The recording is never touched by it.
+    monitor_level: f64,
     master: f64,
     pub shield: bool,
     marks: Vec<f64>,
@@ -324,6 +328,7 @@ impl State {
             scene: self.scene.clone(),
             output: self.output.clone(),
             monitoring: self.monitor.is_some(),
+            monitor_level: self.monitor_level,
             master: self.master,
             shield: self.shield,
             marks: self.marks.clone(),
@@ -356,7 +361,7 @@ impl State {
             Some(Input::Audio(feed)) => Some(Channel {
                 id: source.id.clone(),
                 feed: feed.clone(),
-                gain: if source.muted { 0.0 } else { gain(source.gain + self.master) },
+                gain: if source.muted { 0.0 } else { gain(source.gain + self.master + self.monitor_level) },
                 clean: source.clean,
             }),
             _ => None,
@@ -433,6 +438,7 @@ impl Engine {
             output,
             monitor: None,
             monitor_path: None,
+            monitor_level: 0.0,
             master: 0.0,
             shield: true,
             focus: None,
@@ -620,6 +626,18 @@ impl Engine {
         }
         self.change(|state| {
             state.master = gain;
+            Ok(())
+        })
+    }
+
+    /// Level of the headphones alone. The file keeps the levels the faders show.
+    pub fn set_monitor_level(&self, gain: f64) -> Result<Snapshot, String> {
+        if !(-40.0..=12.0).contains(&gain) {
+            return Err("That level is out of range.".into());
+        }
+        self.change(|state| {
+            state.monitor_level = gain;
+            state.tune();
             Ok(())
         })
     }

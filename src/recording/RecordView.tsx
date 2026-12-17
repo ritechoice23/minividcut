@@ -120,6 +120,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
       await run(recorder.output({ resolution, portrait, fps, quality, container, name, folder: preferences.folder || current.output.folder }))
       await run(recorder.shield(preferences.shield))
       await run(recorder.master(preferences.master))
+      await run(recorder.monitorLevel(preferences.monitorLevel))
     })()
     const plugged = () => void refresh()
     navigator.mediaDevices?.addEventListener('devicechange', plugged)
@@ -327,6 +328,8 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
       void run(recorder.mix(id, gain, muted))
     },
     master: gain => { remember({ master: gain }); setSession(value => value && { ...value, master: gain }); void run(recorder.master(gain)) },
+    // The headphones alone. The file keeps the levels the faders show.
+    monitorLevel: gain => { remember({ monitorLevel: gain }); setSession(value => value && { ...value, monitorLevel: gain }); void run(recorder.monitorLevel(gain)) },
     clean: (id, on) => {
       const deviceId = before.find(source => source.id === id)?.deviceId
       if (deviceId) remember({ clean: [...preferences.clean.filter(item => item !== deviceId), ...on ? [deviceId] : []] })

@@ -1,0 +1,66 @@
+---
+title: Recording with MiniVidCut
+---
+
+# Record
+
+Record your screen, your cameras and your microphones together, on your own PC, and get one
+file you can edit straight away. Windows only for now.
+
+Everything here happens on your computer. Nothing is uploaded, and no account is needed.
+
+## What you can record
+
+- Up to four pictures at once: cameras, single windows, or whole displays.
+- Any number of microphones, plus the sound your computer is playing.
+- Part of a screen, or part of a camera, instead of the whole thing.
+- Landscape or portrait, up to 4K or 8K where your encoder and your sources allow it.
+
+MiniVidCut hides its own window from display recordings. You can turn that off in the
+recording settings.
+
+## Arranging the picture
+
+Six layouts cover the usual shapes, and **Arrange by hand** lets you drag and resize each
+picture, round it into a circle, or send it behind another.
+
+**Crop & position** is open under each source. Zoom in, then drag the picture inside its
+tile to choose what is shown, or nudge it with the arrow keys. Hold Shift while dragging
+to move it more finely. Every value beside a slider can be typed in exactly.
+
+Each camera has its own colour: a look, automatic correction, exposure and white balance,
+and colour balance for shadows, midtones and highlights.
+
+## Sound
+
+Every microphone and the system audio get a fader on their own live meter, with a master
+level for the mix. **Clean voice** takes the room noise off a microphone and evens out its
+level.
+
+**Monitoring** plays the mix to the headphones or speakers you choose, so you can hear
+yourself as you record. Headphone level sets how loud that is without changing the
+recording. If what you hear arrives late — Bluetooth headphones usually do — the preview
+waits to match it, and you can set the delay by ear to whatever your headphones need.
+
+Choose an output that is not the one being recorded, or the two would echo. MiniVidCut says
+so when they would.
+
+## While it runs
+
+- Press **M** to mark a good moment, or Ctrl + Shift + F10 from any other app. Each mark
+  opens afterwards as a ready-made clip.
+- Ctrl + Shift + F9 stops the recording from any app.
+- **Pause** holds the take; **Continue** after stopping carries on into the same file
+  rather than starting a new one.
+- The activity corner shows what the recording is costing: processor and memory, and the
+  rate it is writing to disk. Open it to see where each frame's time goes — capture,
+  compose, sound, writing and preview — against the time one frame has at your frame rate.
+  If a stage is slower than that, it is the one to look at.
+
+MiniVidCut writes the take in short parts as it goes. If the power goes or the app stops,
+open Record again and it offers to recover what was saved.
+
+## Afterwards
+
+The take lands in the folder shown at the bottom left, as one MP4 or MKV. Open it in Clips
+to cut it, or find the marked moments already waiting as clips.

@@ -9,6 +9,15 @@
   - **Monitoring.** Choose which headphones or speakers to listen on and hear yourself with much less delay. With Bluetooth headphones the preview waits to match the sound, and you can adjust the delay or leave your own voice out.
   - **Color.** Looks, automatic correction, and color balance wheels for shadows, midtones and highlights on each camera.
   - **Moments.** Press M while recording to mark a good part. Each one opens as a ready-made clip.
+  - **4K and 8K.** Record at 2160p or 4320p where the encoder and the sources allow it.
+  - **Continue a take.** Carry on after stopping and the new footage joins the one before it instead of starting a separate file.
+  - **Type any value.** Every value beside a slider is a field you can type in, with up and down steppers and arrow keys. Zoom, placement, exposure, white balance and every colour adjustment take an exact number.
+  - **No ceiling on the headphone delay.** Headphones are not alike, so the delay takes any number you need rather than stopping at 600 ms. A delay you set is kept for next time.
+  - **Headphone level.** Turn your headphones up or down without changing what is recorded.
+  - **Place the picture by dragging it.** Crop & position is always open, and with Arrange off you can drag a zoomed or cropped picture inside its tile, or move it with the arrow keys.
+  - **See what it costs.** The activity corner shows processor and memory use while you record. Open it for where each frame's time goes — capture, compose, sound, writing and preview — against the time one frame has.
+  - **Sound and picture line up at 60 fps.** Above 30 fps the picture could run up to 50 ms ahead of the sound. Every rate is now held long enough to line up.
+  - **Pressing M twice no longer leaves two moments** at a low frame rate.
   - **MiniVidCut hides itself** from display recordings. You can turn this off in the recording settings.
 - Clips now shares the look of Record: one top bar height, solid side panels and the same tabs and sliders. Trim times, clip times and timeline labels are no longer cut off, and the player controls fit small windows.
 - Find Clips (one video or a whole folder) now searches only the part of the video you name, such as “from 5 hours”, “between 20 and 40 minutes”, “until 1:30:00” or “in the last hour”. Nothing outside it is transcribed or read.

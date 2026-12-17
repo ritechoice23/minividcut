@@ -6,6 +6,7 @@ use super::{
     clock::{now, tick, RATE, SECOND},
     compositor::{compose, frame_bytes, neutralize, Layer, Painters},
     feed::{lock, AudioFeed, Control, Failure, Status, VideoFeed},
+    echo::{self, Canceller},
     mixer::{decibels, gain, ramp, to_pcm, Limiter, Ring, Sample},
     monitor::{Channel, Monitor},
     preview::Preview,
@@ -172,6 +173,9 @@ struct Source {
     muted: bool,
     /// Removes background noise and evens out the level. Microphones only.
     clean: bool,
+    /// Takes the sound the speakers are playing back out of this microphone. Microphones
+    /// only.
+    cancel: bool,
     /// Plays in the headphones while monitoring. The recording always has it.
     heard: bool,
     cursor: bool,
@@ -213,6 +217,17 @@ struct State {
     /// from. Both are set when a take starts and dropped when it ends.
     spares: Vec<Spare>,
     reference: Option<Arc<AudioFeed>>,
+    /// Which output `reference` is listening to, so a change of output can be noticed.
+    reference_path: Option<String>,
+    /// One tap of the reference for each microphone taking an echo off itself. Reading a
+    /// ring empties it, so they cannot share one.
+    echo_taps: HashMap<String, Arc<Mutex<Ring>>>,
+    /// Set while this take is writing a track of what was played, which holds the loopback
+    /// open for as long as the take lasts.
+    reference_track: bool,
+    /// Set by a test that has handed in a made-up loopback, so no real output is opened.
+    #[cfg(test)]
+    pretending: bool,
     /// Level of the whole mix, in decibels.
     master: f64,
     /// Keeps this app's window out of every screen capture.
@@ -256,6 +271,7 @@ pub(crate) struct SourceView {
     gain: f64,
     muted: bool,
     clean: bool,
+    cancel: bool,
     heard: bool,
     cursor: bool,
     /// Pixels the source delivers, or zero before the first picture.
@@ -323,6 +339,7 @@ impl State {
                 gain: source.gain,
                 muted: source.muted,
                 clean: source.clean,
+                cancel: source.cancel,
                 heard: source.heard,
                 cursor: source.cursor,
                 width,
@@ -367,13 +384,15 @@ impl State {
     /// opens the loopback the reference comes from. Each tap is the sound as it arrived:
     /// no fader, no clean voice, no limiter, so any of it can be redone afterwards.
     ///
-    /// The reference follows the output monitoring was using when the take began. Changing
-    /// that output later leaves the reference on the first one, because the encoder's
-    /// inputs cannot be changed once it is running.
+    /// The reference follows the output that was being played to when the take began.
+    /// Changing that output later leaves the reference on the first one, because the
+    /// encoder's inputs cannot be changed once it is running.
     fn open_tracks(&mut self) {
         self.spares.clear();
-        self.reference = None;
+        self.reference_track = false;
         if !self.output.separate_tracks {
+            // Any loopback a canceller is using stays as it is.
+            self.tune_reference();
             return;
         }
         for source in &self.sources {
@@ -381,17 +400,51 @@ impl State {
                 self.spares.push(Spare { title: source.label.clone(), ring: feed.tap() });
             }
         }
-        if self.monitor.is_some() {
-            let feed = super::audio::listen(self.monitor_path.clone(), true);
+        // A track of what was played, so cancellation can be done again, or differently,
+        // after the take. There is nothing to keep when nothing is going to the speakers.
+        self.reference_track = self.monitor.is_some() || self.sources.iter().any(|source| source.cancel);
+        self.tune_reference();
+        if let Some(feed) = &self.reference {
             self.spares.push(Spare { title: "Reference".into(), ring: feed.tap() });
-            self.reference = Some(feed);
         }
     }
 
     /// Lets go of the take's tracks. The taps die with them, and the feed forgets them.
     fn close_tracks(&mut self) {
         self.spares.clear();
-        self.reference = None;
+        self.reference_track = false;
+        self.tune_reference();
+    }
+
+    /// Opens, or lets go of, the loopback that both the echo canceller and the reference
+    /// track listen to. It follows the output the headphones are on, or the default one,
+    /// which is what the room is hearing either way.
+    ///
+    /// While a take is running the output it listens to is left alone: the encoder's
+    /// inputs cannot be changed once it has started, so the reference track would be cut
+    /// in half, and the canceller would have to learn the room again from nothing.
+    fn tune_reference(&mut self) {
+        let cancelling: Vec<String> =
+            self.sources.iter().filter(|source| source.cancel && source.input.is_some()).map(|source| source.id.clone()).collect();
+        if cancelling.is_empty() && !self.reference_track {
+            self.reference = None;
+            self.reference_path = None;
+            self.echo_taps.clear();
+            return;
+        }
+        let stale = self.reference.is_none() || (self.reference_path != self.monitor_path && !self.capturing());
+        #[cfg(test)]
+        let stale = stale && !self.pretending;
+        if stale {
+            self.reference = Some(super::audio::listen(self.monitor_path.clone(), true));
+            self.reference_path = self.monitor_path.clone();
+            self.echo_taps.clear();
+        }
+        let feed = self.reference.clone().expect("just opened");
+        self.echo_taps.retain(|id, _| cancelling.contains(id));
+        for id in cancelling {
+            self.echo_taps.entry(id).or_insert_with(|| feed.tap());
+        }
     }
 
     /// Tells the headphones about levels and devices that changed.
@@ -436,8 +489,30 @@ impl State {
 
 pub(crate) enum Event {
     State(Box<Snapshot>),
+    Levels(Meters),
+}
+
+/// What the mixer shows about each sound, several times a second.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Meters {
     /// Peak of each audio source since the last report, in decibels.
-    Levels(HashMap<String, f64>),
+    pub peaks: HashMap<String, f64>,
+    /// How much of the echo is coming back off each microphone that asked for it, in
+    /// decibels. A readout only: nothing depends on it.
+    pub echo: HashMap<String, f64>,
+}
+
+/// One sound as the frame loop takes it: where it comes from, how loud it should end up,
+/// and what is done to it on the way there.
+#[derive(Clone)]
+struct Taken {
+    id: String,
+    feed: Arc<AudioFeed>,
+    target: f32,
+    clean: bool,
+    /// What the speakers were given, for taking its echo back off this microphone.
+    reference: Option<Arc<Mutex<Ring>>>,
 }
 
 pub(crate) struct Engine {
@@ -464,7 +539,7 @@ struct Plan {
     phase: Phase,
     profile: Option<Profile>,
     layers: Vec<(Tile, Arc<VideoFeed>, Look)>,
-    sounds: Vec<(String, Arc<AudioFeed>, f32, bool)>,
+    sounds: Vec<Taken>,
     spares: Vec<Spare>,
     master: f32,
     focus: Option<(Arc<VideoFeed>, Look)>,
@@ -493,6 +568,11 @@ impl Engine {
             monitor_level: 0.0,
             spares: Vec::new(),
             reference: None,
+            reference_path: None,
+            echo_taps: HashMap::new(),
+            reference_track: false,
+            #[cfg(test)]
+            pretending: false,
             master: 0.0,
             shield: true,
             focus: None,
@@ -518,6 +598,7 @@ impl Engine {
         let view = {
             let mut state = lock(&self.state);
             change(&mut state)?;
+            state.tune_reference();
             state.tune();
             state.view()
         };
@@ -550,7 +631,7 @@ impl Engine {
             let id = format!("s{}", state.next);
             state.next += 1;
             let input = Some(origin.open(&state.output, true, state.shield));
-            state.sources.push(Source { id, label: short(&label, 40), device, device_id, origin, input, look: Look::default(), gain: 0.0, muted: false, clean: false, heard: true, cursor: true });
+            state.sources.push(Source { id, label: short(&label, 40), device, device_id, origin, input, look: Look::default(), gain: 0.0, muted: false, clean: false, cancel: false, heard: true, cursor: true });
             if state.echoes(state.monitor_path.as_deref()) {
                 state.monitor = None;
             }
@@ -705,6 +786,37 @@ impl Engine {
             source.clean = on;
             Ok(())
         })
+    }
+
+    /// Takes the sound the speakers are playing back out of this microphone, so a guest
+    /// coming out of the room is not recorded twice.
+    pub fn set_cancel(&self, id: &str, on: bool) -> Result<Snapshot, String> {
+        self.change(|state| {
+            let source = state.source(id)?;
+            if source.origin.kind() != Kind::Microphone {
+                return Err("Only a microphone can have an echo taken off it.".into());
+            }
+            source.cancel = on;
+            Ok(())
+        })
+    }
+
+    /// Hands the cancellers a made-up loopback, so a test can decide what the room is
+    /// hearing without opening a real output. Turn cancellation on first: a reference
+    /// nothing is asking for is let go of again.
+    #[cfg(test)]
+    pub(super) fn pretend_played(&self, feed: Arc<AudioFeed>) {
+        let mut state = lock(&self.state);
+        state.reference = Some(feed);
+        state.reference_path = state.monitor_path.clone();
+        state.pretending = true;
+        state.tune_reference();
+    }
+
+    /// How many microphones are listening to what was played. Nothing depends on it.
+    #[cfg(test)]
+    pub(super) fn echo_taps(&self) -> usize {
+        lock(&self.state).echo_taps.len()
     }
 
     pub fn set_shield(&self, on: bool) -> Result<Snapshot, String> {
@@ -1168,7 +1280,13 @@ impl Engine {
             }
         });
         let sounds = state.sources.iter().filter_map(|source| match &source.input {
-            Some(Input::Audio(feed)) => Some((source.id.clone(), feed.clone(), if source.muted { 0.0 } else { gain(source.gain) }, source.clean)),
+            Some(Input::Audio(feed)) => Some(Taken {
+                id: source.id.clone(),
+                feed: feed.clone(),
+                target: if source.muted { 0.0 } else { gain(source.gain) },
+                clean: source.clean,
+                reference: source.cancel.then(|| state.echo_taps.get(&source.id).cloned()).flatten(),
+            }),
             _ => None,
         });
         let focus = state.focus.as_ref().and_then(|id| state.sources.iter().find(|source| source.id == *id));
@@ -1332,9 +1450,22 @@ impl Engine {
         sound.mix.clear();
         sound.mix.resize(samples, [0.0; 2]);
         let mut block = vec![[0.0; 2]; samples];
-        sound.voices.retain(|id, _| plan.sounds.iter().any(|(known, _, _, clean)| known == id && *clean));
-        for (id, feed, target, clean) in &plan.sounds {
-            lock(&feed.ring).read(if *clean { time + LATENCY } else { time }, &mut block);
+        sound.voices.retain(|id, _| plan.sounds.iter().any(|taken| taken.id == *id && taken.clean));
+        sound.cancellers.retain(|id, _| plan.sounds.iter().any(|taken| taken.id == *id && taken.reference.is_some()));
+        let mut played = vec![[0.0; 2]; samples];
+        for Taken { id, feed, target, clean, reference } in &plan.sounds {
+            // Everything done on the way through has its own lag, so the sound is taken
+            // from that much further ahead and comes out where it belongs. The echo
+            // canceller goes first: the clean voice is not a straight line, and the filter
+            // can only learn a straight one.
+            let ahead = if *clean { LATENCY } else { 0 } + if reference.is_some() { echo::DELAY } else { 0 };
+            lock(&feed.ring).read(time + ahead, &mut block);
+            if let Some(reference) = reference {
+                lock(reference).read(time + ahead, &mut played);
+                let canceller = sound.cancellers.entry(id.clone()).or_default();
+                canceller.cancel(&mut block, &played);
+                sound.echo.insert(id.clone(), canceller.removed());
+            }
             if *clean {
                 sound.voices.entry(id.clone()).or_default().clean(&mut block);
             }
@@ -1356,9 +1487,9 @@ impl Engine {
         self.check_monitor();
         if now() - sound.reported > SECOND / 15 {
             sound.reported = now();
-            let levels: HashMap<_, _> = sound.peaks.drain().map(|(id, peak)| (id, decibels(peak))).collect();
-            if !levels.is_empty() {
-                (self.notify)(Event::Levels(levels));
+            let peaks: HashMap<_, _> = sound.peaks.drain().map(|(id, peak)| (id, decibels(peak))).collect();
+            if !peaks.is_empty() {
+                (self.notify)(Event::Levels(Meters { peaks, echo: sound.echo.clone() }));
             }
         }
         let mut pcm = Vec::with_capacity(samples * 4);
@@ -1416,6 +1547,9 @@ struct Sound {
     gains: HashMap<String, f32>,
     peaks: HashMap<String, f32>,
     voices: HashMap<String, Voice>,
+    cancellers: HashMap<String, Canceller>,
+    /// What each canceller is taking off, for the mixer to show.
+    echo: HashMap<String, f64>,
     master: Option<f32>,
     mix: Vec<Sample>,
     limiter: Limiter,

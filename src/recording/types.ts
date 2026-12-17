@@ -31,7 +31,7 @@ export type Source = {
   id: string; kind: SourceKind; label: string; device: string; deviceId: string
   status: SourceStatus
   failure: { reason: 'denied' | 'busy' | 'lost' | 'failed'; message: string } | null
-  mode: string; controls: Control[]; look: Look; gain: number; muted: boolean; clean: boolean; heard: boolean; cursor: boolean
+  mode: string; controls: Control[]; look: Look; gain: number; muted: boolean; clean: boolean; cancel: boolean; heard: boolean; cursor: boolean
   /** Pixels it delivers, or zero before the first picture. */
   width: number; height: number
 }

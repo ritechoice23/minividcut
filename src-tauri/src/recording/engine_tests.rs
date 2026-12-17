@@ -275,6 +275,32 @@ fn live_layout_changes_reach_the_file_whole() {
 }
 
 #[test]
+fn the_sound_of_the_room_can_be_taken_off_a_microphone() {
+    let studio = Studio::new(1, 1, (320, 180));
+    // The camera is s1 and the microphone s2. Only a microphone hears a room.
+    assert!(studio.engine.set_cancel("s1", true).is_err_and(|error| error.contains("microphone")));
+    assert_eq!(studio.engine.echo_taps(), 0);
+
+    studio.engine.set_cancel("s2", true).unwrap();
+    // A made-up loopback, so the test opens no real output. It plays nothing, which is the
+    // case that has to leave the microphone exactly as it was.
+    let played = Arc::new(AudioFeed { steady: true, ..AudioFeed::default() });
+    studio.engine.pretend_played(played);
+    assert_eq!(studio.engine.echo_taps(), 1, "the microphone is not listening to the room");
+
+    // The chain reads further ahead to pay for the filter's lag, so a take has to come out
+    // the length it should, with its sound still against its picture.
+    let saved = studio.record(Duration::from_millis(1600));
+    assert!(saved.note.is_none(), "{saved:?}");
+    assert!(saved.duration > 1.2, "{saved:?}");
+    assert!(studio.engine.snapshot().sources.iter().any(|source| source.id == "s2" && source.cancel));
+
+    // Turning it off lets go of the loopback rather than leaving it open for nothing.
+    studio.engine.set_cancel("s2", false).unwrap();
+    assert_eq!(studio.engine.echo_taps(), 0);
+}
+
+#[test]
 fn every_sound_can_be_kept_on_its_own_track() {
     let studio = Studio::new(1, 2, (320, 180));
     studio.record_output(720, false, 30, Container::Mkv, true);

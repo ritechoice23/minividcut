@@ -204,6 +204,9 @@ test('monitoring picks the output and its delay by itself', () => {
   assert.deepEqual([read.monitorDevice, read.monitorDelays, read.unheard], ['', { a: 120, c: 9000 }, ['mic']])
   assert.equal(on('buds', { buds: 2400 }).delay, 2400)
   assert.equal(studio.previewHold(2400, true), 2250)
+  // Microphones that take the room's echo off themselves are remembered by device.
+  assert.deepEqual(studio.readPreferences(JSON.stringify({ version: 1 })).cancel, [])
+  assert.deepEqual(studio.readPreferences(JSON.stringify({ version: 1, cancel: ['mic-a', 7, 'mic-b'] })).cancel, ['mic-a', 'mic-b'])
   // Separate tracks are off unless they were turned on, and only a real yes counts.
   assert.equal(studio.readPreferences(JSON.stringify({ version: 1 })).separateTracks, false)
   assert.equal(studio.readPreferences(JSON.stringify({ version: 1, separateTracks: 'yes' })).separateTracks, false)

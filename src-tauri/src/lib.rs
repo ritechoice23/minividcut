@@ -88,6 +88,7 @@ pub fn run() {
             recording::commands::recording_monitor_level,
             #[cfg(windows)]
             recording::commands::recording_clean,
+            recording::commands::recording_cancel,
             #[cfg(windows)]
             recording::commands::recording_shield,
             #[cfg(windows)]

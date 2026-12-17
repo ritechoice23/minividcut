@@ -225,6 +225,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     if (look) void run(recorder.look(added.id, look))
     if (gain) void run(recorder.mix(added.id, gain, false))
     if (added.kind === 'microphone' && preferences.clean.includes(added.deviceId)) void run(recorder.clean(added.id, true))
+    if (added.kind === 'microphone' && preferences.cancel.includes(added.deviceId)) void run(recorder.cancel(added.id, true))
     if (added.kind === 'microphone' && preferences.unheard.includes(added.deviceId)) void run(recorder.hear(added.id, false))
     if (!isPicture(added.kind)) return added
     const screen = (id: string) => isScreen(next.sources.find(source => source.id === id)?.kind ?? 'camera')
@@ -334,6 +335,11 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
       const deviceId = before.find(source => source.id === id)?.deviceId
       if (deviceId) remember({ clean: [...preferences.clean.filter(item => item !== deviceId), ...on ? [deviceId] : []] })
       void run(recorder.clean(id, on))
+    },
+    cancel: (id, on) => {
+      const deviceId = before.find(source => source.id === id)?.deviceId
+      if (deviceId) remember({ cancel: [...preferences.cancel.filter(item => item !== deviceId), ...on ? [deviceId] : []] })
+      void run(recorder.cancel(id, on))
     },
     rename: (id, label) => void run(recorder.rename(id, label)), menu: event => openMenu(event),
     monitor: on => void run(recorder.monitor(on, listening.device)),
@@ -450,7 +456,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     place: () => setArranging(value => !value), undo: stageActions.undo, reset: stageActions.reset,
     auto, look: inspectorActions.look, copy: setCopied, cursor: inspectorActions.cursor, pickScreen: inspectorActions.pickScreen,
     rename: id => { if (pictures.some(source => source.id === id)) { setSelected(id); if (window.innerWidth <= 1120) setDrawer('right') } setNaming(id) },
-    reconnect, remove, mix: sourceActions.mix, clean: sourceActions.clean,
+    reconnect, remove, mix: sourceActions.mix, clean: sourceActions.clean, cancel: sourceActions.cancel,
     alone: id => sounds.forEach(source => { if (source.muted !== (source.id !== id)) sourceActions.mix(source.id, source.gain, source.id !== id) }),
     muteAll: muted => sounds.forEach(source => { if (source.muted !== muted) sourceActions.mix(source.id, source.gain, muted) }),
     master: sourceActions.master, monitor: sourceActions.monitor, hear: sourceActions.hear, canMonitor: Boolean(listening.output) && !wouldEcho(before, listening), choose, swap: stageActions.swap, orient: stageActions.orient,

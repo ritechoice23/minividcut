@@ -150,6 +150,8 @@ export type Preferences = {
   gains: Record<string, number>
   /** Microphones that are cleaned up. */
   clean: string[]
+  /** Microphones that have the sound of the speakers taken back off them. */
+  cancel: string[]
   /** Microphones left out of the headphones. */
   unheard: string[]
   /** Where to listen, or empty for the Windows default, and the delay set by hand for each output. */
@@ -165,7 +167,7 @@ export type Preferences = {
 
 export const DEFAULTS: Preferences = {
   version: 1, name: 'Recording', folder: '', portrait: false, resolution: 1080, fps: 30, quality: 'high', container: 'mp4', separateTracks: false, countdown: 3,
-  presets: { landscape: 'side', portrait: 'stacked' }, looks: {}, gains: {}, clean: [], unheard: [], monitorDevice: '', monitorDelays: {}, monitorLevel: 0, master: 0, shield: true, minimize: true,
+  presets: { landscape: 'side', portrait: 'stacked' }, looks: {}, gains: {}, clean: [], cancel: [], unheard: [], monitorDevice: '', monitorDelays: {}, monitorLevel: 0, master: 0, shield: true, minimize: true,
 }
 
 const pick = <T>(value: unknown, allowed: readonly T[], fallback: T) => allowed.includes(value as T) ? value as T : fallback
@@ -202,6 +204,7 @@ export function readPreferences(text: string | null): Preferences {
     looks: Object.fromEntries(looks.slice(-30)) as Record<string, Look>,
     gains: Object.fromEntries(Object.entries(record(data.gains)).filter(([, value]) => within(value, -60, 12)).slice(-30)) as Record<string, number>,
     clean: names(data.clean),
+    cancel: names(data.cancel),
     unheard: names(data.unheard),
     monitorDevice: typeof data.monitorDevice === 'string' ? data.monitorDevice : '',
     monitorLevel: within(data.monitorLevel, -40, 12) ? data.monitorLevel as number : 0,

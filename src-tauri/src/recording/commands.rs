@@ -177,6 +177,11 @@ pub(crate) async fn recording_clean(engine: Shared<'_>, id: String, on: bool) ->
 }
 
 #[tauri::command]
+pub(crate) async fn recording_cancel(engine: Shared<'_>, id: String, on: bool) -> Reply {
+    engine.set_cancel(&id, on)
+}
+
+#[tauri::command]
 pub(crate) async fn recording_shield(engine: Shared<'_>, on: bool) -> Reply {
     engine.set_shield(on)
 }

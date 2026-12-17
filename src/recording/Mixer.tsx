@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { MouseEvent, RefObject } from 'react'
-import { AudioLines, Ellipsis, Headphones, Mic, MicOff, Plus, RotateCw, SlidersVertical, Volume2, VolumeX } from 'lucide-react'
+import { AudioLines, Ellipsis, Headphones, Mic, MicOff, Plus, RotateCw, SlidersVertical, Volume2, VolumeX, Waves } from 'lucide-react'
 import { onLevels } from './client'
 import { Choice, NameInput, Slider, Switch } from './parts'
 import { sliderReach } from './figure'
@@ -9,10 +9,32 @@ import type { Input, Session, Source, Speaker } from './types'
 
 export type MixerActions = {
   mix: (id: string, gain: number, muted: boolean) => void; master: (gain: number) => void; clean: (id: string, on: boolean) => void
+  cancel: (id: string, on: boolean) => void
   monitorLevel: (gain: number) => void
   monitor: (on: boolean) => void; listenOn: (device: string) => void; delay: (milliseconds: number | null) => void; hear: (ids: string[], on: boolean) => void
   addSystem: () => void; add: (input: Input) => void; remove: (id: string) => void
   reconnect: (id: string) => void; rename: (id: string, label: string) => void; menu: (event: MouseEvent) => void
+}
+
+/**
+ * How much echo is coming off this microphone, written into the button people can point at
+ * rather than onto the strip, which has no room for a figure that moves.
+ */
+function useEcho(id: string | undefined, on: boolean) {
+  const button = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const say = (much: string) => button.current?.setAttribute('title', `Remove room echo: ${on ? 'on' : 'off'}. ${much}Takes the sound your speakers are playing back out of this microphone, so a guest in the room is not recorded twice.`)
+    say('')
+    if (!id || !on) return
+    let written = 0
+    const stop = onLevels(({ echo }) => {
+      if (!(id in echo) || performance.now() - written < 500) return
+      written = performance.now()
+      say(echo[id] < 1 ? 'Nothing to remove yet. ' : `Removing ${Math.round(echo[id])} dB. `)
+    })
+    return () => { void stop.then(off => off()) }
+  }, [id, on])
+  return button
 }
 
 /** Writes straight to the page fifteen times a second, so levels never re-render the tab. */
@@ -28,10 +50,10 @@ function useLevel(id: string | undefined, off: string | null) {
     let level = -99
     let peak = -99
     let written = 0
-    const stop = onLevels(levels => {
-      if (!(id in levels)) return
-      level = Math.max(levels[id], level - 2)
-      peak = Math.max(peak, levels[id])
+    const stop = onLevels(({ peaks }) => {
+      if (!(id in peaks)) return
+      level = Math.max(peaks[id], level - 2)
+      peak = Math.max(peak, peaks[id])
       fill(level)
       if (performance.now() - written < 350) return
       write(levelLabel(peak))
@@ -66,6 +88,7 @@ function Channel({ source, label, naming, setNaming, actions }: {
   const system = !source || source.kind === 'system'
   const off = !source ? 'Off' : source.muted ? 'Muted' : null
   const { bar, text } = useLevel(source?.id, off)
+  const echo = useEcho(source?.id, !!source?.cancel)
   const broken = Boolean(source?.failure) || source?.status === 'lost'
   const toggle = () => source ? actions.mix(source.id, source.gain, !source.muted) : actions.addSystem()
   const what = !source ? `Turn on ${label}` : `${source.muted ? 'Unmute' : 'Mute'} ${label}`
@@ -83,6 +106,8 @@ function Channel({ source, label, naming, setNaming, actions }: {
         <RotateCw size={12} /> Reconnect</button>}
       {source && !system && <button type="button" className={`rec-icon rec-clean${source.clean ? ' on' : ''}`} aria-label={`Clean voice for ${label}`} aria-pressed={source.clean}
         title={`Clean voice: ${source.clean ? 'on' : 'off'}. Removes background noise and evens out how loud this person is.`} onClick={() => actions.clean(source.id, !source.clean)}><AudioLines size={15} /></button>}
+      {source && !system && <button ref={echo} type="button" className={`rec-icon rec-clean${source.cancel ? ' on' : ''}`} aria-label={`Remove room echo for ${label}`}
+        aria-pressed={source.cancel} onClick={() => actions.cancel(source.id, !source.cancel)}><Waves size={15} /></button>}
       {source && <button type="button" className="rec-icon" aria-label={`More for ${label}`} aria-haspopup="menu" title={`More for ${label}`} onClick={actions.menu}><Ellipsis size={15} /></button>}
     </div>
     <Fader label={`${label} volume`} gain={source?.gain ?? 0} bar={bar} disabled={!source} onChange={gain => source && actions.mix(source.id, gain, source.muted)} />

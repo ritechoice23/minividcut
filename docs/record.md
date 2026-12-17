@@ -45,6 +45,25 @@ waits to match it, and you can set the delay by ear to whatever your headphones 
 Choose an output that is not the one being recorded, or the two would echo. MiniVidCut says
 so when they would.
 
+## Room echo
+
+If your speakers are playing something — a guest on a call, a video, the mix you are
+monitoring — your microphone hears it too, a fraction of a second after the speakers did.
+Recorded, it sounds like everything is said twice.
+
+The **remove room echo** button on a microphone's strip in the mixer takes it back out.
+MiniVidCut listens to what is being sent to your speakers, works out how that sound reaches
+this particular microphone in this particular room, and subtracts it as you record. It
+takes about a second to settle at the start and keeps up as you move about. Point at the
+button to see how much it is removing.
+
+Somebody talking at the microphone while the speakers are playing comes through whole: when
+both are happening at once MiniVidCut stops adjusting and keeps what it has already learned,
+rather than mistaking a person for an echo.
+
+Headphones have no echo to remove, so leave it off for them. It is remembered per
+microphone.
+
 **Keep each sound on its own track**, in the recording settings, writes every microphone and
 the system audio into the file separately, beside the finished mix, together with whatever
 was played out while you were monitoring. Use it when you expect to fix somebody's level

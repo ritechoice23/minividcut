@@ -19,6 +19,7 @@ export const recorder = {
   master: (gain: number) => call('master', { gain }),
   monitorLevel: (gain: number) => call('monitor_level', { gain }),
   clean: (id: string, on: boolean) => call('clean', { id, on }),
+  cancel: (id: string, on: boolean) => call('cancel', { id, on }),
   shield: (on: boolean) => call('shield', { on }),
   /** Previews one whole source for the crop tool. The file never changes. */
   focus: (id: string | null) => call('focus', { id }),
@@ -42,7 +43,8 @@ export const recorder = {
 }
 
 export const onSession = (run: (session: Session) => void) => listen<Session>('recording-state', event => run(event.payload))
-export const onLevels = (run: (levels: Record<string, number>) => void) => listen<Record<string, number>>('recording-levels', event => run(event.payload))
+export type Meters = { peaks: Record<string, number>; echo: Record<string, number> }
+export const onLevels = (run: (meters: Meters) => void) => listen<Meters>('recording-levels', event => run(event.payload))
 export const onCloseRequest = (run: () => void) => listen('recording-close', run)
 
 type Painter = (picture: ImageBitmap) => void

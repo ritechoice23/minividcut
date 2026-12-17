@@ -6,6 +6,7 @@ mod camera;
 mod clock;
 pub(crate) mod commands;
 pub(crate) mod devices;
+mod echo;
 mod engine;
 mod feed;
 #[cfg(test)]

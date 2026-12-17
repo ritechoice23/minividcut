@@ -308,7 +308,10 @@ fn the_crop_preview_and_the_mixer_never_disturb_a_take() {
     studio.engine.focus(None).unwrap();
     std::thread::sleep(Duration::from_millis(1500));
     let view = studio.engine.snapshot();
-    assert!(view.master == -6.0 && view.monitor_level == -18.0 && view.shield && !view.shielded() && view.progress.late < 10);
+    assert!(view.master == -6.0 && view.monitor_level == -18.0, "levels: {} {}", view.master, view.monitor_level);
+    assert!(view.shield && !view.shielded());
+    // Separate, because this one depends on what else the machine is doing.
+    assert!(view.progress.late < 10, "{} frames were late", view.progress.late);
     assert!(studio.finish().duration > 1.4);
 }
 

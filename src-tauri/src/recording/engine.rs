@@ -114,8 +114,8 @@ impl Origin {
     fn open(&self, output: &Output, cursor: bool, shield: bool) -> Input {
         match self {
             Self::Camera(path) => Input::Video(camera::open(path.clone(), output.resolution, output.fps)),
-            Self::Microphone(path) => Input::Audio(listen(Some(path.clone()))),
-            Self::System => Input::Audio(listen(None)),
+            Self::Microphone(path) => Input::Audio(listen(Some(path.clone()), false)),
+            Self::System => Input::Audio(listen(None, true)),
             Self::Screen(item, _) => Input::Video(screen::open(item.clone(), output.fps, cursor, shield)),
             #[cfg(test)]
             Self::FakeVideo(feed) => Input::Video(feed.clone()),

@@ -276,7 +276,7 @@ mod tests {
         // Nobody listens any more, so nothing is copied for them.
         mix.fill(&[], 16 * PACKET, &mut out);
         assert_eq!(out, [[0.0; 2]; 480]);
-        assert!(!feed.heard());
+        assert_eq!(feed.heard(), 0);
     }
 
     /// Plays silence only: the microphones are measured with their level at zero.
@@ -285,7 +285,7 @@ mod tests {
     fn real_delay() {
         let inventory = crate::recording::devices::scan().unwrap();
         let microphones = inventory.inputs.iter().filter(|input| input.kind == "microphone");
-        let feeds: Vec<_> = microphones.map(|input| (input.name.clone(), audio::listen(Some(input.path.clone())))).collect();
+        let feeds: Vec<_> = microphones.map(|input| (input.name.clone(), audio::listen(Some(input.path.clone()), false))).collect();
         for speaker in audio::speakers().unwrap() {
             for (name, feed) in &feeds {
                 let monitor = Monitor::start(Some(speaker.path.clone()));

@@ -25,14 +25,17 @@ pub(super) const FORMAT: WAVEFORMATEX = WAVEFORMATEX {
     cbSize: 0,
 };
 
-/// `path` is a microphone from the device list. `None` records what the speakers play.
-pub(super) fn listen(path: Option<String>) -> Arc<AudioFeed> {
-    let feed = Arc::new(AudioFeed { steady: path.is_some(), ..AudioFeed::default() });
+/// `path` names a device from the device list. With `played`, it records what that output
+/// plays instead of what it hears; `None` then means whichever output Windows is using.
+/// That is how system audio is recorded, and how the echo canceller hears what to remove.
+pub(super) fn listen(path: Option<String>, played: bool) -> Arc<AudioFeed> {
+    // A microphone always delivers. A speaker with nothing playing does not.
+    let feed = Arc::new(AudioFeed { steady: !played, ..AudioFeed::default() });
     let shared = feed.clone();
-    let what = if path.is_some() { "microphone" } else { "system audio" };
+    let what = if played { "system audio" } else { "microphone" };
     spawn(what, move || {
         // SAFETY: every COM object lives and dies on this thread.
-        let result = unsafe { capture(path.as_deref(), &shared) };
+        let result = unsafe { capture(path.as_deref(), played, &shared) };
         shared.line.close(result, what);
     });
     feed
@@ -65,13 +68,13 @@ unsafe fn client(device: &IMMDevice, loopback: bool) -> Result<IAudioClient> {
     Ok(client)
 }
 
-unsafe fn capture(path: Option<&str>, feed: &AudioFeed) -> Result<()> {
+unsafe fn capture(path: Option<&str>, played: bool, feed: &AudioFeed) -> Result<()> {
     let device = device(path)?;
     *lock(&feed.device) = identity(&device)?;
-    let client = client(&device, path.is_none())?;
+    let client = client(&device, played)?;
     let reader: IAudioCaptureClient = client.GetService()?;
     client.Start()?;
-    if path.is_none() {
+    if played {
         // Nothing arrives while the computer is quiet, and that is fine.
         feed.line.arrived();
     }
@@ -166,8 +169,12 @@ fn endpoint_ids_come_out_of_device_paths() {
 fn microphones_share_the_clock() {
     let inventory = super::devices::scan().unwrap();
     let microphones = inventory.inputs.iter().filter(|input| input.kind == "microphone");
-    let mut feeds: Vec<_> = microphones.map(|input| (input.name.clone(), listen(Some(input.path.clone())))).collect();
-    feeds.push(("system".into(), listen(None)));
+    let mut feeds: Vec<_> = microphones.map(|input| (input.name.clone(), listen(Some(input.path.clone()), false))).collect();
+    feeds.push(("system".into(), listen(None, true)));
+    // Every output can be listened to by name, which is what echo cancellation needs.
+    for speaker in speakers().unwrap() {
+        feeds.push((format!("played on {}", speaker.name), listen(Some(speaker.path), true)));
+    }
     std::thread::sleep(Duration::from_secs(1));
     let mut peaks = vec![0f32; feeds.len()];
     let mut silent = vec![0usize; feeds.len()];

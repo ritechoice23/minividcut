@@ -199,30 +199,35 @@ pub(super) struct AudioFeed {
     pub ring: Mutex<Ring>,
     /// The device that opened, as Core Audio names it.
     pub device: Mutex<String>,
-    /// Reading a ring uses it up, so whoever monitors gets a copy of their own.
-    pub listener: Mutex<Weak<Mutex<Ring>>>,
+    /// Reading a ring uses it up, so everyone who listens gets a copy of their own.
+    /// Monitoring holds one, echo cancellation another, and measurements more.
+    pub listeners: Mutex<Vec<Weak<Mutex<Ring>>>>,
 }
 
 impl AudioFeed {
     pub fn push(&self, time: i64, samples: &[Sample]) {
         lock(&self.ring).push(time, samples);
-        let listener = lock(&self.listener).upgrade();
-        if let Some(ring) = listener {
-            lock(&ring).push(time, samples);
-        }
+        // A tap whose ring has been dropped is forgotten here, so nothing has to unregister.
+        lock(&self.listeners).retain(|listener| match listener.upgrade() {
+            Some(ring) => {
+                lock(&ring).push(time, samples);
+                true
+            }
+            None => false,
+        });
         self.line.arrived();
     }
 
     /// The same sound again from here on, until the returned ring is dropped.
     pub fn tap(&self) -> Arc<Mutex<Ring>> {
-        let ring = Arc::default();
-        *lock(&self.listener) = Arc::downgrade(&ring);
+        let ring: Arc<Mutex<Ring>> = Arc::default();
+        lock(&self.listeners).push(Arc::downgrade(&ring));
         ring
     }
 
     #[cfg(test)]
-    pub fn heard(&self) -> bool {
-        lock(&self.listener).strong_count() > 0
+    pub fn heard(&self) -> usize {
+        lock(&self.listeners).iter().filter(|listener| listener.strong_count() > 0).count()
     }
 }
 
@@ -243,6 +248,29 @@ mod tests {
         assert_eq!(feed.frame(None).unwrap().time, 200);
         assert_eq!(feed.frame(Some(185)).unwrap().time, 180);
         assert_eq!(feed.frame(Some(1)).unwrap().time, 150);
+    }
+
+    #[test]
+    fn every_tap_gets_its_own_copy_and_a_dropped_one_is_forgotten() {
+        let feed = AudioFeed::default();
+        let (monitoring, cancelling) = (feed.tap(), feed.tap());
+        assert_eq!(feed.heard(), 2);
+        feed.push(0, &[[0.5; 2]; 480]);
+        // Reading one ring uses it up and leaves the other untouched.
+        let mut out = [[0.0; 2]; 480];
+        lock(&monitoring).read(0, &mut out);
+        assert!(out.iter().all(|sample| (sample[0] - 0.5).abs() < 0.01));
+        out = [[0.0; 2]; 480];
+        lock(&cancelling).read(0, &mut out);
+        assert!(out.iter().all(|sample| (sample[0] - 0.5).abs() < 0.01));
+        // The recorder's own ring still has it too.
+        out = [[0.0; 2]; 480];
+        lock(&feed.ring).read(0, &mut out);
+        assert!(out.iter().all(|sample| (sample[0] - 0.5).abs() < 0.01));
+        drop(monitoring);
+        feed.push(480 * SECOND / 48_000, &[[0.5; 2]; 480]);
+        assert_eq!(feed.heard(), 1);
+        assert_eq!(lock(&feed.listeners).len(), 1);
     }
 
     #[test]

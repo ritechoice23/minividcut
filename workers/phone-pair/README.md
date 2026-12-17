@@ -4,8 +4,6 @@ A phone and one computer have to agree on a WebRTC connection before the picture
 straight across the Wi-Fi. Neither can reach the other until they have, so this holds two
 short-lived blobs for them. It has no key for either one. The video never comes near it.
 
-Plan: `Plans/Recording/Studio-phone.md` in the private workspace.
-
 ## What it answers
 
 ```
@@ -15,8 +13,29 @@ POST /code            { room, key } -> { code }, only when somebody cannot scan
 GET  /c/:code         { room, key }
 ```
 
-The room and the key are made by the app. **They are never sent here**, except by someone
-who asked for a six-digit code and was told on screen what that means.
+The app generates both values. The room identifies the mailbox in the URL. Only the
+optional six-digit flow shares the key with the worker.
+
+## Phone client protocol
+
+The QR link ends in `/phone/#<room>.<key>`. Encode 10 random room bytes as lowercase
+base32 and 32 random key bytes as base64url, both without padding. Publish the offer
+before showing the QR. A typed code resolves to the same room and key.
+
+Each slot holds a fresh 12-byte nonce, AES-256-GCM ciphertext of UTF-8 JSON and a
+16-byte authentication tag, concatenated as binary. Authenticate the exact UTF-8
+path (`/r/<room>/a` or `/r/<room>/b`) as additional data. Include all ICE candidates
+in the SDP before writing. There is no trickle ICE or media relay.
+
+- Slot a carries `{sdp, name, profile}`. Offer one recvonly H.264 video track with
+  private IPv4 UDP host candidates. The computer name and profile are optional.
+  A profile contains `width`, `height`, `fps` and `bitrate` in bits per second.
+- Slot b carries `{sdp}` with the sendonly answer.
+- The computer opens a WebRTC data channel named `control`. Send JSON with a
+  `type` field. Use `recording` with a boolean `active`, `profile` with the four
+  fields above, or `ping` with an `id`. The phone replies with `pong` including
+  the same id and Unix time in milliseconds, and reports `camera` with available
+  width, height, fps and a front-facing flag (`front`). Either side can send `stop`.
 
 A slot is written once, so a room cannot be hijacked by being answered twice. Everything
 disappears two minutes after the first write. One address may write or look up a code
@@ -48,5 +67,4 @@ no wrangler, nothing installed.
 
 ## What it must never become
 
-It has no idea what MiniVidCut is. It never sees a key, a picture or a name, it keeps no
-logs, and it does not grow a fifth route without the plan being rewritten first.
+Keep media and computer names out of the mailbox. Never log pairing data.

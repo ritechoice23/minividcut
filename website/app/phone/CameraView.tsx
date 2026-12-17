@@ -1,0 +1,123 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { LogoMark } from "@/components/Logo";
+import { camera } from "./camera";
+import { parseLink } from "./pairing";
+
+const initial = { status: "", live: false, recording: false, size: "", busy: false, warning: "" };
+type Battery = EventTarget & { level: number; charging: boolean };
+
+export default function CameraView() {
+  const video = useRef<HTMLVideoElement>(null);
+  const session = useRef<ReturnType<typeof camera> | null>(null);
+  const [link, setLink] = useState("");
+  const [error, setError] = useState("");
+  const [code, setCode] = useState("");
+  const [view, setView] = useState(initial);
+  const [low, setLow] = useState(false);
+  const active = !!view.status;
+
+  useEffect(() => {
+    function readLink() {
+      if (!location.hash) return;
+      const value = location.hash.slice(1);
+      history.replaceState(history.state, "", location.pathname);
+      session.current?.stop();
+      try {
+        parseLink(value);
+        setError("");
+        setLink(value);
+      } catch {
+        setLink("");
+        setError("Invalid link. Scan a fresh QR code or enter the six digits.");
+      }
+    }
+    readLink();
+    window.addEventListener("hashchange", readLink);
+    return () => {
+      window.removeEventListener("hashchange", readLink);
+      session.current?.close();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const device = navigator as Navigator & { getBattery?: () => Promise<Battery> };
+    device.getBattery?.().then(battery => {
+      if (signal.aborted) return;
+      const check = () => setLow(!battery.charging && battery.level <= 0.2);
+      check();
+      battery.addEventListener("levelchange", check, { signal });
+      battery.addEventListener("chargingchange", check, { signal });
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [active]);
+
+  function start() {
+    if (session.current || !video.current) return;
+    if (window.self !== window.top || !navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection || !crypto.subtle) {
+      setError("Open this link in Safari on iPhone or Chrome on Android to use the camera.");
+      return;
+    }
+    setLow(false);
+    setError("");
+    setView({ ...initial, status: "Opening camera…" });
+    try {
+      session.current = camera(video.current, patch => setView(v => ({ ...v, ...patch })), message => {
+        session.current = null;
+        setView(initial);
+        setError(message);
+        if (!message) { setLink(""); setCode(""); }
+      });
+    } catch {
+      setView(initial);
+      setError("Video connections are unavailable. Open this page in Safari or Chrome.");
+      return;
+    }
+    void session.current.start(link || code);
+  }
+
+  return (
+    <section className="phone-camera" aria-label="Phone camera">
+      <video ref={video} muted playsInline autoPlay hidden={!active} aria-label="Camera preview" />
+      {active ? <>
+        <div className="phone-status" role="status">
+          {view.recording && <strong>● Recording</strong>}
+          <span>{view.status}</span>
+          <small>{view.size}</small>
+        </div>
+        <div className="phone-tools">
+          <div role="status">{low && <div>Low battery. Plug in your phone.</div>}{view.warning}</div>
+          Keep this page open
+          <div>
+            <button disabled={!view.live || view.busy} onClick={() => session.current?.flip()}>
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" strokeWidth="2" fill="none">
+                <path d="M21 4v6h-6M3 20v-6h6M4 9a9 9 0 0 1 17 1M20 15a9 9 0 0 1-17-1" />
+              </svg>Flip
+            </button>
+            <button onClick={() => session.current?.stop()}>Stop camera</button>
+          </div>
+        </div>
+      </> : (
+        <form onSubmit={event => { event.preventDefault(); start(); }}>
+          <div className="brand"><LogoMark />MiniVidCut</div>
+          <h1>Phone camera</h1>
+          <p>{link ? "Only continue if you scanned the code on your own computer." :
+            "On your computer, open Record → Add → Phone camera. Scan the QR code or enter the six digits here."}</p>
+          {!link && <label>Pairing code
+            <input inputMode="numeric" autoComplete="off" required pattern="[0-9]{6}" placeholder="000000"
+              value={code} onChange={event => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} />
+          </label>}
+          {error && <p role="alert">{error}</p>}
+          <button type="submit" disabled={!link && code.length !== 6}>Start camera</button>
+          {link && <button type="button" onClick={() => { setLink(""); setError(""); }}>Use a code instead</button>}
+          <small>Use the same Wi-Fi. Pairing needs internet access. Video goes directly to your computer. Your microphone stays off.</small>
+          {!link && <small>With six digits, the pairing service temporarily holds the key. Scan the QR code to keep it between your devices.</small>}
+        </form>
+      )}
+    </section>
+  );
+}

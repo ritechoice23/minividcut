@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import worker, { Mailbox } from './worker.js'
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
+import { checkOffer, mailbox, parseLink } from '../../website/app/phone/pairing.ts'
 
 const SITE = 'https://minividcut.zionstack.com'
 const letters = 'abcdefghijklmnopqrstuvwxyz'
@@ -48,6 +50,60 @@ function world(extra = {}) {
 }
 
 const ask = (env, path, init) => worker.fetch(new Request(`https://pair.example${path}`, init), env)
+
+const sdp = [
+  'm=video 9 UDP/TLS/RTP/SAVPF 96', 'a=recvonly', 'a=rtpmap:96 H264/90000',
+  'a=candidate:1 1 udp 1234 192.168.1.2 5000 typ host', '',
+].join('\r\n')
+
+test('phone accepts a local H.264 receiver and rejects unsafe offers and malformed links', () => {
+  checkOffer(sdp)
+  for (const bad of [
+    sdp.replace('192.168.1.2', '203.0.113.1'), sdp.replace('host', 'relay'),
+    sdp.replace('H264', 'VP8'), sdp.replace('recvonly', 'sendrecv'),
+    sdp + 'm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n', sdp.split('a=candidate')[0],
+  ]) assert.throws(() => checkOffer(bad))
+  assert.throws(() => parseLink(room() + '.short'))
+  assert.throws(() => parseLink('../wrong.' + 'a'.repeat(43)))
+})
+
+test('phone exchanges authenticated offers and answers through the worker by QR or code', async t => {
+  const env = world()
+  const paths = []
+  t.mock.method(globalThis, 'fetch', (url, init) => {
+    const path = new URL(url).pathname
+    paths.push(path)
+    return ask(env, path, { ...init, headers: { Origin: SITE } })
+  })
+  const signal = new AbortController().signal
+  for (const i of [0, 1]) {
+    const path = '/r/' + room(i) + '/'
+    const key = randomBytes(32)
+    const iv = randomBytes(12)
+    const cipher = createCipheriv('aes-256-gcm', key, iv)
+    cipher.setAAD(Buffer.from(path + 'a'))
+    const offer = Buffer.concat([iv, cipher.update(JSON.stringify({ sdp })), cipher.final(), cipher.getAuthTag()])
+    assert.equal((await put(env, path + 'a', offer)).status, 204)
+    const encoded = key.toString('base64url')
+    let link = room(i) + '.' + encoded
+    if (i) {
+      const response = await ask(env, '/code', { method: 'POST', body: JSON.stringify({ room: room(i), key: encoded }) })
+      link = (await response.json()).code
+    }
+    const box = await mailbox(link, signal)
+    assert.equal(box.offer.sdp, sdp)
+    await box.answer('answer')
+    assert.deepEqual(paths.splice(0), [...(i ? ['/c/' + link] : []), path + 'a', path + 'b'])
+    const packet = Buffer.from(await (await ask(env, path + 'b')).arrayBuffer())
+    const decipher = createDecipheriv('aes-256-gcm', key, packet.subarray(0, 12))
+    decipher.setAAD(Buffer.from(path + 'b'))
+    decipher.setAuthTag(packet.subarray(-16))
+    const plain = Buffer.concat([decipher.update(packet.subarray(12, -16)), decipher.final()])
+    assert.deepEqual(JSON.parse(plain.toString()), { sdp: 'answer' })
+    await assert.rejects(mailbox(room(i) + '.' + randomBytes(32).toString('base64url'), signal), /invalid/)
+    assert.deepEqual(paths.splice(0), [path + 'a'])
+  }
+})
 const put = (env, where, body, init = {}) => ask(env, where, { method: 'PUT', body, ...init })
 
 test('a slot is written once and read back', async () => {

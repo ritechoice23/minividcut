@@ -12,6 +12,7 @@ use super::{
     scene::{Look, Scene, Tile},
     screen,
     take::{free_space, keep_marks, prepare_folder, seconds_left, unfinished, Saved, Take, Unfinished},
+    usage::{timed, Stage, Usage, Watcher},
     voice::{Voice, LATENCY},
     writer::{choose, encoder_name, Container, Profile, Writer},
 };
@@ -185,6 +186,8 @@ pub(crate) struct Progress {
     pub seconds_left: Option<u64>,
     /// Why a take paused by itself.
     pub paused: Option<String>,
+    /// What this is costing the computer, and where the time goes.
+    pub usage: Usage,
     #[serde(skip)]
     folder: PathBuf,
     #[serde(skip)]
@@ -206,6 +209,9 @@ struct State {
     /// The source the crop tool is showing whole, instead of the layout.
     focus: Option<String>,
     marks: Vec<f64>,
+    /// When the last moment was marked, by the shared clock, so a double press is caught
+    /// however many frames happened to land between the two.
+    marked: i64,
     starts: i64,
     ready: Option<(Take, Writer)>,
     progress: Progress,
@@ -431,6 +437,7 @@ impl Engine {
             shield: true,
             focus: None,
             marks: Vec::new(),
+            marked: 0,
             starts: 0,
             ready: None,
             progress: Progress::default(),
@@ -674,13 +681,16 @@ impl Engine {
             let at = state.progress.seconds;
             if undo {
                 state.marks.pop();
-            } else if state.marks.last().is_some_and(|last| at - last < 1.0) {
-                // A second press right away is the same moment.
+                // Undoing frees the next press, which may well be putting it back.
+                state.marked = 0;
+            } else if now() - state.marked < SECOND || state.marks.last().is_some_and(|last| *last == at) {
+                // A second press right away, or at the very same moment, is the same moment.
                 return Ok(());
             } else if state.marks.len() >= MAX_MARKS {
                 return Err(format!("A recording can hold up to {MAX_MARKS} moments."));
             } else {
                 state.marks.push(at);
+                state.marked = now();
             }
             changed = Some((state.progress.folder.clone(), state.marks.clone()));
             Ok(())
@@ -838,6 +848,7 @@ impl Engine {
             (state.problem, state.ending) = (None, None);
             state.progress = Progress::default();
             state.marks.clear();
+            state.marked = 0;
             output = Some(state.output.clone());
             Ok(())
         })?;
@@ -1017,6 +1028,7 @@ impl Engine {
     /// Reports progress and disk space. Kept off the frame loop because disks can stall.
     fn watch(&self) {
         let mut round = 0u64;
+        let mut watcher = Watcher::default();
         while lock(&self.state).looping {
             std::thread::sleep(Duration::from_millis(250));
             let (folder, output, capturing) = {
@@ -1025,8 +1037,10 @@ impl Engine {
             };
             let bytes = if capturing { size_of_parts(&folder) } else { 0 };
             let free = free_space(&output.folder);
+            let usage = watcher.sample(bytes);
             let _ = self.change(|state| {
                 state.free = free;
+                state.progress.usage = usage;
                 if !state.capturing() {
                     return Ok(());
                 }
@@ -1156,12 +1170,12 @@ impl Engine {
             let Some(profile) = plan.profile.filter(|_| recording) else {
                 // Setup, countdown and pause only feed the preview and the meters.
                 count = due + 1;
-                self.sounds(&mut sound, &plan, now() - SECOND / 20, 1600);
+                timed(Stage::Sound, || self.sounds(&mut sound, &plan, now() - SECOND / 20, 1600));
                 if self.preview.wants(now(), SECOND / 30) && !self.show_whole(&plan) {
                     let portrait = lock(&self.state).output.portrait;
                     let (width, height) = if portrait { (720, 1280) } else { (1280, 720) };
                     let mut frame = pool.get(frame_bytes(width, height));
-                    draw(&plan, None, Arc::make_mut(&mut frame).as_mut_slice(), width, height, workers);
+                    timed(Stage::Compose, || draw(&plan, None, Arc::make_mut(&mut frame).as_mut_slice(), width, height, workers));
                     pool.keep(&frame);
                     self.preview.send(frame, width, height);
                 }
@@ -1180,20 +1194,20 @@ impl Engine {
             let mut result = Ok(());
             for number in count..=due {
                 let time = tick(base, number, fps) - DELAY;
-                let pcm = self.sounds(&mut sound, &plan, time, samples);
+                let pcm = timed(Stage::Sound, || self.sounds(&mut sound, &plan, time, samples));
                 // A missed frame repeats the one before it, so sound and picture stay level.
                 let frame = match &last {
                     Some(frame) if number < due => frame.clone(),
                     _ => {
                         let mut frame = pool.get(frame_bytes(profile.width, profile.height));
                         let half = SECOND / i64::from(fps) / 2;
-                        draw(&plan, Some(time + half), Arc::make_mut(&mut frame).as_mut_slice(), profile.width, profile.height, workers);
+                        timed(Stage::Compose, || draw(&plan, Some(time + half), Arc::make_mut(&mut frame).as_mut_slice(), profile.width, profile.height, workers));
                         pool.keep(&frame);
                         last = Some(frame.clone());
                         frame
                     }
                 };
-                result = writer.push(frame, pcm);
+                result = timed(Stage::Push, || writer.push(frame, pcm));
                 if result.is_err() {
                     break;
                 }

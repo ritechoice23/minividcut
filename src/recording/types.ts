@@ -45,6 +45,12 @@ export type Output = {
 export type Saved = { fps: number; path: string; name: string; duration: number; bytes: number; width: number; height: number; note: string | null; marks: number[] }
 export type Unfinished = { id: string; name: string; started: number; seconds: number; bytes: number }
 
+/** How long one part of a frame takes, in milliseconds, over the last five seconds. */
+export type StageView = { name: string; mean: number; worst: number; rate: number }
+
+/** What a recording is costing this computer. Zero where Windows would not say. */
+export type Usage = { cpu: number; memory: number; total: number; writing: number; stages: StageView[] }
+
 export type Session = {
   sequence: number
   phase: Phase
@@ -59,7 +65,10 @@ export type Session = {
   marks: number[]
   countdown: number
   encoderCheck: { Ok: string } | { Err: string } | null
-  progress: { frames: number; seconds: number; bytes: number; late: number; waiting: number; encoder: string; secondsLeft: number | null; paused: string | null }
+  progress: {
+    frames: number; seconds: number; bytes: number; late: number; waiting: number; encoder: string; secondsLeft: number | null; paused: string | null
+    usage: Usage
+  }
   saved: Saved | null
   problem: string | null
   unfinished: Unfinished[]

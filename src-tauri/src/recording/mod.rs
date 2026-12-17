@@ -15,6 +15,7 @@ mod monitor;
 mod preview;
 mod screen;
 mod take;
+mod usage;
 #[cfg(test)]
 mod transport;
 mod voice;

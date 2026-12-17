@@ -4,6 +4,7 @@ use super::{
     clock::now,
     compositor::{from_bgra, Frame},
     feed::{lock, Failure, Reason, VideoFeed},
+    usage::{timed, Stage},
 };
 use std::{
     sync::{atomic::Ordering::Relaxed, mpsc, Arc},
@@ -184,7 +185,8 @@ unsafe fn capture(item: &GraphicsCaptureItem, fps: u32, feed: &VideoFeed) -> Res
         }
         due = now() + super::clock::SECOND / i64::from(fps) * 3 / 4;
         if cursor && !pointer_allowed(feed) { let _ = frame.Close(); continue; }
-        result = copy(&device, &context, &frame, content, &mut staging, feed);
+        // Reading back from the GPU and turning BGRA into NV12 is the capture's own cost.
+        result = timed(Stage::Capture, || copy(&device, &context, &frame, content, &mut staging, feed));
         let _ = frame.Close();
         if result.is_err() {
             break;

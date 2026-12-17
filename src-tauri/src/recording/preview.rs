@@ -6,6 +6,7 @@ use super::{
     compositor::Frame,
     feed::{lock, VideoFeed},
     scene::{Look, Tile},
+    usage::{timed, Stage},
 };
 use jpeg_encoder::{ColorType, Encoder};
 use std::sync::{
@@ -80,7 +81,7 @@ impl Preview {
         self.encoding.store(true, Relaxed);
         let (pending, encoding) = (self.pending.clone(), self.encoding.clone());
         tauri::async_runtime::spawn_blocking(move || {
-            if let Some(data) = work() {
+            if let Some(data) = timed(Stage::Preview, work) {
                 pending.store(now(), Relaxed);
                 sink(data);
             }

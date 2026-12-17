@@ -3,6 +3,7 @@ import {
   AlertTriangle, CircleCheck, Flag, FolderOpen, HardDriveDownload, LoaderCircle, Pause, Play, Scissors, Square, Timer, X,
 } from 'lucide-react'
 import { Choice } from './parts'
+import { UsageReadout } from './Usage'
 import { bytesLabel, clockLabel, folderLabel, type Health } from './studio'
 import type { Session } from './types'
 
@@ -77,6 +78,7 @@ export function Transport({ session, status, countdown, canStart, actions }: {
             options={[{ value: 0, label: 'Off' }, { value: 3, label: '3s' }, { value: 5, label: '5s' }]} /></span>}
       </div>
       <i />
+      <UsageReadout usage={progress.usage} output={output} late={progress.late} waiting={progress.waiting} encoder={progress.encoder} />
       <div className={`rec-status ${status.tone}${active ? ' active' : ''}`} role="status">{icon}
         <span>{status.text}{active && status.tone === 'good' ? `　·　${bytesLabel(progress.bytes)}` : ''}</span></div>
     </footer>

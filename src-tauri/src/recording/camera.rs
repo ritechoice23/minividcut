@@ -15,14 +15,14 @@ const AUTO: i32 = 1;
 const MANUAL: i32 = 2;
 
 /// Opens the camera at `path`. Pictures no taller than `target` are preferred.
-pub(super) fn open(path: String, target: u32) -> Arc<VideoFeed> {
+pub(super) fn open(path: String, target: u32, fps: u32) -> Arc<VideoFeed> {
     super::feed::apartment();
     let feed = VideoFeed::new(true);
     let shared = feed.clone();
     let worker = std::thread::Builder::new().name("recording-camera".into()).spawn(move || {
         // SAFETY: every Media Foundation object lives and dies on this thread.
         let result = unsafe {
-            let result = MFStartup(MF_VERSION, MFSTARTUP_LITE).and_then(|()| run(&path, target, &shared));
+            let result = MFStartup(MF_VERSION, MFSTARTUP_LITE).and_then(|()| run(&path, target, fps, &shared));
             let _ = MFShutdown();
             result
         };
@@ -44,13 +44,14 @@ struct Mode {
 }
 
 /// Prefers full frame rate, then the size closest to `target`, then cheap decoding.
-fn best(modes: &[Mode], target: u32) -> Option<Mode> {
+fn best(modes: &[Mode], target: u32, fps: u32) -> Option<Mode> {
     let cost = |mode: &Mode| {
-        let slow = (29.0 - mode.rate.min(29.0)) * 100.0;
+        let slow = (29.0 - mode.rate).max(0.0) * 100.0
+            + (f64::from(fps) - 1.0 - mode.rate).max(0.0) * 3.0;
         let size = f64::from(mode.height) / f64::from(target);
         let size = if size >= 1.0 { (size - 1.0) * 200.0 } else { (1.0 / size - 1.0) * 300.0 };
         let shape = (f64::from(mode.width) / f64::from(mode.height) - 16.0 / 9.0).abs() * 60.0;
-        let fast = (mode.rate - 31.0).max(0.0) * 2.0;
+        let fast = (mode.rate - f64::from(fps) - 1.0).max(0.0) * 2.0;
         slow + size + shape + fast + if mode.compressed { 1.0 } else { 0.0 }
     };
     modes.iter().copied().min_by(|a, b| cost(a).total_cmp(&cost(b)))
@@ -80,7 +81,7 @@ unsafe fn modes(reader: &IMFSourceReader) -> Vec<Mode> {
     found
 }
 
-unsafe fn run(path: &str, target: u32, feed: &VideoFeed) -> Result<()> {
+unsafe fn run(path: &str, target: u32, fps: u32, feed: &VideoFeed) -> Result<()> {
     let mut attributes = None;
     MFCreateAttributes(&mut attributes, 2)?;
     let attributes = attributes.ok_or_else(Error::empty)?;
@@ -88,20 +89,20 @@ unsafe fn run(path: &str, target: u32, feed: &VideoFeed) -> Result<()> {
     attributes.SetString(&MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK, &HSTRING::from(path))?;
     let source = MFCreateDeviceSource(&attributes)?;
     let controls = Controls::new(&source);
-    let result = capture(&source, &controls, target, feed);
+    let result = capture(&source, &controls, target, fps, feed);
     controls.restore();
     let _ = source.Shutdown();
     result
 }
 
-unsafe fn capture(source: &IMFMediaSource, controls: &Controls, target: u32, feed: &VideoFeed) -> Result<()> {
+unsafe fn capture(source: &IMFMediaSource, controls: &Controls, target: u32, fps: u32, feed: &VideoFeed) -> Result<()> {
     let mut options = None;
     MFCreateAttributes(&mut options, 2)?;
     let options = options.ok_or_else(Error::empty)?;
     options.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)?;
     options.SetUINT32(&MF_LOW_LATENCY, 1)?;
     let reader = MFCreateSourceReaderFromMediaSource(source, &options)?;
-    let mode = best(&modes(&reader), target).ok_or(Error::from_hresult(MF_E_INVALIDMEDIATYPE))?;
+    let mode = best(&modes(&reader), target, fps).ok_or(Error::from_hresult(MF_E_INVALIDMEDIATYPE))?;
     reader.SetCurrentMediaType(VIDEO, None, &reader.GetNativeMediaType(VIDEO, mode.index)?)?;
     let nv12 = MFCreateMediaType()?;
     nv12.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
@@ -304,10 +305,13 @@ fn camera_modes_favour_smooth_pictures_near_the_wanted_size() {
         mode(4, 1280, 720, 10.0, false),
         mode(5, 3840, 2160, 30.0, true),
     ];
-    assert_eq!(best(&modes, 1080).unwrap().index, 2);
-    assert_eq!(best(&modes, 720).unwrap().index, 3);
-    assert_eq!(best(&modes[..2], 1080).unwrap().index, 0);
-    assert!(best(&[], 1080).is_none());
+    assert_eq!(best(&modes, 1080, 30).unwrap().index, 2);
+    assert_eq!(best(&modes, 720, 30).unwrap().index, 3);
+    assert_eq!(best(&modes[..2], 1080, 30).unwrap().index, 0);
+    assert!(best(&[], 1080, 30).is_none());
+    let smooth = [mode(0, 1920, 1080, 30.0, false), mode(1, 1920, 1080, 60.0, true)];
+    assert_eq!(best(&smooth, 1080, 60).unwrap().index, 1);
+    assert_eq!(best(&modes, 2160, 30).unwrap().index, 5);
 }
 
 /// Uses the cameras attached to this computer. Nothing is saved.
@@ -317,7 +321,7 @@ fn cameras_run_together_and_release() {
     let inventory = super::devices::scan().unwrap();
     let cameras: Vec<_> = inventory.inputs.iter().filter(|input| input.kind == "camera").collect();
     let round = |label: &str| {
-        let feeds: Vec<_> = cameras.iter().map(|camera| open(camera.path.clone(), 1080)).collect();
+        let feeds: Vec<_> = cameras.iter().map(|camera| open(camera.path.clone(), 1080, 30)).collect();
         std::thread::sleep(Duration::from_secs(4));
         let start: Vec<_> = feeds.iter().map(|feed| feed.frame(None).map(|frame| frame.time)).collect();
         let mut seen = vec![std::collections::BTreeSet::new(); feeds.len()];

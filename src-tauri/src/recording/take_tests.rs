@@ -26,6 +26,29 @@ fn record(folder: &Path, frames: u32, container: Container) -> (Take, Writer) {
     (take, writer)
 }
 
+#[test]
+#[ignore = "requires an NVIDIA GPU supporting 8K HEVC"]
+fn eight_k_hevc_saves_and_continues() {
+    let folder = tempfile::tempdir().unwrap();
+    let profile = Profile::new(4320, false, 30, "high").unwrap();
+    let frame = Arc::new(vec![128; profile.width * profile.height * 3 / 2]);
+    let capture = |previous| {
+        let mut take = Take::create(folder.path(), "UHD", Container::Mp4, profile, "hevc_nvenc").unwrap();
+        take.previous = previous;
+        let writer = Writer::start(&take.folder, &profile, 5).unwrap();
+        for tick in 0..12 {
+            writer.push(frame.clone(), tone(tick).to_vec()).unwrap();
+        }
+        writer.finish(Duration::from_secs(30)).unwrap();
+        let saved = take.publish(Some(12)).unwrap();
+        assert!(saved.note.is_none(), "{saved:?}");
+        saved
+    };
+    let combined = capture(Some(capture(None)));
+    assert_eq!((combined.width, combined.height), (7680, 4320));
+    assert!((combined.duration - 0.8).abs() < 0.001);
+}
+
 fn decode(path: &Path, args: &[&str]) -> Vec<u8> {
     let output = command("ffmpeg").args(["-nostdin", "-v", "error", "-xerror", "-i"]).arg(path).args(args).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
@@ -169,4 +192,28 @@ fn names_folders_and_space_are_checked() {
     assert_eq!(seconds_left(RESERVE, 0, &SMALL), 0);
     let hour = SMALL.bytes_per_second() * 3600;
     assert_eq!(seconds_left(RESERVE + hour * 2, 0, &SMALL), 3600);
+}
+
+#[test]
+fn continuation_preserves_original_and_offsets_marks() {
+    let folder = tempfile::tempdir().unwrap();
+    for container in [Container::Mp4, Container::Mkv] {
+        let (first, writer) = record(folder.path(), 60, container);
+        keep_marks(&first.folder, &[0.5]).unwrap();
+        writer.finish(Duration::from_secs(30)).unwrap();
+        let original = first.publish(Some(60)).unwrap();
+        let bytes = fs::read(&original.path).unwrap();
+        let (mut next, writer) = record(folder.path(), 90, container);
+        keep_marks(&next.folder, &[1.25]).unwrap();
+        writer.finish(Duration::from_secs(30)).unwrap();
+        next.previous = Some(original.clone());
+        let combined = next.publish(Some(90)).unwrap();
+        assert_eq!(combined.duration, 5.0, "{:?}", combined.note);
+        assert_eq!(combined.marks, [0.5, 3.25]);
+        assert_ne!(combined.path, original.path);
+        assert_eq!(fs::read(original.path).unwrap(), bytes);
+        let (video, audio) = markers(&combined.path, 30.0);
+        assert_eq!((video.len(), audio.len()), (5,5));
+        for (a,b) in video.iter().zip(audio) { assert!((a-b).abs() < 0.05, "{a} {b}"); }
+    }
 }

@@ -45,6 +45,11 @@ impl Ring {
         self.discard(extra);
     }
 
+    /// The moment the newest sound ends.
+    pub fn end(&self) -> Option<i64> {
+        self.offset.map(|offset| ((self.first + self.samples.len() as f64 - offset) / PER_UNIT) as i64)
+    }
+
     fn discard(&mut self, count: usize) {
         self.samples.drain(..count);
         self.first += count as f64;

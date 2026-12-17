@@ -31,7 +31,7 @@ export type Source = {
   id: string; kind: SourceKind; label: string; device: string; deviceId: string
   status: SourceStatus
   failure: { reason: 'denied' | 'busy' | 'lost' | 'failed'; message: string } | null
-  mode: string; controls: Control[]; look: Look; gain: number; muted: boolean; clean: boolean; cursor: boolean
+  mode: string; controls: Control[]; look: Look; gain: number; muted: boolean; clean: boolean; heard: boolean; cursor: boolean
   /** Pixels it delivers, or zero before the first picture. */
   width: number; height: number
 }
@@ -39,10 +39,10 @@ export type Source = {
 export type Container = 'mp4' | 'mkv'
 export type Quality = 'standard' | 'high' | 'best'
 export type Output = {
-  resolution: 720 | 1080; portrait: boolean; fps: 30 | 60; quality: Quality; container: Container; folder: string; name: string
+  resolution: 720 | 1080 | 2160 | 4320; portrait: boolean; fps: 30 | 60; quality: Quality; container: Container; folder: string; name: string
 }
 
-export type Saved = { path: string; name: string; duration: number; bytes: number; width: number; height: number; note: string | null; marks: number[] }
+export type Saved = { fps: number; path: string; name: string; duration: number; bytes: number; width: number; height: number; note: string | null; marks: number[] }
 export type Unfinished = { id: string; name: string; started: number; seconds: number; bytes: number }
 
 export type Session = {
@@ -58,6 +58,7 @@ export type Session = {
   /** Seconds marked in the running take. */
   marks: number[]
   countdown: number
+  encoderCheck: { Ok: string } | { Err: string } | null
   progress: { frames: number; seconds: number; bytes: number; late: number; waiting: number; encoder: string; secondsLeft: number | null; paused: string | null }
   saved: Saved | null
   problem: string | null
@@ -66,6 +67,8 @@ export type Session = {
 }
 
 export type Input = { id: string; name: string; kind: 'camera' | 'microphone' }
+/** Somewhere to listen. `default` is the one Windows plays on now. */
+export type Speaker = { id: string; name: string; wireless: boolean; default: boolean }
 
 export const isPicture = (kind: SourceKind) => kind === 'camera' || kind === 'window' || kind === 'display'
 export const isScreen = (kind: SourceKind) => kind === 'window' || kind === 'display'

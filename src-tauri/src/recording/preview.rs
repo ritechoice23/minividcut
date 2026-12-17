@@ -59,7 +59,8 @@ impl Preview {
     }
 
     pub fn send(&self, frame: Arc<Vec<u8>>, width: usize, height: usize) {
-        let (w, h) = if width > 1280 || height > 1280 { (width / 4 * 2, height / 4 * 2) } else { (width, height) };
+        let scale = (1280.0 / width.max(height) as f64).min(1.0);
+        let [w, h] = [width, height].map(|side| (side as f64 * scale / 2.0).round().max(1.0) as usize * 2);
         self.encode(move || {
             let picture = Picture { width, height, data: &frame, bt709: true, full_range: false };
             message("", picture, Look::default(), w, h, 82)

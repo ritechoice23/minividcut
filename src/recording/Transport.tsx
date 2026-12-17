@@ -6,7 +6,7 @@ import { bytesLabel, clockLabel, folderLabel, type Health } from './studio'
 import type { Session } from './types'
 
 export type TransportActions = {
-  mark: () => void; start: () => void; stop: () => void; pause: (paused: boolean) => void; countdown: (seconds: number) => void
+  mark: () => void; continueTake: () => void; start: () => void; stop: () => void; pause: (paused: boolean) => void; countdown: (seconds: number) => void
   chooseFolder: () => void; reveal: () => void; openInClips: () => void; dismiss: () => void
   recover: (id: string) => Promise<void>; discard: (id: string) => void
 }
@@ -30,18 +30,20 @@ function Interrupted({ session, actions }: { session: Session; actions: Transpor
   </div>
 }
 
-function Result({ session: { saved, problem, phase }, actions }: { session: Session; actions: TransportActions }) {
+function Result({ session: { saved, problem, phase }, actions, canStart }: { session: Session; actions: TransportActions; canStart: boolean }) {
   const dismiss = <button type="button" className="rec-icon" aria-label="Dismiss" title="Dismiss" onClick={actions.dismiss}><X size={16} /></button>
   if (problem) return <div className="rec-card bad" role="alert"><AlertTriangle size={19} aria-hidden="true" />
     <div><b>Something needs your attention</b><small>{problem}</small></div>{dismiss}</div>
   if (!saved || phase !== 'setup') return null
-  return <div className="rec-card" role="status"><CircleCheck size={19} aria-hidden="true" />
+  return <div className={`rec-card rec-result${saved.note ? ' warn' : ''}`} role="status">
+    {saved.note ? <AlertTriangle size={19} /> : <CircleCheck size={19} />}
     <div><b title={saved.name}>{saved.name}</b>
       <small>{clockLabel(saved.duration)} · {bytesLabel(saved.bytes)} · {saved.width} × {saved.height}{saved.marks.length > 0 && ` · ${saved.marks.length} ${saved.marks.length === 1 ? 'moment' : 'moments'}`}</small>
       {saved.note && <small className="note">{saved.note}</small>}</div>
     <button type="button" className="rec-button primary" title={saved.marks.length ? 'Each moment opens as its own clip' : undefined} onClick={actions.openInClips}><Scissors size={15} /> Open in Clips</button>
     <button type="button" className="rec-button" onClick={actions.reveal}>Open folder</button>
-    <button type="button" className="rec-button" onClick={actions.start}>Record again</button>{dismiss}</div>
+    <button type="button" className="rec-button" disabled={!canStart} title="Save a longer copy and keep this file" onClick={actions.continueTake}>Continue recording</button>
+    <button type="button" className="rec-button" disabled={!canStart} title="Start a separate file with the current setup" onClick={actions.start}>Start new recording</button>{dismiss}</div>
 }
 
 export function Transport({ session, status, countdown, canStart, actions }: {
@@ -54,7 +56,7 @@ export function Transport({ session, status, countdown, canStart, actions }: {
     : phase === 'finalizing' || phase === 'preparing' ? <LoaderCircle size={19} className="spin" /> : <CircleCheck size={19} />
   return <>
     <Interrupted session={session} actions={actions} />
-    <Result session={session} actions={actions} />
+    <Result session={session} actions={actions} canStart={canStart} />
     <footer className="rec-footer" data-menu="transport">
       <div className="rec-place"><FolderOpen size={21} aria-hidden="true" />
         <div><b title={output.folder}>{folderLabel(output.folder)}</b>

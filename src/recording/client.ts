@@ -1,12 +1,12 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { Input, Look, Output, Session, Tile } from './types'
+import type { Input, Look, Output, Session, Speaker, Tile } from './types'
 
 const call = (command: string, args?: Record<string, unknown>) => invoke<Session>(`recording_${command}`, args)
 
 /** Everything the Record tab may ask the native session to do. Each call returns the new state. */
 export const recorder = {
-  inputs: () => invoke<{ inputs: Input[]; screenSupported: boolean }>('recording_inputs'),
+  inputs: () => invoke<{ inputs: Input[]; outputs: Speaker[]; screenSupported: boolean }>('recording_inputs'),
   snapshot: () => call('snapshot'),
   add: (device: string, label: string) => call('add', { device, label }),
   pickScreen: (replace?: string) => call('pick_screen', { replace: replace ?? null }),
@@ -25,10 +25,12 @@ export const recorder = {
   mark: (undo = false) => call('mark', { undo }),
   control: (id: string, control: string, value: number | null) => call('control', { id, control, value }),
   cursor: (id: string, shown: boolean) => call('cursor', { id, shown }),
-  monitor: (on: boolean) => call('monitor', { on }),
+  /** Without a device it plays on the Windows default. */
+  monitor: (on: boolean, device?: string) => call('monitor', { on, device: device || null }),
+  hear: (id: string, on: boolean) => call('hear', { id, on }),
   output: (output: Output) => call('output', { output }),
   show: (visible: boolean) => call('show', { visible }),
-  start: (countdown: number, silent: boolean, minimize: boolean) => call('start', { countdown, silent, minimize }),
+  start: (countdown: number, silent: boolean, minimize: boolean, continueFrom?: string) => call('start', { countdown, silent, minimize, continueFrom: continueFrom ?? null }),
   pause: (paused: boolean) => call('pause', { paused }),
   stop: () => call('stop'),
   dismiss: () => call('dismiss'),
@@ -52,6 +54,10 @@ export function paint(id: string, painter: Painter) {
   return () => { group.delete(painter) }
 }
 
+let held = 0
+/** Shows the preview this many milliseconds later, so it matches sound that takes a while to reach the headphones. */
+export const holdPreview = (milliseconds: number) => { held = milliseconds }
+
 /** Starts the small pictures. One preview is on its way at a time, so a busy window only skips frames. */
 export function connectPreview() {
   const channel = new Channel<ArrayBuffer>()
@@ -60,8 +66,12 @@ export function connectPreview() {
     const id = new TextDecoder().decode(bytes.subarray(1, 1 + bytes[0]))
     try {
       const picture = await createImageBitmap(new Blob([bytes.subarray(1 + bytes[0])], { type: 'image/jpeg' }))
-      painters.get(id)?.forEach(painter => painter(picture))
-      picture.close()
+      const show = () => {
+        painters.get(id)?.forEach(painter => painter(picture))
+        picture.close()
+      }
+      if (held && !id) setTimeout(show, held)
+      else show()
     } catch { /* A damaged preview picture is replaced by the next one. */ }
     if (!id || id === 'whole') void invoke('recording_preview_shown').catch(() => {})
   }

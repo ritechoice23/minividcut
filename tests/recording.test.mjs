@@ -184,9 +184,55 @@ test('corrections saved by an earlier version still load', () => {
   assert.ok(studio.LOOKS.every(({ look }) => look.balance.every(([x, y]) => Math.hypot(x, y) <= 1)))
 })
 
+test('monitoring picks the output and its delay by itself', () => {
+  const outputs = [{ id: 'desk', name: 'Speakers', wireless: false, default: true }, { id: 'buds', name: 'Headphones', wireless: true, default: false }]
+  const on = (monitorDevice, monitorDelays = {}) => studio.listening(outputs, { monitorDevice, monitorDelays })
+  assert.deepEqual([on('').output.id, on('').delay, on('').automatic], ['desk', 0, true])
+  assert.deepEqual([on('buds').device, on('buds').delay, on('buds').wireless], ['buds', 200, true])
+  assert.deepEqual([on('buds', { buds: 0 }).delay, on('buds', { buds: 0 }).automatic], [0, false])
+  // Unplugged headphones leave the Windows default, with the delay of that one.
+  assert.deepEqual([on('gone', { gone: 300 }).device, on('gone', { gone: 300 }).delay], ['', 0])
+  assert.equal(studio.listening([], studio.DEFAULTS).output, undefined)
+  assert.deepEqual([studio.previewHold(200, false), studio.previewHold(200, true), studio.previewHold(0, true)], [200, 50, 0])
+  const system = [{ kind: 'system', muted: false }]
+  assert.deepEqual([studio.wouldEcho(system, on('')), studio.wouldEcho(system, on('desk')), studio.wouldEcho(system, on('buds'))], [true, true, false])
+  assert.equal(studio.wouldEcho([{ kind: 'system', muted: true }], on('')), false)
+  const read = studio.readPreferences(JSON.stringify({ version: 1, monitorDevice: 4, monitorDelays: { a: 120, b: -1, c: 9000 }, unheard: ['mic', 3] }))
+  assert.deepEqual([read.monitorDevice, read.monitorDelays, read.unheard], ['', { a: 120 }, ['mic']])
+})
+
 test('colour wheels say which way they point', () => {
   assert.equal(studio.balanceLabel([0, 0]), 'Neutral')
   assert.equal(studio.balanceLabel([0, .5]), 'Red 50%')
   assert.equal(studio.balanceLabel([.4, 0]), 'Blue 40%')
   assert.equal(studio.balanceLabel([-.3, -.3]), 'Green 42%')
+})
+
+test('UHD presets persist and use the encoder bitrate scale', () => {
+  for (const [resolution, bitrate] of [[2160, 48], [4320, 144]]) {
+    const preferences = studio.readPreferences(JSON.stringify({ ...studio.DEFAULTS, resolution }))
+    assert.equal(preferences.resolution, resolution)
+    assert.equal(studio.megabits(preferences), bitrate)
+  }
+})
+
+test('area draws reach the actual edges in both directions', () => {
+  for (const [a, b] of [[0, 1], [1, 0]]) {
+    const area = layout.drawRegion(a, a, b, b, null)
+    assert.deepEqual(area, layout.FULL)
+    const box = layout.drawRegion(a, b, .75, .25, null)
+    assert.equal(box.x, Math.min(a, .75))
+    assert.equal(box.y, Math.min(b, .25))
+    assert.ok(inside(box))
+  }
+})
+
+test('adding an area installs its crop before it can be displayed in either orientation', () => {
+  const crop = { x: .15, y: .1, w: .35, h: .4 }
+  for (const portrait of [true, false]) {
+    const scene = layout.includeArea(layout.emptyArrangement(), 'display', portrait, () => true, crop)
+    assert.deepEqual(layout.arrange(scene, portrait, () => true)[0].crop, crop)
+    const hidden = layout.exclude(scene, 'display')
+    assert.deepEqual(layout.arrange(layout.include(hidden, 'display', portrait, () => true), portrait, () => true)[0].crop, crop)
+  }
 })

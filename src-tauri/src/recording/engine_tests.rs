@@ -76,8 +76,7 @@ impl Studio {
                         .chunks_exact(4)
                         .map(|pair| [0, 2].map(|at| f32::from(i16::from_le_bytes([pair[at], pair[at + 1]])) / 32_768.0))
                         .collect();
-                    lock(&target.ring).push(captured, &packet);
-                    target.line.arrived();
+                    target.push(captured, &packet);
                 }
             });
             engine.add(Origin::FakeAudio(feed), "Fixture".into(), format!("mic{index}"), format!("Mic {index}")).unwrap();
@@ -454,4 +453,76 @@ fn real_devices() {
     eprintln!("{:.2} s, {} bytes, {:?}, {:?}", saved.duration, saved.bytes, saved.note, view.progress);
     engine.show(false).unwrap();
     assert!(saved.duration > 19.0);
+}
+
+
+#[test]
+fn continuing_after_cancel_keeps_the_original_and_new_takes_are_independent() {
+    let studio = Studio::new(1, 1, (320, 180));
+    let original = studio.record(Duration::from_millis(1250));
+    let engine = &studio.engine;
+    assert!(engine.start_take(0, false, Some("unrelated.mp4".into())).is_err());
+    let path = original.path.to_string_lossy().into_owned();
+    engine.start_take(5, false, Some(path.clone())).unwrap();
+    assert_eq!(engine.cancel().unwrap().saved.unwrap().path, original.path);
+    engine.start_take(0, false, Some(path)).unwrap();
+    studio.phase(Phase::Recording);
+    std::thread::sleep(Duration::from_millis(1250));
+    let combined = studio.finish();
+    assert!(combined.duration > original.duration + 0.8, "{combined:?}");
+    let fresh = studio.record(Duration::from_millis(600));
+    assert!(fresh.duration < combined.duration);
+    assert!(original.path.exists() && combined.path.exists() && fresh.path.exists());
+}
+
+#[test]
+#[ignore = "requires a real-time 4K encoder"]
+fn uhd_recording() {
+    let studio = Studio::new(1, 1, (1920, 1080));
+    studio.output(2160, false, 30, Container::Mp4);
+    let saved = studio.record(Duration::from_secs(6));
+    let progress = studio.engine.snapshot().progress;
+    eprintln!("4K: {progress:?} {saved:?}");
+    assert_eq!((saved.width, saved.height), (3840, 2160));
+    assert!(saved.duration > 5.5 && saved.note.is_none());
+}
+
+#[test]
+fn sounds_can_be_left_out_of_the_headphones() {
+    let studio = Studio::new(1, 1, (320, 180));
+    let heard = |view: Snapshot| view.sources.iter().find(|source| source.kind == Kind::Microphone).map(|source| source.heard);
+    assert_eq!(heard(studio.engine.snapshot()), Some(true));
+    assert_eq!(heard(studio.engine.set_heard("s2", false).unwrap()), Some(false));
+    assert!(studio.engine.set_heard("gone", false).is_err());
+}
+
+/// Plays and keeps nothing: the only sound in the session is what the computer already plays.
+#[test]
+#[ignore = "opens the speaker loopback and every output"]
+fn monitoring_never_feeds_the_recorded_speaker() {
+    let folder = tempfile::tempdir().unwrap();
+    let engine = Engine::new(folder.path().join("out"), folder.path().join("index.json"), Box::new(|_| {}));
+    let speakers = super::super::audio::speakers().unwrap();
+    let usual = speakers.iter().find(|speaker| speaker.default).unwrap();
+    assert!(engine.set_monitor(true, None).unwrap().monitoring);
+    // Recording the same output ends it.
+    assert!(!engine.add(Origin::System, "System".into(), "system".into(), "System audio".into()).unwrap().monitoring);
+    assert!(engine.set_monitor(true, None).is_err());
+    assert!(engine.set_monitor(true, Some(usual.path.clone())).is_err());
+    for other in speakers.iter().filter(|speaker| !speaker.default) {
+        assert!(engine.set_monitor(true, Some(other.path.clone())).unwrap().monitoring);
+        std::thread::sleep(Duration::from_secs(1));
+        assert!(engine.snapshot().monitoring, "{:?}", engine.snapshot().problem);
+        eprintln!("also listened on {}", other.name);
+    }
+    engine.set_mix("s1", 0.0, true).unwrap();
+    assert!(engine.set_monitor(true, None).unwrap().monitoring);
+    assert!(!engine.set_mix("s1", 0.0, false).unwrap().monitoring);
+    // An output that is gone is reported instead of staying silent.
+    engine.remove("s1").unwrap();
+    engine.add(Origin::FakeAudio(Arc::default()), "Fixture".into(), "mic".into(), "Mic".into()).unwrap();
+    engine.set_monitor(true, Some("{0.0.0.00000000}.{00000000-0000-0000-0000-000000000000}".into())).unwrap();
+    until(|| !engine.snapshot().monitoring);
+    assert!(engine.snapshot().problem.unwrap().contains("Monitoring stopped"));
+    engine.show(false).unwrap();
 }

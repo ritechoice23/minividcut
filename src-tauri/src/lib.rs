@@ -101,6 +101,7 @@ pub fn run() {
             recording::commands::recording_cursor,
             #[cfg(windows)]
             recording::commands::recording_monitor,
+            recording::commands::recording_hear,
             #[cfg(windows)]
             recording::commands::recording_output,
             #[cfg(windows)]

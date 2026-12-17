@@ -1,4 +1,5 @@
 //! Enumeration never opens a camera or microphone. Keep Windows endpoint paths native.
+use super::audio::speakers;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use windows::{
@@ -16,9 +17,21 @@ pub(crate) struct Input {
     pub path: String,
 }
 
+/// Somewhere to listen while recording.
+#[derive(Serialize)]
+pub(crate) struct Speaker {
+    id: String,
+    name: String,
+    wireless: bool,
+    default: bool,
+    #[serde(skip)]
+    path: String,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Inventory {
+    outputs: Vec<Speaker>,
     pub inputs: Vec<Input>,
     screen_supported: bool,
 }
@@ -59,6 +72,21 @@ fn endpoints(class: DeviceClass) -> windows::core::Result<Vec<(String, String)>>
     Ok(rows)
 }
 
+fn outputs() -> windows::core::Result<Vec<Speaker>> {
+    let found = speakers()?;
+    let named = describe(found.iter().map(|speaker| (speaker.path.clone(), speaker.name.clone())).collect(), "speaker");
+    Ok(named.into_iter().map(|Input { id, name, path, .. }| {
+        let is = |fact: fn(&super::audio::Speaker) -> bool| found.iter().any(|speaker| speaker.path == path && fact(speaker));
+        Speaker { id, name, wireless: is(|speaker| speaker.wireless), default: is(|speaker| speaker.default), path }
+    }).collect())
+}
+
+/// Turns the name the window knows an output by into the device.
+pub(super) fn output(id: &str) -> Result<String, String> {
+    let found = outputs().map_err(|_| "Could not list outputs.")?;
+    found.into_iter().find(|speaker| speaker.id == id).map(|speaker| speaker.path).ok_or("That output is no longer connected.".into())
+}
+
 pub(super) fn scan() -> windows::core::Result<Inventory> {
     super::feed::apartment();
     let mut inputs = describe(endpoints(DeviceClass::VideoCapture)?, "camera");
@@ -67,6 +95,8 @@ pub(super) fn scan() -> windows::core::Result<Inventory> {
         "microphone",
     ));
     Ok(Inventory {
+        // Recording works without anything to listen on.
+        outputs: outputs().unwrap_or_default(),
         inputs,
         screen_supported: GraphicsCaptureSession::IsSupported().unwrap_or(false),
     })

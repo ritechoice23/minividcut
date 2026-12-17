@@ -1,24 +1,21 @@
-//! Microphones, the sound this computer plays, and optional monitoring.
+//! Microphones, the sound this computer plays, and the outputs it can play on.
 use super::{
     clock::{now, RATE, SECOND},
-    feed::{lock, AudioFeed, Line},
+    feed::{lock, AudioFeed},
     mixer::Sample,
 };
-use std::{
-    collections::VecDeque,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::{sync::Arc, time::Duration};
 use windows::{
-    core::{Error, Result, HSTRING},
+    core::{Result, HSTRING},
     Win32::{
+        Devices::FunctionDiscovery::{PKEY_Device_EnumeratorName, PKEY_Device_FriendlyName},
         Media::{Audio::*, Multimedia::WAVE_FORMAT_IEEE_FLOAT},
-        System::Com::{CoCreateInstance, CLSCTX_ALL},
+        System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL, STGM_READ},
     },
 };
 
 /// Windows converts every device to 48 kHz stereo, so the mixer sees one format.
-const FORMAT: WAVEFORMATEX = WAVEFORMATEX {
+pub(super) const FORMAT: WAVEFORMATEX = WAVEFORMATEX {
     wFormatTag: WAVE_FORMAT_IEEE_FLOAT as u16,
     nChannels: 2,
     nSamplesPerSec: RATE,
@@ -41,7 +38,7 @@ pub(super) fn listen(path: Option<String>) -> Arc<AudioFeed> {
     feed
 }
 
-fn spawn(name: &str, work: impl FnOnce() + Send + 'static) {
+pub(super) fn spawn(name: &str, work: impl FnOnce() + Send + 'static) {
     super::feed::apartment();
     let _ = std::thread::Builder::new().name(format!("recording-{name}")).spawn(work);
 }
@@ -52,7 +49,7 @@ fn endpoint(path: &str) -> &str {
     path.split_once('#').map_or(path, |(id, _)| id)
 }
 
-unsafe fn device(path: Option<&str>) -> Result<IMMDevice> {
+pub(super) unsafe fn device(path: Option<&str>) -> Result<IMMDevice> {
     let list: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
     match path {
         Some(path) => list.GetDevice(&HSTRING::from(endpoint(path))),
@@ -69,7 +66,9 @@ unsafe fn client(device: &IMMDevice, loopback: bool) -> Result<IAudioClient> {
 }
 
 unsafe fn capture(path: Option<&str>, feed: &AudioFeed) -> Result<()> {
-    let client = client(&device(path)?, path.is_none())?;
+    let device = device(path)?;
+    *lock(&feed.device) = identity(&device)?;
+    let client = client(&device, path.is_none())?;
     let reader: IAudioCaptureClient = client.GetService()?;
     client.Start()?;
     if path.is_none() {
@@ -85,13 +84,12 @@ unsafe fn capture(path: Option<&str>, feed: &AudioFeed) -> Result<()> {
             let length = i64::from(frames) * SECOND / i64::from(RATE);
             let time = if bad || time == 0 { now() - length } else { time as i64 };
             if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || data.is_null() {
-                lock(&feed.ring).push(time, &vec![[0.0; 2]; frames as usize]);
+                feed.push(time, &vec![[0.0; 2]; frames as usize]);
             } else {
                 let samples = std::slice::from_raw_parts(data.cast::<Sample>(), frames as usize);
-                lock(&feed.ring).push(time, samples);
+                feed.push(time, samples);
             }
             reader.ReleaseBuffer(frames)?;
-            feed.line.arrived();
             size = reader.GetNextPacketSize()?;
         }
         std::thread::sleep(Duration::from_millis(5));
@@ -99,63 +97,59 @@ unsafe fn capture(path: Option<&str>, feed: &AudioFeed) -> Result<()> {
     client.Stop()
 }
 
-/// Plays the mix to the default output so people can hear themselves.
-pub(super) struct Monitor {
-    queue: Arc<(Mutex<VecDeque<Sample>>, Line)>,
+/// One output people can listen on.
+pub(super) struct Speaker {
+    pub path: String,
+    pub name: String,
+    pub wireless: bool,
+    pub default: bool,
 }
 
-impl Monitor {
-    pub fn start() -> Self {
-        let queue = Arc::new((Mutex::default(), Line::default()));
-        let shared = queue.clone();
-        spawn("monitor", move || {
-            // SAFETY: every COM object lives and dies on this thread.
-            let result = unsafe { play(&shared) };
-            shared.1.close(result, "speaker");
-        });
-        Self { queue }
-    }
-
-    pub fn push(&self, block: &[Sample]) {
-        let mut queue = lock(&self.queue.0);
-        queue.extend(block);
-        // Skip ahead rather than let the delay grow.
-        let extra = queue.len().saturating_sub(RATE as usize / 8);
-        queue.drain(..extra);
-    }
-
-    pub fn failed(&self) -> bool {
-        self.queue.1.failure().is_some()
+pub(super) fn speakers() -> Result<Vec<Speaker>> {
+    super::feed::apartment();
+    // SAFETY: plain COM calls. Nothing is opened or played.
+    unsafe {
+        let list: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let default = default_speaker();
+        let devices = list.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
+        (0..devices.GetCount()?).map(|index| {
+            let device = devices.Item(index)?;
+            let path = identity(&device)?;
+            let facts = device.OpenPropertyStore(STGM_READ)?;
+            let name = facts.GetValue(&PKEY_Device_FriendlyName)?.to_string();
+            let bus = facts.GetValue(&PKEY_Device_EnumeratorName)?.to_string();
+            Ok(Speaker { wireless: wireless(&bus, &name), default: default.as_ref() == Some(&path), path, name })
+        }).collect()
     }
 }
 
-impl Drop for Monitor {
-    fn drop(&mut self) {
-        self.queue.1.stop();
-    }
+/// Bluetooth outputs sit on a bus whose name starts with BTH. Some laptops route them
+/// through the sound chip, where only the name gives them away.
+fn wireless(bus: &str, name: &str) -> bool {
+    let name = name.to_lowercase();
+    bus.to_uppercase().starts_with("BTH") || ["bluetooth", "airpods"].iter().any(|word| name.contains(word))
 }
 
-unsafe fn play((queue, line): &(Mutex<VecDeque<Sample>>, Line)) -> Result<()> {
-    let client = client(&device(None)?, false)?;
-    let writer: IAudioRenderClient = client.GetService()?;
-    let size = client.GetBufferSize()?.min(RATE / 20);
-    client.Start()?;
-    while !line.stopping() {
-        let free = size.saturating_sub(client.GetCurrentPadding()?);
-        if free > 0 {
-            let data = writer.GetBuffer(free)?;
-            if data.is_null() {
-                return Err(Error::empty());
-            }
-            let out = std::slice::from_raw_parts_mut(data.cast::<Sample>(), free as usize);
-            let mut queue = lock(queue);
-            out.iter_mut().for_each(|cell| *cell = queue.pop_front().unwrap_or_default());
-            drop(queue);
-            writer.ReleaseBuffer(free, 0)?;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    client.Stop()
+pub(super) fn default_speaker() -> Option<String> {
+    super::feed::apartment();
+    // SAFETY: plain COM calls.
+    unsafe { device(None).and_then(|device| identity(&device)).ok() }
+}
+
+/// The name Core Audio knows a device by.
+pub(super) unsafe fn identity(device: &IMMDevice) -> Result<String> {
+    let id = device.GetId()?;
+    let text = id.to_string();
+    CoTaskMemFree(Some(id.as_ptr().cast()));
+    Ok(text.unwrap_or_default())
+}
+
+#[test]
+fn bluetooth_is_recognised() {
+    assert!(wireless("BTHENUM", "Headphones (WH-1000XM4)"));
+    assert!(wireless("INTELAUDIO", "Headphones (Ada's AirPods Pro)"));
+    assert!(!wireless("HDAUDIO", "Speakers (Conexant)"));
+    assert!(!wireless("USB", "Headset (USB Audio)"));
 }
 
 #[test]

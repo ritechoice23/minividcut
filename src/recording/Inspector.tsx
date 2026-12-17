@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChevronRight, Crop, Ellipsis, Expand, HardDrive, Lock, Monitor, Pencil, RotateCw, Settings2, ShieldCheck, SlidersHorizontal, Trash2, Video } from 'lucide-react'
 import { Colour } from './Colour'
 import { defaultFraming, isFull, type Framing } from './layout'
-import { Choice, Menu, NameInput, Slider, Switch } from './parts'
+import { Choice, Menu, PanelTabs, NameInput, Slider, Switch } from './parts'
 import { adjustmentLabel, hourlySize, megabits, QUALITY_LABEL } from './studio'
 import { isScreen, type Control, type Input, type Look, type Output, type Session, type Source } from './types'
 
@@ -56,6 +56,7 @@ function SourcePanel({ source, spare, visible, framing, naming, setNaming, actio
           <button type="button" className="rec-button spread" title="Choose something else to share" onClick={() => actions.pickScreen(id)}><span>{source.device || 'Choose…'}</span><ChevronRight size={14} /></button></div>
         : <Choice label="Input" value={source.deviceId} onChange={device => actions.replace(id, device)}
           options={[{ value: source.deviceId, label: source.device }, ...spare.map(input => ({ value: input.id, label: input.name }))]} />}
+      {source.width > 0 && <p className="rec-hint">{source.width} × {source.height} source</p>}
       {screen && <div className="rec-row rec-muted rec-inline">Show the pointer<i /><Switch label="Show the pointer" on={source.cursor} onChange={shown => actions.cursor(id, shown)} /></div>}
       {screen && <button type="button" className="rec-button wide" onClick={() => actions.crop(id)}><Crop size={16} /> {cropped ? 'Change the recorded area' : 'Record only an area'}</button>}
       <button type="button" className="rec-row rec-disclose" aria-expanded={open === 'crop'} onClick={() => setOpen(open === 'crop' ? null : 'crop')}>
@@ -77,7 +78,6 @@ function SourcePanel({ source, spare, visible, framing, naming, setNaming, actio
       {open === 'camera' && <div className="rec-panel"><CameraControls source={source} onControl={actions.control} />
         <button type="button" className="rec-link" onClick={() => setOpen(null)}>Close camera settings</button></div>}
     </section>
-    {!screen && <Colour source={source} onLook={look => actions.look(id, look)} onAuto={() => actions.auto(id)} onControl={(control, value) => actions.control(id, control, value)} />}
   </>
 }
 
@@ -85,25 +85,48 @@ export function Inspector({ session, source, inputs, visible, framing, minimize,
   session: Session; source: Source | null; inputs: Input[]; visible: boolean; framing: Framing; minimize: boolean
   naming: string | null; setNaming: (id: string | null) => void; actions: InspectorActions
 }) {
-  const { output } = session
+  const { output, progress } = session
+  const [panel, setPanel] = useState('Source')
+  useEffect(() => { setPanel('Source') }, [source?.id])
+  useEffect(() => { if (naming && naming === source?.id) setPanel('Source') }, [naming, source?.id])
+  const tabs = source?.kind === 'camera' ? ['Source', 'Color', 'Output'] : ['Source', 'Output']
+  const current = !source ? 'Output' : tabs.includes(panel) ? panel : 'Source'
+  const codec = output.resolution === 4320 ? 'HEVC' : 'H.264'
   const locked = session.phase !== 'setup'
+  const checked = session.encoderCheck
+  const selected = locked ? progress.encoder : checked && 'Ok' in checked ? checked.Ok : null
+  const encoder = selected?.split('_').at(-1)
+  const device = encoder === 'nvenc' ? 'NVIDIA NVENC' : encoder === 'amf' ? 'AMD AMF' : encoder === 'qsv' ? 'Intel Quick Sync' : 'CPU'
+  const scaled = session.scene.tiles.some(tile => {
+    const input = session.sources.find(item => item.id === tile.source)
+    if (!input?.width || !input.height) return false
+    const w = output.resolution * (output.portrait ? 1 : 16 / 9) * tile.rect.w
+    const h = output.resolution * (output.portrait ? 16 / 9 : 1) * tile.rect.h
+    const scale = tile.fit ? Math.min : Math.max
+    return scale(w / (input.width * tile.crop.w), h / (input.height * tile.crop.h)) * tile.zoom > 1.01
+  })
   const spare = inputs.filter(input => input.kind === 'camera' && !session.sources.some(item => item.deviceId === input.id))
   return <aside className="rec-side right" aria-label="Source and recording settings">
-    {source && <SourcePanel key={source.id} source={source} spare={spare} visible={visible} framing={framing} naming={naming === source.id} setNaming={setNaming} actions={actions} />}
-    <section data-menu="settings">
+    {source && <PanelTabs label="Inspector tools" tabs={tabs} value={current} onSelect={setPanel} />}
+    {source && current === 'Color' && <Colour source={source} onLook={look => actions.look(source.id, look)} onAuto={() => actions.auto(source.id)} onControl={(control, value) => actions.control(source.id, control, value)} />}
+    {source && current === 'Source' && <SourcePanel key={source.id} source={source} spare={spare} visible={visible} framing={framing} naming={naming === source.id} setNaming={setNaming} actions={actions} />}
+    <section data-menu="settings" hidden={current !== 'Output'}>
       <div className="rec-row"><strong>Recording settings</strong><i />
         {locked ? <span className="rec-icon" role="img" aria-label="Locked while recording" title="Locked while recording"><Lock size={16} /></span>
           : <button type="button" className="rec-icon" aria-label="Use the recommended settings" title="Use the recommended settings" onClick={actions.recommended}><Settings2 size={16} /></button>}</div>
       <div className="rec-pair">
         <Choice label="Resolution" value={output.resolution} disabled={locked} onChange={resolution => actions.output({ resolution })}
-          options={[{ value: 1080 as const, label: '1080p' }, { value: 720 as const, label: '720p' }]} />
+          options={[{ value: 720 as const, label: '720p' }, { value: 1080 as const, label: '1080p' }, { value: 2160 as const, label: '4K UHD' }, { value: 4320 as const, label: '8K UHD' }]} />
         <Choice label="Frame rate" value={output.fps} disabled={locked} onChange={fps => actions.output({ fps })}
           options={[{ value: 30 as const, label: '30 fps' }, { value: 60 as const, label: '60 fps' }]} />
       </div>
       <Choice label="File format" value={output.container} disabled={locked} onChange={container => actions.output({ container })}
-        options={[{ value: 'mp4' as const, label: 'MP4　·　H.264 + AAC' }, { value: 'mkv' as const, label: 'MKV　·　H.264 + AAC' }]} />
+        options={[{ value: 'mp4' as const, label: 'MP4 · ' + codec + ' + AAC' }, { value: 'mkv' as const, label: 'MKV · ' + codec + ' + AAC' }]} />
       <Choice label="Quality" value={output.quality} disabled={locked} onChange={quality => actions.output({ quality })}
         options={(['standard', 'high', 'best'] as const).map(quality => ({ value: quality, label: `${QUALITY_LABEL[quality]}　·　${megabits({ ...output, quality })} Mbps` }))} />
+      <div className="rec-row rec-muted rec-inline">Encoder<i /><b>{selected ? device : checked ? 'Unavailable' : 'Checking GPU…'}</b></div>
+      {checked && 'Err' in checked && <p className="rec-hint rec-upscale" role="alert">{checked.Err}</p>}
+      {scaled && <p className="rec-hint rec-upscale">A source is being enlarged. For sharper detail, use a higher resolution input or reduce zoom.</p>}
       <div className="rec-row rec-muted rec-estimate"><HardDrive size={16} /> Estimated size <i />{hourlySize(output)}</div>
       <div className="rec-row rec-muted rec-inline" title="Windows leaves this window out when it captures a display, so what is behind it is recorded instead. Screenshots can’t see it either while a display is shared.">Hide MiniVidCut from recordings<i />
         <Switch label="Hide MiniVidCut from recordings" on={session.shield} onChange={actions.shield} /></div>

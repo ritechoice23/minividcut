@@ -2,14 +2,14 @@
 use super::{
     clock::{now, SECOND},
     compositor::Frame,
-    mixer::Ring,
+    mixer::{Ring, Sample},
 };
 use serde::Serialize;
 use std::{
     collections::VecDeque,
     sync::{
         atomic::{AtomicBool, AtomicI64, Ordering::Relaxed},
-        Arc, Mutex, MutexGuard, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError, Weak,
     },
     time::{Duration, Instant},
 };
@@ -152,6 +152,7 @@ pub(super) struct VideoFeed {
     /// Changes waiting for the camera's own thread. `None` means automatic.
     pub requests: Mutex<Vec<(String, Option<i32>)>>,
     pub cursor: AtomicBool,
+    pub shield: AtomicBool,
 }
 
 impl VideoFeed {
@@ -196,6 +197,33 @@ pub(super) struct AudioFeed {
     pub line: Line,
     pub steady: bool,
     pub ring: Mutex<Ring>,
+    /// The device that opened, as Core Audio names it.
+    pub device: Mutex<String>,
+    /// Reading a ring uses it up, so whoever monitors gets a copy of their own.
+    pub listener: Mutex<Weak<Mutex<Ring>>>,
+}
+
+impl AudioFeed {
+    pub fn push(&self, time: i64, samples: &[Sample]) {
+        lock(&self.ring).push(time, samples);
+        let listener = lock(&self.listener).upgrade();
+        if let Some(ring) = listener {
+            lock(&ring).push(time, samples);
+        }
+        self.line.arrived();
+    }
+
+    /// The same sound again from here on, until the returned ring is dropped.
+    pub fn tap(&self) -> Arc<Mutex<Ring>> {
+        let ring = Arc::default();
+        *lock(&self.listener) = Arc::downgrade(&ring);
+        ring
+    }
+
+    #[cfg(test)]
+    pub fn heard(&self) -> bool {
+        lock(&self.listener).strong_count() > 0
+    }
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 import { MIN_CLIP, type Clip } from '../clip.ts'
-import type { Look, Output, Session, Source, SourceKind } from './types'
+import type { Look, Output, Session, Source, SourceKind, Speaker } from './types'
 import { isPicture, isScreen } from './types.ts'
 import { PRESETS, type Preset } from './layout.ts'
 
@@ -21,7 +21,7 @@ const MEGABITS = { standard: 6, high: 12, best: 20 } as const
 export const QUALITY_LABEL = { standard: 'Standard', high: 'High', best: 'Best' } as const
 
 export function megabits({ resolution, fps, quality }: Pick<Output, 'resolution' | 'fps' | 'quality'>) {
-  return Math.floor(MEGABITS[quality] * (resolution === 720 ? .5 : 1) * (fps === 60 ? 1.5 : 1))
+  return Math.floor(MEGABITS[quality] * ({ 720: .5, 1080: 1, 2160: 4, 4320: 12 }[resolution]) * (fps === 60 ? 1.5 : 1))
 }
 
 /** Decimal gigabytes for an hour of video with 192 kbps sound. */
@@ -85,6 +85,7 @@ export function health(session: Session, shown: string[]): Health {
   const broken = sources.find(source => (shown.includes(source.id) || !isPicture(source.kind)) && (source.status === 'lost' || source.failure))
   if (phase === 'paused' && progress.paused) return { tone: 'warn', text: progress.paused }
   if (broken) return { tone: 'bad', text: `${broken.label} is disconnected` }
+  if (phase === 'setup' && session.encoderCheck && 'Err' in session.encoderCheck) return { tone: 'bad', text: 'Lower resolution or frame rate' }
   if (phase === 'setup') return { tone: 'good', text: shown.length ? 'Ready to record' : 'Add a camera or share a screen' }
   if (progress.secondsLeft !== null && progress.secondsLeft < 300) return { tone: 'warn', text: `Disk almost full · ${clockLabel(progress.secondsLeft)} left` }
   // A few late frames right after the start are normal, a steady share is not.
@@ -110,10 +111,32 @@ export function momentClips(marks: number[], duration: number): Clip[] {
     .filter(clip => clip.end - clip.start >= MIN_CLIP)
 }
 
+export const LONGEST_DELAY = 600
+/** What Bluetooth headphones usually add. Windows does not report the real figure. */
+const WIRELESS_DELAY = 200
+/** A recording is previewed this long after it happened, because late pictures are waited for. */
+const RECORDER_DELAY = 150
+
+/** Where monitoring plays and how late that output is. An unplugged choice falls back to the default. */
+export function listening(outputs: Speaker[], { monitorDevice, monitorDelays }: Pick<Preferences, 'monitorDevice' | 'monitorDelays'>) {
+  const chosen = outputs.find(output => output.id === monitorDevice)
+  const output = chosen ?? outputs.find(output => output.default)
+  const own = output && monitorDelays[output.id]
+  return { device: chosen?.id ?? '', output, wireless: Boolean(output?.wireless), automatic: own === undefined, delay: own ?? (output?.wireless ? WIRELESS_DELAY : 0) }
+}
+export type Listening = ReturnType<typeof listening>
+
+/** How long the preview waits so that picture and headphones match. */
+export const previewHold = (delay: number, recording: boolean) => Math.max(0, delay - (recording ? RECORDER_DELAY : 0))
+
+/** System audio is recorded from the default output, so listening there would record it twice. */
+export const wouldEcho = (sources: Pick<Source, 'kind' | 'muted'>[], { device, output }: Pick<Listening, 'device' | 'output'>) =>
+  sources.some(source => source.kind === 'system' && !source.muted) && (!device || Boolean(output?.default))
+
 /** Remembered between visits. Never which devices were on, window titles or pictures. */
 export type Preferences = {
   version: 1
-  name: string; folder: string; portrait: boolean; resolution: 720 | 1080; fps: 30 | 60
+  name: string; folder: string; portrait: boolean; resolution: Output['resolution']; fps: 30 | 60
   quality: Output['quality']; container: Output['container']; countdown: number
   presets: { landscape: Preset; portrait: Preset }
   /** Picture corrections and levels by device. */
@@ -121,6 +144,11 @@ export type Preferences = {
   gains: Record<string, number>
   /** Microphones that are cleaned up. */
   clean: string[]
+  /** Microphones left out of the headphones. */
+  unheard: string[]
+  /** Where to listen, or empty for the Windows default, and the delay set by hand for each output. */
+  monitorDevice: string
+  monitorDelays: Record<string, number>
   master: number
   /** Keep this window out of screen recordings, and out of the way while a display is recorded. */
   shield: boolean
@@ -129,11 +157,12 @@ export type Preferences = {
 
 export const DEFAULTS: Preferences = {
   version: 1, name: 'Recording', folder: '', portrait: false, resolution: 1080, fps: 30, quality: 'high', container: 'mp4', countdown: 3,
-  presets: { landscape: 'side', portrait: 'stacked' }, looks: {}, gains: {}, clean: [], master: 0, shield: true, minimize: true,
+  presets: { landscape: 'side', portrait: 'stacked' }, looks: {}, gains: {}, clean: [], unheard: [], monitorDevice: '', monitorDelays: {}, master: 0, shield: true, minimize: true,
 }
 
 const pick = <T>(value: unknown, allowed: readonly T[], fallback: T) => allowed.includes(value as T) ? value as T : fallback
 const record = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+const names = (value: unknown): string[] => Array.isArray(value) ? value.filter(id => typeof id === 'string').slice(-30) : []
 const within = (value: unknown, low: number, high: number) => typeof value === 'number' && value >= low && value <= high
 
 /** Reads saved preferences. Anything damaged falls back to its default. */
@@ -155,7 +184,7 @@ export function readPreferences(text: string | null): Preferences {
     name: typeof data.name === 'string' && data.name.trim() ? data.name.slice(0, 80) : DEFAULTS.name,
     folder: typeof data.folder === 'string' ? data.folder : '',
     portrait: data.portrait === true,
-    resolution: pick(data.resolution, [720, 1080] as const, 1080),
+    resolution: pick(data.resolution, [720, 1080, 2160, 4320] as const, 1080),
     fps: pick(data.fps, [30, 60] as const, 30),
     quality: pick(data.quality, ['standard', 'high', 'best'] as const, 'high'),
     container: pick(data.container, ['mp4', 'mkv'] as const, 'mp4'),
@@ -163,7 +192,10 @@ export function readPreferences(text: string | null): Preferences {
     presets: { landscape: pick(presets.landscape, ids, 'side'), portrait: pick(presets.portrait, ids, 'stacked') },
     looks: Object.fromEntries(looks.slice(-30)) as Record<string, Look>,
     gains: Object.fromEntries(Object.entries(record(data.gains)).filter(([, value]) => within(value, -60, 12)).slice(-30)) as Record<string, number>,
-    clean: Array.isArray(data.clean) ? data.clean.filter(id => typeof id === 'string').slice(-30) : [],
+    clean: names(data.clean),
+    unheard: names(data.unheard),
+    monitorDevice: typeof data.monitorDevice === 'string' ? data.monitorDevice : '',
+    monitorDelays: Object.fromEntries(Object.entries(record(data.monitorDelays)).filter(([, value]) => within(value, 0, LONGEST_DELAY)).slice(-30)) as Record<string, number>,
     master: within(data.master, -60, 12) ? data.master as number : 0,
     shield: data.shield !== false,
     minimize: data.minimize !== false,

@@ -312,7 +312,9 @@ impl<'a> Placed<'a> {
         let (mut crop, [x, y, w, h]) = geometry(layer.tile, (width as f64, height as f64), out);
         let mut frame = Cow::Borrowed(source.data);
         let allowed = layer.tile.crop;
-        while crop.h / h as f64 >= 2.0 && width >= 8 && height >= 8 {
+        while crop.h / h as f64 >= 2.0 && width >= 8 && height >= 8
+            && (allowed == Rect::WHOLE || (width % 4 == 0 && height % 4 == 0))
+        {
             let (smaller, sw, sh) = halve(&frame, width, height);
             let (rx, ry) = (sw as f64 / width as f64, sh as f64 / height as f64);
             crop = Rect { x: crop.x * rx, y: crop.y * ry, w: crop.w * rx, h: crop.h * ry };
@@ -481,7 +483,22 @@ pub fn frame_bytes(width: usize, height: usize) -> usize {
 
 /// Draws every layer, back to front, into an NV12 frame of `width` × `height`.
 pub fn compose(out: &mut [u8], width: usize, height: usize, layers: &[Layer], workers: usize) {
+    // A full-resolution SDR display with no corrections is already encoder-ready.
+    // Preserve its exact pixels and avoid resampling text and UI edges.
+    if let [layer] = layers {
+        let tile = layer.tile;
+        let frame = layer.frame;
+        if frame.width == width && frame.height == height && frame.bt709 && !frame.full_range
+            && tile.rect == Rect::WHOLE && tile.crop == Rect::WHOLE && tile.zoom == 1.0
+            && !tile.mirror && !tile.circle && !tile.border && layer.look == Look::default()
+        {
+            out.copy_from_slice(&frame.data[..out.len()]);
+            return;
+        }
+    }
     let placed: Vec<_> = layers.iter().map(|layer| Placed::new(layer, (width, height))).collect();
+    let covered = placed.first().is_some_and(|layer| layer.x == 0 && layer.y == 0
+        && layer.w == width && layer.h == height && layer.mask.is_none());
     let (luma, chroma) = out.split_at_mut(width * height);
     let rows = (height / 2).div_ceil(workers.max(1));
     std::thread::scope(|scope| {
@@ -493,9 +510,11 @@ pub fn compose(out: &mut [u8], width: usize, height: usize, layers: &[Layer], wo
                 let pairs = luma.chunks_exact_mut(width * 2).zip(chroma.chunks_exact_mut(width));
                 for (pair, (luma, chroma)) in pairs.enumerate() {
                     let y = (band * rows + pair) * 2;
-                    luma.fill(BACKGROUND[0]);
-                    for cell in chroma.chunks_exact_mut(2) {
-                        cell.copy_from_slice(&BACKGROUND[1..]);
+                    if !covered {
+                        luma.fill(BACKGROUND[0]);
+                        for cell in chroma.chunks_exact_mut(2) {
+                            cell.copy_from_slice(&BACKGROUND[1..]);
+                        }
                     }
                     for layer in placed.iter().filter(|layer| y >= layer.y && y < layer.y + layer.h) {
                         let (first, second) = luma.split_at_mut(width);

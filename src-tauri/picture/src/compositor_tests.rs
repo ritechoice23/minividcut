@@ -27,7 +27,7 @@ fn an_unchanged_full_frame_copies_every_pixel() {
     let tile = Tile::new("a");
     let out = draw(&[layer(&frame, &tile)], 320, 180);
     let worst = out.iter().zip(&frame.data).map(|(a, b)| a.abs_diff(*b)).max();
-    assert!(worst <= Some(1), "{worst:?}");
+    assert_eq!(worst, Some(0));
 }
 
 #[test]

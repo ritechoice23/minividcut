@@ -2,13 +2,14 @@ import { useEffect, useRef } from 'react'
 import type { MouseEvent, RefObject } from 'react'
 import { AudioLines, Ellipsis, Headphones, Mic, MicOff, Plus, RotateCw, SlidersVertical, Volume2, VolumeX } from 'lucide-react'
 import { onLevels } from './client'
-import { NameInput, Switch } from './parts'
-import { faderGain, faderPlace, gainLabel, levelLabel, meterFill } from './studio'
-import type { Input, Session, Source } from './types'
+import { Choice, NameInput, Slider, Switch } from './parts'
+import { faderGain, faderPlace, gainLabel, levelLabel, LONGEST_DELAY, meterFill, wouldEcho, type Listening } from './studio'
+import type { Input, Session, Source, Speaker } from './types'
 
 export type MixerActions = {
   mix: (id: string, gain: number, muted: boolean) => void; master: (gain: number) => void; clean: (id: string, on: boolean) => void
-  monitor: (on: boolean) => void; addSystem: () => void; add: (input: Input) => void; remove: (id: string) => void
+  monitor: (on: boolean) => void; listenOn: (device: string) => void; delay: (milliseconds: number | null) => void; hear: (ids: string[], on: boolean) => void
+  addSystem: () => void; add: (input: Input) => void; remove: (id: string) => void
   reconnect: (id: string) => void; rename: (id: string, label: string) => void; menu: (event: MouseEvent) => void
 }
 
@@ -86,12 +87,39 @@ function Channel({ source, label, naming, setNaming, actions }: {
   </div>
 }
 
-export function Mixer({ session, spare, naming, setNaming, actions }: {
-  session: Session; spare: Input[]; naming: string | null; setNaming: (id: string | null) => void; actions: MixerActions
+/** Where to listen and how late it sounds. The delay is worked out by itself and can be corrected by ear. */
+function Listen({ session, outputs, listening, microphones, actions }: {
+  session: Session; outputs: Speaker[]; listening: Listening; microphones: Source[]; actions: MixerActions
+}) {
+  const { device, output, wireless, automatic, delay } = listening
+  const echoes = wouldEcho(session.sources, listening)
+  const on = session.monitoring
+  const usual = outputs.find(item => item.default)
+  const heard = microphones.some(source => source.heard)
+  const ids = microphones.map(source => source.id)
+  return <div className="rec-monitor">
+    <div className="rec-row rec-muted"><Headphones size={16} /> Monitor audio <i />
+      <Switch label="Monitor audio" on={on} onChange={actions.monitor} disabled={!on && (echoes || !output)}
+        title={echoes ? 'Choose another output first. This one is being recorded, so it would echo' : 'Hear the mix. Use headphones so the microphones don’t pick it up.'} /></div>
+    {output ? <Choice label="Listen on" value={device} onChange={actions.listenOn}
+      options={[{ value: '', label: `Windows default${usual ? ` · ${usual.name}` : ''}` }, ...outputs.map(item => ({ value: item.id, label: item.name }))]} />
+      : <p className="rec-hint">Connect headphones or speakers to listen.</p>}
+    {echoes && <p className="rec-hint">System audio is recorded from this output. Choose another one to listen while you record.</p>}
+    {on && <Slider label="Headphone delay" shown={automatic ? `Auto · ${delay} ms` : `${delay} ms`} value={delay} min={0} max={LONGEST_DELAY} step={10}
+      title="Holds the preview back until it matches what you hear. Your recording is never changed. Double-click for automatic."
+      onChange={actions.delay} onReset={() => actions.delay(null)} />}
+    {on && wireless && <p className="rec-hint">Wireless headphones play a little late, so the preview waits for them. Your recording stays in sync.
+      {microphones.length > 0 && <> {heard ? 'If hearing yourself late is distracting, ' : 'Your microphones are left out. '}
+        <button type="button" className="rec-link" onClick={() => actions.hear(ids, !heard)}>{heard ? 'leave your voice out' : 'Hear them again'}</button></>}</p>}
+    {on && !wireless && !heard && microphones.length > 0 && <p className="rec-hint">Your microphones are left out of the headphones. <button type="button" className="rec-link" onClick={() => actions.hear(ids, true)}>Hear them again</button></p>}
+  </div>
+}
+
+export function Mixer({ session, outputs, listening, spare, naming, setNaming, actions }: {
+  session: Session; outputs: Speaker[]; listening: Listening; spare: Input[]; naming: string | null; setNaming: (id: string | null) => void; actions: MixerActions
 }) {
   const microphones = session.sources.filter(source => source.kind === 'microphone')
   const system = session.sources.find(source => source.kind === 'system')
-  const echoes = Boolean(system && !system.muted)
   const live = microphones.length || system
   const { bar, text } = useLevel('mix', live ? null : 'No sound')
   return <section data-menu="mixer">
@@ -106,8 +134,6 @@ export function Mixer({ session, spare, naming, setNaming, actions }: {
       <div className="rec-row"><SlidersVertical size={16} /><b>Master</b><i /><Gain value={session.master} /><span ref={text} className="rec-mono" /></div>
       <Fader label="Master volume" gain={session.master} bar={bar} onChange={actions.master} />
     </div>
-    <div className="rec-row rec-muted rec-monitor"><Headphones size={16} /> Monitor audio <i />
-      <Switch label="Monitor audio" on={session.monitoring} onChange={actions.monitor} disabled={echoes && !session.monitoring}
-        title={echoes ? 'Unavailable while system audio is recorded, because it would echo' : 'Hear the mix. Use headphones so the microphones don’t pick it up.'} /></div>
+    <Listen session={session} outputs={outputs} listening={listening} microphones={microphones} actions={actions} />
   </section>
 }

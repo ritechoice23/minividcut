@@ -18,7 +18,7 @@ export type MenuContext = {
   auto: (id: string) => void; look: (id: string, look: Look) => void; copy: (look: Look) => void; cursor: (id: string, shown: boolean) => void
   pickScreen: (id: string) => void; rename: (id: string) => void; reconnect: (id: string) => void; remove: (id: string) => void
   mix: (id: string, gain: number, muted: boolean) => void; clean: (id: string, on: boolean) => void; alone: (id: string) => void; muteAll: (muted: boolean) => void
-  master: (gain: number) => void; monitor: (on: boolean) => void
+  master: (gain: number) => void; monitor: (on: boolean) => void; canMonitor: boolean; hear: (ids: string[], on: boolean) => void
   choose: (preset: Preset) => void; swap: () => void; orient: (portrait: boolean) => void; fullScreen: () => void
   start: () => void; stop: () => void; pause: (paused: boolean) => void; mark: (undo?: boolean) => void; folder: () => void; reveal: () => void
   shield: (on: boolean) => void; setMinimize: (on: boolean) => void; recommended: () => void
@@ -99,6 +99,7 @@ function microphone(source: Source, c: MenuContext): MenuItem[] {
       others && { label: 'Mute everything else', icon: <EarOff size={S} />, run: () => c.alone(source.id) },
       { label: 'Set volume to 0 dB', icon: <RotateCcw size={S} />, disabled: !source.gain, run: () => c.mix(source.id, 0, source.muted) },
       { label: source.clean ? 'Turn off clean voice' : 'Clean voice', icon: <AudioLines size={S} />, run: () => c.clean(source.id, !source.clean) },
+      { label: source.heard ? 'Leave out of my headphones' : 'Play in my headphones', icon: <Headphones size={S} />, run: () => c.hear([source.id], !source.heard) },
     ],
     manage(source, c),
   )
@@ -120,7 +121,7 @@ function mixer(c: MenuContext): MenuItem[] {
       { label: loud ? 'Mute everything' : 'Unmute everything', icon: loud ? <VolumeX size={S} /> : <Volume2 size={S} />, disabled: !sounds.length, run: () => c.muteAll(loud) },
       { label: 'Set master to 0 dB', icon: <RotateCcw size={S} />, disabled: !c.session.master, run: () => c.master(0) },
       { label: c.session.monitoring ? 'Stop monitoring' : 'Monitor audio', icon: <Headphones size={S} />,
-        disabled: !c.session.monitoring && sounds.some(source => source.kind === 'system' && !source.muted), run: () => c.monitor(!c.session.monitoring) },
+        disabled: !c.session.monitoring && !c.canMonitor, run: () => c.monitor(!c.session.monitoring) },
     ],
     spare(c, 'microphone'),
   )

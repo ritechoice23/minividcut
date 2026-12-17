@@ -34,6 +34,7 @@ pub(crate) struct Saved {
     pub path: PathBuf,
     pub name: String,
     pub duration: f64,
+    pub fps: u32,
     pub bytes: u64,
     pub width: usize,
     pub height: usize,
@@ -58,6 +59,7 @@ pub(crate) struct Unfinished {
 pub(super) struct Take {
     pub folder: PathBuf,
     pub journal: Journal,
+    pub previous: Option<Saved>,
     /// Held while this app is using the take, so a second one leaves it alone.
     _lock: File,
 }
@@ -126,14 +128,14 @@ impl Take {
             Ok::<_, std::io::Error>(lock)
         };
         let lock = make().map_err(|_| "MiniVidCut can’t save to that folder. Choose another one.".to_string())?;
-        Ok(Self { folder: path, journal, _lock: lock })
+        Ok(Self { folder: path, journal, previous: None, _lock: lock })
     }
 
     /// Opens a take left behind earlier. Fails while another window is still using it.
     pub fn open(folder: &Path) -> Result<Self, String> {
         let journal = read(folder).ok_or("This recording can’t be read.")?;
         let lock = hold(folder).map_err(|_| "This recording is still in use.".to_string())?;
-        Ok(Self { folder: folder.into(), journal, _lock: lock })
+        Ok(Self { folder: folder.into(), journal, previous: None, _lock: lock })
     }
 
     /// Size of everything written so far.
@@ -175,19 +177,35 @@ impl Take {
         if frames == 0 {
             return Err("Nothing in this recording can be played.".into());
         }
-        let duration = frames as f64 / f64::from(profile.fps);
+        let mut duration = frames as f64 / f64::from(profile.fps);
         let finished = self.folder.join(format!("finished.{}", container.extension()));
         join(&self.folder, &segments, &finished, container, &profile)?;
         verify(&finished, &profile, frames, &segments)?;
-        let bytes = fs::metadata(&finished).map_err(|error| error.to_string())?.len();
         let folder = self.folder.parent().ok_or("This recording has no folder.")?;
-        let path = claim(&finished, folder, &name, container.extension())?;
-        let missing = expected.is_some_and(|expected| expected > frames + u64::from(profile.fps) / 2);
-        let note = (damaged || missing).then(|| "The last moments could not be saved.".to_string());
-        let marks = marks(&self.folder).into_iter().filter(|&at| at <= duration).collect();
+        let mut note = match expected {
+            Some(count) if count > frames => Some(format!("Saved through {:.2} s. {:.2} s of video could not be recovered.", duration, (count - frames) as f64 / f64::from(profile.fps))),
+            None if damaged => Some("Recovered the playable portions of this recording.".into()),
+            _ => None,
+        };
+        let mut marks: Vec<_> = marks(&self.folder).into_iter().filter(|&at| at <= duration).collect();
+        let mut output = finished.clone();
+        let mut name = name;
+        if let Some(previous) = &self.previous {
+            match append(previous, &finished, &profile, frames) {
+                Ok(combined) => {
+                    marks = previous.marks.iter().copied().chain(marks.iter().map(|at| at + previous.duration)).collect();
+                    duration += previous.duration;
+                    name = format!("{} - continued", name.trim_end_matches(" - continued"));
+                    output = combined;
+                }
+                Err(error) => note = Some(format!("Saved the new part separately. {error} {}", note.unwrap_or_default())),
+            }
+        }
+        let bytes = fs::metadata(&output).map_err(|error| error.to_string())?.len();
+        let path = claim(&output, folder, &name, container.extension())?;
         let name = path.file_stem().map_or(name, |stem| stem.to_string_lossy().into_owned());
         self.discard();
-        Ok(Saved { path, name, duration, bytes, width: profile.width, height: profile.height, note, marks })
+        Ok(Saved { path, name, duration, fps: profile.fps, bytes, width: profile.width, height: profile.height, note, marks })
     }
 }
 
@@ -211,7 +229,7 @@ fn read(folder: &Path) -> Option<Journal> {
         && name.strip_prefix(PREFIX) == Some(&journal.id)
         && journal.name == file_name(&journal.name)
         && [30, 60].contains(&journal.profile.fps)
-        && [journal.profile.width, journal.profile.height].iter().all(|size| size % 2 == 0 && (2..=4096).contains(size));
+        && [journal.profile.width, journal.profile.height].iter().all(|size| size % 2 == 0 && (2..=7680).contains(size));
     valid.then_some(journal)
 }
 
@@ -320,7 +338,7 @@ fn join(folder: &Path, segments: &[Segment], target: &Path, container: Container
         cmd.args(["-bsf:v", &video, "-bsf:a", audio, "-avoid_negative_ts", "disabled"]);
     }
     if container == Container::Mp4 {
-        cmd.args(["-video_track_timescale", "15360", "-tag:v", "avc1"]);
+        cmd.args(["-video_track_timescale", "15360", "-tag:v", if profile.hevc() { "hvc1" } else { "avc1" }]);
     }
     let output = cmd.arg(target).output().map_err(|error| crate::video::launch_error("ffmpeg", error))?;
     if output.status.success() {
@@ -342,7 +360,7 @@ fn verify(path: &Path, profile: &Profile, frames: u64, segments: &[Segment]) -> 
     let empty = Vec::new();
     let streams = data["streams"].as_array().unwrap_or(&empty);
     let Some(video) = streams.iter().find(|stream| stream["codec_type"] == "video") else { return broken("no picture") };
-    if video["codec_name"] != "h264" || video["width"] != profile.width || video["height"] != profile.height {
+    if video["codec_name"] != (if profile.hevc() { "hevc" } else { "h264" }) || video["width"] != profile.width || video["height"] != profile.height {
         return broken("picture format");
     }
     if number(&video["nb_read_packets"]) != Some(frames as f64) {
@@ -369,6 +387,41 @@ fn verify(path: &Path, profile: &Profile, frames: u64, segments: &[Segment]) -> 
         }
     }
     Ok(())
+}
+
+// Stage only native-owned paths under fixed names. The original stays intact even
+// if the writer, validation, or final rename fails.
+fn append(previous: &Saved, next: &Path, profile: &Profile, frames: u64) -> Result<PathBuf, String> {
+    let folder = next.parent().ok_or("Missing take directory.")?;
+    let stage = tempfile::tempdir_in(folder).map_err(|e| e.to_string())?;
+    let ext = next.extension().and_then(|s| s.to_str()).ok_or("Missing extension.")?;
+    let prior = fs::symlink_metadata(&previous.path).map_err(|_| "The previous file is no longer available.")?;
+    if !prior.is_file() || prior.len() != previous.bytes || previous.path.extension() != next.extension()
+        || (previous.width, previous.height, previous.fps) != (profile.width, profile.height, profile.fps) {
+        return Err("The previous recording or its format changed.".into());
+    }
+    for (source, label) in [(previous.path.as_path(), "first"), (next, "second")] {
+        let link = stage.path().join(format!("{label}.{ext}"));
+        if fs::hard_link(source, &link).is_err() {
+            fs::copy(source, &link).map_err(|e| e.to_string())?;
+        }
+    }
+    let list = format!("file 'first.{ext}'
+duration {:.9}
+file 'second.{ext}'
+", previous.duration);
+    fs::write(stage.path().join("parts.txt"), list).map_err(|e| e.to_string())?;
+    let target = folder.join(format!("finished.combined.{ext}"));
+    let result = command("ffmpeg").current_dir(stage.path())
+        .args(["-nostdin", "-v", "error", "-n", "-protocol_whitelist", "file", "-f", "concat", "-safe", "1", "-i", "parts.txt",
+               "-map", "0:v:0", "-map", "0:a:0", "-c", "copy", "-avoid_negative_ts", "disabled"])
+        .arg(&target).output().map_err(|e| e.to_string())?;
+    if !result.status.success() { return Err("The recordings could not be joined.".into()); }
+    let prior_frames = (previous.duration * f64::from(profile.fps)).round() as u64;
+    let joins = [Segment { file: String::new(), start: 0.0, frames: prior_frames },
+                 Segment { file: String::new(), start: previous.duration, frames }];
+    verify(&target, profile, prior_frames + frames, &joins)?;
+    Ok(target)
 }
 
 /// Moves the file next to the others under the first free name. Never overwrites.

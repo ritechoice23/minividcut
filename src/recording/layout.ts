@@ -103,6 +103,11 @@ export function include(arrangement: Arrangement, id: string, portrait: boolean,
   return { ...arrangement, order, preset, manual }
 }
 
+/** Include a screen and its approved region in the same scene update. */
+export function includeArea(scene: Arrangement, id: string, portrait: boolean, screen: (id: string) => boolean, crop: Rect) {
+  return reframe(include(scene, id, portrait, screen), id, { ...defaultFraming(true), crop }, true)
+}
+
 export function exclude(arrangement: Arrangement, id: string): Arrangement {
   const order = arrangement.order.filter(item => item !== id)
   const manual = arrangement.manual?.filter(tile => tile.source !== id) ?? null
@@ -249,4 +254,14 @@ export function shaped(rect: Rect, shape: number): Rect {
   const w = Math.min(rect.w, rect.h * shape)
   const h = w / shape
   return { x: clamp(rect.x + (rect.w - w) / 2, 0, 1 - w), y: clamp(rect.y + (rect.h - h) / 2, 0, 1 - h), w, h }
+}
+
+/** Normalize both ends against the actual image, including drags beyond the edge. */
+export function drawRegion(x: number, y: number, endX: number, endY: number, ratio: number | null): Rect {
+  const west = endX < x
+  const north = endY < y
+  const origin = (value: number, reverse: boolean) => clamp(value, reverse ? LEAST : 0, reverse ? 1 : 1 - LEAST)
+  const start = { x: origin(x, west), y: origin(y, north), w: 0, h: 0 }
+  const edge: Edge = north ? west ? 'nw' : 'ne' : west ? 'sw' : 'se'
+  return stretch(start, edge, endX - start.x, endY - start.y, ratio)
 }

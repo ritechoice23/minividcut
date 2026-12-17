@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent, ReactNode, RefObject } from 'react'
 import {
-  ArrowLeftRight, Circle, Crop, Expand, Maximize, MonitorUp, Move, PanelLeft, PanelRight, RectangleHorizontal, RectangleVertical,
+  ArrowLeftRight, Circle, Crop, Expand, Maximize, Move, PanelLeft, PanelRight, RectangleHorizontal, RectangleVertical,
   RotateCcw, RotateCw, Square, SquareStack, Undo2, Video,
 } from 'lucide-react'
 import { paint } from './client'
@@ -48,7 +48,7 @@ export function Stage({ session, portrait, preset, order, tiles, selected, arran
   const { phase, output, sources } = session
   const setup = phase === 'setup'
   const label = (id: string) => sources.find(source => source.id === id)?.label ?? 'Source'
-  const long = output.resolution === 1080 ? 1920 : 1280
+  const long = output.resolution * 16 / 9
   const size = portrait ? `${output.resolution} × ${long}` : `${long} × ${output.resolution}`
   const chosen = tiles.find(tile => tile.source === selected)
   const front = tiles.length > 1 && tiles.at(-1)?.source === selected
@@ -101,7 +101,7 @@ export function Stage({ session, portrait, preset, order, tiles, selected, arran
     if (event.key === 'Escape') { event.stopPropagation(); setArranging(false) }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); event.stopPropagation(); actions.undo() }
   }}>
-    <div className="rec-tools">
+    <div className="rec-tools" inert={Boolean(cropper)}>
       <button type="button" className="rec-icon rec-drawer left" aria-label="Sources and sound" title="Sources and sound" onClick={() => actions.panel('left')}><PanelLeft size={16} /></button>
       <strong className={phase === 'recording' ? 'live' : phase === 'paused' ? 'held' : undefined} role="status">
         {phase === 'recording' ? '● Recording' : phase === 'paused' ? 'Paused' : 'Live preview'}</strong>
@@ -124,9 +124,7 @@ export function Stage({ session, portrait, preset, order, tiles, selected, arran
         {!tiles.length && <div className="rec-empty">
           <Video size={30} aria-hidden="true" />
           <h2>{sources.some(source => isPicture(source.kind)) ? 'Every source is hidden' : 'Set up your recording'}</h2>
-          <p>Add a camera or share a screen. What you see here is exactly what gets saved.</p>
-          <div><button type="button" className="rec-button primary" onClick={actions.addCamera}><Video size={16} /> Add camera</button>
-            <button type="button" className="rec-button" onClick={actions.share}><MonitorUp size={16} /> Share screen</button></div>
+          <p>Use Add in Sources to choose a camera, screen, window or area.</p>
         </div>}
         {tiles.map(tile => {
           const source = sources.find(item => item.id === tile.source)

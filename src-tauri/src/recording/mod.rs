@@ -11,6 +11,7 @@ mod feed;
 #[cfg(test)]
 mod fixtures;
 mod mixer;
+mod monitor;
 mod preview;
 mod screen;
 mod take;

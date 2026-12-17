@@ -65,6 +65,8 @@ impl Profile {
         let (long, short, scale) = match resolution {
             720 => (1280, 720, 0.5),
             1080 => (1920, 1080, 1.0),
+            2160 => (3840, 2160, 4.0),
+            4320 => (7680, 4320, 12.0),
             _ => return Err("Choose one of the listed resolutions.".into()),
         };
         let rate = match fps {
@@ -76,17 +78,24 @@ impl Profile {
         Ok(Self { width, height, fps, megabits: (base * scale * rate) as u32 })
     }
 
+    pub fn hevc(&self) -> bool {
+        self.width.max(self.height) > 4096
+    }
+
     pub fn bytes_per_second(&self) -> u64 {
         (u64::from(self.megabits) * 1_000_000 + u64::from(AUDIO_KILOBITS) * 1000) / 8
     }
 }
 
-const ENCODERS: [(&str, &[&str]); 5] = [
+const ENCODERS: [(&str, &[&str]); 8] = [
     ("h264_nvenc", &["-preset", "p4", "-rc", "vbr", "-no-scenecut", "1", "-forced-idr", "1"]),
     ("h264_qsv", &["-preset", "fast", "-forced_idr", "1"]),
     ("h264_amf", &["-quality", "balanced", "-rc", "vbr_peak", "-forced_idr", "1"]),
     ("libx264", &["-preset", "veryfast", "-tune", "zerolatency", "-sc_threshold", "0"]),
     ("libx264", &["-preset", "ultrafast", "-tune", "zerolatency", "-sc_threshold", "0"]),
+    ("hevc_nvenc", &["-preset", "p4", "-rc", "vbr", "-forced-idr", "1"]),
+    ("hevc_qsv", &["-preset", "fast", "-forced_idr", "1"]),
+    ("hevc_amf", &["-quality", "balanced", "-rc", "vbr_peak", "-forced_idr", "1"]),
 ];
 
 /// Arguments shared by the speed test and the real take, so both run the same encode.
@@ -102,7 +111,7 @@ fn encoder_args(index: usize, profile: &Profile) -> Vec<String> {
         ("-g", (profile.fps * 2).to_string()),
         ("-bf", "0".into()),
         ("-force_key_frames", "expr:gte(t,n_forced*2)".into()),
-        ("-profile:v", "high".into()),
+        ("-profile:v", if profile.hevc() { "main" } else { "high" }.into()),
         ("-pix_fmt", if name == "libx264" { "yuv420p" } else { "nv12" }.into()),
         ("-color_primaries", "bt709".into()),
         ("-color_trc", "bt709".into()),
@@ -144,10 +153,12 @@ pub(super) fn choose(profile: &Profile) -> Result<usize, String> {
     }
     // Software encoding shares the processor with compositing, so it needs more room.
     let fits = |index: &usize| {
+        if ENCODERS[*index].0.starts_with("hevc") != profile.hevc() { return false; }
         let needed = if ENCODERS[*index].0 == "libx264" { 2.0 } else { 1.2 };
         speed(*index, profile).is_some_and(|speed| speed >= needed)
     };
     let index = (0..ENCODERS.len()).find(fits).ok_or_else(|| {
+        if profile.hevc() { return "8K requires a hardware HEVC encoder fast enough for this frame rate. Try 4K or 1080p.".to_string(); }
         format!("This computer can’t keep up with {}p at {} fps. Choose a lower setting.", profile.width.min(profile.height), profile.fps)
     })?;
     known.insert(*profile, index);
@@ -193,8 +204,9 @@ fn pipe(name: &str, buffer: usize) -> std::io::Result<NamedPipeServer> {
     }
 }
 
-async fn drain(mut pipe: NamedPipeServer, mut queue: mpsc::Receiver<Arc<Vec<u8>>>) -> std::io::Result<()> {
+async fn drain(mut pipe: NamedPipeServer, mut queue: mpsc::Receiver<Arc<Vec<u8>>>, ready: Option<results::Sender<()>>) -> std::io::Result<()> {
     pipe.connect().await?;
+    if let Some(ready) = ready { let _ = ready.send(()); }
     while let Some(block) = queue.recv().await {
         pipe.write_all(&block).await?;
     }
@@ -206,6 +218,7 @@ pub(super) struct Writer {
     audio: mpsc::Sender<Arc<Vec<u8>>>,
     result: results::Receiver<Result<(), String>>,
     kill: Arc<tokio::sync::Notify>,
+    startup_deadline: Instant,
 }
 
 pub(super) const PART: u32 = 4;
@@ -215,9 +228,12 @@ impl Writer {
     pub fn start(folder: &Path, profile: &Profile, encoder: usize) -> Result<Self, String> {
         let id = getrandom::u64().map_err(|error| error.to_string())?;
         let [video_pipe, audio_pipe] = ["video", "audio"].map(|kind| format!(r"\\.\pipe\minividcut-{kind}-{id:016x}"));
-        let (video, frames) = mpsc::channel(BACKLOG);
-        let (audio, sounds) = mpsc::channel(BACKLOG + 2);
+        // Keep roughly the same memory ceiling even at 8K (about 48 MiB per NV12 frame).
+        let backlog = (375_000_000 / frame_bytes(profile.width, profile.height)).clamp(2, BACKLOG);
+        let (video, frames) = mpsc::channel(backlog);
+        let (audio, sounds) = mpsc::channel(backlog + 2);
         let (sender, result) = results::channel();
+        let (connected, ready) = results::channel();
         let kill = Arc::new(tokio::sync::Notify::new());
 
         let mut encode = tokio::process::Command::from(command("ffmpeg"));
@@ -226,7 +242,7 @@ impl Writer {
         encode.creation_flags((CREATE_NO_WINDOW | ABOVE_NORMAL_PRIORITY_CLASS).0);
         encode.current_dir(folder).kill_on_drop(true).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
         encode.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-n"]);
-        encode.args(["-thread_queue_size", "4", "-f", "rawvideo", "-pixel_format", "nv12", "-video_size", &size]);
+        encode.args(["-thread_queue_size", "4", "-probesize", "32", "-analyzeduration", "1", "-f", "rawvideo", "-pixel_format", "nv12", "-video_size", &size]);
         encode.args(["-color_range", "tv", "-colorspace", "bt709", "-framerate", &profile.fps.to_string(), "-i", &video_pipe]);
         encode.args(["-thread_queue_size", "32", "-probesize", "32", "-analyzeduration", "1", "-f", "s16le"]);
         encode.args(["-ar", &RATE.to_string(), "-ch_layout", "stereo", "-i", &audio_pipe, "-map", "0:v", "-map", "1:a"]);
@@ -253,7 +269,7 @@ impl Writer {
                     text
                 };
                 let feeds = async {
-                    let _ = tokio::join!(drain(video, frames), drain(audio, sounds));
+                    let _ = tokio::join!(drain(video, frames, Some(connected)), drain(audio, sounds, None));
                     // Whatever made a pipe fail is in the encoder's own message.
                     std::future::pending::<()>().await
                 };
@@ -275,12 +291,22 @@ impl Writer {
             };
             let _ = sender.send(work.await);
         });
-        Ok(Self { video, audio, result, kill })
+        // Do not start the recording clock while Windows is still launching FFmpeg.
+        // It opens the audio pipe only after reading the first video frame.
+        if ready.recv_timeout(Duration::from_secs(12)).is_err() {
+            kill.notify_one();
+            return Err(result.recv_timeout(Duration::from_secs(3)).ok().and_then(Result::err)
+                .unwrap_or_else(|| "The video encoder did not open in time.".into()));
+        }
+        // UHD queues hold fewer frames. Give the hardware driver time to initialize
+        // on the first frame without raising the memory limit during a stall.
+        let startup_deadline = Instant::now() + Duration::from_secs(3);
+        Ok(Self { video, audio, result, kill, startup_deadline })
     }
 
     /// Queues one frame and its sound together. Fails once the encoder stays `BACKLOG` behind.
     pub fn push(&self, frame: Arc<Vec<u8>>, sound: Vec<u8>) -> Result<(), String> {
-        let end = Instant::now() + PATIENCE;
+        let end = (Instant::now() + PATIENCE).max(self.startup_deadline);
         let late = || Instant::now() >= end;
         send(&self.video, frame, late, || self.failure())?;
         send(&self.audio, Arc::new(sound), late, || self.failure())?;
@@ -352,7 +378,12 @@ fn only_tested_profiles_are_accepted() {
     // The mockup promises 5.5 GB an hour at this setting.
     assert_eq!((high.bytes_per_second() * 3600 + 50_000_000) / 100_000_000, 55);
     assert_eq!(Profile::new(720, true, 60, "standard").unwrap().width, 720);
-    assert!(Profile::new(2160, false, 30, "high").is_err());
+    let four = Profile::new(2160, false, 30, "high").unwrap();
+    assert_eq!((four.width, four.height, four.megabits), (3840, 2160, 48));
+    let eight = Profile::new(4320, true, 30, "high").unwrap();
+    assert_eq!((eight.width, eight.height, eight.megabits), (4320, 7680, 144));
+    assert!(eight.hevc() && !four.hevc());
+    assert!(Profile::new(8640, false, 30, "high").is_err());
     assert!(Profile::new(1080, false, 25, "high").is_err());
     assert!(Profile::new(1080, false, 30, "ultra").is_err());
 }

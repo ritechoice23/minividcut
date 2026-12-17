@@ -1,7 +1,7 @@
 //! What the Record tab may ask for. Device paths and file paths stay on this side: the
 //! window only names things it was given.
 use super::{
-    devices::scan,
+    devices::{output, scan},
     engine::{Engine, Event, Kind, Origin, Output, Phase, Snapshot},
     scene::{Look, Scene},
     screen,
@@ -192,8 +192,17 @@ pub(crate) async fn recording_mark(engine: Shared<'_>, undo: bool) -> Reply {
 }
 
 #[tauri::command]
-pub(crate) async fn recording_monitor(engine: Shared<'_>, on: bool) -> Reply {
-    off_thread(engine, move |engine| engine.set_monitor(on)).await
+pub(crate) async fn recording_monitor(engine: Shared<'_>, on: bool, device: Option<String>) -> Reply {
+    off_thread(engine, move |engine| {
+        let path = device.filter(|_| on).map(|device| output(&device)).transpose()?;
+        engine.set_monitor(on, path)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn recording_hear(engine: Shared<'_>, id: String, on: bool) -> Reply {
+    off_thread(engine, move |engine| engine.set_heard(&id, on)).await
 }
 
 #[tauri::command]
@@ -207,8 +216,8 @@ pub(crate) async fn recording_show(engine: Shared<'_>, visible: bool) -> Reply {
 }
 
 #[tauri::command]
-pub(crate) async fn recording_start(window: WebviewWindow, engine: Shared<'_>, countdown: u32, silent: bool, minimize: bool) -> Reply {
-    let view = off_thread(engine.clone(), move |engine| engine.start(countdown, silent)).await?;
+pub(crate) async fn recording_start(window: WebviewWindow, engine: Shared<'_>, countdown: u32, silent: bool, minimize: bool, continue_from: Option<String>) -> Reply {
+    let view = off_thread(engine.clone(), move |engine| engine.start_take(countdown, silent, continue_from)).await?;
     if view.phase != Phase::Setup {
         let engine = engine.inner().clone();
         let minimize = minimize && view.shows_display();

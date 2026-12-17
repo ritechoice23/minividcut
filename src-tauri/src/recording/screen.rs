@@ -62,9 +62,11 @@ pub(super) fn is_display(item: &GraphicsCaptureItem) -> bool {
     picked.is_none() || monitors().iter().any(|monitor| name(monitor) == picked)
 }
 
-pub(super) fn open(item: GraphicsCaptureItem, fps: u32) -> Arc<VideoFeed> {
+pub(super) fn open(item: GraphicsCaptureItem, fps: u32, cursor: bool, shield: bool) -> Arc<VideoFeed> {
     super::feed::apartment();
     let feed = VideoFeed::new(false);
+    feed.cursor.store(cursor, Relaxed);
+    feed.shield.store(shield, Relaxed);
     let shared = feed.clone();
     let worker = std::thread::Builder::new().name("recording-screen".into()).spawn(move || {
         // SAFETY: every capture object lives and dies on this thread.
@@ -88,18 +90,55 @@ unsafe fn graphics() -> Result<(ID3D11Device, ID3D11DeviceContext)> {
     create(D3D_DRIVER_TYPE_HARDWARE).or_else(|_| create(D3D_DRIVER_TYPE_WARP))
 }
 
+// Windows excludes the protected surface, but composites the pointer independently.
+// Hit-test the root owner so WebView2 children and native popups count as the studio.
+fn pointer_allowed(feed: &VideoFeed) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::GetPhysicalCursorPos;
+    if !feed.cursor.load(Relaxed) { return false; }
+    if !feed.shield.load(Relaxed) { return true; }
+    let mut point = windows::Win32::Foundation::POINT::default();
+    // SAFETY: the position remains valid for the duration of the call.
+    if unsafe { GetPhysicalCursorPos(&mut point) }.is_err() { return false; }
+    outside_studio(point)
+}
+
+fn outside_studio(point: windows::Win32::Foundation::POINT) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetClassNameW, GetWindowThreadProcessId, WindowFromPhysicalPoint, GA_ROOTOWNER};
+    let mut pid = 0;
+    // SAFETY: these functions only query the window handles at the given screen position.
+    unsafe {
+        let root = GetAncestor(WindowFromPhysicalPoint(point), GA_ROOTOWNER);
+        GetWindowThreadProcessId(root, Some(&mut pid));
+        // Windows puts a full-screen dimming surface above all apps when idle.
+        // No application under the pointer can be identified in that state.
+        let mut class = [0u16; 32];
+        let len = GetClassNameW(root, &mut class);
+        if class[..len as usize].iter().copied().eq("Shell_SystemDim".encode_utf16()) {
+            return false;
+        }
+    }
+    pid != 0 && pid != std::process::id()
+}
+
 unsafe fn capture(item: &GraphicsCaptureItem, fps: u32, feed: &VideoFeed) -> Result<()> {
     const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
     let (device, context) = graphics()?;
     let shared: IDirect3DDevice = CreateDirect3D11DeviceFromDXGIDevice(&device.cast::<IDXGIDevice>()?)?.cast()?;
     let mut size = item.Size()?;
-    let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&shared, FORMAT, 2, size)?;
     let (sender, arrivals) = mpsc::sync_channel::<()>(1);
     let wake = sender.clone();
-    pool.FrameArrived(&TypedEventHandler::new(move |_, _| {
-        let _ = wake.try_send(());
-        Ok(())
-    }))?;
+    let begin = |size, cursor: bool| -> Result<_> {
+        let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&shared, FORMAT, 2, size)?;
+        let notify = wake.clone();
+        pool.FrameArrived(&TypedEventHandler::new(move |_, _| {
+            let _ = notify.try_send(());
+            Ok(())
+        }))?;
+        let session = pool.CreateCaptureSession(item)?;
+        if !cursor { session.SetIsCursorCaptureEnabled(false)?; }
+        session.StartCapture()?;
+        Ok((pool, session))
+    };
     let closed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let flag = closed.clone();
     item.Closed(&TypedEventHandler::new(move |_, _| {
@@ -107,24 +146,29 @@ unsafe fn capture(item: &GraphicsCaptureItem, fps: u32, feed: &VideoFeed) -> Res
         let _ = sender.try_send(());
         Ok(())
     }))?;
-    let session = pool.CreateCaptureSession(item)?;
-    let mut cursor = feed.cursor.load(Relaxed);
-    let _ = session.SetIsCursorCaptureEnabled(cursor);
-    session.StartCapture()?;
+    let mut cursor = pointer_allowed(feed);
+    let (mut pool, mut session) = begin(size, cursor)?;
 
     let mut staging: Option<(ID3D11Texture2D, u32, u32)> = None;
     let mut result = Ok(());
     let mut due = 0;
     while !feed.line.stopping() {
-        let _ = arrivals.recv_timeout(Duration::from_millis(100));
+        let _ = arrivals.recv_timeout(Duration::from_millis(12));
         if closed.load(Relaxed) {
             let message = "The shared window or display was closed.".into();
             feed.line.fail(Failure { reason: Reason::Lost, message });
             break;
         }
-        if cursor != feed.cursor.load(Relaxed) {
-            cursor = !cursor;
-            let _ = session.SetIsCursorCaptureEnabled(cursor);
+        let wanted = pointer_allowed(feed);
+        if cursor != wanted {
+            // A static surface may never repaint after an in-place cursor toggle.
+            // Request a fresh first frame with the new policy before accepting pictures.
+            let next = begin(size, wanted)?;
+            let _ = session.Close();
+            let _ = pool.Close();
+            (pool, session) = next;
+            cursor = wanted;
+            continue;
         }
         let mut newest = None;
         while let Ok(frame) = pool.TryGetNextFrame() {
@@ -139,6 +183,7 @@ unsafe fn capture(item: &GraphicsCaptureItem, fps: u32, feed: &VideoFeed) -> Res
             std::thread::sleep(Duration::from_nanos(wait as u64 * 100));
         }
         due = now() + super::clock::SECOND / i64::from(fps) * 3 / 4;
+        if cursor && !pointer_allowed(feed) { let _ = frame.Close(); continue; }
         result = copy(&device, &context, &frame, content, &mut staging, feed);
         let _ = frame.Close();
         if result.is_err() {

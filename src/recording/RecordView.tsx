@@ -6,20 +6,20 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { Square } from 'lucide-react'
 import { ContextMenu, type MenuState } from '../ContextMenu'
 import { ProjectTitle } from '../ProjectTitle'
-import { connectPreview, latest, onCloseRequest, onSession, recorder } from './client'
+import { connectPreview, holdPreview, latest, onCloseRequest, onSession, recorder } from './client'
 import { CropTool } from './CropTool'
 import { Inspector, type InspectorActions } from './Inspector'
 import {
-  arrange, capacity, defaultFraming, emptyArrangement, exclude, expand, FULL, include, isFull, promote, prune, reframe, reorder, rounded, swap,
+  arrange, capacity, defaultFraming, emptyArrangement, exclude, expand, FULL, include, includeArea, isFull, promote, prune, reframe, reorder, rounded, swap,
   type Arrangement, type Framing, type Preset,
 } from './layout'
 import { menuFor, type MenuContext } from './menus'
 import { Ask, type Question } from './parts'
 import { Sources, type SourceActions } from './Sources'
 import { Stage, type StageActions } from './Stage'
-import { clockLabel, DEFAULTS, health, nextLabel, readPreferences, type Preferences } from './studio'
+import { clockLabel, DEFAULTS, health, listening as listeningOn, nextLabel, previewHold, readPreferences, wouldEcho, type Preferences } from './studio'
 import { Transport, type TransportActions } from './Transport'
-import { isPicture, isScreen, type Input, type Look, type Output, type Rect, type Session, type Source, type Tile } from './types'
+import { isPicture, isScreen, type Input, type Look, type Output, type Rect, type Session, type Source, type Speaker, type Tile } from './types'
 import './recording.css'
 
 const PREFERENCES_KEY = 'minividcut-recording-v1'
@@ -38,6 +38,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
 }) {
   const [session, setSession] = useState<Session | null>(null)
   const [inputs, setInputs] = useState<Input[]>([])
+  const [outputs, setOutputs] = useState<Speaker[]>([])
   const [screenSupported, setScreenSupported] = useState(true)
   const [scanning, setScanning] = useState(true)
   const [error, setError] = useState('')
@@ -48,6 +49,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const [question, setQuestion] = useState<Question | null>(null)
   const [drawer, setDrawer] = useState<'left' | 'right' | null>(null)
   const [past, setPast] = useState<Arrangement[]>([])
+  const [pendingArea, setPendingArea] = useState<string | null>(null)
   const [cropping, setCropping] = useState<string | null>(null)
   const [naming, setNaming] = useState<string | null>(null)
   const [copied, setCopied] = useState<Look | null>(null)
@@ -79,6 +81,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     try {
       const found = await recorder.inputs()
       setInputs(found.inputs)
+      setOutputs(found.outputs)
       setScreenSupported(found.screenSupported)
     } catch (problem) { setError(reason(problem)) } finally { setScanning(false) }
   }, [])
@@ -99,10 +102,12 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
         // The window was reloaded while the session kept going, so take over what it shows.
         const tiles = current.scene.tiles
         const shown = tiles.map(tile => tile.source)
-        setScenes(all => ({ ...all, [current.output.portrait ? 'portrait' : 'landscape']: {
-          ...emptyArrangement(), order: shown, manual: tiles.length ? tiles : null,
-          framing: Object.fromEntries(tiles.map(({ source, crop, zoom, panX, panY, fit, mirror }) => [source, { crop, zoom, panX, panY, fit, mirror }])),
-        } }))
+        const framing = Object.fromEntries(tiles.map(({ source, crop, zoom, panX, panY, fit, mirror }) => [source, { crop, zoom, panX, panY, fit, mirror }]))
+        const restored = { ...emptyArrangement(), order: shown, framing }
+        setScenes({
+          landscape: { ...restored, manual: !current.output.portrait && tiles.length ? tiles : null },
+          portrait: { ...restored, manual: current.output.portrait && tiles.length ? tiles : null },
+        })
         setSelected(shown[0] ?? null)
       }
       started = true
@@ -132,8 +137,14 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   useEffect(() => {
     if (!ready) return
     void run(recorder.show(!hidden))
-    if (hidden) { setArranging(false); setCropping(null) }
   }, [hidden, ready, run])
+  useEffect(() => {
+    if (hidden) {
+      setArranging(false)
+      setCropping(null)
+      if (pendingArea) { void run(recorder.remove(pendingArea)); setPendingArea(null) }
+    }
+  }, [hidden, run, pendingArea])
 
   const phase = session?.phase ?? 'setup'
   const active = phase !== 'setup'
@@ -145,6 +156,10 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     if (!session?.problem) void getCurrentWindow().close()
     else onShow()
   }, [active, onShow, session])
+
+  const listening = useMemo(() => listeningOn(outputs, preferences), [outputs, preferences])
+  const hold = session?.monitoring ? previewHold(listening.delay, phase === 'recording') : 0
+  useEffect(() => holdPreview(hold), [hold])
 
   const sources = session?.sources
   const portrait = session?.output.portrait ?? preferences.portrait
@@ -158,15 +173,22 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const current = pictures.find(source => source.id === selected) ?? null
   const framingOf = (id: string) => scene.framing[id] ?? defaultFraming(isScreenId(id))
   const cropped = (id: string) => !isFull(framingOf(id).crop)
-  const cropSource = pictures.find(source => source.id === cropping && source.status !== 'lost') ?? null
+  const cropSource = pictures.find(source => source.id === cropping) ?? null
   const focus = cropSource?.id ?? null
+  useEffect(() => {
+    if (cropping && (!cropSource || cropSource.status === 'lost') && !hidden) {
+      if (pendingArea && cropSource) void run(recorder.remove(pendingArea))
+      setPendingArea(null)
+      setCropping(null)
+    }
+  }, [cropping, pendingArea, cropSource, hidden, run])
   // The preview shows the whole source while its region is being chosen.
   useEffect(() => { if (ready) void run(recorder.focus(focus)) }, [focus, ready, run])
 
   const mark = useCallback((undo = false) => void run(recorder.mark(undo)), [run])
   const capturing = phase === 'recording' || phase === 'paused'
   useEffect(() => {
-    if (hidden || !capturing) return
+    if (hidden || cropping || !capturing) return
     const key = (event: KeyboardEvent) => {
       const typing = (event.target as HTMLElement).closest?.('input:not([type="range"]), select, textarea, dialog')
       if (typing || event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.key.toLowerCase() !== 'm') return
@@ -175,7 +197,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [hidden, capturing, mark])
+  }, [hidden, cropping, capturing, mark])
 
   const sendScene = useMemo(() => latest(async (next: Tile[]) => {
     try { accept(await recorder.scene(++revision.current, next)) } catch (problem) { setError(reason(problem)) }
@@ -200,6 +222,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     if (look) void run(recorder.look(added.id, look))
     if (gain) void run(recorder.mix(added.id, gain, false))
     if (added.kind === 'microphone' && preferences.clean.includes(added.deviceId)) void run(recorder.clean(added.id, true))
+    if (added.kind === 'microphone' && preferences.unheard.includes(added.deviceId)) void run(recorder.hear(added.id, false))
     if (!isPicture(added.kind)) return added
     const screen = (id: string) => isScreen(next.sources.find(source => source.id === id)?.kind ?? 'camera')
     setPast([])
@@ -213,8 +236,13 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const before = sources ?? []
   const add = async (input: Input) => { addTo(await run(recorder.add(input.id, nextLabel(input.kind, before))), before) }
   const share = async (area = false) => {
-    const added = addTo(await run(recorder.pickScreen()), before)
-    if (added && area) setCropping(added.id)
+    if (cropping) return
+    setDrawer(null)
+    const next = await run(recorder.pickScreen())
+    if (!area) { addTo(next, before); return }
+    // The native input feeds only the crop preview until Apply.
+    const added = next?.sources.find(source => isScreen(source.kind) && !before.some(old => old.id === source.id))
+    if (added) { setPendingArea(added.id); setCropping(added.id) }
   }
   const remove = (id: string) => {
     setScenes(all => ({ landscape: exclude(all.landscape, id), portrait: exclude(all.portrait, id) }))
@@ -253,21 +281,26 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     })
   }
 
-  const begin = (silent: boolean) => void run(recorder.start(preferences.countdown, silent, preferences.minimize))
-  const start = () => {
+  const canStart = !cropping && tiles.length > 0 && !(session?.encoderCheck && 'Err' in session.encoderCheck)
+  const start = (continuing = false) => {
+    if (!canStart) return
+    const previous = continuing ? session?.saved : null
+    if (continuing && !previous) return
+    const begin = (silent: boolean) => void run(recorder.start(preferences.countdown, silent, preferences.minimize, previous?.path))
     setArranging(false)
     setCropping(null)
     const silent = !before.some(source => !isPicture(source.kind) && !source.muted)
     const display = before.some(source => source.kind === 'display' && shown.includes(source.id)) && !displayExplained.current
     const notes = [
+      previous && 'The new footage will follow “' + previous.name + '” in a longer copy. The original file stays in place.',
       silent && 'No microphone or system audio is on, so this recording will have no sound.',
       display && `${preferences.minimize ? 'MiniVidCut minimizes while your display is recorded.' : session?.shield ? 'MiniVidCut stays open but is left out of the recording.' : 'MiniVidCut stays open and will be visible in the recording.'} From any app, Ctrl + Shift + F9 stops and saves, and Ctrl + Shift + F10 marks a moment. Notifications that appear will be recorded.`,
       exporting && 'An export is still running. It uses the same encoder, so the recording may fall behind.',
     ].filter(Boolean)
     if (!notes.length) { begin(false); return }
     setQuestion({
-      title: silent ? 'Record without sound?' : display ? 'Record your display?' : 'Record during an export?', body: notes.join(' '),
-      actions: [{ label: 'Cancel', run: () => {} }, { label: 'Start recording', primary: true, run: () => { displayExplained.current ||= display; begin(silent) } }],
+      title: previous ? 'Continue recording?' : silent ? 'Record without sound?' : display ? 'Record your display?' : 'Record during an export?', body: notes.join(' '),
+      actions: [{ label: 'Cancel', run: () => {} }, { label: previous ? 'Continue recording' : 'Start recording', primary: true, run: () => { displayExplained.current ||= display; begin(silent) } }],
     })
   }
   const stop = () => void run(recorder.stop())
@@ -298,7 +331,24 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
       void run(recorder.clean(id, on))
     },
     rename: (id, label) => void run(recorder.rename(id, label)), menu: event => openMenu(event),
-    monitor: on => void run(recorder.monitor(on)), refresh: () => void refresh(), select: setSelected,
+    monitor: on => void run(recorder.monitor(on, listening.device)),
+    listenOn: device => {
+      remember({ monitorDevice: device })
+      // Moves over right away. Where that would echo, it stops until another output is chosen.
+      if (session.monitoring) void run(recorder.monitor(!wouldEcho(before, listeningOn(outputs, { ...preferences, monitorDevice: device })), device))
+    },
+    delay: milliseconds => {
+      const id = listening.output?.id
+      if (!id) return
+      const { [id]: _, ...others } = preferences.monitorDelays
+      remember({ monitorDelays: milliseconds === null ? others : { ...others, [id]: milliseconds } })
+    },
+    hear: (ids, on) => {
+      const devices = before.filter(source => ids.includes(source.id)).map(source => source.deviceId)
+      remember({ unheard: [...preferences.unheard.filter(item => !devices.includes(item)), ...on ? [] : devices] })
+      ids.forEach(id => void run(recorder.hear(id, on)))
+    },
+    refresh: () => void refresh(), select: setSelected,
   }
   const manual = (change: (tiles: Tile[]) => Tile[]) => commit({ ...scene, manual: change(tiles) })
   /** A region belongs to the source, so both orientations get it. The rest is kept for each. */
@@ -306,9 +356,25 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     commit(reframe(scene, id, change, isScreenId(id)), 'crop' in change)
     const { crop } = change
     const other = portrait ? 'landscape' : 'portrait'
+    if (crop && isScreenId(id)) setPast([])
     if (crop) setScenes(all => ({ ...all, [other]: reframe(all[other], id, { crop, zoom: 1, panX: .5, panY: .5 }, isScreenId(id)) }))
   }
-  const applyCrop = (id: string, crop: Rect) => { reframeSource(id, { crop: isFull(crop) ? FULL : crop, zoom: 1, panX: .5, panY: .5 }); setCropping(null) }
+  const cancelCrop = () => {
+    if (pendingArea) { remove(pendingArea); setPendingArea(null) }
+    setCropping(null)
+  }
+  const applyCrop = (id: string, crop: Rect) => {
+    if (id === pendingArea) {
+      setScenes(all => ({
+        landscape: includeArea(all.landscape, id, false, isScreenId, crop),
+        portrait: includeArea(all.portrait, id, true, isScreenId, crop),
+      }))
+      setPendingArea(null)
+      setSelected(id)
+    } else reframeSource(id, { crop, zoom: 1, panX: .5, panY: .5, ...(isScreenId(id) ? { fit: true } : {}) })
+    if (isScreenId(id)) setPast([])
+    setCropping(null)
+  }
   const auto = (id: string) => void (async () => {
     const look = (await run(recorder.balance(id)))?.sources.find(source => source.id === id)
     if (look) remember({ looks: { ...preferences.looks, [look.deviceId]: look.look } })
@@ -317,7 +383,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     orient: tall => { setPast([]); setArranging(false); setOutput({ portrait: tall }) },
     choose, swap: () => commit(swap(scene)), select: setSelected, hide: toggle,
     place: (next, first) => commit({ ...scene, manual: next }, first),
-    crop: id => { setSelected(id); setCropping(id) }, expand: id => { setSelected(id); manual(items => expand(items, id)) },
+    crop: id => { setDrawer(null); setSelected(id); setCropping(id) }, expand: id => { setSelected(id); manual(items => expand(items, id)) },
     undo: () => {
       const last = past.at(-1)
       if (!last) return
@@ -357,10 +423,10 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     privacy: () => void recorder.privacy(true).catch(problem => setError(reason(problem))),
   }
   const transportActions: TransportActions = {
-    mark: () => mark(), start, stop, pause: paused => void run(recorder.pause(paused)), countdown: countdown => remember({ countdown }),
+    mark: () => mark(), start: () => start(), continueTake: () => start(true), stop, pause: paused => void run(recorder.pause(paused)), countdown: countdown => remember({ countdown }),
     chooseFolder: () => void chooseFolder(), reveal: () => void recorder.reveal().catch(problem => setError(reason(problem))),
     openInClips: () => { if (session.saved) onOpenInClips(session.saved.path, session.saved.marks, session.saved.duration) },
-    dismiss: () => { setError(''); void run(recorder.dismiss()) },
+    dismiss: () => { if (error) setError(''); else void run(recorder.dismiss()) },
     recover: async id => { await run(recorder.recover(id)) },
     discard: id => setQuestion({
       title: 'Discard this recording?', body: 'The recovered parts are deleted for good.',
@@ -371,7 +437,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const sounds = before.filter(source => !isPicture(source.kind))
   const context: MenuContext = {
     session, inputs, tiles, order: scene.order, preset: scene.manual ? null : scene.preset, portrait, arranging, canUndo: past.length > 0,
-    minimize: preferences.minimize, copied, canStart: tiles.length > 0,
+    minimize: preferences.minimize, copied, canStart,
     add: sourceActions.add, addSystem: sourceActions.addSystem, addCamera: stageActions.addCamera, share: sourceActions.share, shareArea: sourceActions.shareArea, refresh: sourceActions.refresh,
     toggle, crop: stageActions.crop, expand: stageActions.expand, frame: reframeSource, round: stageActions.round, raise: stageActions.raise,
     place: () => setArranging(value => !value), undo: stageActions.undo, reset: stageActions.reset,
@@ -380,8 +446,8 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     reconnect, remove, mix: sourceActions.mix, clean: sourceActions.clean,
     alone: id => sounds.forEach(source => { if (source.muted !== (source.id !== id)) sourceActions.mix(source.id, source.gain, source.id !== id) }),
     muteAll: muted => sounds.forEach(source => { if (source.muted !== muted) sourceActions.mix(source.id, source.gain, muted) }),
-    master: sourceActions.master, monitor: sourceActions.monitor, choose, swap: stageActions.swap, orient: stageActions.orient,
-    fullScreen: () => void frame.current?.requestFullscreen(), start, stop, pause: transportActions.pause, mark, folder: transportActions.chooseFolder, reveal: transportActions.reveal,
+    master: sourceActions.master, monitor: sourceActions.monitor, hear: sourceActions.hear, canMonitor: Boolean(listening.output) && !wouldEcho(before, listening), choose, swap: stageActions.swap, orient: stageActions.orient,
+    fullScreen: () => void frame.current?.requestFullscreen(), start: () => start(), stop, pause: transportActions.pause, mark, folder: transportActions.chooseFolder, reveal: transportActions.reveal,
     shield: inspectorActions.shield, setMinimize: inspectorActions.minimize, recommended: inspectorActions.recommended,
   }
   const openMenu = (event: MouseEvent) => {
@@ -390,6 +456,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     // Text being typed keeps the normal editing menu.
     if (event.type === 'contextmenu' && target.closest('input:not([type="range"]):not([type="checkbox"]), textarea')) return
     event.preventDefault()
+    if (cropping) return
     const place = target.closest<HTMLElement>('[data-menu]')?.dataset.menu ?? 'stage'
     const built = menuFor(place, cropped, context)
     const bounds = target.getBoundingClientRect()
@@ -409,16 +476,16 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
       <button type="button" onClick={onShow} title="Go to the recording">● {phase === 'finalizing' ? 'Saving…' : phase === 'paused' ? 'Paused' : 'Recording'} <span>{clockLabel(seconds)}</span></button>
       {phase !== 'finalizing' && <button type="button" onClick={stop}><Square size={12} /> Stop & save</button>}</div>, titleHost)}
     <section className={`rec-view${drawer ? ` open-${drawer}` : ''}`} hidden={hidden} aria-label="Record" onContextMenu={openMenu}>
-      <Sources session={session} inputs={inputs} shown={shown} selected={selected} cropped={cropped} screenSupported={screenSupported} scanning={scanning}
+      <Sources session={pendingArea ? { ...session, sources: session.sources.filter(item => item.id !== pendingArea) } : session} inputs={inputs} outputs={outputs} listening={listening} shown={shown} selected={selected} cropped={cropped} screenSupported={screenSupported} scanning={scanning}
         naming={naming} setNaming={setNaming} actions={sourceActions} />
       <Stage session={session} portrait={portrait} preset={scene.manual ? null : scene.preset} order={scene.order} tiles={tiles} selected={selected}
         arranging={arranging} canUndo={past.length > 0} setArranging={setArranging} frame={frame} actions={stageActions}
         cropper={cropSource && <CropTool key={cropSource.id} source={cropSource} crop={framingOf(cropSource.id).crop} space={space(cropSource.id)}
-          onApply={crop => applyCrop(cropSource.id, crop)} onCancel={() => setCropping(null)} />} />
+          onApply={crop => applyCrop(cropSource.id, crop)} onCancel={cancelCrop} />} />
       <Inspector session={session} source={current} inputs={inputs} visible={current ? shown.includes(current.id) : false}
         framing={current ? framingOf(current.id) : defaultFraming(false)} minimize={preferences.minimize} naming={naming} setNaming={setNaming} actions={inspectorActions} />
       {drawer && <button type="button" className="rec-scrim" aria-label="Close panel" onClick={() => setDrawer(null)} />}
-      <Transport session={error ? { ...session, problem: error } : session} status={health(session, shown)} countdown={preferences.countdown} canStart={tiles.length > 0} actions={transportActions} />
+      <Transport session={error ? { ...session, problem: error } : session} status={health(session, shown)} countdown={preferences.countdown} canStart={canStart} actions={transportActions} />
     </section>
     {createPortal(<ContextMenu menu={menu} onClose={closeMenu} />, document.body)}
     <Ask question={question} onClose={() => setQuestion(null)} />

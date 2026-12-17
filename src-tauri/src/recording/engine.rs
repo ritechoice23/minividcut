@@ -1,12 +1,13 @@
 //! The one recording session. Commands change the state below; a single timed thread
 //! reads it once per frame, so every change reaches the file as a whole.
 use super::{
-    audio::{listen, Monitor},
+    audio::{default_speaker, listen},
     camera,
     clock::{now, tick, RATE, SECOND},
     compositor::{compose, frame_bytes, neutralize, Layer},
     feed::{lock, AudioFeed, Control, Failure, Status, VideoFeed},
     mixer::{decibels, gain, ramp, Limiter, Sample},
+    monitor::{Channel, Monitor},
     preview::Preview,
     scene::{Look, Scene, Tile},
     screen,
@@ -110,12 +111,12 @@ impl Origin {
         }
     }
 
-    fn open(&self, output: &Output) -> Input {
+    fn open(&self, output: &Output, cursor: bool, shield: bool) -> Input {
         match self {
-            Self::Camera(path) => Input::Video(camera::open(path.clone(), output.resolution)),
+            Self::Camera(path) => Input::Video(camera::open(path.clone(), output.resolution, output.fps)),
             Self::Microphone(path) => Input::Audio(listen(Some(path.clone()))),
             Self::System => Input::Audio(listen(None)),
-            Self::Screen(item, _) => Input::Video(screen::open(item.clone(), output.fps)),
+            Self::Screen(item, _) => Input::Video(screen::open(item.clone(), output.fps, cursor, shield)),
             #[cfg(test)]
             Self::FakeVideo(feed) => Input::Video(feed.clone()),
             #[cfg(test)]
@@ -165,6 +166,8 @@ struct Source {
     muted: bool,
     /// Removes background noise and evens out the level. Microphones only.
     clean: bool,
+    /// Plays in the headphones while monitoring. The recording always has it.
+    heard: bool,
     cursor: bool,
 }
 
@@ -184,6 +187,8 @@ pub(crate) struct Progress {
     pub paused: Option<String>,
     #[serde(skip)]
     folder: PathBuf,
+    #[serde(skip)]
+    reserved_bytes: u64,
 }
 
 struct State {
@@ -191,7 +196,9 @@ struct State {
     sources: Vec<Source>,
     scene: Scene,
     output: Output,
-    monitor: Option<Arc<Monitor>>,
+    monitor: Option<Monitor>,
+    /// The output that was chosen for it. `None` follows Windows.
+    monitor_path: Option<String>,
     /// Level of the whole mix, in decibels.
     master: f64,
     /// Keeps this app's window out of every screen capture.
@@ -202,6 +209,7 @@ struct State {
     starts: i64,
     ready: Option<(Take, Writer)>,
     progress: Progress,
+    encoder_check: Option<Result<&'static str, String>>,
     /// Why a take is being ended early.
     ending: Option<String>,
     saved: Option<Saved>,
@@ -212,6 +220,8 @@ struct State {
     next: u32,
     sequence: u64,
 }
+
+const ECHO: &str = "System audio is recorded from that output, so monitoring there would echo. Choose another output, or mute system audio.";
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -229,6 +239,7 @@ pub(crate) struct SourceView {
     gain: f64,
     muted: bool,
     clean: bool,
+    heard: bool,
     cursor: bool,
     /// Pixels the source delivers, or zero before the first picture.
     width: usize,
@@ -249,6 +260,7 @@ pub(crate) struct Snapshot {
     marks: Vec<f64>,
     countdown: u32,
     pub progress: Progress,
+    encoder_check: Option<Result<&'static str, String>>,
     pub saved: Option<Saved>,
     pub problem: Option<String>,
     pub unfinished: Vec<Unfinished>,
@@ -292,6 +304,7 @@ impl State {
                 gain: source.gain,
                 muted: source.muted,
                 clean: source.clean,
+                heard: source.heard,
                 cursor: source.cursor,
                 width,
                 height,
@@ -310,11 +323,39 @@ impl State {
             marks: self.marks.clone(),
             countdown: if self.phase == Phase::Countdown { (left + SECOND - 1).div_euclid(SECOND) as u32 } else { 0 },
             progress: self.progress.clone(),
+            encoder_check: self.encoder_check.clone(),
             saved: self.saved.clone(),
             problem: self.problem.clone(),
             unfinished: self.unfinished.clone(),
             free: self.free,
         }
+    }
+
+    /// True when playing on `path` would be recorded again along with system audio.
+    fn echoes(&self, path: Option<&str>) -> bool {
+        self.sources.iter().filter(|source| source.origin.kind() == Kind::System && !source.muted).any(|source| {
+            let recorded = match &source.input {
+                Some(Input::Audio(feed)) => Some(lock(&feed.device).clone()).filter(|device| !device.is_empty()),
+                _ => None,
+            };
+            // The default can move onto the recorded output at any time, so it never mixes with it.
+            path.is_none() || recorded.or_else(default_speaker).as_deref() == path
+        })
+    }
+
+    /// Tells the headphones about levels and devices that changed.
+    fn tune(&self) {
+        let Some(monitor) = &self.monitor else { return };
+        let channels = self.sources.iter().filter(|source| source.heard).filter_map(|source| match &source.input {
+            Some(Input::Audio(feed)) => Some(Channel {
+                id: source.id.clone(),
+                feed: feed.clone(),
+                gain: if source.muted { 0.0 } else { gain(source.gain + self.master) },
+                clean: source.clean,
+            }),
+            _ => None,
+        });
+        monitor.set(channels.collect());
     }
 
     fn source(&mut self, id: &str) -> Result<&mut Source, String> {
@@ -364,7 +405,6 @@ struct Plan {
     layers: Vec<(Tile, Arc<VideoFeed>, Look)>,
     sounds: Vec<(String, Arc<AudioFeed>, f32, bool)>,
     master: f32,
-    monitor: Option<Arc<Monitor>>,
     focus: Option<(Arc<VideoFeed>, Look)>,
 }
 
@@ -386,6 +426,7 @@ impl Engine {
             free: free_space(&output.folder),
             output,
             monitor: None,
+            monitor_path: None,
             master: 0.0,
             shield: true,
             focus: None,
@@ -393,6 +434,7 @@ impl Engine {
             starts: 0,
             ready: None,
             progress: Progress::default(),
+            encoder_check: None,
             ending: None,
             saved: None,
             problem: None,
@@ -409,6 +451,7 @@ impl Engine {
         let view = {
             let mut state = lock(&self.state);
             change(&mut state)?;
+            state.tune();
             state.view()
         };
         (self.notify)(Event::State(Box::new(view.clone())));
@@ -437,14 +480,13 @@ impl Engine {
             if !device_id.is_empty() && state.sources.iter().any(|source| source.device_id == device_id) {
                 return Err("That device is already in use here.".into());
             }
-            if origin.kind() == Kind::System {
-                // Monitoring would be recorded again and echo.
-                state.monitor = None;
-            }
             let id = format!("s{}", state.next);
             state.next += 1;
-            let input = Some(origin.open(&state.output));
-            state.sources.push(Source { id, label: short(&label, 40), device, device_id, origin, input, look: Look::default(), gain: 0.0, muted: false, clean: false, cursor: true });
+            let input = Some(origin.open(&state.output, true, state.shield));
+            state.sources.push(Source { id, label: short(&label, 40), device, device_id, origin, input, look: Look::default(), gain: 0.0, muted: false, clean: false, heard: true, cursor: true });
+            if state.echoes(state.monitor_path.as_deref()) {
+                state.monitor = None;
+            }
             state.problem = None;
             Ok(())
         })?;
@@ -484,11 +526,12 @@ impl Engine {
         }
         let view = self.change(|state| {
             let output = state.output.clone();
+            let shield = state.shield;
             let source = state.source(id)?;
             if let Some((origin, name, device_id)) = device {
                 (source.origin, source.device, source.device_id) = (origin, name, device_id);
             }
-            source.input = Some(source.origin.open(&output));
+            source.input = Some(source.origin.open(&output, source.cursor, shield));
             Ok(())
         })?;
         self.wake();
@@ -508,7 +551,7 @@ impl Engine {
                         input.stop();
                     }
                 } else if source.input.is_none() {
-                    source.input = Some(source.origin.open(&output));
+                    source.input = Some(source.origin.open(&output, source.cursor, state.shield));
                 }
             }
             if !visible {
@@ -556,7 +599,7 @@ impl Engine {
         self.change(|state| {
             let source = state.source(id)?;
             (source.gain, source.muted) = (gain, muted);
-            if source.origin.kind() == Kind::System && !muted {
+            if state.echoes(state.monitor_path.as_deref()) {
                 state.monitor = None;
             }
             Ok(())
@@ -588,6 +631,11 @@ impl Engine {
     pub fn set_shield(&self, on: bool) -> Result<Snapshot, String> {
         self.change(|state| {
             state.shield = on;
+            for source in &state.sources {
+                if let Some(Input::Video(feed)) = &source.input {
+                    feed.shield.store(on, Relaxed);
+                }
+            }
             Ok(())
         })
     }
@@ -664,34 +712,96 @@ impl Engine {
         })
     }
 
-    pub fn set_monitor(&self, on: bool) -> Result<Snapshot, String> {
+    /// Lets people hear the mix on `path`, or on the default output.
+    pub fn set_monitor(&self, on: bool, path: Option<String>) -> Result<Snapshot, String> {
         self.change(|state| {
-            if on && state.sources.iter().any(|source| source.origin.kind() == Kind::System && !source.muted) {
-                return Err("Mute system audio first. Monitoring would be recorded again and echo.".into());
+            if on && state.echoes(path.as_deref()) {
+                return Err(ECHO.into());
             }
-            state.monitor = on.then(|| Arc::new(Monitor::start()));
+            state.monitor = on.then(|| Monitor::start(path.clone()));
+            state.monitor_path = path;
             Ok(())
         })
     }
 
-    pub fn set_output(&self, output: Output) -> Result<Snapshot, String> {
+    /// Leaves a sound out of the headphones without changing the recording.
+    pub fn set_heard(&self, id: &str, on: bool) -> Result<Snapshot, String> {
+        self.change(|state| {
+            state.source(id)?.heard = on;
+            Ok(())
+        })
+    }
+
+    /// Stops monitoring when its output is gone, or turned out to be the one being recorded.
+    fn check_monitor(&self) {
+        let reason = {
+            let state = lock(&self.state);
+            let Some(monitor) = &state.monitor else { return };
+            let playing = monitor.playing();
+            if let Some(failure) = monitor.failure() {
+                format!("Monitoring stopped. {}", failure.message)
+            } else if !playing.is_empty() && state.echoes(Some(&playing)) {
+                format!("Monitoring stopped. {ECHO}")
+            } else {
+                return;
+            }
+        };
+        let _ = self.change(|state| {
+            state.monitor = None;
+            state.problem = Some(reason);
+            Ok(())
+        });
+    }
+
+    pub fn set_output(self: &Arc<Self>, output: Output) -> Result<Snapshot, String> {
         let profile = output.profile()?;
+        let mut reopen = Vec::new();
+        let mut probe = false;
         let view = self.change(|state| {
             let name_only = Output { name: output.name.clone(), ..state.output.clone() } == output;
             if !name_only {
                 state.unlocked()?;
+            }
+            probe = state.output.profile().ok() != Some(profile) || state.encoder_check.is_none();
+            if probe { state.encoder_check = None; }
+            for source in &state.sources {
+                let changed = match source.origin {
+                    Origin::Camera(_) => state.output.resolution != output.resolution || state.output.fps != output.fps,
+                    Origin::Screen(_, _) => state.output.fps != output.fps,
+                    _ => false,
+                };
+                if changed && source.input.is_some() { reopen.push(source.id.clone()); }
             }
             state.free = free_space(&output.folder);
             state.output = Output { name: short(&output.name, 80), ..output };
             Ok(())
         })?;
         // Finding a working encoder takes a moment, so do it before it is needed.
-        std::thread::spawn(move || choose(&profile));
-        Ok(view)
+        if probe {
+            let engine = Arc::downgrade(self);
+            std::thread::spawn(move || {
+                let result = choose(&profile).map(encoder_name);
+                if let Some(engine) = engine.upgrade() {
+                    let _ = engine.change(|state| {
+                        if state.output.profile().ok() == Some(profile) { state.encoder_check = Some(result); }
+                        Ok(())
+                    });
+                }
+            });
+        }
+        let mut latest = view;
+        for id in reopen { latest = self.reopen(&id, None)?; }
+        Ok(latest)
     }
 
     /// Gets everything ready, then records after `countdown` seconds.
+    #[cfg(test)]
     pub fn start(self: &Arc<Self>, countdown: u32, silent: bool) -> Result<Snapshot, String> {
+        self.start_take(countdown, silent, None)
+    }
+
+    pub fn start_take(self: &Arc<Self>, countdown: u32, silent: bool, continue_from: Option<String>) -> Result<Snapshot, String> {
+        let mut previous = None;
         let mut output = None;
         self.change(|state| {
             state.unlocked()?;
@@ -714,15 +824,25 @@ impl Engine {
             if let Some(source) = sounds.find(|source| !live(source)) {
                 return Err(format!("{} is not ready. Reconnect, mute or remove it first.", source.label));
             }
+            if let Some(path) = continue_from {
+                let saved = state.saved.as_ref().filter(|saved| saved.path == PathBuf::from(&path))
+                    .ok_or("That recording is no longer selected.")?;
+                let profile = state.output.profile()?;
+                if (saved.width, saved.height, saved.fps) != (profile.width, profile.height, profile.fps)
+                    || saved.path.extension().and_then(|e| e.to_str()) != Some(state.output.container.extension()) {
+                    return Err(format!("To continue, restore {} × {} at {} fps and the original file format.", saved.width, saved.height, saved.fps));
+                }
+                previous = Some(saved.clone());
+            }
             state.phase = Phase::Preparing;
-            (state.saved, state.problem, state.ending) = (None, None, None);
+            (state.problem, state.ending) = (None, None);
             state.progress = Progress::default();
             state.marks.clear();
             output = Some(state.output.clone());
             Ok(())
         })?;
         let Some(output) = output else { return Ok(self.snapshot()) };
-        match self.prepare(&output) {
+        match self.prepare(&output, previous) {
             Ok((take, writer, encoder)) => {
                 let mut unused = None;
                 let view = self.change(|state| {
@@ -731,6 +851,7 @@ impl Engine {
                         return Ok(());
                     }
                     state.progress.encoder = encoder;
+                    state.progress.reserved_bytes = take.previous.as_ref().map_or(0, |saved| saved.bytes);
                     state.progress.folder = take.folder.clone();
                     state.ready = Some((take, writer));
                     state.starts = now() + i64::from(countdown) * SECOND;
@@ -754,16 +875,23 @@ impl Engine {
         }
     }
 
-    fn prepare(&self, output: &Output) -> Result<(Take, Writer, &'static str), String> {
+    fn prepare(&self, output: &Output, previous: Option<Saved>) -> Result<(Take, Writer, &'static str), String> {
         let profile = output.profile()?;
         prepare_folder(&output.folder)?;
         let free = free_space(&output.folder).unwrap_or(u64::MAX);
-        if seconds_left(free, 0, &profile) < 60 {
+        if let Some(saved) = &previous {
+            if !std::fs::symlink_metadata(&saved.path).is_ok_and(|f| f.is_file() && f.len() == saved.bytes) {
+                return Err("The original file was moved or changed. Start a new recording instead.".into());
+            }
+        }
+        let reserve = previous.as_ref().map_or(0, |saved| saved.bytes);
+        if seconds_left(free.saturating_sub(reserve), 0, &profile) < 60 {
             return Err("There is less than a minute of free space in that folder. Choose another one.".into());
         }
         self.remember(&output.folder);
         let encoder = choose(&profile)?;
-        let take = Take::create(&output.folder, &output.name, output.container, profile, encoder_name(encoder))?;
+        let mut take = Take::create(&output.folder, &output.name, output.container, profile, encoder_name(encoder))?;
+        take.previous = previous;
         match Writer::start(&take.folder, &profile, encoder) {
             Ok(writer) => Ok((take, writer, encoder_name(encoder))),
             Err(error) => {
@@ -904,7 +1032,7 @@ impl Engine {
                 }
                 state.progress.bytes = bytes;
                 if let (Some(free), Ok(profile)) = (free, state.output.profile()) {
-                    let left = seconds_left(free, bytes, &profile);
+                    let left = seconds_left(free.saturating_sub(state.progress.reserved_bytes), bytes, &profile);
                     state.progress.seconds_left = Some(left);
                     if left < 10 {
                         state.end(Some("Stopped because the disk was almost full.".into()));
@@ -957,7 +1085,6 @@ impl Engine {
             layers: layers.collect(),
             sounds: sounds.collect(),
             master: gain(state.master),
-            monitor: state.monitor.clone(),
             focus,
         })
     }
@@ -1010,6 +1137,7 @@ impl Engine {
                 let mut state = lock(&self.state);
                 if state.phase == Phase::Countdown && now() >= state.starts {
                     active = state.ready.take();
+                    if active.is_some() { state.saved = None; }
                     state.phase = if active.is_some() { Phase::Recording } else { Phase::Setup };
                     drop(state);
                     let _ = self.change(|_| Ok(()));
@@ -1125,16 +1253,7 @@ impl Engine {
             let held = sound.peaks.entry("mix".into()).or_default();
             *held = held.max(peak);
         }
-        if let Some(monitor) = &plan.monitor {
-            monitor.push(&sound.mix);
-            if monitor.failed() {
-                let _ = self.change(|state| {
-                    state.monitor = None;
-                    state.problem = Some("Monitoring stopped because the speaker is unavailable.".into());
-                    Ok(())
-                });
-            }
-        }
+        self.check_monitor();
         if now() - sound.reported > SECOND / 15 {
             sound.reported = now();
             let levels: HashMap<_, _> = sound.peaks.drain().map(|(id, peak)| (id, decibels(peak))).collect();
@@ -1155,7 +1274,15 @@ impl Engine {
         let _ = self.change(|state| {
             let reason = state.ending.take().or(ended);
             match saved {
-                Ok(saved) => state.saved = Some(Saved { note: reason.or(saved.note.clone()), ..saved }),
+                Ok(mut saved) => {
+                    if let Some(reason) = reason {
+                        saved.note = Some(match saved.note {
+                            Some(detail) => format!("{reason} {detail}"),
+                            None => reason,
+                        });
+                    }
+                    state.saved = Some(saved);
+                }
                 Err(error) => state.problem = Some(error),
             }
             state.phase = Phase::Setup;
@@ -1191,7 +1318,7 @@ impl Pool {
         }
     }
     fn keep(&mut self, frame: &Arc<Vec<u8>>) {
-        if self.0.len() < 24 {
+        if self.0.len() < (120_000_000 / frame.len().max(1)).clamp(2, 24) {
             self.0.push(frame.clone());
         }
     }

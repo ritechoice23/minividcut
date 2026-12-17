@@ -39,7 +39,7 @@ unsafe fn pump(time: Duration) {
 }
 
 fn luma(feed: &VideoFeed) -> (usize, usize, u8, u8) {
-    let frame = feed.frame(None).expect("no picture");
+    let frame = feed.frame(None).unwrap_or_else(|| panic!("no picture: {:?}", feed.line.failure().map(|e| e.message)));
     let plane = &frame.data[..frame.width * frame.height];
     let inside = plane.chunks_exact(frame.width).skip(20).take(frame.height - 40).flat_map(|row| &row[20..frame.width - 20]);
     let (low, high) = inside.fold((255, 0), |(low, high), &y| (low.min(y), high.max(y)));
@@ -56,8 +56,10 @@ fn a_window_capture_never_shows_another_window() {
         let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>().unwrap();
         let item: GraphicsCaptureItem = interop.CreateForWindow(shared).unwrap();
         assert!(!is_display(&item));
-        let feed = open(item, 30);
+        let feed = open(item, 30, true, false);
         pump(Duration::from_millis(700));
+        // A protected studio and its child windows must suppress the system pointer.
+        assert!(!outside_studio(windows::Win32::Foundation::POINT { x: 175, y: 175 }));
         let size = luma(&feed);
         assert_eq!((size.2, size.3), (235, 235));
 
@@ -85,6 +87,39 @@ fn a_window_capture_never_shows_another_window() {
 }
 
 #[test]
+#[ignore = "places a white test window under the pointer without moving it"]
+fn hiding_the_studio_suppresses_its_cursor() {
+    // SAFETY: the only captured surface belongs to this thread.
+    unsafe {
+        let _ = CoInitialize(None);
+        let mut point = windows::Win32::Foundation::POINT::default();
+        GetCursorPos(&mut point).unwrap();
+        let shared = window(w!("MiniVidCutPointer"), 0x00FF_FFFF, point.x - 200, point.y - 150);
+        let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>().unwrap();
+        let item: GraphicsCaptureItem = interop.CreateForWindow(shared).unwrap();
+        let feed = open(item, 30, true, false);
+        for _ in 0..40 {
+            pump(Duration::from_millis(100));
+            if feed.frame(None).is_some() { break; }
+        }
+        pump(Duration::from_millis(300));
+        let before = luma(&feed);
+        feed.shield.store(true, Relaxed);
+        pump(Duration::from_millis(600));
+        assert!(!pointer_allowed(&feed));
+        let protected = luma(&feed);
+        feed.shield.store(false, Relaxed);
+        pump(Duration::from_millis(600));
+        let after = luma(&feed);
+        DestroyWindow(shared).unwrap();
+        feed.line.stop();
+        eprintln!("Cursor luma before, protected, after: {before:?} {protected:?} {after:?}");
+        assert_eq!((protected.2, protected.3), (235, 235));
+        assert!(before.2 < 235 && after.2 < 235);
+    }
+}
+
+#[test]
 #[ignore = "captures the display for two seconds, keeps only timing"]
 fn a_display_is_recognised_and_released() {
     // SAFETY: a plain apartment for this test thread.
@@ -93,7 +128,7 @@ fn a_display_is_recognised_and_released() {
     eprintln!("{} display(s)", items.len());
     let item = items.into_iter().next().expect("no display");
     assert!(is_display(&item));
-    let feed = open(item, 30);
+    let feed = open(item, 30, true, false);
     std::thread::sleep(Duration::from_secs(2));
     let frame = feed.frame(None).expect("no picture");
     eprintln!("{} × {}, newest frame {} ms old", frame.width, frame.height, (now() - frame.time) / 10_000);

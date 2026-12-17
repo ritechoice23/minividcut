@@ -6,6 +6,7 @@
   - **Screen area and camera region.** Record only part of a screen or camera, or expand one camera to fill the whole frame.
   - **Audio mixer.** Every microphone and the system audio have a volume fader on their live meter, with a master level for the mix.
   - **Clean voice.** Removes background noise from a microphone and evens out its level.
+  - **Monitoring.** Choose which headphones or speakers to listen on and hear yourself with much less delay. With Bluetooth headphones the preview waits to match the sound, and you can adjust the delay or leave your own voice out.
   - **Color.** Looks, automatic correction, and color balance wheels for shadows, midtones and highlights on each camera.
   - **Moments.** Press M while recording to mark a good part. Each one opens as a ready-made clip.
   - **MiniVidCut hides itself** from display recordings. You can turn this off in the recording settings.

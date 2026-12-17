@@ -10,7 +10,7 @@ export function Choice<T extends string | number>({ label, value, options, disab
   return <label className="rec-field" title={title}>
     <span>{label}</span>
     <span className="rec-select">
-      <select value={value} disabled={disabled} onChange={event => {
+      <select aria-label={label} value={value} disabled={disabled} onChange={event => {
         const option = options.find(item => String(item.value) === event.target.value)
         if (option) onChange(option.value)
       }}>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
@@ -50,7 +50,7 @@ export function NameInput({ value, onDone }: { value: string; onDone: (name: str
     }} />
 }
 
-export type MenuItem = { label: string; icon?: ReactNode; detail?: string; danger?: boolean; run: () => void }
+export type MenuItem = { group?: string; label: string; icon?: ReactNode; detail?: string; danger?: boolean; run: () => void }
 
 /** A button that opens a short list. Arrow keys move through it and Escape returns to the button. */
 export function Menu({ label, className, items, children }: { label: string; className: string; items: MenuItem[]; children: ReactNode }) {
@@ -79,8 +79,10 @@ export function Menu({ label, className, items, children }: { label: string; cla
     <button ref={trigger} type="button" className={className} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open}
       onClick={() => setOpen(value => !value)}>{children}</button>
     {open && <div className="rec-menu-list" role="menu" aria-label={label}>
-      {items.map(item => <button key={item.label} type="button" role="menuitem" className={item.danger ? 'danger' : undefined}
-        onClick={() => { close(); item.run() }}>{item.icon}<span>{item.label}{item.detail && <small>{item.detail}</small>}</span></button>)}
+      {items.map((item, index) => <div key={item.label + index} role="none">
+        {item.group && item.group !== items[index - 1]?.group && <div className="rec-menu-group">{item.group}</div>}
+        <button type="button" role="menuitem" className={item.danger ? 'danger' : undefined}
+        onClick={() => { close(); item.run() }}>{item.icon}<span>{item.label}{item.detail && <small>{item.detail}</small>}</span></button></div>)}
     </div>}
   </div>
 }
@@ -106,4 +108,17 @@ export function Ask({ question, onClose }: { question: Question | null; onClose:
         className={`rec-button${action.primary ? ' primary' : ''}`} onClick={() => { onClose(); action.run() }}>{action.label}</button>)}</footer>
     </>}
   </dialog>, document.body)
+}
+
+export function PanelTabs({ label, tabs, value, onSelect }: {
+  label: string; tabs: string[]; value: string; onSelect: (tab: string) => void
+}) {
+  return <div className="rec-panel-nav">
+    <div role="group" className="rec-tabs" aria-label={label}>
+      {tabs.map(tab => <button type="button" key={tab} aria-pressed={value === tab} onClick={event => {
+        onSelect(tab)
+        event.currentTarget.closest('aside')?.scrollTo(0, 0)
+      }}>{tab}</button>)}
+    </div>
+  </div>
 }

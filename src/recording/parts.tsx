@@ -1,22 +1,130 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronDown } from 'lucide-react'
+import { Check, ChevronDown } from 'lucide-react'
+import { isTyping, listPlace, matching, nextActive, typedText } from './listbox.ts'
 
-/** A native list that looks like the design's drop-down buttons. */
-export function Choice<T extends string | number>({ label, value, options, disabled, title, onChange }: {
-  label: string; value: T; options: { value: T; label: string }[]; disabled?: boolean; title?: string; onChange: (value: T) => void
+export type Option<T> = { value: T; label: string; detail?: string }
+
+/**
+ * A drop-down of our own. Windows paints a native list itself, which ignores this panel's
+ * spacing and colour and cannot show a second line, so the list is ours and is drawn above
+ * everything. Focus stays on the button and `aria-activedescendant` says which row is current,
+ * which keeps every key press in one place.
+ */
+export function Choice<T extends string | number>({ label, value, options, disabled, title, icon, inline, onChange }: {
+  label: string; value: T; options: Option<T>[]; disabled?: boolean; title?: string
+  /** Shown before the value. */
+  icon?: ReactNode
+  /** Without the label above it, for the footer. */
+  inline?: boolean
+  onChange: (value: T) => void
 }) {
-  return <label className="rec-field" title={title}>
-    <span>{label}</span>
-    <span className="rec-select">
-      <select aria-label={label} value={value} disabled={disabled} onChange={event => {
-        const option = options.find(item => String(item.value) === event.target.value)
-        if (option) onChange(option.value)
-      }}>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
-      <ChevronDown size={14} aria-hidden="true" />
-    </span>
-  </label>
+  const id = useId()
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(0)
+  const [place, setPlace] = useState<CSSProperties>({})
+  const trigger = useRef<HTMLButtonElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const typed = useRef({ text: '', at: 0 })
+  const current = options.findIndex(option => option.value === value)
+  const chosen = options[current]
+
+  const locate = useCallback(() => {
+    const box = trigger.current?.getBoundingClientRect()
+    if (!box) return
+    const view = { width: window.innerWidth, height: window.innerHeight }
+    const { up, offset, ...size } = listPlace(box, options.length, view)
+    setPlace({ ...size, [up ? 'bottom' : 'top']: offset })
+  }, [options.length])
+
+  const show = (on: boolean) => {
+    if (disabled) return
+    if (on) {
+      setActive(current < 0 ? 0 : current)
+      locate()
+    }
+    setOpen(on)
+  }
+  const close = () => { setOpen(false); trigger.current?.focus() }
+  const choose = (index: number) => {
+    const option = options[index]
+    close()
+    if (option && option.value !== value) onChange(option.value)
+  }
+
+  useLayoutEffect(() => {
+    if (!open) return
+    locate()
+    // A panel scrolling under the list would leave it behind, so it follows or gives up.
+    const follow = () => locate()
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Node
+      if (!trigger.current?.contains(target) && !list.current?.contains(target)) setOpen(false)
+    }
+    window.addEventListener('scroll', follow, true)
+    window.addEventListener('resize', follow)
+    window.addEventListener('pointerdown', outside, true)
+    return () => {
+      window.removeEventListener('scroll', follow, true)
+      window.removeEventListener('resize', follow)
+      window.removeEventListener('pointerdown', outside, true)
+    }
+  }, [open, locate])
+
+  useEffect(() => {
+    if (open) list.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [open, active])
+
+  const keys = (event: KeyboardEvent) => {
+    const { key } = event
+    if (key === 'Escape' && open) { event.stopPropagation(); event.preventDefault(); close(); return }
+    if (key === 'Tab') { setOpen(false); return }
+    const moved = nextActive(key, active, options.length)
+    if (moved !== null) {
+      event.preventDefault()
+      event.stopPropagation()
+      if (open) setActive(moved)
+      else show(true)
+      return
+    }
+    if (key === 'Enter' || key === ' ') {
+      event.preventDefault()
+      event.stopPropagation()
+      return open ? choose(active) : show(true)
+    }
+    // Typing jumps to a name, as a native list does.
+    if (isTyping(key, event.ctrlKey || event.altKey || event.metaKey)) {
+      event.stopPropagation()
+      typed.current = typedText(typed.current, key, performance.now())
+      const found = matching(options.map(option => option.label), typed.current.text, open ? active : current)
+      if (found < 0) return
+      if (open) setActive(found)
+      else onChange(options[found].value)
+    }
+  }
+
+  const button = <button ref={trigger} type="button" id={id} role="combobox" aria-label={label} aria-haspopup="listbox"
+    aria-expanded={open} aria-controls={open ? `${id}-list` : undefined} aria-activedescendant={open ? `${id}-${active}` : undefined}
+    disabled={disabled} onClick={() => show(!open)} onKeyDown={keys}>
+    {icon}<span>{chosen?.label ?? ''}</span><ChevronDown size={14} aria-hidden="true" />
+  </button>
+
+  const popup = open && createPortal(
+    <div ref={list} id={`${id}-list`} className="rec-list" role="listbox" aria-label={label} style={place}>
+      {options.map((option, index) => <button key={option.value} type="button" role="option" id={`${id}-${index}`}
+        aria-selected={index === current} data-active={index === active} className={index === current ? 'on' : undefined}
+        onPointerEnter={() => setActive(index)} onClick={() => choose(index)}>
+        <span>{option.label}{option.detail && <small>{option.detail}</small>}</span>
+        {index === current && <Check size={14} aria-hidden="true" />}
+      </button>)}
+    </div>, document.body)
+
+  if (inline) return <span className={`rec-select inline${open ? ' open' : ''}`} title={title}>{button}{popup}</span>
+  return <div className="rec-field" title={title}>
+    <span id={`${id}-label`}>{label}</span>
+    <span className={`rec-select${open ? ' open' : ''}`}>{button}{popup}</span>
+  </div>
 }
 
 export function Slider({ label, shown, value, min, max, step, disabled, title, onChange, onReset }: {

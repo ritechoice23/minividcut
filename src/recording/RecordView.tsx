@@ -190,7 +190,9 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   useEffect(() => {
     if (hidden || cropping || !capturing) return
     const key = (event: KeyboardEvent) => {
-      const typing = (event.target as HTMLElement).closest?.('input:not([type="range"]), select, textarea, dialog')
+      // Our drop-down is a button, not a <select>, so it has to be named here too or a
+      // shortcut would fire while its list is open.
+      const typing = (event.target as HTMLElement).closest?.('input:not([type="range"]), select, textarea, dialog, [role="combobox"]')
       if (typing || event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.key.toLowerCase() !== 'm') return
       event.preventDefault()
       mark()

@@ -121,9 +121,9 @@ export function Inspector({ session, source, inputs, visible, framing, minimize,
           options={[{ value: 30 as const, label: '30 fps' }, { value: 60 as const, label: '60 fps' }]} />
       </div>
       <Choice label="File format" value={output.container} disabled={locked} onChange={container => actions.output({ container })}
-        options={[{ value: 'mp4' as const, label: 'MP4 · ' + codec + ' + AAC' }, { value: 'mkv' as const, label: 'MKV · ' + codec + ' + AAC' }]} />
+        options={[{ value: 'mp4' as const, label: 'MP4', detail: `${codec} + AAC` }, { value: 'mkv' as const, label: 'MKV', detail: `${codec} + AAC` }]} />
       <Choice label="Quality" value={output.quality} disabled={locked} onChange={quality => actions.output({ quality })}
-        options={(['standard', 'high', 'best'] as const).map(quality => ({ value: quality, label: `${QUALITY_LABEL[quality]}　·　${megabits({ ...output, quality })} Mbps` }))} />
+        options={(['standard', 'high', 'best'] as const).map(quality => ({ value: quality, label: QUALITY_LABEL[quality], detail: `${megabits({ ...output, quality })} Mbps` }))} />
       <div className="rec-row rec-muted rec-inline">Encoder<i /><b>{selected ? device : checked ? 'Unavailable' : 'Checking GPU…'}</b></div>
       {checked && 'Err' in checked && <p className="rec-hint rec-upscale" role="alert">{checked.Err}</p>}
       {scaled && <p className="rec-hint rec-upscale">A source is being enlarged. For sharper detail, use a higher resolution input or reduce zoom.</p>}

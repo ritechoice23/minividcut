@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as layout from '../src/recording/layout.ts'
+import * as listbox from '../src/recording/listbox.ts'
 import * as studio from '../src/recording/studio.ts'
 import { workspaceTabs } from '../src/workspace.ts'
 
@@ -199,6 +200,51 @@ test('monitoring picks the output and its delay by itself', () => {
   assert.equal(studio.wouldEcho([{ kind: 'system', muted: true }], on('')), false)
   const read = studio.readPreferences(JSON.stringify({ version: 1, monitorDevice: 4, monitorDelays: { a: 120, b: -1, c: 9000 }, unheard: ['mic', 3] }))
   assert.deepEqual([read.monitorDevice, read.monitorDelays, read.unheard], ['', { a: 120 }, ['mic']])
+})
+
+test('the drop-down can be worked without a mouse', () => {
+  const names = ['Off', '3s', '5s']
+  // Up and Down stop at the ends instead of wrapping, as a native list does.
+  assert.equal(listbox.nextActive('ArrowDown', 0, 3), 1)
+  assert.equal(listbox.nextActive('ArrowDown', 2, 3), 2)
+  assert.equal(listbox.nextActive('ArrowUp', 0, 3), 0)
+  assert.deepEqual([listbox.nextActive('Home', 2, 3), listbox.nextActive('End', 0, 3)], [0, 2])
+  assert.equal(listbox.nextActive('End', 0, 0), 0)
+  assert.equal(listbox.nextActive('a', 1, 3), null)
+  // Typing a name, and the same letter again moving on to the next match.
+  assert.equal(listbox.matching(names, 'o', -1), 0)
+  assert.equal(listbox.matching(names, '5', 0), 2)
+  assert.equal(listbox.matching(['Mic 1', 'Mic 2'], 'm', 0), 1)
+  assert.equal(listbox.matching(['Mic 1', 'Mic 2'], 'm', 1), 0)
+  assert.equal(listbox.matching(names, 'zz', 0), -1)
+  assert.equal(listbox.matching(names, '', 0), -1)
+  // Letters start a name, a shortcut key never does, and a pause starts a new word.
+  assert.ok(listbox.isTyping('m', false))
+  assert.ok(!listbox.isTyping('m', true))
+  assert.ok(!listbox.isTyping('ArrowDown', false) && !listbox.isTyping(' ', false))
+  assert.equal(listbox.typedText({ text: 'mi', at: 1000 }, 'C', 1300).text, 'mic')
+  assert.equal(listbox.typedText({ text: 'mi', at: 1000 }, 'C', 9000).text, 'c')
+})
+
+test('the drop-down list stays on screen', () => {
+  const view = { width: 1280, height: 800 }
+  const box = (top, height = 35) => ({ left: 40, top, bottom: top + height, width: 200 })
+  // Room below, so it opens downwards from the bottom of the button.
+  const below = listbox.listPlace(box(100), 4, view)
+  assert.equal(below.up, false)
+  assert.equal(below.offset, 141)
+  assert.ok(below.maxHeight <= view.height - 135 - 12)
+  // Near the bottom of a window it opens upwards instead.
+  const above = listbox.listPlace(box(700), 6, view)
+  assert.equal(above.up, true)
+  assert.equal(above.offset, 800 - 700 + 6)
+  // A long list is capped, and two rows always fit even in a short window.
+  assert.equal(listbox.listPlace(box(20), 40, view).maxHeight, listbox.LIST_LIMIT)
+  assert.equal(listbox.listPlace(box(10), 4, { width: 1280, height: 60 }).maxHeight, listbox.ROW * 2)
+  // A button at the right edge pulls its list back inside.
+  const edge = listbox.listPlace({ left: 1200, top: 100, bottom: 135, width: 200 }, 3, view)
+  assert.ok(edge.left + edge.maxWidth <= view.width)
+  assert.equal(listbox.listPlace(box(100), 3, { width: 180, height: 800 }).left, 12)
 })
 
 test('colour wheels say which way they point', () => {

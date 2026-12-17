@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import {
-  AlertTriangle, ChevronDown, CircleCheck, Flag, FolderOpen, HardDriveDownload, LoaderCircle, Pause, Play, Scissors, Square, Timer, X,
+  AlertTriangle, CircleCheck, Flag, FolderOpen, HardDriveDownload, LoaderCircle, Pause, Play, Scissors, Square, Timer, X,
 } from 'lucide-react'
+import { Choice } from './parts'
 import { bytesLabel, clockLabel, folderLabel, type Health } from './studio'
 import type { Session } from './types'
 
@@ -71,9 +72,9 @@ export function Transport({ session, status, countdown, canStart, actions }: {
           : phase === 'countdown' ? <button type="button" className="rec-record red" onClick={actions.stop}><X size={16} /> Cancel</button>
             : <button type="button" className="rec-record" disabled={!setup || !canStart} onClick={actions.start}>
               {setup ? <><span className="rec-dot" /> Start recording</> : <><LoaderCircle size={16} className="spin" /> {phase === 'finalizing' ? 'Saving…' : 'Getting ready…'}</>}</button>}
-        {setup && <label className="rec-timer" title="Countdown before recording"><Timer size={16} aria-hidden="true" />
-          <select aria-label="Countdown before recording" value={countdown} onChange={event => actions.countdown(Number(event.target.value))}>
-            <option value={0}>Off</option><option value={3}>3s</option><option value={5}>5s</option></select><ChevronDown size={14} aria-hidden="true" /></label>}
+        {setup && <span className="rec-timer"><Timer size={16} aria-hidden="true" />
+          <Choice inline label="Countdown before recording" title="Countdown before recording" value={countdown} onChange={actions.countdown}
+            options={[{ value: 0, label: 'Off' }, { value: 3, label: '3s' }, { value: 5, label: '5s' }]} /></span>}
       </div>
       <i />
       <div className={`rec-status ${status.tone}${active ? ' active' : ''}`} role="status">{icon}

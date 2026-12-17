@@ -35,10 +35,24 @@
 .rec-field > span:first-child { display: block; color: var(--soft); font-size: 13px; line-height: 17.7px; }
 .rec-field .rec-button { margin-top: 7px; }
 .rec-select { position: relative; display: block; margin-top: 7px; }
-.rec-select select { appearance: none; width: 100%; height: 35.1px; padding: 0 32px 0 11px; border: 1px solid #403c35; border-radius: 7px; background: #201e1a; color: var(--ink); font-size: 13px; font-weight: 600; text-overflow: ellipsis; cursor: pointer; }
-.rec-select select:hover:not(:disabled) { background: #2b2823; }
-.rec-select select:disabled { cursor: default; opacity: 1; }
-.rec-select svg { position: absolute; right: 12px; top: 11px; pointer-events: none; }
+.rec-select > button { display: flex; align-items: center; gap: 8px; width: 100%; height: 35.1px; padding: 0 11px; border: 1px solid #403c35; border-radius: 7px; background: #201e1a; color: var(--ink); font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; }
+.rec-select > button > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-select > button > svg:last-child { flex: none; color: var(--soft); transition: transform .14s; }
+.rec-select > button:hover:not(:disabled) { background: #2b2823; }
+.rec-select > button:disabled { cursor: default; opacity: 1; }
+.rec-select.open > button { border-color: #92af52; }
+.rec-select.open > button > svg:last-child { transform: rotate(180deg); }
+.rec-select.inline { display: inline-flex; margin: 0; }
+.rec-select.inline > button { height: 30px; padding: 0 8px; border-color: transparent; background: none; color: var(--soft); }
+.rec-select.inline > button:hover:not(:disabled) { background: #2b2823; color: var(--ink); }
+/* The list is drawn above every panel, so a narrow side panel never clips it. */
+.rec-list { position: fixed; z-index: 60; overflow-y: auto; padding: 5px; border: 1px solid #403c35; border-radius: 9px; background: #1b1916; box-shadow: 0 16px 44px #000a; }
+.rec-list button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 9px; border: 0; border-radius: 6px; background: none; color: var(--ink); font-size: 13px; text-align: left; }
+.rec-list button > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-list button small { display: block; color: var(--soft); font-size: 11.5px; font-weight: 400; }
+.rec-list button.on { font-weight: 600; }
+.rec-list button.on svg { color: var(--lime); }
+.rec-list button[data-active="true"] { background: #2b2823; }
 .rec-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .rec-slider > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--soft); font-size: 13px; line-height: 17.7px; }
 .rec-slider output { font: 13px Consolas, var(--mono); }
@@ -222,10 +236,8 @@
 .rec-mark span { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin: -1px -3px -1px -3px; padding: 0 5px; border-radius: 9px; background: var(--lime); color: #1a220f; font-size: 11px; animation: rec-marked .25s ease-out; }
 @keyframes rec-marked { from { transform: scale(1.7); } }
 .rec-dot { width: 13px; height: 13px; border-radius: 50%; background: currentColor; }
-.rec-timer { position: relative; display: flex; align-items: center; gap: 10px; color: var(--soft); font-size: 13px; }
-.rec-timer select { appearance: none; width: 48px; margin-right: -34px; padding: 4px 24px 4px 0; border: 0; background: none; color: inherit; font-size: 13px; cursor: pointer; }
-.rec-timer option, .rec-select option { background: #1b1916; color: var(--ink); }
-.rec-timer svg:last-child { pointer-events: none; }
+.rec-timer { position: relative; display: flex; align-items: center; gap: 4px; color: var(--soft); font-size: 13px; }
+.rec-timer > svg { flex: none; }
 .rec-status { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 34%; color: var(--soft); font-size: 13px; }
 .rec-status span { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .rec-status.good.active { color: var(--ink); font-size: 14px; }

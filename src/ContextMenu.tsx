@@ -54,7 +54,7 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () =>
   }
   return <div ref={box} className="context-menu" role="menu" aria-label={menu.title ?? 'Actions'}
     style={{ left: place.left, top: place.top }}
-    onContextMenu={event => event.preventDefault()}
+    onContextMenu={event => { event.preventDefault(); event.stopPropagation() }}
     onKeyDown={event => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose() }
       else if (event.key === 'ArrowDown') { event.preventDefault(); move(1) }

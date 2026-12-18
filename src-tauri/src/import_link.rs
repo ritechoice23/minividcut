@@ -574,13 +574,15 @@ const YOUTUBE_FORMAT: &str = "bv*[height<=1080][vcodec^=avc1][ext=mp4][protocol^
 struct StreamSource {
     url: String,
     headers: String,
-    size: Option<u64>,
 }
 
 struct YoutubeMedia {
     sources: Vec<StreamSource>,
     duration: Option<f64>,
 }
+
+/// Largest transfer that still gets ready-footage snapshots while it downloads.
+const READY_FOOTAGE_LIMIT: u64 = 192 * 1024 * 1024;
 
 struct ReadyPreviews {
     next_check: u64,
@@ -603,7 +605,9 @@ impl ReadyPreviews {
 
     async fn update(&mut self, input: &Path, root: &Path) -> Result<Option<PathBuf>> {
         let written = std::fs::metadata(input).map(|file| file.len()).unwrap_or(0);
-        if written < self.next_check {
+        // Every snapshot copies all the footage so far and the editor then reads it again, so
+        // snapshots of a huge download would saturate the disk and freeze the computer.
+        if written < self.next_check || written > READY_FOOTAGE_LIMIT {
             return Ok(None);
         }
         self.next_check = written.saturating_add(128 * 1024);
@@ -699,9 +703,6 @@ async fn resolve_youtube(url: &Url, cancel: &AtomicBool) -> Result<YoutubeMedia>
             Some(StreamSource {
                 url: address.into(),
                 headers,
-                size: format["filesize"]
-                    .as_u64()
-                    .or_else(|| format["filesize_approx"].as_f64().map(|size| size as u64)),
             })
         })
         .collect();
@@ -780,20 +781,68 @@ async fn stream_youtube(
         .map_err(|_| "Could not prepare space for the downloaded video.")?;
     let transfer = directory.path().join("Transfer.mp4");
     let mut previews = ReadyPreviews::new(directory.path());
+    // The media servers slow a single plain request down, so the streams are fetched in pieces
+    // over several connections and FFmpeg reads them from a loopback address.
+    let client = crate::range_fetch::client()?;
+    let mut fetches = Vec::new();
+    for (index, source) in sources.iter().enumerate() {
+        let workers = match (sources.len(), index) {
+            (1, _) => 8,
+            (_, 0) => 6,
+            _ => 3,
+        };
+        let fetch = crate::range_fetch::start(
+            client.clone(),
+            source.url.clone(),
+            crate::range_fetch::header_map(&source.headers),
+            crate::range_fetch::part_path(directory.path(), index),
+            workers,
+        )
+        .await;
+        match fetch {
+            Ok(fetch) => fetches.push(fetch),
+            Err(error) => {
+                for started in &fetches {
+                    started.task.abort();
+                }
+                return Err(error);
+            }
+        }
+    }
+    let token: String = {
+        use std::hash::{BuildHasher, Hasher};
+        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+        hasher.write_u128(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_nanos())
+                .unwrap_or_default(),
+        );
+        format!("{:016x}", hasher.finish())
+    };
+    let (port, server) = crate::range_fetch::serve(
+        token.clone(),
+        fetches.iter().map(crate::range_fetch::Offer::from).collect(),
+    )
+    .await?;
+    let stop_all = |fetches: &[crate::range_fetch::Fetch], server: &tokio::task::JoinHandle<()>| {
+        for fetch in fetches {
+            fetch.task.abort();
+        }
+        server.abort();
+    };
     let mut command = tokio::process::Command::from(crate::video::ffmpeg());
     command.arg("-xerror");
-    for source in sources {
+    for index in 0..sources.len() {
         command
             .args([
                 "-protocol_whitelist",
-                "https,tls,tcp",
+                "http,tcp",
                 "-rw_timeout",
-                "15000000",
+                "60000000",
+                "-i",
             ])
-            .arg("-headers")
-            .arg(&source.headers)
-            .arg("-i")
-            .arg(&source.url);
+            .arg(format!("http://127.0.0.1:{port}/{token}/{index}"));
     }
     command.args(["-map", "0:v:0"]);
     if sources.len() == 2 {
@@ -813,15 +862,22 @@ async fn stream_youtube(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    let mut child = command
-        .spawn()
-        .map_err(|_| "Could not start the video download.")?;
-    let total = sources
-        .iter()
-        .map(|source| source.size)
-        .sum::<Option<u64>>();
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(_) => {
+            stop_all(&fetches, &server);
+            return Err("Could not start the video download.".into());
+        }
+    };
+    let total = Some(fetches.iter().map(|fetch| fetch.total).sum::<u64>());
+    let downloaded = |fetches: &[crate::range_fetch::Fetch]| {
+        fetches
+            .iter()
+            .map(|fetch| fetch.done.load(Ordering::Acquire))
+            .sum::<u64>()
+    };
     progress(LinkProgress {
-        received: 0,
+        received: downloaded(&fetches),
         total,
         preview: None,
         duration: None,
@@ -830,11 +886,14 @@ async fn stream_youtube(
         tokio::time::sleep(Duration::from_millis(250)).await;
         if cancel.load(Ordering::Relaxed) {
             let _ = child.kill().await;
+            stop_all(&fetches, &server);
             return Err(CANCELED.into());
         }
-        let received = std::fs::metadata(&transfer)
-            .map(|meta| meta.len())
-            .unwrap_or(0);
+        if fetches.iter().any(|fetch| fetch.failed.load(Ordering::Acquire)) {
+            let _ = child.kill().await;
+            stop_all(&fetches, &server);
+            break false;
+        }
         let status = child
             .try_wait()
             .map_err(|_| "The download was interrupted. Try again.")?;
@@ -845,15 +904,19 @@ async fn stream_youtube(
         *published_preview |= preview.is_some();
         check_canceled(cancel)?;
         progress(LinkProgress {
-            received,
+            received: downloaded(&fetches),
             total,
             preview,
             duration: None,
         });
         if let Some(status) = status {
-            break status.success();
+            break status.success() && fetches.iter().all(crate::range_fetch::Fetch::finished);
         }
     };
+    stop_all(&fetches, &server);
+    for fetch in &fetches {
+        let _ = std::fs::remove_file(&fetch.path);
+    }
     if !succeeded && previews.last_bytes != 0 {
         return Err("The download was interrupted. Your ready footage is still available.".into());
     }
@@ -1553,6 +1616,26 @@ mod tests {
         .await
         .unwrap();
         assert!(crate::video::probe_downloaded_video(path).unwrap().duration > 5.0);
+    }
+
+    #[tokio::test]
+    #[ignore = "downloads about 310 MB from YouTube and prints the speed"]
+    async fn downloads_a_large_youtube_video_over_parallel_connections() {
+        let root = tempfile::tempdir().unwrap();
+        let url = checked_url("https://www.youtube.com/watch?v=aqz-KE-bpKQ").unwrap();
+        let started = Instant::now();
+        let path = stage_youtube(
+            url,
+            root.path().to_owned(),
+            Arc::new(AtomicBool::new(false)),
+            |_| {},
+        )
+        .await
+        .unwrap();
+        let seconds = started.elapsed().as_secs_f64();
+        let megabytes = std::fs::metadata(&path).unwrap().len() as f64 / 1e6;
+        println!("{megabytes:.0} MB in {seconds:.0}s = {:.1} MB/s", megabytes / seconds);
+        assert!(crate::video::probe_downloaded_video(path).unwrap().duration > 500.0);
     }
 
     #[tokio::test]

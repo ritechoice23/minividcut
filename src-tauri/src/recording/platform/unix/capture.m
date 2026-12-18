@@ -1,0 +1,363 @@
+// Native capture stays inside the signed app. Callbacks retain samples only;
+// the Rust worker drains them synchronously and owns the lifetime of the session.
+#include <unistd.h>
+#include <pthread.h>
+#include <pthread/qos.h>
+#import <AppKit/AppKit.h>
+#import <AVFoundation/AVFoundation.h>
+#import <ScreenCaptureKit/ScreenCaptureKit.h>
+#import <AudioToolbox/AudioToolbox.h>
+
+#include <mach/mach.h>
+#include <mach/mach_time.h>
+#include <mach/thread_policy.h>
+
+// A sleeping thread in a process macOS considers in the background wakes up to
+// 170 ms late, even at the highest QoS. A time-constraint thread wakes within a
+// millisecond. Its own work per frame is small (composing runs on other threads),
+// and the kernel demotes it rather than let it starve the system if that changes.
+void mvc_prioritize(void) {
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+    mach_timebase_info_data_t base;
+    if (mach_timebase_info(&base) != KERN_SUCCESS || base.numer == 0) return;
+    double ms = 1e6 * base.denom / base.numer;
+    thread_time_constraint_policy_data_t policy = {
+        .period = (uint32_t)(33.3 * ms), .computation = (uint32_t)(10 * ms),
+        .constraint = (uint32_t)(33.3 * ms), .preemptible = TRUE };
+    thread_policy_set(pthread_mach_thread_np(pthread_self()), THREAD_TIME_CONSTRAINT_POLICY,
+        (thread_policy_t)&policy, THREAD_TIME_CONSTRAINT_POLICY_COUNT);
+}
+
+// Held from the countdown to the end of a take: no App Nap, no timer coalescing,
+// and neither the system nor the display sleeps while recording.
+static id<NSObject> recording_activity;
+void mvc_awake(bool on) {
+    @autoreleasepool {
+        NSProcessInfo *process = [NSProcessInfo processInfo];
+        if (on && !recording_activity) {
+            recording_activity = [process beginActivityWithOptions:NSActivityUserInitiated | NSActivityLatencyCritical | NSActivityIdleDisplaySleepDisabled
+                                                            reason:@"Recording"];
+        } else if (!on && recording_activity) {
+            [process endActivity:recording_activity];
+            recording_activity = nil;
+        }
+    }
+}
+
+int mvc_level(void) {
+    if (@available(macOS 13.0, *)) return 3;
+    if (@available(macOS 12.3, *)) return 2;
+    return 1;
+}
+
+typedef void (*Found)(void *, const char *, const char *, bool);
+void mvc_devices(int kind, void *context, Found found) {
+    @autoreleasepool {
+        if (kind == 2) {
+            AudioObjectPropertyAddress addr = {kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, 0};
+            AudioDeviceID current = 0;
+            UInt32 size = sizeof(current);
+            AudioObjectGetPropertyData(kAudioObjectSystemObject, &addr, 0, NULL, &size, &current);
+            addr.mSelector = kAudioHardwarePropertyDevices;
+            if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &addr, 0, NULL, &size)) return;
+            NSMutableData *ids = [NSMutableData dataWithLength:size];
+            if (AudioObjectGetPropertyData(kAudioObjectSystemObject,&addr,0,NULL,&size,ids.mutableBytes)) return;
+            for (UInt32 i=0; i<size/sizeof(AudioDeviceID); i++) {
+                AudioDeviceID device = ((AudioDeviceID *)ids.mutableBytes)[i];
+                AudioObjectPropertyAddress streams = {kAudioDevicePropertyStreams, kAudioDevicePropertyScopeOutput, 0};
+                UInt32 count = 0;
+                if (AudioObjectGetPropertyDataSize(device,&streams,0,NULL,&count) || !count) continue;
+                AudioObjectPropertyAddress identity = {kAudioDevicePropertyDeviceUID,kAudioObjectPropertyScopeGlobal,0};
+                CFStringRef uid = NULL, name = NULL;
+                UInt32 bytes = sizeof(uid);
+                if (AudioObjectGetPropertyData(device,&identity,0,NULL,&bytes,&uid)) continue;
+                identity.mSelector = kAudioObjectPropertyName;
+                AudioObjectGetPropertyData(device,&identity,0,NULL,&bytes,&name);
+                NSString *key = CFBridgingRelease(uid), *label = CFBridgingRelease(name);
+                if (key && label) found(context,key.UTF8String,label.UTF8String,current == device);
+            }
+            return;
+        }
+        NSArray *types;
+        if (@available(macOS 14.0,*)) {
+            types = kind ? @[AVCaptureDeviceTypeMicrophone, AVCaptureDeviceTypeExternal] :
+                @[AVCaptureDeviceTypeBuiltInWideAngleCamera, AVCaptureDeviceTypeExternal];
+        } else {
+            types = kind ? @[AVCaptureDeviceTypeBuiltInMicrophone, AVCaptureDeviceTypeExternalUnknown] :
+                @[AVCaptureDeviceTypeBuiltInWideAngleCamera, AVCaptureDeviceTypeExternalUnknown];
+        }
+        AVCaptureDeviceDiscoverySession *discovery = [AVCaptureDeviceDiscoverySession
+            discoverySessionWithDeviceTypes:types mediaType:kind ? AVMediaTypeAudio : AVMediaTypeVideo
+            position:AVCaptureDevicePositionUnspecified];
+        for (AVCaptureDevice *device in discovery.devices) {
+            found(context, device.uniqueID.UTF8String, device.localizedName.UTF8String, false);
+        }
+    }
+}
+
+@interface MVCInput : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate>
+@property(nonatomic,strong) AVCaptureSession *camera;
+@property(nonatomic,strong) id stream;
+@property(nonatomic,strong) NSMutableArray *pending;
+@property(atomic) BOOL failed;
+@end
+@implementation MVCInput
+- (instancetype)init {
+    self = [super init];
+    if (self) _pending = [NSMutableArray array];
+    return self;
+}
+- (void)enqueue:(CMSampleBufferRef)sample {
+    if (!CMSampleBufferDataIsReady(sample)) return;
+    @synchronized(self) {
+        NSUInteger limit = CMSampleBufferGetImageBuffer(sample) ? 3 : 12;
+        if (_pending.count >= limit) [_pending removeObjectAtIndex:0];
+        [_pending addObject:(__bridge id)sample];
+    }
+}
+- (void)captureOutput:(AVCaptureOutput *)output didOutputSampleBuffer:(CMSampleBufferRef)sample fromConnection:(AVCaptureConnection *)connection {
+    [self enqueue:sample];
+}
+@end
+
+API_AVAILABLE(macos(12.3))
+@interface MVCShare : MVCInput <SCStreamOutput, SCStreamDelegate>
+@end
+@implementation MVCShare
+- (void)stream:(SCStream *)stream didStopWithError:(NSError *)error { self.failed = YES; }
+- (void)stream:(SCStream *)stream didOutputSampleBuffer:(CMSampleBufferRef)sample ofType:(SCStreamOutputType)type {
+    [self enqueue:sample];
+}
+@end
+
+static SCShareableContent *content(void) API_AVAILABLE(macos(12.3)) {
+    __block SCShareableContent *list = nil;
+    dispatch_semaphore_t ready = dispatch_semaphore_create(0);
+    [SCShareableContent getShareableContentExcludingDesktopWindows:YES onScreenWindowsOnly:YES
+        completionHandler:^(SCShareableContent *result,NSError *error) {
+        list = result;
+        dispatch_semaphore_signal(ready);
+    }];
+    if (dispatch_semaphore_wait(ready,dispatch_time(DISPATCH_TIME_NOW,15*NSEC_PER_SEC))) return nil;
+    return list;
+}
+
+// Called off the main thread. Only the picker itself is presented on the main queue.
+int64_t mvc_pick(void) {
+    @autoreleasepool {
+        if (@available(macOS 12.3,*)) {
+            SCShareableContent *list = content();
+            if (!list) return INT64_MIN;
+            __block int64_t selection = 0;
+            dispatch_sync(dispatch_get_main_queue(), ^{
+                NSAlert *alert = [NSAlert new];
+                alert.messageText = @"Choose what to share";
+                NSPopUpButton *menu = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,360,28) pullsDown:NO];
+                for (SCDisplay *d in list.displays) {
+                    [menu addItemWithTitle:[NSString stringWithFormat:@"Display %ld · %ld × %ld",(long)menu.numberOfItems+1,(long)d.width,(long)d.height]];
+                    menu.lastItem.representedObject = @((int64_t)d.displayID);
+                }
+                for (SCWindow *w in list.windows) {
+                    if (!w.title.length || w.owningApplication.processID == getpid() || w.windowLayer != 0) continue;
+                    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:[NSString stringWithFormat:@"%@ — %@",w.owningApplication.applicationName,w.title] action:nil keyEquivalent:@""];
+                    item.representedObject = @(-(int64_t)w.windowID);
+                    [menu.menu addItem:item];
+                }
+                if (!menu.numberOfItems) return;
+                [menu selectItemAtIndex:0];
+                alert.accessoryView = menu;
+                [alert addButtonWithTitle:@"Share"];
+                [alert addButtonWithTitle:@"Cancel"];
+                if ([alert runModal] == NSAlertFirstButtonReturn) selection = [menu.selectedItem.representedObject longLongValue];
+            });
+            return selection;
+        }
+        return INT64_MIN;
+    }
+}
+
+static MVCInput *share(int64_t idNumber, int fps, bool cursor, bool shield) API_AVAILABLE(macos(12.3)) {
+    SCShareableContent *list = content();
+    if (!list) return nil;
+    BOOL audio = idNumber == 0;
+    SCContentFilter *filter = nil;
+    SCStreamConfiguration *config = [SCStreamConfiguration new];
+    config.showsCursor = cursor;
+    config.minimumFrameInterval = CMTimeMake(1, audio ? 1 : MAX(1,fps));
+    config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+    for (SCDisplay *display in list.displays) {
+        if (!audio && idNumber != display.displayID) continue;
+        NSMutableArray *excluded = [NSMutableArray array];
+        for (SCRunningApplication *app in list.applications)
+            if (shield && app.processID == getpid()) [excluded addObject:app];
+        filter = [[SCContentFilter alloc] initWithDisplay:display excludingApplications:excluded exceptingWindows:@[]];
+        config.width = audio ? 2 : display.width;
+        config.height = audio ? 2 : display.height;
+        break;
+    }
+    for (SCWindow *window in list.windows) {
+        if (idNumber != -(int64_t)window.windowID || window.owningApplication.processID == getpid()) continue;
+        filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow:window];
+        config.width = MAX(2,((int)window.frame.size.width)&~1);
+        config.height = MAX(2,((int)window.frame.size.height)&~1);
+        break;
+    }
+    if (!filter) return nil;
+    SCStreamOutputType type = SCStreamOutputTypeScreen;
+    if (audio) {
+        if (@available(macOS 13.0,*)) {
+            config.capturesAudio = YES;
+            config.excludesCurrentProcessAudio = YES;
+            config.sampleRate = 48000;
+            config.channelCount = 2;
+            type = SCStreamOutputTypeAudio;
+        } else return nil;
+    }
+    MVCShare *input = [MVCShare new];
+    SCStream *stream = [[SCStream alloc] initWithFilter:filter configuration:config delegate:input];
+    if (![stream addStreamOutput:input type:type sampleHandlerQueue:dispatch_queue_create("mvc.share",NULL) error:nil]) return nil;
+    input.stream = stream;
+    [stream startCaptureWithCompletionHandler:^(NSError *error){ if (error) input.failed = YES; }];
+    return input;
+}
+
+void *mvc_open(int kind, const char *key, int64_t screen, int resolution, int fps, bool cursor, bool shield) {
+    @autoreleasepool {
+        if (kind >= 2) {
+            if (@available(macOS 12.3,*)) return (__bridge_retained void *)share(screen,fps,cursor,shield);
+            return NULL;
+        }
+        AVCaptureDevice *device = [AVCaptureDevice deviceWithUniqueID:[NSString stringWithUTF8String:key]];
+        if (!device) return NULL;
+        AVMediaType media = kind ? AVMediaTypeAudio : AVMediaTypeVideo;
+        if ([AVCaptureDevice authorizationStatusForMediaType:media] == AVAuthorizationStatusNotDetermined) {
+            [AVCaptureDevice requestAccessForMediaType:media completionHandler:^(BOOL allowed){}];
+            return NULL;
+        }
+        if ([AVCaptureDevice authorizationStatusForMediaType:media] != AVAuthorizationStatusAuthorized) return NULL;
+        AVCaptureDeviceInput *source = [AVCaptureDeviceInput deviceInputWithDevice:device error:nil];
+        if (!source) return NULL;
+        MVCInput *input = [MVCInput new];
+        AVCaptureSession *session = [AVCaptureSession new];
+        if (![session canAddInput:source]) return NULL;
+        [session addInput:source];
+        dispatch_queue_t queue = dispatch_queue_create("mvc.capture",NULL);
+        if (kind == 0) {
+            AVCaptureSessionPreset preset = resolution >= 2160 ? AVCaptureSessionPreset3840x2160 : resolution >= 1080 ? AVCaptureSessionPreset1920x1080 : AVCaptureSessionPreset1280x720;
+            if ([session canSetSessionPreset:preset]) session.sessionPreset = preset;
+            AVCaptureVideoDataOutput *video = [AVCaptureVideoDataOutput new];
+            video.alwaysDiscardsLateVideoFrames = YES;
+            video.videoSettings = @{(id)kCVPixelBufferPixelFormatTypeKey:@(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)};
+            [video setSampleBufferDelegate:input queue:queue];
+            if (![session canAddOutput:video]) return NULL;
+            [session addOutput:video];
+        } else {
+            AVCaptureAudioDataOutput *audio = [AVCaptureAudioDataOutput new];
+            audio.audioSettings = @{AVFormatIDKey:@(kAudioFormatLinearPCM), AVSampleRateKey:@48000, AVNumberOfChannelsKey:@2, AVLinearPCMBitDepthKey:@32, AVLinearPCMIsFloatKey:@YES, AVLinearPCMIsNonInterleaved:@NO};
+            [audio setSampleBufferDelegate:input queue:queue];
+            if (![session canAddOutput:audio]) return NULL;
+            [session addOutput:audio];
+        }
+        input.camera = session;
+        [session startRunning];
+        return (__bridge_retained void *)input;
+    }
+}
+
+typedef void (*MVCPictureCallback)(void *, size_t, size_t, const uint8_t *, size_t, const uint8_t *, size_t, int64_t);
+typedef void (*MVCSoundCallback)(void *, const float *, const float *, size_t, int64_t);
+
+// No callback outlives this call. Frame planes are only borrowed under the pixel buffer lock.
+bool mvc_next(void *handle, void *context, MVCPictureCallback picture, MVCSoundCallback sound) {
+    @autoreleasepool {
+        MVCInput *input = (__bridge MVCInput *)handle;
+        if (input.failed || (input.camera && !input.camera.running)) return false;
+        id held;
+        @synchronized(input) {
+            if (!input.pending.count) return true;
+            held = input.pending.firstObject;
+            [input.pending removeObjectAtIndex:0];
+        }
+        CMSampleBufferRef sample = (__bridge CMSampleBufferRef)held;
+        CMTime delta = CMTimeSubtract(CMClockGetTime(CMClockGetHostTimeClock()),CMSampleBufferGetPresentationTimeStamp(sample));
+        int64_t lag = CMTIME_IS_NUMERIC(delta) ? CMTimeConvertScale(delta,10000000,kCMTimeRoundingMethod_Default).value : 0;
+        if (lag < 0 || lag > 5000000) lag = 0;
+        CVPixelBufferRef pixels = CMSampleBufferGetImageBuffer(sample);
+        if (pixels && picture) {
+            if (CVPixelBufferGetPlaneCount(pixels)!=2 || CVPixelBufferLockBaseAddress(pixels,kCVPixelBufferLock_ReadOnly)) return false;
+            picture(context,CVPixelBufferGetWidth(pixels),CVPixelBufferGetHeight(pixels),
+                CVPixelBufferGetBaseAddressOfPlane(pixels,0),CVPixelBufferGetBytesPerRowOfPlane(pixels,0),
+                CVPixelBufferGetBaseAddressOfPlane(pixels,1),CVPixelBufferGetBytesPerRowOfPlane(pixels,1),lag);
+            CVPixelBufferUnlockBaseAddress(pixels,kCVPixelBufferLock_ReadOnly);
+        } else if (sound) {
+            const AudioStreamBasicDescription *fmt = CMAudioFormatDescriptionGetStreamBasicDescription(CMSampleBufferGetFormatDescription(sample));
+            if (!fmt || fmt->mFormatID!=kAudioFormatLinearPCM || fmt->mSampleRate!=48000 || fmt->mChannelsPerFrame!=2 ||
+                fmt->mBitsPerChannel!=32 || !(fmt->mFormatFlags & kAudioFormatFlagIsFloat)) return false;
+            struct { AudioBufferList list; AudioBuffer extra; } buffers = {0};
+            CMBlockBufferRef block = NULL;
+            if (CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(sample,NULL,&buffers.list,sizeof(buffers),NULL,NULL,kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment,&block)) return false;
+            AudioBuffer *a = buffers.list.mBuffers;
+            size_t frames = CMSampleBufferGetNumSamples(sample);
+            BOOL split = buffers.list.mNumberBuffers == 2;
+            if (frames && a[0].mDataByteSize >= frames*(split ? 4 : 8) && (!split || a[1].mDataByteSize >= frames*4))
+                sound(context,a[0].mData,split ? a[1].mData : NULL,frames,lag);
+            if (block) CFRelease(block);
+        }
+        return true;
+    }
+}
+void mvc_close(void *handle) {
+    @autoreleasepool {
+        MVCInput *input = (__bridge_transfer MVCInput *)handle;
+        [input.camera stopRunning];
+        if (@available(macOS 12.3,*)) {
+            [(SCStream *)input.stream stopCaptureWithCompletionHandler:^(NSError *error){}];
+            input.stream = nil;
+        }
+    }
+}
+
+// A small bounded queue plays the monitor mix on the selected Core Audio device.
+typedef struct {
+    AudioQueueRef queue;
+    AudioQueueBufferRef slots[3];
+    unsigned index;
+    _Atomic(bool) busy[3];
+} Playback;
+static void completed(void *ctx,AudioQueueRef queue,AudioQueueBufferRef buffer) {
+    Playback *output = ctx;
+    for (int i=0;i<3;i++) if (output->slots[i]==buffer) output->busy[i]=false;
+}
+void *mvc_output(const char *key) {
+    @autoreleasepool {
+        Playback *p = calloc(1,sizeof(Playback));
+        if (!p) return NULL;
+        AudioStreamBasicDescription format = {48000,kAudioFormatLinearPCM,kAudioFormatFlagsNativeFloatPacked,8,1,8,2,32,0};
+        if (AudioQueueNewOutput(&format,completed,p,NULL,NULL,0,&p->queue)) {free(p); return NULL;}
+        if (key) {
+            NSString *device = [NSString stringWithUTF8String:key];
+            CFStringRef uid = (__bridge CFStringRef)device;
+            if (AudioQueueSetProperty(p->queue,kAudioQueueProperty_CurrentDevice,&uid,sizeof(uid))) goto fail;
+        }
+        for (int i=0;i<3;i++) if (AudioQueueAllocateBuffer(p->queue,3840,&p->slots[i])) goto fail;
+        return p;
+    fail:
+        AudioQueueDispose(p->queue,true);
+        free(p);
+        return NULL;
+    }
+}
+int mvc_write(Playback *p,const float *samples) {
+    unsigned i = p->index % 3;
+    if (p->busy[i]) return 0;
+    memcpy(p->slots[i]->mAudioData,samples,3840);
+    p->slots[i]->mAudioDataByteSize = 3840;
+    p->busy[i] = true;
+    if (AudioQueueEnqueueBuffer(p->queue,p->slots[i],0,NULL)) return -1;
+    if (++p->index == 2 && AudioQueueStart(p->queue,NULL)) return -1;
+    return 1;
+}
+void mvc_dispose(Playback *p) {
+    AudioQueueDispose(p->queue,true);
+    free(p);
+}

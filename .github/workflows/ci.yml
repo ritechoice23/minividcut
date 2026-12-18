@@ -54,7 +54,14 @@ jobs:
           cache: npm
       - name: Install Linux build libraries
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev pkg-config patchelf xdg-utils
+        run: |
+          sudo apt-get update
+          # Match the release runner. LLVM's libunwind conflicts with GStreamer headers.
+          sudo apt-get remove -y 'libunwind-*-dev' || true
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio pulseaudio pulseaudio-utils acl libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev pkg-config patchelf xdg-utils
+      - name: Check native capture bridge
+        if: runner.os == 'macOS'
+        run: xcrun clang -mmacosx-version-min=11.0 -fobjc-arc -fblocks -fsyntax-only src-tauri/src/recording/platform/unix/capture.m
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -63,15 +70,56 @@ jobs:
       - run: npm run build
       - name: Download and check the bundled tools
         run: node scripts/prepare-binaries.mjs --verify
+      - name: Check recording portability and compositor
+        shell: bash
+        working-directory: src-tauri
+        run: |
+          if git grep -nE 'cfg.*(windows|unix|target_os)|windows::|std::os::(windows|unix)' -- src/recording ':!src/recording/platform'; then
+            echo "::error::Keep OS-specific recording code under platform/"
+            exit 1
+          fi
+          cargo test --manifest-path picture/Cargo.toml
       - name: Test
         shell: bash
         working-directory: src-tauri
         run: |
           set +e
-          cargo test 2>&1 | tee test.log
+          # Validate the frame deadline without concurrent voice processing and exports.
+          timing=recording::engine::tests::the_crop_preview_and_the_mixer_never_disturb_a_take
+          (cargo test --lib "$timing" -- --exact && cargo test -- --skip "$timing") 2>&1 | tee test.log
           code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
             # Show the failures in the run summary, not only in the long log.
             grep -E "^---- |panicked at|^error(\[|:)|FAILED|failed" -A3 test.log | head -80 | sed 's/^/::error::/'
           fi
           exit $code
+
+      - name: Measure UHD encoder transport
+        if: runner.os != 'Windows'
+        working-directory: src-tauri
+        run: cargo test --lib measure_uhd_fifo -- --ignored --nocapture
+      - name: Check Linux audio through a virtual output
+        if: runner.os == 'Linux'
+        working-directory: src-tauri
+        run: |
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=mvc_ci rate=48000 channels=2
+          pactl set-default-sink mvc_ci
+          cargo test --lib virtual_output_round_trip -- --ignored --nocapture
+
+      - name: Check the Linux virtual camera when the kernel provides vivid
+        if: runner.os == 'Linux'
+        working-directory: src-tauri
+        run: |
+          if ! modinfo vivid >/dev/null 2>&1; then
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)" || echo "::warning::No matching kernel module package"
+          fi
+          if ! sudo modprobe vivid n_devs=1; then
+            echo "::warning::Virtual camera unavailable on this runner"
+            exit 0
+          fi
+          sudo udevadm settle
+          dev=$(grep -il vivid /sys/class/video4linux/video*/name | sort -V | head -1)
+          export MVC_VIVID="/dev/$(basename "$(dirname "$dev")")"
+          sudo setfacl -m "u:$(whoami):rw" "$MVC_VIVID"
+          cargo test --lib virtual_camera_frames -- --ignored --nocapture

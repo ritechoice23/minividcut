@@ -1,0 +1,339 @@
+//! What every live input shares: a stop request, a typed failure and recent frames.
+use super::{
+    clock::{now, SECOND},
+    compositor::Frame,
+    mixer::{Ring, Sample},
+};
+use serde::Serialize;
+use std::{
+    collections::VecDeque,
+    sync::{
+        atomic::{AtomicBool, AtomicI64, Ordering::Relaxed},
+        Arc, Mutex, MutexGuard, PoisonError, Weak,
+    },
+    time::{Duration, Instant},
+};
+
+/// A worker that panicked must not take the rest of a take down with it.
+pub(super) fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Reason {
+    Denied,
+    Busy,
+    Lost,
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub(crate) struct Failure {
+    pub reason: Reason,
+    pub message: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Status {
+    Opening,
+    Live,
+    /// Nothing has arrived for half a second. The last picture still shows.
+    Stalled,
+    /// Blank in the recording.
+    Lost,
+    Released,
+}
+
+/// Life cycle of the thread that owns one device.
+#[derive(Default)]
+pub(super) struct Line {
+    stop: AtomicBool,
+    closed: AtomicBool,
+    last: AtomicI64,
+    failure: Mutex<Option<Failure>>,
+}
+
+impl Line {
+    pub fn stopping(&self) -> bool {
+        self.stop.load(Relaxed)
+    }
+    pub fn stop(&self) {
+        self.stop.store(true, Relaxed);
+    }
+    pub fn close(&self, result: Result<(), Failure>) {
+        if let Err(error) = result {
+            self.fail(error);
+        }
+        self.closed.store(true, Relaxed);
+    }
+    pub fn fail(&self, failure: Failure) {
+        lock(&self.failure).get_or_insert(failure);
+    }
+    pub fn failure(&self) -> Option<Failure> {
+        lock(&self.failure).clone()
+    }
+    pub fn arrived(&self) {
+        self.last.store(now(), Relaxed);
+    }
+    /// Waits for the device to be released, so it can be opened again right away.
+    pub fn wait(&self, limit: Duration) -> bool {
+        let end = Instant::now() + limit;
+        while !self.closed.load(Relaxed) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        self.closed.load(Relaxed)
+    }
+    /// `steady` inputs always deliver; a still screen or silent speaker does not.
+    pub fn status(&self, steady: bool) -> Status {
+        if lock(&self.failure).is_some() || self.closed.load(Relaxed) {
+            return Status::Lost;
+        }
+        match self.last.load(Relaxed) {
+            0 => Status::Opening,
+            last if steady && now() - last > SECOND => Status::Lost,
+            last if steady && now() - last > SECOND / 2 => Status::Stalled,
+            _ => Status::Live,
+        }
+    }
+}
+
+/// One setting the camera itself offers, with the range the device reported.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Control {
+    pub id: &'static str,
+    pub min: i32,
+    pub max: i32,
+    pub step: i32,
+    pub value: i32,
+    pub auto: bool,
+    pub can_auto: bool,
+    pub can_manual: bool,
+}
+
+/// How much of the past a feed keeps. The frame loop composes what was captured a
+/// `engine::DELAY` ago, so anything shorter than that quietly serves a newer picture and
+/// the video runs ahead of the sound. Six frames covered 200 ms at 30 fps and only 100 ms
+/// at 60, which is why this is a length of time and not a number of frames.
+pub(super) const HELD: i64 = SECOND / 5;
+/// Never fewer, so a source that delivers slowly still has something to show.
+const LEAST: usize = 3;
+/// Nor more memory than this per source, whatever the rate: about a second of 4K.
+const HOARD: usize = 192 * 1024 * 1024;
+
+#[derive(Default)]
+pub(super) struct VideoFeed {
+    pub line: Line,
+    pub steady: bool,
+    frames: Mutex<VecDeque<Arc<Frame>>>,
+    held: AtomicI64,
+    spare: Mutex<Vec<Vec<u8>>>,
+    pub mode: Mutex<String>,
+    pub controls: Mutex<Vec<Control>>,
+    /// Changes waiting for the camera's own thread. `None` means automatic.
+    pub requests: Mutex<Vec<(String, Option<i32>)>>,
+    pub cursor: AtomicBool,
+    pub shield: AtomicBool,
+}
+
+impl VideoFeed {
+    pub fn new(steady: bool) -> Arc<Self> {
+        Arc::new(Self { steady, cursor: AtomicBool::new(true), ..Self::default() })
+    }
+
+    pub fn buffer(&self) -> Vec<u8> {
+        lock(&self.spare).pop().unwrap_or_default()
+    }
+
+    pub fn hold(&self, delay: i64) {
+        let held = (delay + SECOND / 20).max(HELD);
+        debug_assert!(held > delay);
+        self.held.store(held, Relaxed);
+    }
+
+    pub fn push(&self, frame: Frame) {
+        let held = self.held.load(Relaxed).max(HELD);
+        let most = (HOARD / frame.data.len().max(1)).clamp(LEAST, 64);
+        let newest = frame.time;
+        let mut frames = lock(&self.frames);
+        frames.push_back(Arc::new(frame));
+        // Everything older than the delay goes, and so does anything over the memory the
+        // frames are allowed, whichever comes first.
+        while frames.len() > LEAST && (frames.len() > most || frames.front().is_some_and(|old| newest - old.time > held)) {
+            let Some(old) = frames.pop_front() else { break };
+            if let Ok(old) = Arc::try_unwrap(old) {
+                let mut spare = lock(&self.spare);
+                if spare.len() < 2 {
+                    spare.push(old.data);
+                }
+            }
+        }
+        self.line.arrived();
+    }
+
+    #[cfg(test)]
+    fn oldest(&self) -> i64 {
+        lock(&self.frames).front().map_or(0, |frame| frame.time)
+    }
+
+    /// The newest picture, or the newest one captured by `time`.
+    pub fn frame(&self, time: Option<i64>) -> Option<Arc<Frame>> {
+        if self.line.status(self.steady) == Status::Lost {
+            return None;
+        }
+        let frames = lock(&self.frames);
+        match time {
+            None => frames.back(),
+            Some(time) => frames.iter().rev().find(|frame| frame.time <= time).or(frames.front()),
+        }
+        .cloned()
+    }
+}
+
+#[derive(Default)]
+pub(super) struct AudioFeed {
+    pub line: Line,
+    pub steady: bool,
+    pub ring: Mutex<Ring>,
+    /// The device that opened, as Core Audio names it.
+    pub device: Mutex<String>,
+    /// Reading a ring uses it up, so everyone who listens gets a copy of their own.
+    /// Monitoring holds one, echo cancellation another, and measurements more.
+    pub listeners: Mutex<Vec<Weak<Mutex<Ring>>>>,
+}
+
+impl AudioFeed {
+    pub fn push(&self, time: i64, samples: &[Sample]) {
+        lock(&self.ring).push(time, samples);
+        // A tap whose ring has been dropped is forgotten here, so nothing has to unregister.
+        lock(&self.listeners).retain(|listener| match listener.upgrade() {
+            Some(ring) => {
+                lock(&ring).push(time, samples);
+                true
+            }
+            None => false,
+        });
+        self.line.arrived();
+    }
+
+    /// The same sound again from here on, until the returned ring is dropped.
+    pub fn tap(&self) -> Arc<Mutex<Ring>> {
+        let ring: Arc<Mutex<Ring>> = Arc::default();
+        lock(&self.listeners).push(Arc::downgrade(&ring));
+        ring
+    }
+
+    #[cfg(test)]
+    pub fn heard(&self) -> usize {
+        lock(&self.listeners).iter().filter(|listener| listener.strong_count() > 0).count()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(time: i64) -> Frame {
+        Frame { width: 2, height: 2, data: vec![0; 6], time, bt709: true, full_range: false }
+    }
+
+    #[test]
+    fn frames_are_chosen_by_capture_time() {
+        let feed = VideoFeed::new(true);
+        assert_eq!(feed.line.status(true), Status::Opening);
+        let step = SECOND / 30;
+        (1..=20).for_each(|number| feed.push(frame(number * step)));
+        assert_eq!(feed.frame(None).unwrap().time, 20 * step);
+        assert_eq!(feed.frame(Some(step * 15 + 5)).unwrap().time, 15 * step);
+        // Asked for something older than anything held, the oldest is better than nothing.
+        assert_eq!(feed.frame(Some(1)).unwrap().time, feed.oldest());
+    }
+
+    #[test]
+    fn the_delayed_frame_is_still_there_at_every_rate() {
+        for fps in [24, 30, 60, 120] {
+            let feed = VideoFeed::new(true);
+            let step = SECOND / fps;
+            (1..=200).for_each(|number| feed.push(frame(number * step)));
+            let wanted = feed.frame(None).unwrap().time - super::super::engine::DELAY;
+            let found = feed.frame(Some(wanted)).unwrap();
+            // What the frame loop asks for is held, not quietly replaced by a newer one.
+            assert!(found.time <= wanted && wanted - found.time < step, "{fps} fps: got {} for {wanted}", found.time);
+            // And no more of it than the delay needs.
+            let held = lock(&feed.frames).len();
+            assert!(held <= (fps * HELD / SECOND) as usize + 2, "{fps} fps kept {held}");
+        }
+    }
+
+    #[test]
+    fn phone_delay_keeps_the_requested_frame_at_4k30_and_1080p60() {
+        for (width, height, fps) in [(3840, 2160, 30), (1920, 1080, 60)] {
+            let feed = VideoFeed::new(true);
+            let delay = SECOND * 4 / 10;
+            feed.hold(delay);
+            for i in 0..35 {
+                let mut data = feed.buffer();
+                data.resize(width * height * 3 / 2, 0);
+                feed.push(Frame { width, height, data, ..frame(i * SECOND / fps) });
+            }
+            let wanted = feed.frame(None).unwrap().time - delay;
+            assert!(feed.frame(Some(wanted)).unwrap().time <= wanted);
+            assert!(lock(&feed.frames).len() * width * height * 3 / 2 <= HOARD);
+        }
+    }
+
+    #[test]
+    fn a_feed_never_holds_more_than_its_share_of_memory() {
+        let feed = VideoFeed::new(true);
+        let huge = |time: i64| Frame { width: 7680, height: 4320, data: vec![0; 7680 * 4320 * 3 / 2], time, bt709: true, full_range: false };
+        let step = SECOND / 60;
+        (1..=30).for_each(|number| feed.push(huge(number * step)));
+        let held = lock(&feed.frames).len();
+        // 8K frames are about 50 MB each, so the delay's worth would be far too much.
+        assert!((LEAST..=4).contains(&held), "kept {held}");
+        assert!(held * 7680 * 4320 * 3 / 2 <= HOARD);
+    }
+
+    #[test]
+    fn every_tap_gets_its_own_copy_and_a_dropped_one_is_forgotten() {
+        let feed = AudioFeed::default();
+        let (monitoring, cancelling) = (feed.tap(), feed.tap());
+        assert_eq!(feed.heard(), 2);
+        feed.push(0, &[[0.5; 2]; 480]);
+        // Reading one ring uses it up and leaves the other untouched.
+        let mut out = [[0.0; 2]; 480];
+        lock(&monitoring).read(0, &mut out);
+        assert!(out.iter().all(|sample| (sample[0] - 0.5).abs() < 0.01));
+        out = [[0.0; 2]; 480];
+        lock(&cancelling).read(0, &mut out);
+        assert!(out.iter().all(|sample| (sample[0] - 0.5).abs() < 0.01));
+        // The recorder's own ring still has it too.
+        out = [[0.0; 2]; 480];
+        lock(&feed.ring).read(0, &mut out);
+        assert!(out.iter().all(|sample| (sample[0] - 0.5).abs() < 0.01));
+        drop(monitoring);
+        feed.push(480 * SECOND / 48_000, &[[0.5; 2]; 480]);
+        assert_eq!(feed.heard(), 1);
+        assert_eq!(lock(&feed.listeners).len(), 1);
+    }
+
+    #[test]
+    fn a_silent_camera_goes_blank_but_a_still_screen_stays() {
+        let (camera, screen) = (VideoFeed::new(true), VideoFeed::new(false));
+        for feed in [&camera, &screen] {
+            feed.push(frame(1));
+            feed.line.last.store(now() - SECOND * 3 / 4, Relaxed);
+        }
+        assert_eq!(camera.line.status(true), Status::Stalled);
+        assert!(camera.frame(None).is_some());
+        for feed in [&camera, &screen] {
+            feed.line.last.store(now() - SECOND * 2, Relaxed);
+        }
+        assert!(camera.frame(None).is_none());
+        assert!(screen.frame(None).is_some());
+        screen.line.fail(Failure { reason: Reason::Lost, message: "gone".into() });
+        assert!(screen.frame(None).is_none());
+    }
+}

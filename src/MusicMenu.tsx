@@ -162,7 +162,7 @@ export const MusicMenu = memo(function MusicMenu({ project, clip, disabled, canP
           <option value="clip">{clip.title}</option>
         </select>
       </label>}
-      <div className="music-track-card">
+      <div className={`music-track-card${track ? '' : ' empty'}`}>
         <div className="music-track-card-head">
           <span className="music-track-name">{trackName || 'No background music'}</span>
           {track && <span className="music-source-badge" data-source={source}>{sourceLabel}</span>}
@@ -182,8 +182,6 @@ export const MusicMenu = memo(function MusicMenu({ project, clip, disabled, canP
             onClick={() => setPanelTab('own')}>Change track</button>}
           {track && current !== undefined && <button type="button" className="text-button" disabled={busy}
             onClick={() => void select('off')}>Remove music</button>}
-          {!track && <button type="button" className="button outline small music-import-primary" disabled={busy}
-            onClick={() => void importFile()}><Upload size={13} /> Import audio file</button>}
         </div>
         {current && <label>Music volume
           <PercentInput label="Music volume" min={0} max={100} value={Math.round(current.volume)} disabled={busy}
@@ -258,8 +256,6 @@ export const MusicMenu = memo(function MusicMenu({ project, clip, disabled, canP
             </div>)}
           </div>
         </div>}
-        {!imports.length && !kainoTracks.length && !sfxTracks.length && !checkingSaved &&
-          <p className="music-empty">No music yet. Import a file or browse the music library.</p>}
       </div> : <div id="music-library" className="music-library" role="tabpanel">
         <KainoLibrary enabled={visible && panelTab === 'library'} collection={libraryCollection}
           onCollectionChange={setLibraryCollection} canUse={!busy}

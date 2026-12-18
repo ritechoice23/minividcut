@@ -1,9 +1,9 @@
-// How the viewer shows the effects and transitions of the clip under the
-// playhead. The viewer has one video, so a transition is shown as a change in the
+// How the viewer shows the effects and transitions of the picture on top at the
+// playhead. The viewer shows one picture, so a transition is shown as a change in the
 // incoming clip (it fades, zooms or slides in) rather than a blend of two frames.
 // It is a preview: the exported video will blend the two clips properly.
 
-import { clipAt, type ClipItem, type EditDocument, type EffectKind } from './edit-doc.ts'
+import { topVisualAt, type EditDocument, type EffectKind, type ImageItem, type ClipItem } from './edit-doc.ts'
 
 export type Look = { transform: string; filter: string; opacity: number; /** 0 to 1 black laid over the picture. */ veil: number }
 
@@ -11,10 +11,10 @@ export const PUNCH_IN = 1.15
 export const SLOW_ZOOM_END = 1.12
 
 const clamp = (value: number, low = 0, high = 1) => Math.min(high, Math.max(low, value))
-const has = (clip: ClipItem, kind: EffectKind) => clip.effects.includes(kind)
+const has = (clip: ClipItem | ImageItem, kind: EffectKind) => clip.effects.includes(kind)
 
 export function previewLook(doc: EditDocument, time: number): Look {
-  const clip = clipAt(doc, time)
+  const clip = topVisualAt(doc, time)
   if (!clip) return { transform: 'none', filter: 'none', opacity: 1, veil: 0 }
   const progress = clip.length > 0 ? clamp((time - clip.start) / clip.length) : 0
   let scale = 1

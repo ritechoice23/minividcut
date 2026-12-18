@@ -1,0 +1,60 @@
+body:has(.phone-camera) :is(.site-header, .site-footer, .skip) { display: none; }
+.phone-camera {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 24px;
+  text-align: center;
+}
+.phone-camera form { width: min(100%, 23rem); min-width: 0; }
+.phone-camera h1 { font-size: clamp(2rem, 9vw, 3rem); margin-top: 32px; }
+.phone-camera p { color: var(--prose); line-height: 1.5; }
+.phone-camera [role=alert], .phone-tools [role=status] { color: #ffbc9c; }
+.phone-camera label { display: block; font-weight: 600; }
+.phone-camera input {
+  display: block;
+  background: var(--card);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  margin: 8px 0 16px;
+  font: 600 1.75rem var(--mono);
+  letter-spacing: .28em;
+  text-indent: .28em;
+  padding: 16px 0;
+  text-align: center;
+  width: 100%;
+}
+.phone-camera button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 32px;
+  min-height: 48px;
+  padding: 12px 20px;
+  background: var(--line);
+  color: var(--text);
+  cursor: pointer;
+  font: 700 1rem var(--sans);
+}
+.phone-camera form button { width: 100%; margin: 4px 0; }
+.phone-camera button[type=submit], .phone-tools button:first-child { background: var(--lime); color: var(--lime-ink); }
+.phone-camera button:disabled { opacity: .55; cursor: default; }
+.phone-camera form small { display: block; margin-top: 16px; color: var(--muted); line-height: 1.45; }
+.phone-camera video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.phone-status, .phone-tools {
+  position: absolute;
+  width: 100%;
+  color: white;
+  background: linear-gradient(#000e, transparent);
+  padding: max(16px, env(safe-area-inset-top)) 16px 48px;
+  overflow-wrap: anywhere;
+}
+.phone-status { top: 0; }
+.phone-status > * { margin: 0 6px; }
+.phone-status strong { background: #b51924; border-radius: 6px; padding: 4px 8px; }
+.phone-tools { bottom: 0; background: linear-gradient(transparent, #000e 42%); padding: 48px 8px max(16px, env(safe-area-inset-bottom)); }
+.phone-tools button { margin: 8px 4px 0; }

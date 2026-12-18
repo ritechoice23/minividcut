@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { newEdit, setTransition, splitAt, toggleEffect } from '../src/edit-doc.ts'
+import { addMedia, newEdit, placeMedia, setTransition, splitAt, toggleEffect } from '../src/edit-doc.ts'
 import { previewLook } from '../src/edit-preview.ts'
 
-const source = { path: 'C:/v.mp4', name: 'v.mp4', duration: 20, width: 1080, height: 1920 }
-const doc = () => splitAt(newEdit({ id: 'e', name: 'E', source, transcript: [], now: 1 }), 'i1', 10)
+const video = { kind: 'video', path: 'C:/v.mp4', name: 'v.mp4', duration: 20, width: 1080, height: 1920 }
+const doc = () => {
+  const added = addMedia(newEdit({ id: 'e', name: 'E', now: 1 }), video)
+  return splitAt(placeMedia(added.doc, added.id, { track: 't1', start: 0 }).doc, 'i1', 10)
+}
 
 test('footage with no effect looks untouched', () => {
   assert.deepEqual(previewLook(doc(), 3), { transform: 'none', filter: 'none', opacity: 1, veil: 0 })
@@ -33,3 +36,8 @@ test('a transition plays over the start of the clip it leads into, then stops', 
   const zoom = setTransition(doc(), 'i2', { kind: 'quick-zoom', length: 1 })
   assert.equal(previewLook(zoom, 10).transform, 'scale(1.3000)')
 })
+
+test('the picture on the topmost track is the one that is styled, and a gap is untouched', () => {
+  const base = doc()
+  assert.deepEqual(previewLook(base, 25), { transform: 'none', filter: 'none', opacity: 1, veil: 0 }, 'nothing after the end')
+}) 

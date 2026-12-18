@@ -1,7 +1,36 @@
 # Changelog
 
-## Unreleased
+## 1.35.0
 
+- **One way in.** The first screen now asks what you are making and gives you the three answers: turn a long video into shorts, record a video, or edit a video. Shorts asks where the video comes from — a file, a link or a folder; Record opens the studio; Edit asks for the file and opens it on a timeline. Underneath, everything you have made is one list, newest first, each tagged Shorts, Folder or Edit, with a filter when there is more than one kind. The catch-all New project button is gone.
+
+- **Studio voice.** Compare a voice before and after processing, choose Standard or Podcast loudness, and save a separate video from a take or clip. Select an individual microphone when you recorded separate tracks.
+
+- **Record on Windows, macOS and Linux.** Record up to four cameras, windows or displays with your microphones and system audio. Arrange them live in six layouts, landscape or portrait, correct each camera’s light and colour, and save one MP4 or MKV on your computer. Interrupted recordings can be recovered.
+  - **macOS.** Cameras and microphones from macOS 11, screen sharing from 12.3 and system audio from 13. Allow each one in Privacy & Security when macOS asks.
+  - **Linux.** Cameras through V4L2, sound through PulseAudio or PipeWire, and screen sharing through your desktop’s own chooser. Record shows which inputs are available on your system.
+  - **Recording check.** Settings → About → Recording check makes and reads back a short test file, and can briefly open each camera and microphone. Nothing it captures is kept, and you review the report before sharing it.
+  - The stop and mark shortcuts that work from any app are Windows-only for now.
+  - **Phone camera.** In Record, choose Add → Phone camera and scan the QR code. Send video over the same Wi-Fi with no app to install. Pair as many phones as a layout holds, for a multi-camera shoot with no cameras in it: each one is asked only for the picture its own tile shows, so a grid of phones costs a fraction of a grid of full-size ones, on the phones and on this computer alike. Use a microphone on your computer for sound.
+  - **Screen area and camera region.** Record only part of a screen or camera, or expand one camera to fill the whole frame.
+  - **Audio mixer.** Every microphone and the system audio have a volume fader on their live meter, with a master level for the mix.
+  - **Clean voice.** Removes background noise from a microphone and evens out its level.
+  - **Monitoring.** Choose which headphones or speakers to listen on and hear yourself with much less delay. With Bluetooth headphones the preview waits to match the sound, and you can adjust the delay or leave your own voice out.
+  - **Color.** Looks, automatic correction, and color balance wheels for shadows, midtones and highlights on each camera.
+  - **Moments.** Press M while recording to mark a good part. Each one opens as a ready-made clip.
+  - **4K and 8K.** Record at 2160p or 4320p where the encoder and the sources allow it.
+  - **Continue a take.** Carry on after stopping and the new footage joins the one before it instead of starting a separate file.
+  - **Type any value.** Every value beside a slider is a field you can type in, with up and down steppers and arrow keys. Zoom, placement, exposure, white balance and every colour adjustment take an exact number.
+  - **No ceiling on the headphone delay.** Headphones are not alike, so the delay takes any number you need rather than stopping at 600 ms. A delay you set is kept for next time.
+  - **Headphone level.** Turn your headphones up or down without changing what is recorded.
+  - **Remove room echo.** When your speakers are playing a guest, a video or anything else, that sound reaches your microphone and gets recorded a second time, a fraction late. Turn this on for a microphone and MiniVidCut learns how the sound travels across your room and takes it back out, while you are recording. Somebody talking at the microphone at the same time comes through untouched. Point at the button to see how much is being removed.
+  - **Keep each sound on its own track.** In the recording settings, keep every microphone, system audio, and the sound played while monitoring, as its own track beside the finished mix, so a level can be fixed afterwards. Off unless you ask for it. The mix stays the first track, so anything that plays one track plays the mix.
+  - **Place the picture by dragging it.** Crop & position is always open, and with Arrange off you can drag a zoomed or cropped picture inside its tile, or move it with the arrow keys.
+  - **See what it costs.** The activity corner shows processor and memory use while you record. Open it for where each frame's time goes — capture, compose, sound, writing and preview — against the time one frame has.
+  - **Sound and picture line up at 60 fps.** Above 30 fps the picture could run up to 50 ms ahead of the sound. Every rate is now held long enough to line up.
+  - **Pressing M twice no longer leaves two moments** at a low frame rate.
+  - **MiniVidCut hides itself** from display recordings. You can turn this off in the recording settings.
+- Clips now shares the look of Record: one top bar height, solid side panels and the same tabs and sliders. Trim times, clip times and timeline labels are no longer cut off, and the player controls fit small windows.
 - Find Clips (one video or a whole folder) now searches only the part of the video you name, such as “from 5 hours”, “between 20 and 40 minutes”, “until 1:30:00” or “in the last hour”. Nothing outside it is transcribed or read.
 - Find Clips on this device now reads the whole range before choosing, so the best clips can come from anywhere in it instead of stopping once the first few minutes filled the list.
 - Find Clips is faster: speech is transcribed in larger blocks, the next block is transcribed while the current one is being searched, and groups of lines that clearly hold nothing relevant are skipped without a second check.

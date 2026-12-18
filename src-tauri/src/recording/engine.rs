@@ -1,0 +1,1683 @@
+//! The one recording session. Commands change the state below; a single timed thread
+//! reads it once per frame, so every change reaches the file as a whole.
+use super::{
+    audio::{default_speaker, listen},
+    camera,
+    clock::{now, tick, RATE, SECOND},
+    compositor::{compose, frame_bytes, neutralize, Layer, Painters},
+    feed::{lock, AudioFeed, Control, Failure, Status, VideoFeed},
+    echo::{self, Canceller},
+    mixer::{decibels, gain, ramp, to_pcm, Limiter, Ring, Sample},
+    monitor::{Channel, Monitor},
+    preview::Preview,
+    scene::{Look, Scene, Tile},
+    screen,
+    take::{free_space, keep_marks, prepare_folder, seconds_left, unfinished, Saved, Take, Unfinished},
+    usage::{timed, Stage, Usage, Watcher},
+    voice::{Voice, LATENCY},
+    writer::{choose, encoder_name, Container, Profile, Track, Writer},
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{atomic::Ordering::Relaxed, Arc, Mutex},
+    time::Duration,
+};
+use super::platform::{machine,ScreenTarget};
+
+/// Every input gets this long to deliver before its moment is written. Webcams in low
+/// light were measured up to 120 ms late.
+pub(super) const DELAY: i64 = SECOND * 15 / 100;
+/// A feed must still be holding what was captured a delay ago, or the picture runs ahead.
+const _: () = assert!(DELAY < super::feed::HELD);
+const MAX_VIDEO: usize = 4;
+const MAX_AUDIO: usize = 4;
+/// Longer gaps mean the computer slept. The take pauses instead of filling them.
+const ASLEEP: i64 = SECOND * 3;
+const MAX_MARKS: usize = 99;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Phase {
+    Setup,
+    Preparing,
+    Countdown,
+    Recording,
+    Paused,
+    Finalizing,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Kind {
+    Camera,
+    Phone,
+    Window,
+    Display,
+    Microphone,
+    System,
+}
+
+impl Kind {
+    fn is_video(self) -> bool {
+        matches!(self, Self::Camera | Self::Phone | Self::Window | Self::Display)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Output {
+    pub resolution: u32,
+    pub portrait: bool,
+    pub fps: u32,
+    pub quality: String,
+    pub container: Container,
+    pub folder: PathBuf,
+    pub name: String,
+    /// Keep every sound on its own track beside the mix, and the played sound with them.
+    /// It costs disk and confuses simple players, so it is off unless asked for.
+    pub separate_tracks: bool,
+}
+
+impl Output {
+    fn profile(&self) -> Result<Profile, String> {
+        Profile::new(self.resolution, self.portrait, self.fps, &self.quality)
+    }
+}
+
+/// Where a source comes from, kept so it can be opened again.
+#[derive(Clone)]
+pub(super) enum Origin {
+    Camera(String),
+    Phone(Arc<super::phone::Link>),
+    Microphone(String),
+    System,
+    Screen(ScreenTarget, Kind),
+    #[cfg(test)]
+    FakeVideo(Arc<VideoFeed>),
+    #[cfg(test)]
+    FakeAudio(Arc<AudioFeed>),
+}
+
+#[derive(Clone)]
+enum Input {
+    Video(Arc<VideoFeed>),
+    Audio(Arc<AudioFeed>),
+}
+
+impl Origin {
+    fn kind(&self) -> Kind {
+        match self {
+            Self::Camera(_) => Kind::Camera,
+            Self::Phone(_) => Kind::Phone,
+            Self::Microphone(_) => Kind::Microphone,
+            Self::System => Kind::System,
+            Self::Screen(_, kind) => *kind,
+            #[cfg(test)]
+            Self::FakeVideo(_) => Kind::Camera,
+            #[cfg(test)]
+            Self::FakeAudio(_) => Kind::Microphone,
+        }
+    }
+
+    fn open(&self, output: &Output, cursor: bool, shield: bool) -> Input {
+        match self {
+            Self::Phone(link) => Input::Video(link.feed.clone()),
+            Self::Camera(path) => Input::Video(camera::open(path.clone(), output.resolution, output.fps)),
+            Self::Microphone(path) => Input::Audio(listen(Some(path.clone()), false)),
+            Self::System => Input::Audio(listen(None, true)),
+            Self::Screen(item, _) => Input::Video(screen::open(item.clone(), output.fps, cursor, shield)),
+            #[cfg(test)]
+            Self::FakeVideo(feed) => Input::Video(feed.clone()),
+            #[cfg(test)]
+            Self::FakeAudio(feed) => Input::Audio(feed.clone()),
+        }
+    }
+}
+
+impl Input {
+    fn stop(&self) {
+        match self {
+            Self::Video(feed) => feed.line.stop(),
+            Self::Audio(feed) => feed.line.stop(),
+        }
+    }
+    fn wait(&self) {
+        let limit = Duration::from_secs(3);
+        match self {
+            Self::Video(feed) => feed.line.wait(limit),
+            Self::Audio(feed) => feed.line.wait(limit),
+        };
+    }
+    fn status(&self) -> Status {
+        match self {
+            Self::Video(feed) => feed.line.status(feed.steady),
+            Self::Audio(feed) => feed.line.status(feed.steady),
+        }
+    }
+    fn failure(&self) -> Option<Failure> {
+        match self {
+            Self::Video(feed) => feed.line.failure(),
+            Self::Audio(feed) => feed.line.failure(),
+        }
+    }
+}
+
+struct Source {
+    id: String,
+    label: String,
+    device: String,
+    device_id: String,
+    origin: Origin,
+    /// `None` while the Record tab is closed and its devices are released.
+    input: Option<Input>,
+    look: Look,
+    gain: f64,
+    muted: bool,
+    /// Removes background noise and evens out the level. Microphones only.
+    clean: bool,
+    /// Takes the sound the speakers are playing back out of this microphone. Microphones
+    /// only.
+    cancel: bool,
+    /// Plays in the headphones while monitoring. The recording always has it.
+    heard: bool,
+    cursor: bool,
+}
+
+/// Facts about the running take, refreshed twice a second.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Progress {
+    pub frames: u64,
+    pub seconds: f64,
+    pub bytes: u64,
+    /// Frames written twice because composing finished late.
+    pub late: u64,
+    pub waiting: usize,
+    pub encoder: &'static str,
+    pub seconds_left: Option<u64>,
+    /// Why a take paused by itself.
+    pub paused: Option<String>,
+    /// What this is costing the computer, and where the time goes.
+    pub usage: Usage,
+    #[serde(skip)]
+    folder: PathBuf,
+    #[serde(skip)]
+    reserved_bytes: u64,
+}
+
+struct State {
+    phase: Phase,
+    sources: Vec<Source>,
+    scene: Scene,
+    output: Output,
+    monitor: Option<Monitor>,
+    /// The output that was chosen for it. `None` follows Windows.
+    monitor_path: Option<String>,
+    /// Trims the headphones alone, so you can turn yourself down and record the same take.
+    monitor_level: f64,
+    /// Sounds kept on their own tracks for this take, and the loopback the reference comes
+    /// from. Both are set when a take starts and dropped when it ends.
+    spares: Vec<Spare>,
+    reference: Option<Arc<AudioFeed>>,
+    /// Which output `reference` is listening to, so a change of output can be noticed.
+    reference_path: Option<String>,
+    /// One tap of the reference for each microphone taking an echo off itself. Reading a
+    /// ring empties it, so they cannot share one.
+    echo_taps: HashMap<String, Arc<Mutex<Ring>>>,
+    /// Set while this take is writing a track of what was played, which holds the loopback
+    /// open for as long as the take lasts.
+    reference_track: bool,
+    /// Set by a test that has handed in a made-up loopback, so no real output is opened.
+    #[cfg(test)]
+    pretending: bool,
+    /// Level of the whole mix, in decibels.
+    master: f64,
+    /// Keeps this app's window out of every screen capture.
+    shield: bool,
+    /// The source the crop tool is showing whole, instead of the layout.
+    focus: Option<String>,
+    marks: Vec<f64>,
+    /// When the last moment was marked, by the shared clock, so a double press is caught
+    /// however many frames happened to land between the two.
+    marked: i64,
+    starts: i64,
+    ready: Option<(Take, Writer)>,
+    progress: Progress,
+    encoder_check: Option<Result<&'static str, String>>,
+    /// Why a take is being ended early.
+    ending: Option<String>,
+    saved: Option<Saved>,
+    problem: Option<String>,
+    unfinished: Vec<Unfinished>,
+    free: Option<u64>,
+    looping: bool,
+    next: u32,
+    sequence: u64,
+}
+
+const ECHO: &str = "System audio is recorded from that output, so monitoring there would echo. Choose another output, or mute system audio.";
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SourceView {
+    pub id: String,
+    pub kind: Kind,
+    label: String,
+    device: String,
+    device_id: String,
+    pub status: Status,
+    failure: Option<Failure>,
+    /// A phone that says it is working hard.
+    strained: bool,
+    mode: String,
+    controls: Vec<Control>,
+    look: Look,
+    gain: f64,
+    muted: bool,
+    clean: bool,
+    cancel: bool,
+    heard: bool,
+    cursor: bool,
+    /// Pixels the source delivers, or zero before the first picture.
+    width: usize,
+    height: usize,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Snapshot {
+    sequence: u64,
+    pub phase: Phase,
+    pub sources: Vec<SourceView>,
+    scene: Scene,
+    pub output: Output,
+    monitoring: bool,
+    /// Headphone level in decibels. The recording is never touched by it.
+    monitor_level: f64,
+    master: f64,
+    pub shield: bool,
+    marks: Vec<f64>,
+    countdown: u32,
+    pub progress: Progress,
+    encoder_check: Option<Result<&'static str, String>>,
+    pub saved: Option<Saved>,
+    pub problem: Option<String>,
+    pub unfinished: Vec<Unfinished>,
+    free: Option<u64>,
+}
+
+impl Snapshot {
+    /// True when a whole display is part of the picture.
+    pub fn shows_display(&self) -> bool {
+        let displayed = |source: &SourceView| source.kind == Kind::Display && self.scene.tiles.iter().any(|tile| tile.source == source.id);
+        self.sources.iter().any(displayed)
+    }
+
+    /// True when this app's window has to stay out of captures. Only a display can show it,
+    /// and at other times the window behaves like any other.
+    pub fn shielded(&self) -> bool {
+        self.shield && self.sources.iter().any(|source| source.kind == Kind::Display)
+    }
+}
+
+impl State {
+    fn view(&mut self) -> Snapshot {
+        self.sequence += 1;
+        let sources = self.sources.iter().map(|source| {
+            let video = match &source.input {
+                Some(Input::Video(feed)) => Some(feed),
+                _ => None,
+            };
+            let (width, height) = video.and_then(|feed| feed.frame(None)).map_or((0, 0), |frame| (frame.width, frame.height));
+            SourceView {
+                id: source.id.clone(),
+                kind: source.origin.kind(),
+                label: source.label.clone(),
+                device: source.device.clone(),
+                device_id: source.device_id.clone(),
+                status: source.input.as_ref().map_or(Status::Released, Input::status),
+                failure: source.input.as_ref().and_then(Input::failure),
+                strained: matches!(&source.origin, Origin::Phone(link) if link.strained.load(Relaxed)),
+                mode: video.map(|feed| lock(&feed.mode).clone()).unwrap_or_default(),
+                controls: video.map(|feed| lock(&feed.controls).clone()).unwrap_or_default(),
+                look: source.look,
+                gain: source.gain,
+                muted: source.muted,
+                clean: source.clean,
+                cancel: source.cancel,
+                heard: source.heard,
+                cursor: source.cursor,
+                width,
+                height,
+            }
+        });
+        let left = (self.starts - now()).max(0);
+        Snapshot {
+            sequence: self.sequence,
+            phase: self.phase,
+            sources: sources.collect(),
+            scene: self.scene.clone(),
+            output: self.output.clone(),
+            monitoring: self.monitor.is_some(),
+            monitor_level: self.monitor_level,
+            master: self.master,
+            shield: self.shield,
+            marks: self.marks.clone(),
+            countdown: if self.phase == Phase::Countdown { (left + SECOND - 1).div_euclid(SECOND) as u32 } else { 0 },
+            progress: self.progress.clone(),
+            encoder_check: self.encoder_check.clone(),
+            saved: self.saved.clone(),
+            problem: self.problem.clone(),
+            unfinished: self.unfinished.clone(),
+            free: self.free,
+        }
+    }
+
+    /// True when playing on `path` would be recorded again along with system audio.
+    fn echoes(&self, path: Option<&str>) -> bool {
+        self.sources.iter().filter(|source| source.origin.kind() == Kind::System && !source.muted).any(|source| {
+            let recorded = match &source.input {
+                Some(Input::Audio(feed)) => Some(lock(&feed.device).clone()).filter(|device| !device.is_empty()),
+                _ => None,
+            };
+            // The default can move onto the recorded output at any time, so it never mixes with it.
+            path.is_none() || recorded.or_else(default_speaker).as_deref() == path
+        })
+    }
+
+    /// Decides which sounds get a track of their own for the take about to start, and
+    /// opens the loopback the reference comes from. Each tap is the sound as it arrived:
+    /// no fader, no clean voice, no limiter, so any of it can be redone afterwards.
+    ///
+    /// The reference follows the output that was being played to when the take began.
+    /// Changing that output later leaves the reference on the first one, because the
+    /// encoder's inputs cannot be changed once it is running.
+    fn open_tracks(&mut self) {
+        self.spares.clear();
+        self.reference_track = false;
+        if !self.output.separate_tracks {
+            // Any loopback a canceller is using stays as it is.
+            self.tune_reference();
+            return;
+        }
+        for source in &self.sources {
+            if let Some(Input::Audio(feed)) = &source.input {
+                self.spares.push(Spare { id: source.device_id.as_str().into(), title: source.label.as_str().into(), ring: feed.tap() });
+            }
+        }
+        // A track of what was played, so cancellation can be done again, or differently,
+        // after the take. There is nothing to keep when nothing is going to the speakers.
+        self.reference_track = self.monitor.is_some() || self.sources.iter().any(|source| source.cancel);
+        self.tune_reference();
+        if let Some(feed) = &self.reference {
+            self.spares.push(Spare { id: "reference:loopback".into(), title: "Reference".into(), ring: feed.tap() });
+        }
+    }
+
+    /// Lets go of the take's tracks. The taps die with them, and the feed forgets them.
+    fn close_tracks(&mut self) {
+        self.spares.clear();
+        self.reference_track = false;
+        self.tune_reference();
+    }
+
+    /// Opens, or lets go of, the loopback that both the echo canceller and the reference
+    /// track listen to. It follows the output the headphones are on, or the default one,
+    /// which is what the room is hearing either way.
+    ///
+    /// While a take is running the output it listens to is left alone: the encoder's
+    /// inputs cannot be changed once it has started, so the reference track would be cut
+    /// in half, and the canceller would have to learn the room again from nothing.
+    fn tune_reference(&mut self) {
+        let cancelling: Vec<String> =
+            self.sources.iter().filter(|source| source.cancel && source.input.is_some()).map(|source| source.id.clone()).collect();
+        if cancelling.is_empty() && !self.reference_track {
+            self.reference = None;
+            self.reference_path = None;
+            self.echo_taps.clear();
+            return;
+        }
+        let stale = self.reference.is_none() || (self.reference_path != self.monitor_path && !self.capturing());
+        #[cfg(test)]
+        let stale = stale && !self.pretending;
+        if stale {
+            self.reference = Some(super::audio::listen(self.monitor_path.clone(), true));
+            self.reference_path = self.monitor_path.clone();
+            self.echo_taps.clear();
+        }
+        let feed = self.reference.clone().expect("just opened");
+        self.echo_taps.retain(|id, _| cancelling.contains(id));
+        for id in cancelling {
+            self.echo_taps.entry(id).or_insert_with(|| feed.tap());
+        }
+    }
+
+    /// How much of the frame's own height a source has to supply, which is what a phone is
+    /// then asked for. The crop tool shows one source whole, so that one is asked for
+    /// everything; a source in no tile at all is a thumbnail and no more. Otherwise it is the
+    /// largest tile the source fills, widened by the crop and the zoom drawn inside it, since
+    /// showing a quarter of a picture at full size needs four times the picture.
+    fn share(&self, id: &str) -> f64 {
+        if self.focus.as_deref() == Some(id) {
+            return 1.0;
+        }
+        self.scene
+            .tiles
+            .iter()
+            .filter(|tile| tile.source == id)
+            .map(|tile| {
+                let (across, down) = (tile.rect.w / tile.crop.w, tile.rect.h / tile.crop.h);
+                // Filling a tile covers it, so the larger side is the one that has to be
+                // supplied. A tile set to show the whole picture letterboxes instead, and
+                // then the smaller side is all that is ever drawn.
+                let need = if tile.fit { across.min(down) } else { across.max(down) };
+                need * tile.zoom
+            })
+            .fold(0.0, f64::max)
+    }
+
+    /// Tells the headphones about levels and devices that changed.
+    fn tune(&self) {
+        for source in &self.sources {
+            if let Origin::Phone(link) = &source.origin {
+                link.configure(&self.output, self.share(&source.id), self.phase == Phase::Recording);
+                link.recording.store(self.phase == Phase::Recording, Relaxed);
+            }
+        }
+        let Some(monitor) = &self.monitor else { return };
+        let channels = self.sources.iter().filter(|source| source.heard).filter_map(|source| match &source.input {
+            Some(Input::Audio(feed)) => Some(Channel {
+                id: source.id.clone(),
+                feed: feed.clone(),
+                gain: if source.muted { 0.0 } else { gain(source.gain + self.master + self.monitor_level) },
+                clean: source.clean,
+            }),
+            _ => None,
+        });
+        monitor.set(channels.collect());
+    }
+
+    fn source(&mut self, id: &str) -> Result<&mut Source, String> {
+        self.sources.iter_mut().find(|source| source.id == id).ok_or_else(|| "That source is no longer available.".into())
+    }
+
+    fn capturing(&self) -> bool {
+        matches!(self.phase, Phase::Recording | Phase::Paused)
+    }
+
+    /// Nothing about the file may change from the countdown until it is saved.
+    fn unlocked(&self) -> Result<(), String> {
+        (self.phase == Phase::Setup).then_some(()).ok_or_else(|| "Finish this recording first.".into())
+    }
+
+    fn pause(&mut self, reason: Option<String>) {
+        self.phase = Phase::Paused;
+        self.progress.paused = reason;
+    }
+
+    fn end(&mut self, reason: Option<String>) {
+        self.phase = Phase::Finalizing;
+        self.ending = self.ending.take().or(reason);
+        // The writer keeps queueing until it is finished, so the taps stay until then.
+    }
+}
+
+pub(crate) enum Event {
+    State(Box<Snapshot>),
+    Levels(Meters),
+}
+
+/// What the mixer shows about each sound, several times a second.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Meters {
+    /// Peak of each audio source since the last report, in decibels.
+    pub peaks: HashMap<String, f64>,
+    /// How much of the echo is coming back off each microphone that asked for it, in
+    /// decibels. A readout only: nothing depends on it.
+    pub echo: HashMap<String, f64>,
+}
+
+/// One sound as the frame loop takes it: where it comes from, how loud it should end up,
+/// and what is done to it on the way there.
+#[derive(Clone)]
+struct Taken {
+    id: String,
+    feed: Arc<AudioFeed>,
+    target: f32,
+    clean: bool,
+    /// What the speakers were given, for taking its echo back off this microphone.
+    reference: Option<Arc<Mutex<Ring>>>,
+}
+
+pub(crate) struct Engine {
+    state: Mutex<State>,
+    pub preview: Preview,
+    notify: Box<dyn Fn(Event) + Send + Sync>,
+    /// Remembers which folders hold takes, so recovery finds them after a crash.
+    index: PathBuf,
+    /// Held while marks are changed and written, so the file always has the newest ones.
+    marking: Mutex<()>,
+}
+
+/// One extra track of a take: a sound kept beside the mix, read from its own tap so the
+/// recorded mix is not touched. The slots are fixed when the take starts, because FFmpeg's
+/// inputs are, and every one is written every frame, silence included.
+#[derive(Clone)]
+struct Spare {
+    id: Arc<str>,
+    title: Arc<str>,
+    ring: Arc<Mutex<Ring>>,
+}
+
+/// What one frame is made from, copied out so the state is never held while drawing.
+struct Plan {
+    delay: i64,
+    phone_visible: bool,
+    phase: Phase,
+    profile: Option<Profile>,
+    layers: Vec<(Tile, Arc<VideoFeed>, Look)>,
+    sounds: Vec<Taken>,
+    spares: Vec<Spare>,
+    master: f32,
+    focus: Option<(Arc<VideoFeed>, Look)>,
+}
+
+impl Engine {
+    pub fn new(folder: PathBuf, index: PathBuf, notify: Box<dyn Fn(Event) + Send + Sync>) -> Arc<Self> {
+        let output = Output {
+            resolution: 1080,
+            portrait: false,
+            fps: 30,
+            quality: "high".into(),
+            container: Container::Mp4,
+            folder,
+            name: "Recording".into(),
+            separate_tracks: false,
+        };
+        let state = State {
+            phase: Phase::Setup,
+            sources: Vec::new(),
+            scene: Scene::default(),
+            free: free_space(&output.folder),
+            output,
+            monitor: None,
+            monitor_path: None,
+            monitor_level: 0.0,
+            spares: Vec::new(),
+            reference: None,
+            reference_path: None,
+            echo_taps: HashMap::new(),
+            reference_track: false,
+            #[cfg(test)]
+            pretending: false,
+            master: 0.0,
+            shield: true,
+            focus: None,
+            marks: Vec::new(),
+            marked: 0,
+            starts: 0,
+            ready: None,
+            progress: Progress::default(),
+            encoder_check: None,
+            ending: None,
+            saved: None,
+            problem: None,
+            unfinished: Vec::new(),
+            looping: false,
+            next: 1,
+            sequence: 0,
+        };
+        Arc::new(Self { state: Mutex::new(state), preview: Preview::default(), notify, index, marking: Mutex::new(()) })
+    }
+
+    /// Applies one change and reports the result to the window. Nothing is reported on failure.
+    fn change(&self, change: impl FnOnce(&mut State) -> Result<(), String>) -> Result<Snapshot, String> {
+        let view = {
+            let mut state = lock(&self.state);
+            change(&mut state)?;
+            state.tune_reference();
+            state.tune();
+            state.view()
+        };
+        (self.notify)(Event::State(Box::new(view.clone())));
+        Ok(view)
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        lock(&self.state).view()
+    }
+
+    /// True while closing the app would lose or interrupt a take.
+    pub fn busy(&self) -> bool {
+        lock(&self.state).phase != Phase::Setup
+    }
+
+    pub(super) fn add(self: &Arc<Self>, origin: Origin, device: String, device_id: String, label: String) -> Result<Snapshot, String> {
+        let view = self.change(|state| {
+            if matches!(state.phase, Phase::Preparing | Phase::Finalizing) {
+                return Err("Wait until this recording is saved.".into());
+            }
+            let video = origin.kind().is_video();
+            let (limit, what) = if video { (MAX_VIDEO, "pictures") } else { (MAX_AUDIO, "sounds") };
+            if state.sources.iter().filter(|source| source.origin.kind().is_video() == video).count() >= limit {
+                return Err(format!("You can use up to {limit} {what} at once."));
+            }
+            if !device_id.is_empty() && state.sources.iter().any(|source| source.device_id == device_id) {
+                return Err("That device is already in use here.".into());
+            }
+            let id = format!("s{}", state.next);
+            state.next += 1;
+            let input = Some(origin.open(&state.output, true, state.shield));
+            state.sources.push(Source { id, label: short(&label, 40), device, device_id, origin, input, look: Look::default(), gain: 0.0, muted: false, clean: false, cancel: false, heard: true, cursor: true });
+            if state.echoes(state.monitor_path.as_deref()) {
+                state.monitor = None;
+            }
+            state.problem = None;
+            Ok(())
+        })?;
+        self.wake();
+        Ok(view)
+    }
+
+    pub(super) fn phone(&self, room: &str) -> Result<Arc<super::phone::Link>, String> {
+        lock(&self.state).sources.iter().find_map(|source| match &source.origin {
+            Origin::Phone(link) if link.room() == room => Some(link.clone()),
+            _ => None,
+        }).ok_or_else(|| "This pairing is no longer active.".into())
+    }
+
+    pub(super) fn replace_phone(self: &Arc<Self>, id: &str, next: Arc<super::phone::Link>) -> Result<Snapshot, String> {
+        let view = self.change(|state| {
+            let source = state.source(id)?;
+            let Origin::Phone(old) = &source.origin else { return Err("Select a phone camera.".into()) };
+            old.feed.line.stop();
+            source.device_id = next.room().into();
+            source.input = Some(Input::Video(next.feed.clone()));
+            source.origin = Origin::Phone(next);
+            Ok(())
+        })?;
+        self.wake();
+        Ok(view)
+    }
+
+    pub(super) fn cancel_pairing(&self, room: &str) -> Result<Snapshot, String> {
+        self.change(|state| {
+            if let Some(index) = state.sources.iter().position(|s| matches!(&s.origin, Origin::Phone(link) if link.room() == room && link.feed.line.status(true) != Status::Live)) {
+                let gone = state.sources.remove(index);
+                if let Some(input) = gone.input { input.stop(); }
+                state.scene.tiles.retain(|tile| tile.source != gone.id);
+            }
+            Ok(())
+        })
+    }
+
+    pub fn remove(&self, id: &str) -> Result<Snapshot, String> {
+        let mut gone = None;
+        let view = self.change(|state| {
+            state.source(id)?;
+            state.scene.tiles.retain(|tile| tile.source != id);
+            let index = state.sources.iter().position(|source| source.id == id).unwrap_or_default();
+            gone = state.sources.remove(index).input;
+            Ok(())
+        });
+        if let Some(input) = gone {
+            input.stop();
+        }
+        view
+    }
+
+    /// Opens a source again, optionally on another device. Its place and settings stay.
+    pub(super) fn reopen(self: &Arc<Self>, id: &str, device: Option<(Origin, String, String)>) -> Result<Snapshot, String> {
+        let old = {
+            let mut state = lock(&self.state);
+            if let Some((_, _, wanted)) = &device {
+                if state.sources.iter().any(|source| source.id != id && source.device_id == *wanted) {
+                    return Err("That device is already in use here.".into());
+                }
+            }
+            if state.source(id)?.origin.kind() == Kind::Phone { return Err("Pair this phone with a new QR code.".into()); }
+            state.source(id)?.input.take()
+        };
+        if let Some(input) = old {
+            input.stop();
+            input.wait();
+        }
+        let view = self.change(|state| {
+            let output = state.output.clone();
+            let shield = state.shield;
+            let source = state.source(id)?;
+            if let Some((origin, name, device_id)) = device {
+                (source.origin, source.device, source.device_id) = (origin, name, device_id);
+            }
+            source.input = Some(source.origin.open(&output, source.cursor, shield));
+            Ok(())
+        })?;
+        self.wake();
+        Ok(view)
+    }
+
+    /// Releases every device when the tab is left, and opens them again on return.
+    pub fn show(self: &Arc<Self>, visible: bool) -> Result<Snapshot, String> {
+        let view = self.change(|state| {
+            if state.phase != Phase::Setup {
+                return Ok(());
+            }
+            let output = state.output.clone();
+            for source in &mut state.sources {
+                if source.origin.kind() == Kind::Phone { continue; }
+                if !visible {
+                    if let Some(input) = source.input.take() {
+                        input.stop();
+                    }
+                } else if source.input.is_none() {
+                    source.input = Some(source.origin.open(&output, source.cursor, state.shield));
+                }
+            }
+            if !visible {
+                state.monitor = None;
+            }
+            Ok(())
+        })?;
+        self.wake();
+        Ok(view)
+    }
+
+    pub fn rename(&self, id: &str, label: &str) -> Result<Snapshot, String> {
+        self.change(|state| {
+            let label = short(label.trim(), 40);
+            if !label.is_empty() {
+                state.source(id)?.label = label;
+            }
+            Ok(())
+        })
+    }
+
+    pub fn set_scene(&self, scene: Scene) -> Result<Snapshot, String> {
+        self.change(|state| {
+            if scene.revision <= state.scene.revision {
+                return Err("A newer layout is already showing.".into());
+            }
+            scene.validate(|id| state.sources.iter().any(|source| source.id == id && source.origin.kind().is_video()))?;
+            state.scene = scene;
+            Ok(())
+        })
+    }
+
+    pub fn set_look(&self, id: &str, look: Look) -> Result<Snapshot, String> {
+        look.validate()?;
+        self.change(|state| {
+            state.source(id)?.look = look;
+            Ok(())
+        })
+    }
+
+    pub fn set_mix(&self, id: &str, gain: f64, muted: bool) -> Result<Snapshot, String> {
+        if !(-60.0..=12.0).contains(&gain) {
+            return Err("That level is out of range.".into());
+        }
+        self.change(|state| {
+            let source = state.source(id)?;
+            (source.gain, source.muted) = (gain, muted);
+            if state.echoes(state.monitor_path.as_deref()) {
+                state.monitor = None;
+            }
+            Ok(())
+        })
+    }
+
+    /// Level of the whole mix. It is applied before the limiter, so raising it never distorts.
+    pub fn set_master(&self, gain: f64) -> Result<Snapshot, String> {
+        if !(-60.0..=12.0).contains(&gain) {
+            return Err("That level is out of range.".into());
+        }
+        self.change(|state| {
+            state.master = gain;
+            Ok(())
+        })
+    }
+
+    /// Level of the headphones alone. The file keeps the levels the faders show.
+    pub fn set_monitor_level(&self, gain: f64) -> Result<Snapshot, String> {
+        if !(-40.0..=12.0).contains(&gain) {
+            return Err("That level is out of range.".into());
+        }
+        self.change(|state| {
+            state.monitor_level = gain;
+            state.tune();
+            Ok(())
+        })
+    }
+
+    pub fn set_clean(&self, id: &str, on: bool) -> Result<Snapshot, String> {
+        self.change(|state| {
+            let source = state.source(id)?;
+            if source.origin.kind() != Kind::Microphone {
+                return Err("Only a microphone can be cleaned up.".into());
+            }
+            source.clean = on;
+            Ok(())
+        })
+    }
+
+    /// Takes the sound the speakers are playing back out of this microphone, so a guest
+    /// coming out of the room is not recorded twice.
+    pub fn set_cancel(&self, id: &str, on: bool) -> Result<Snapshot, String> {
+        self.change(|state| {
+            let source = state.source(id)?;
+            if source.origin.kind() != Kind::Microphone {
+                return Err("Only a microphone can have an echo taken off it.".into());
+            }
+            source.cancel = on;
+            Ok(())
+        })
+    }
+
+    /// Hands the cancellers a made-up loopback, so a test can decide what the room is
+    /// hearing without opening a real output. Turn cancellation on first: a reference
+    /// nothing is asking for is let go of again.
+    #[cfg(test)]
+    pub(super) fn pretend_played(&self, feed: Arc<AudioFeed>) {
+        let mut state = lock(&self.state);
+        state.reference = Some(feed);
+        state.reference_path = state.monitor_path.clone();
+        state.pretending = true;
+        state.tune_reference();
+    }
+
+    /// How many microphones are listening to what was played. Nothing depends on it.
+    #[cfg(test)]
+    pub(super) fn echo_taps(&self) -> usize {
+        lock(&self.state).echo_taps.len()
+    }
+
+    pub fn set_shield(&self, on: bool) -> Result<Snapshot, String> {
+        self.change(|state| {
+            state.shield = on;
+            for source in &state.sources {
+                if let Some(Input::Video(feed)) = &source.input {
+                    feed.shield.store(on, Relaxed);
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// Shows one whole source in the preview, or the layout again. The file never changes.
+    pub fn focus(&self, id: Option<String>) -> Result<Snapshot, String> {
+        self.change(|state| {
+            if let Some(id) = &id {
+                state.source(id)?;
+            }
+            state.focus = id;
+            Ok(())
+        })
+    }
+
+    /// Finds the correction that makes what a camera sees right now neutral.
+    pub fn balance(&self, id: &str) -> Result<Snapshot, String> {
+        let (frame, look) = {
+            let mut state = lock(&self.state);
+            let source = state.source(id)?;
+            let Some(Input::Video(feed)) = &source.input else { return Err("This source has no picture.".into()) };
+            (feed.frame(None).ok_or("Wait for a picture first.")?, source.look)
+        };
+        let look = neutralize(&frame.view(), look).ok_or("This picture is too dark or too bright to correct automatically.")?;
+        self.set_look(id, look)
+    }
+
+    /// Remembers this moment of the take, or forgets the last one.
+    pub fn mark(&self, undo: bool) -> Result<Snapshot, String> {
+        let _order = lock(&self.marking);
+        let mut changed = None;
+        let view = self.change(|state| {
+            if !state.capturing() {
+                return Err("Moments can be marked while recording.".into());
+            }
+            let at = state.progress.seconds;
+            if undo {
+                state.marks.pop();
+                // Undoing frees the next press, which may well be putting it back.
+                state.marked = 0;
+            } else if now() - state.marked < SECOND || state.marks.last().is_some_and(|last| *last == at) {
+                // A second press right away, or at the very same moment, is the same moment.
+                return Ok(());
+            } else if state.marks.len() >= MAX_MARKS {
+                return Err(format!("A recording can hold up to {MAX_MARKS} moments."));
+            } else {
+                state.marks.push(at);
+                state.marked = now();
+            }
+            changed = Some((state.progress.folder.clone(), state.marks.clone()));
+            Ok(())
+        })?;
+        if let Some((folder, marks)) = changed {
+            keep_marks(&folder, &marks).map_err(|_| "That moment could not be saved.")?;
+        }
+        Ok(view)
+    }
+
+    pub fn set_control(&self, id: &str, control: String, value: Option<i32>) -> Result<Snapshot, String> {
+        self.change(|state| match &state.source(id)?.input {
+            Some(Input::Video(feed)) if lock(&feed.controls).iter().any(|known| known.id == control) => {
+                lock(&feed.requests).push((control, value));
+                Ok(())
+            }
+            _ => Err("This camera does not offer that setting.".into()),
+        })
+    }
+
+    pub fn set_cursor(&self, id: &str, shown: bool) -> Result<Snapshot, String> {
+        self.change(|state| {
+            let source = state.source(id)?;
+            source.cursor = shown;
+            if let Some(Input::Video(feed)) = &source.input {
+                feed.cursor.store(shown, Relaxed);
+            }
+            Ok(())
+        })
+    }
+
+    /// Lets people hear the mix on `path`, or on the default output.
+    pub fn set_monitor(&self, on: bool, path: Option<String>) -> Result<Snapshot, String> {
+        self.change(|state| {
+            if on && state.echoes(path.as_deref()) {
+                return Err(ECHO.into());
+            }
+            state.monitor = on.then(|| Monitor::start(path.clone()));
+            state.monitor_path = path;
+            Ok(())
+        })
+    }
+
+    /// Leaves a sound out of the headphones without changing the recording.
+    pub fn set_heard(&self, id: &str, on: bool) -> Result<Snapshot, String> {
+        self.change(|state| {
+            state.source(id)?.heard = on;
+            Ok(())
+        })
+    }
+
+    /// Stops monitoring when its output is gone, or turned out to be the one being recorded.
+    fn check_monitor(&self) {
+        let reason = {
+            let state = lock(&self.state);
+            let Some(monitor) = &state.monitor else { return };
+            let playing = monitor.playing();
+            if let Some(failure) = monitor.failure() {
+                format!("Monitoring stopped. {}", failure.message)
+            } else if !playing.is_empty() && state.echoes(Some(&playing)) {
+                format!("Monitoring stopped. {ECHO}")
+            } else {
+                return;
+            }
+        };
+        let _ = self.change(|state| {
+            state.monitor = None;
+            state.problem = Some(reason);
+            Ok(())
+        });
+    }
+
+    pub fn set_output(self: &Arc<Self>, output: Output) -> Result<Snapshot, String> {
+        let profile = output.profile()?;
+        let mut reopen = Vec::new();
+        let mut probe = false;
+        let view = self.change(|state| {
+            let name_only = Output { name: output.name.clone(), ..state.output.clone() } == output;
+            if !name_only {
+                state.unlocked()?;
+            }
+            probe = state.output.profile().ok() != Some(profile) || state.encoder_check.is_none();
+            if probe { state.encoder_check = None; }
+            for source in &state.sources {
+                let changed = match source.origin {
+                    Origin::Camera(_) => state.output.resolution != output.resolution || state.output.fps != output.fps,
+                    Origin::Screen(_, _) => state.output.fps != output.fps,
+                    _ => false,
+                };
+                if changed && source.input.is_some() { reopen.push(source.id.clone()); }
+            }
+            state.free = free_space(&output.folder);
+            state.output = Output { name: short(&output.name, 80), ..output };
+            Ok(())
+        })?;
+        // Finding a working encoder takes a moment, so do it before it is needed.
+        if probe {
+            let engine = Arc::downgrade(self);
+            std::thread::spawn(move || {
+                let result = choose(&profile).map(encoder_name);
+                if let Some(engine) = engine.upgrade() {
+                    let _ = engine.change(|state| {
+                        if state.output.profile().ok() == Some(profile) { state.encoder_check = Some(result); }
+                        Ok(())
+                    });
+                }
+            });
+        }
+        let mut latest = view;
+        for id in reopen { latest = self.reopen(&id, None)?; }
+        Ok(latest)
+    }
+
+    /// Gets everything ready, then records after `countdown` seconds.
+    #[cfg(test)]
+    pub fn start(self: &Arc<Self>, countdown: u32, silent: bool) -> Result<Snapshot, String> {
+        self.start_take(countdown, silent, None)
+    }
+
+    pub fn start_take(self: &Arc<Self>, countdown: u32, silent: bool, continue_from: Option<String>) -> Result<Snapshot, String> {
+        let mut previous = None;
+        let mut output = None;
+        let mut tracks: Vec<Track> = Vec::new();
+        self.change(|state| {
+            state.unlocked()?;
+            if countdown > 10 {
+                return Err("Choose a shorter countdown.".into());
+            }
+            let live = |source: &Source| source.input.as_ref().is_some_and(|input| input.status() == Status::Live);
+            let shown = |source: &&Source| state.scene.tiles.iter().any(|tile| tile.source == source.id);
+            let mut pictures = state.sources.iter().filter(shown).peekable();
+            if pictures.peek().is_none() {
+                return Err("Add a camera or share a screen first.".into());
+            }
+            if let Some(source) = pictures.find(|source| !live(source)) {
+                return Err(format!("{} is not ready. Reconnect or remove it first.", source.label));
+            }
+            let mut sounds = state.sources.iter().filter(|source| !source.origin.kind().is_video() && !source.muted).peekable();
+            if sounds.peek().is_none() && !silent {
+                return Err("This recording has no sound. Confirm to record without it.".into());
+            }
+            if let Some(source) = sounds.find(|source| !live(source)) {
+                return Err(format!("{} is not ready. Reconnect, mute or remove it first.", source.label));
+            }
+            if let Some(path) = continue_from {
+                let saved = state.saved.as_ref().filter(|saved| saved.path == PathBuf::from(&path))
+                    .ok_or("That recording is no longer selected.")?;
+                let profile = state.output.profile()?;
+                if (saved.width, saved.height, saved.fps) != (profile.width, profile.height, profile.fps)
+                    || saved.path.extension().and_then(|e| e.to_str()) != Some(state.output.container.extension()) {
+                    return Err(format!("To continue, restore {} × {} at {} fps and the original file format.", saved.width, saved.height, saved.fps));
+                }
+                previous = Some(saved.clone());
+            }
+            // FFmpeg's inputs are fixed once it starts, so the tracks are decided here and
+            // stay for the whole take. A source added later is still in the mix.
+            state.open_tracks();
+            tracks = state.spares.iter().map(|spare| Track { title: spare.title.to_string() }).collect();
+            // Joining two recordings needs the same streams in both.
+            if previous.as_ref().is_some_and(|saved| saved.tracks != tracks.len()
+                || saved.track_sources.iter().zip(&state.spares).any(|((id, _), spare)| id != spare.id.as_ref())) {
+                state.close_tracks();
+                return Err("To continue, record the same sounds on their own tracks as the first part.".into());
+            }
+            state.phase = Phase::Preparing;
+            (state.problem, state.ending) = (None, None);
+            state.progress = Progress::default();
+            state.marks.clear();
+            state.marked = 0;
+            output = Some(state.output.clone());
+            Ok(())
+        })?;
+        let Some(output) = output else { return Ok(self.snapshot()) };
+        match self.prepare(&output, previous, &tracks) {
+            Ok((take, writer, encoder)) => {
+                let mut unused = None;
+                let view = self.change(|state| {
+                    if state.phase != Phase::Preparing {
+                        unused = Some((take, writer));
+                        return Ok(());
+                    }
+                    state.progress.encoder = encoder;
+                    state.progress.reserved_bytes = take.previous.as_ref().map_or(0, |saved| saved.bytes);
+                    state.progress.folder = take.folder.clone();
+                    state.ready = Some((take, writer));
+                    state.starts = now() + i64::from(countdown) * SECOND;
+                    state.phase = Phase::Countdown;
+                    Ok(())
+                });
+                if let Some((take, writer)) = unused {
+                    writer.abort();
+                    take.discard();
+                }
+                self.wake();
+                view
+            }
+            Err(error) => {
+                let _ = self.change(|state| {
+                    state.phase = Phase::Setup;
+                    Ok(())
+                });
+                Err(error)
+            }
+        }
+    }
+
+    fn prepare(&self, output: &Output, previous: Option<Saved>, tracks: &[Track]) -> Result<(Take, Writer, &'static str), String> {
+        let profile = output.profile()?;
+        prepare_folder(&output.folder)?;
+        let free = free_space(&output.folder).unwrap_or(u64::MAX);
+        if let Some(saved) = &previous {
+            if !std::fs::symlink_metadata(&saved.path).is_ok_and(|f| f.is_file() && f.len() == saved.bytes) {
+                return Err("The original file was moved or changed. Start a new recording instead.".into());
+            }
+        }
+        let reserve = previous.as_ref().map_or(0, |saved| saved.bytes);
+        if seconds_left(free.saturating_sub(reserve), 0, &profile) < 60 {
+            return Err("There is less than a minute of free space in that folder. Choose another one.".into());
+        }
+        self.remember(&output.folder);
+        let encoder = choose(&profile)?;
+        let mut take = Take::create(&output.folder, &output.name, output.container, profile, encoder_name(encoder))?;
+        take.previous = previous;
+        take.tracks = tracks.len();
+        match Writer::start(&take.folder, &profile, encoder, tracks) {
+            Ok(writer) => Ok((take, writer, encoder_name(encoder))),
+            Err(error) => {
+                take.discard();
+                Err(error)
+            }
+        }
+    }
+
+    /// Stops a countdown before anything was recorded.
+    pub fn cancel(&self) -> Result<Snapshot, String> {
+        let mut ready = None;
+        let view = self.change(|state| {
+            if matches!(state.phase, Phase::Preparing | Phase::Countdown) {
+                state.phase = Phase::Setup;
+                ready = state.ready.take();
+            }
+            Ok(())
+        });
+        if let Some((take, writer)) = ready {
+            writer.abort();
+            take.discard();
+        }
+        view
+    }
+
+    pub fn pause(&self, paused: bool) -> Result<Snapshot, String> {
+        self.change(|state| {
+            match (state.phase, paused) {
+                (Phase::Recording, true) => state.pause(None),
+                (Phase::Paused, false) => {
+                    state.phase = Phase::Recording;
+                    state.progress.paused = None;
+                }
+                _ => {}
+            }
+            Ok(())
+        })
+    }
+
+    /// Safe to call more than once. A countdown is canceled instead.
+    pub fn stop(&self) -> Result<Snapshot, String> {
+        if !lock(&self.state).capturing() {
+            return self.cancel();
+        }
+        self.change(|state| {
+            if state.capturing() {
+                state.end(None);
+            }
+            Ok(())
+        })
+    }
+
+    pub fn dismiss(&self) -> Result<Snapshot, String> {
+        self.change(|state| {
+            (state.saved, state.problem) = (None, None);
+            Ok(())
+        })
+    }
+
+    fn remember(&self, folder: &Path) {
+        let mut folders = self.folders();
+        if !folders.iter().any(|known| known == folder) {
+            folders.push(folder.into());
+            let recent = &folders[folders.len().saturating_sub(20)..];
+            if let Some(parent) = self.index.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = serde_json::to_vec(recent).map(|text| super::writer::replace(&self.index, &text));
+        }
+    }
+
+    fn folders(&self) -> Vec<PathBuf> {
+        std::fs::read(&self.index).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default()
+    }
+
+    /// Looks for takes that were interrupted.
+    pub fn refresh_unfinished(&self) -> Result<Snapshot, String> {
+        let found = unfinished(&self.folders());
+        self.change(|state| {
+            state.unfinished = found;
+            Ok(())
+        })
+    }
+
+    fn unfinished_take(&self, id: &str) -> Result<Take, String> {
+        let folder = lock(&self.state).unfinished.iter().find(|take| take.id == id).map(|take| take.folder.clone());
+        Take::open(&folder.ok_or("That recording is no longer there.")?)
+    }
+
+    pub fn recover(&self, id: &str) -> Result<Snapshot, String> {
+        let saved = self.unfinished_take(id)?.publish(None)?;
+        let _ = self.change(|state| {
+            state.saved = Some(saved);
+            Ok(())
+        });
+        self.refresh_unfinished()
+    }
+
+    pub fn discard(&self, id: &str) -> Result<Snapshot, String> {
+        self.unfinished_take(id)?.discard();
+        self.refresh_unfinished()
+    }
+
+    /// Makes sure the frame loop runs while there is anything to show or record.
+    fn wake(self: &Arc<Self>) {
+        let mut state = lock(&self.state);
+        if state.looping {
+            return;
+        }
+        state.looping = true;
+        drop(state);
+        let engine = self.clone();
+        let started = std::thread::Builder::new().name("recording-frames".into()).spawn(move || engine.run());
+        if started.is_err() {
+            lock(&self.state).looping = false;
+            return;
+        }
+        let engine = self.clone();
+        let _ = std::thread::Builder::new().name("recording-watch".into()).spawn(move || engine.watch());
+    }
+
+    /// Reports progress and disk space. Kept off the frame loop because disks can stall.
+    fn watch(&self) {
+        let mut round = 0u64;
+        let mut watcher = Watcher::default();
+        while lock(&self.state).looping {
+            std::thread::sleep(Duration::from_millis(250));
+            let (folder, output, capturing) = {
+                let state = lock(&self.state);
+                (state.progress.folder.clone(), state.output.clone(), state.capturing())
+            };
+            let bytes = if capturing { size_of_parts(&folder) } else { 0 };
+            let free = free_space(&output.folder);
+            let usage = watcher.sample(bytes);
+            let _ = self.change(|state| {
+                state.free = free;
+                state.progress.usage = usage;
+                if !state.capturing() {
+                    return Ok(());
+                }
+                state.progress.bytes = bytes;
+                if let (Some(free), Ok(profile)) = (free, state.output.profile()) {
+                    let left = seconds_left(free.saturating_sub(state.progress.reserved_bytes), bytes, &profile);
+                    state.progress.seconds_left = Some(left);
+                    if left < 10 {
+                        state.end(Some("Stopped because the disk was almost full.".into()));
+                    }
+                }
+                Ok(())
+            });
+            if round % 8 == 0 {
+                self.preview.thumbnails(&self.pictures());
+            }
+            round += 1;
+        }
+        let _ = self.change(|_| Ok(()));
+    }
+
+    fn pictures(&self) -> Vec<(String, Arc<VideoFeed>, Look)> {
+        let video = |source: &Source| match &source.input {
+            Some(Input::Video(feed)) => Some((source.id.clone(), feed.clone(), source.look)),
+            _ => None,
+        };
+        lock(&self.state).sources.iter().filter_map(video).collect()
+    }
+
+    fn plan(&self) -> Option<Plan> {
+        let mut state = lock(&self.state);
+        let open = state.sources.iter().any(|source| source.input.is_some());
+        if !open && state.phase == Phase::Setup {
+            state.looping = false;
+            return None;
+        }
+        // Every phone in the scene, because one frame holds all of them and the moment it is
+        // written has to be late enough for the slowest.
+        let phones: Vec<_> = state.sources.iter().filter_map(|source| match &source.origin {
+            Origin::Phone(link) if state.scene.tiles.iter().any(|tile| tile.source == source.id) => Some(link),
+            _ => None,
+        }).collect();
+        let delay = phones.iter().filter(|link| link.feed.line.status(true) == Status::Live)
+            .map(|link| link.latency.load(Relaxed)).max()
+            .map_or(DELAY, |latency| (latency + SECOND / 20).clamp(DELAY, SECOND * 4 / 10));
+        let layers = state.scene.tiles.iter().filter_map(|tile| {
+            let source = state.sources.iter().find(|source| source.id == tile.source)?;
+            match &source.input {
+                Some(Input::Video(feed)) => {
+                    feed.hold(delay);
+                    Some((tile.clone(), feed.clone(), source.look))
+                },
+                _ => None,
+            }
+        });
+        let sounds = state.sources.iter().filter_map(|source| match &source.input {
+            Some(Input::Audio(feed)) => Some(Taken {
+                id: source.id.clone(),
+                feed: feed.clone(),
+                target: if source.muted { 0.0 } else { gain(source.gain) },
+                clean: source.clean,
+                reference: source.cancel.then(|| state.echo_taps.get(&source.id).cloned()).flatten(),
+            }),
+            _ => None,
+        });
+        let focus = state.focus.as_ref().and_then(|id| state.sources.iter().find(|source| source.id == *id));
+        let focus = focus.and_then(|source| match &source.input {
+            Some(Input::Video(feed)) => Some((feed.clone(), source.look)),
+            _ => None,
+        });
+        Some(Plan {
+            delay,
+            phone_visible: !phones.is_empty(),
+            phase: state.phase,
+            profile: state.output.profile().ok(),
+            layers: layers.collect(),
+            sounds: sounds.collect(),
+            spares: state.spares.clone(),
+            master: gain(state.master),
+            focus,
+        })
+    }
+
+    fn run(self: Arc<Self>) {
+        machine::prioritize();
+        // Made once for the whole take: the same threads paint every frame.
+        let painters = Painters::new(std::thread::available_parallelism().map_or(2, |count| count.get() / 2).clamp(1, 6));
+        let mut sound = Sound::default();
+        let mut active: Option<(Take, Writer)> = None;
+        let mut pool = Pool::default();
+        let (mut base, mut count, mut total, mut late) = (now(), 0u64, 0u64, 0u64);
+        // Change the wait, never the source timestamps. A new delay must not duplicate audio.
+        let mut interval_delay = DELAY;
+        let mut before = Phase::Setup;
+        let mut last: Option<Arc<Vec<u8>>> = None;
+        while let Some(plan) = self.plan() {
+            let recording = plan.phase == Phase::Recording;
+            let fps = plan.profile.filter(|_| recording).map_or(30, |profile| profile.fps);
+            if plan.phase != before {
+                if recording || before == Phase::Recording {
+                    // Start counting again from here, so paused time leaves no trace.
+                    (base, count) = (now(), 0);
+                    interval_delay = plan.delay;
+                }
+                machine::awake(plan.phase != Phase::Setup);
+                before = plan.phase;
+            }
+            if plan.phase == Phase::Finalizing {
+                if let Some((take, writer)) = active.take() {
+                    last = None;
+                    let engine = self.clone();
+                    let frames = std::mem::take(&mut total);
+                    late = 0;
+                    let _ = std::thread::Builder::new().name("recording-save".into()).spawn(move || engine.save(take, writer, frames));
+                }
+            }
+            let adjustment = if recording { plan.delay - interval_delay } else { 0 };
+            let wait = tick(base, count, fps) + adjustment - now();
+            if wait > 0 {
+                std::thread::sleep(Duration::from_nanos(wait as u64 * 100));
+            }
+            if plan.phase == Phase::Countdown {
+                let mut state = lock(&self.state);
+                if state.phase == Phase::Countdown && now() >= state.starts {
+                    active = state.ready.take();
+                    if active.is_some() { state.saved = None; }
+                    state.phase = if active.is_some() { Phase::Recording } else { Phase::Setup };
+                    drop(state);
+                    let _ = self.change(|_| Ok(()));
+                    continue;
+                }
+            }
+            let due = ((now() - base - adjustment).max(0) * i64::from(fps) / SECOND) as u64;
+            let missed = due.saturating_sub(count);
+            if recording && missed as i64 * SECOND / i64::from(fps) > ASLEEP {
+                let _ = self.change(|state| {
+                    state.pause(Some("The computer went to sleep. Resume when you are ready.".into()));
+                    Ok(())
+                });
+                continue;
+            }
+            let Some(profile) = plan.profile.filter(|_| recording) else {
+                // Setup, countdown and pause only feed the preview and the meters.
+                count = due + 1;
+                timed(Stage::Sound, || self.sounds(&mut sound, &plan, now() - SECOND / 20, 1600));
+                if self.preview.wants(now(), SECOND / 30) && !self.show_whole(&plan) {
+                    let portrait = lock(&self.state).output.portrait;
+                    let (width, height) = if portrait { (720, 1280) } else { (1280, 720) };
+                    let mut frame = pool.get(frame_bytes(width, height));
+                    timed(Stage::Compose, || draw(&plan, plan.phone_visible.then(|| now() - plan.delay), Arc::make_mut(&mut frame).as_mut_slice(), width, height, &painters));
+                    pool.keep(&frame);
+                    self.preview.send(frame, width, height);
+                }
+                continue;
+            };
+            let Some((_, writer)) = &active else { continue };
+            let samples = (RATE / fps) as usize;
+            let blank = !plan.phone_visible && !plan.layers.is_empty() && plan.layers.iter().all(|(_, feed, _)| feed.line.status(feed.steady) == Status::Lost);
+            if blank {
+                let _ = self.change(|state| {
+                    state.pause(Some("Every picture was lost. Reconnect one or finish the recording.".into()));
+                    Ok(())
+                });
+                continue;
+            }
+            let mut result = Ok(());
+            for number in count..=due {
+                let time = tick(base, number, fps) - interval_delay;
+                let pcm = timed(Stage::Sound, || self.sounds(&mut sound, &plan, time, samples));
+                // A missed frame repeats the one before it, so sound and picture stay level.
+                let frame = match &last {
+                    Some(frame) if number < due => frame.clone(),
+                    _ => {
+                        let mut frame = pool.get(frame_bytes(profile.width, profile.height));
+                        let half = SECOND / i64::from(fps) / 2;
+                        timed(Stage::Compose, || draw(&plan, Some(time + half), Arc::make_mut(&mut frame).as_mut_slice(), profile.width, profile.height, &painters));
+                        pool.keep(&frame);
+                        last = Some(frame.clone());
+                        frame
+                    }
+                };
+                let spares = timed(Stage::Sound, || self.spares(&plan, time, samples));
+                result = timed(Stage::Push, || writer.push(frame, pcm, spares));
+                if result.is_err() {
+                    break;
+                }
+                total += 1;
+            }
+            late += missed;
+            count = due + 1;
+            {
+                let mut state = lock(&self.state);
+                state.progress.frames = total;
+                state.progress.seconds = total as f64 / f64::from(fps);
+                state.progress.late = late;
+                state.progress.waiting = writer.waiting();
+                if let Err(error) = result {
+                    state.end(Some(format!("{error} Everything up to that point was kept.")));
+                }
+            }
+            if let Some(frame) = last.as_ref().filter(|_| self.preview.wants(now(), SECOND / 15)) {
+                if !self.show_whole(&plan) {
+                    self.preview.send(frame.clone(), profile.width, profile.height);
+                }
+            }
+        }
+    }
+
+    /// Sends the source being cropped instead of the layout. False when there is none.
+    fn show_whole(&self, plan: &Plan) -> bool {
+        let Some((feed, look)) = &plan.focus else { return false };
+        let Some(frame) = feed.frame(None) else { return false };
+        self.preview.send_whole(frame, *look);
+        true
+    }
+
+    /// Mixes one block and reports levels about fifteen times a second.
+    fn sounds(&self, sound: &mut Sound, plan: &Plan, time: i64, samples: usize) -> Vec<u8> {
+        sound.mix.clear();
+        sound.mix.resize(samples, [0.0; 2]);
+        let mut block = vec![[0.0; 2]; samples];
+        sound.voices.retain(|id, _| plan.sounds.iter().any(|taken| taken.id == *id && taken.clean));
+        sound.cancellers.retain(|id, _| plan.sounds.iter().any(|taken| taken.id == *id && taken.reference.is_some()));
+        let mut played = vec![[0.0; 2]; samples];
+        for Taken { id, feed, target, clean, reference } in &plan.sounds {
+            // Everything done on the way through has its own lag, so the sound is taken
+            // from that much further ahead and comes out where it belongs. The echo
+            // canceller goes first: the clean voice is not a straight line, and the filter
+            // can only learn a straight one.
+            let ahead = if *clean { LATENCY } else { 0 } + if reference.is_some() { echo::DELAY } else { 0 };
+            lock(&feed.ring).read(time + ahead, &mut block);
+            if let Some(reference) = reference {
+                lock(reference).read(time + ahead, &mut played);
+                let canceller = sound.cancellers.entry(id.clone()).or_default();
+                canceller.cancel(&mut block, &played);
+                sound.echo.insert(id.clone(), canceller.removed());
+            }
+            if *clean {
+                sound.voices.entry(id.clone()).or_default().clean(&mut block);
+            }
+            let level = sound.gains.insert(id.clone(), *target).unwrap_or(*target);
+            let peak = ramp(&mut block, level, *target);
+            let held = sound.peaks.entry(id.clone()).or_default();
+            *held = held.max(peak);
+            for (mix, sample) in sound.mix.iter_mut().zip(&block) {
+                mix[0] += sample[0];
+                mix[1] += sample[1];
+            }
+        }
+        let level = sound.master.replace(plan.master).unwrap_or(plan.master);
+        let peak = ramp(&mut sound.mix, level, plan.master);
+        if !plan.sounds.is_empty() {
+            let held = sound.peaks.entry("mix".into()).or_default();
+            *held = held.max(peak);
+        }
+        self.check_monitor();
+        if now() - sound.reported > SECOND / 15 {
+            sound.reported = now();
+            let peaks: HashMap<_, _> = sound.peaks.drain().map(|(id, peak)| (id, decibels(peak))).collect();
+            if !peaks.is_empty() {
+                (self.notify)(Event::Levels(Meters { peaks, echo: sound.echo.clone() }));
+            }
+        }
+        let mut pcm = Vec::with_capacity(samples * 4);
+        sound.limiter.apply(&sound.mix, &mut pcm);
+        pcm
+    }
+
+    /// One block for each extra track, in the order the encoder opened them. A source that
+    /// has gone gives silence rather than nothing, because the streams would drift apart.
+    fn spares(&self, plan: &Plan, time: i64, samples: usize) -> Vec<Vec<u8>> {
+        let mut block = vec![[0.0; 2]; samples];
+        plan.spares
+            .iter()
+            .map(|spare| {
+                block.iter_mut().for_each(|sample| *sample = [0.0; 2]);
+                lock(&spare.ring).read(time, &mut block);
+                let mut pcm = Vec::with_capacity(samples * 4);
+                to_pcm(&block, &mut pcm);
+                pcm
+            })
+            .collect()
+    }
+
+    fn save(&self, take: Take, writer: Writer, frames: u64) {
+        // Giving up loses the open part, so a busy computer gets plenty of time.
+        let ended = writer.finish(Duration::from_secs(120)).err();
+        let saved = take.publish(Some(frames));
+        let failed = saved.is_err();
+        let _ = self.change(|state| {
+            let reason = state.ending.take().or(ended);
+            match saved {
+                Ok(mut saved) => {
+                    if let Some(reason) = reason {
+                        saved.note = Some(match saved.note {
+                            Some(detail) => format!("{reason} {detail}"),
+                            None => reason,
+                        });
+                    }
+                    saved.track_sources = state.spares.iter().map(|spare| (spare.id.to_string(), spare.title.to_string())).collect();
+                    state.saved = Some(saved);
+                }
+                Err(error) => state.problem = Some(error),
+            }
+            state.close_tracks();
+            state.phase = Phase::Setup;
+            Ok(())
+        });
+        if failed {
+            let _ = self.refresh_unfinished();
+        }
+    }
+}
+
+#[derive(Default)]
+struct Sound {
+    gains: HashMap<String, f32>,
+    peaks: HashMap<String, f32>,
+    voices: HashMap<String, Voice>,
+    cancellers: HashMap<String, Canceller>,
+    /// What each canceller is taking off, for the mixer to show.
+    echo: HashMap<String, f64>,
+    master: Option<f32>,
+    mix: Vec<Sample>,
+    limiter: Limiter,
+    reported: i64,
+}
+
+/// Reuses frame buffers once the encoder and the preview are done with them.
+#[derive(Default)]
+struct Pool(Vec<Arc<Vec<u8>>>);
+
+impl Pool {
+    fn get(&mut self, bytes: usize) -> Arc<Vec<u8>> {
+        self.0.retain(|frame| frame.len() == bytes);
+        match self.0.iter().position(|frame| Arc::strong_count(frame) == 1) {
+            Some(index) => self.0.swap_remove(index),
+            None => Arc::new(vec![0; bytes]),
+        }
+    }
+    fn keep(&mut self, frame: &Arc<Vec<u8>>) {
+        if self.0.len() < (120_000_000 / frame.len().max(1)).clamp(2, 24) {
+            self.0.push(frame.clone());
+        }
+    }
+}
+
+fn draw(plan: &Plan, time: Option<i64>, out: &mut [u8], width: usize, height: usize, painters: &Painters) {
+    let frames: Vec<_> = plan.layers.iter().map(|(_, feed, _)| feed.frame(time)).collect();
+    let layers: Vec<_> = plan
+        .layers
+        .iter()
+        .zip(&frames)
+        .filter_map(|((tile, _, look), frame)| Some(Layer { frame: frame.as_ref()?.view(), tile, look: *look }))
+        .collect();
+    compose(out, width, height, &layers, painters);
+}
+
+fn size_of_parts(folder: &Path) -> u64 {
+    let parts = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    parts.filter_map(|entry| entry.metadata().ok()).map(|data| data.len()).sum()
+}
+
+fn short(text: &str, limit: usize) -> String {
+    text.chars().filter(|c| !c.is_control()).take(limit).collect()
+}
+
+#[cfg(test)]
+#[path = "engine_tests.rs"]
+mod tests;

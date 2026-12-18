@@ -22,3 +22,25 @@ driver version, source media, and results.
 - Before distributing the installer, make the complete corresponding
   source for the exact bundled FFmpeg build available alongside it. The
   third-party notice identifies the upstream revision and build scripts.
+
+## Phone camera
+
+- Test a standard-user install and an elevated install. For an elevated install, check that the MiniVidCut Phone Camera rule allows inbound UDP for the installed executable on the private profile and local subnet only. Upgrade twice and check for duplicate rules. Uninstall elevated and confirm removal. If a user install cannot write a rule, check that pairing explains private-network access.
+- On a trusted network, pair an iPhone in Safari and an Android phone in Chrome. Try QR and six digits, permission denial, expiry, a second scan, lens switching, a call, locking the screen and reconnecting. Repeat on isolated guest Wi-Fi and a hotspot. Confirm guest isolation never falls back to a relay.
+- Pair four phones at once and put them in a grid. Check that each is asked only for its own tile's size, that making one fill the frame raises that one alone, and that rearranging the layout mid-take never lowers what is being written. Compare Decode and CPU against one phone filling the frame.
+- Record a flash and clap with a local microphone. Check the saved file at 1080p30, 1080p60 and 2160p30. Compare Decode, Compose, Push, memory and CPU against the same scene without a phone. Hide the tile, leave Record, resume, then disconnect during a take. Check for a blank tile and uninterrupted audio.
+
+## Desktop recording checks
+
+Run **Settings → About → Recording check** on each installed package. Verify the
+five-second MP4 check and repeat with device access enabled. Make a short take with
+camera, microphone and a shared window. Pause, resume and check the saved sound and
+picture. Close the app and verify that the devices are released.
+
+- **Windows** — verify the screen picker, private network phone pairing and stop shortcut.
+- **macOS** — verify first launch, declined and granted permissions, then restart.
+  Check that screen capture appears from 12.3 and system audio from 13. Test both
+  Intel and Apple Silicon packages.
+- **Linux** — test X11 and Wayland portal selection and cancellation. Check capture
+  with PulseAudio and PipeWire. Without the PipeWire plugin, check that camera and
+  microphone capture still work and screen sharing is unavailable.

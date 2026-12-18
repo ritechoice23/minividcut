@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { Clapperboard, Cloud, Copy, Film, Folder, FolderOpen, Link2, LoaderCircle, Pencil, Plus, Trash2 } from 'lucide-react'
+import type { ReactNode, RefObject } from 'react'
+import { Cloud, Copy, Film, Folder, FolderOpen, Layers, Link2, LoaderCircle, Pencil, Scissors, Trash2, Video } from 'lucide-react'
 import { relativeTime } from './projects'
 import type { ProjectMeta } from './projects'
 import { stamp } from './clip'
-import { longDuration } from './library'
 import type { LibraryMeta } from './library'
+import type { EditMeta } from './edit-doc'
+import { KIND_LABEL, kindsPresent, ofKind, workItems, type WorkItem, type WorkKind } from './home'
 
 function isVideoLink(value: string) {
   try {
@@ -15,23 +17,55 @@ function isVideoLink(value: string) {
   }
 }
 
-function ProjectCard({ project, disabled, onOpen, onRename, onDuplicate, onDelete }: {
-  project: ProjectMeta; disabled: boolean
-  onOpen: () => void; onRename: (name: string) => void; onDuplicate: () => void; onDelete: () => void
+const KIND_ICON = { short: Scissors, folder: Folder, edit: Layers } as const
+
+/** One of the three ways to start. The shorts one opens a menu; the others go straight in. */
+function StartAction({ icon, title, detail, disabled, note, expanded, rootRef, onClick, children }: {
+  icon: ReactNode
+  title: string
+  detail: string
+  disabled: boolean
+  /** Why it cannot be used, when it cannot. */
+  note?: string
+  /** Set when the action opens a menu, so the button says so. */
+  expanded?: boolean
+  /** The whole action, so a click outside its menu can close it. */
+  rootRef?: RefObject<HTMLLIElement | null>
+  onClick: () => void
+  children?: ReactNode
+}) {
+  return <li className="start-action" ref={rootRef}>
+    <button type="button" className="start-action-button" disabled={disabled} onClick={onClick}
+      aria-expanded={expanded} aria-haspopup={expanded === undefined ? undefined : 'menu'}>
+      <span className="start-action-art" aria-hidden="true">{icon}</span>
+      <strong>{title}</strong>
+      <small>{note ?? detail}</small>
+    </button>
+    {children}
+  </li>
+}
+
+function WorkCard({ item, disabled, onOpen, onRename, onDuplicate, onDelete }: {
+  item: WorkItem; disabled: boolean
+  onOpen: () => void
+  /** Only shorts projects can be renamed and duplicated from here. */
+  onRename?: (name: string) => void
+  onDuplicate?: () => void
+  onDelete?: () => void
 }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const canceled = useRef(false)
   const commit = () => {
-    if (!canceled.current) onRename(draft)
+    if (!canceled.current) onRename?.(draft)
     canceled.current = false
     setEditing(false)
   }
-  const clips = `${project.clips} ${project.clips === 1 ? 'clip' : 'clips'}`
-  return <li className="project-card">
+  const Icon = KIND_ICON[item.kind]
+  return <li className={`project-card kind-${item.kind}`}>
     {editing
       ? <div className="project-card-body">
-        <span className="project-card-art" aria-hidden="true"><Film size={22} /></span>
+        <span className="project-card-art" aria-hidden="true"><Icon size={22} /></span>
         <input className="project-rename" autoFocus aria-label="Project name" value={draft} maxLength={80}
           onFocus={event => event.currentTarget.select()} onChange={event => setDraft(event.target.value)} onBlur={commit}
           onKeyDown={event => {
@@ -41,60 +75,63 @@ function ProjectCard({ project, disabled, onOpen, onRename, onDuplicate, onDelet
       </div>
       : <button type="button" className="project-card-body" disabled={disabled} onClick={onOpen}>
         <span className="project-card-art" aria-hidden="true">
-          <Film size={22} />{project.duration > 0 && <small>{stamp(project.duration)}</small>}
+          <Icon size={22} />{item.duration > 0 && <small>{stamp(item.duration)}</small>}
         </span>
         <span className="project-card-text">
-          <strong>{project.name}</strong>
-          <small>{project.sourceName}</small>
-          <small>{clips} · Edited {relativeTime(project.updatedAt, Date.now())}</small>
+          <strong>{item.name}</strong>
+          <small title={item.source}>{item.source}</small>
+          <small>{item.count} · {relativeTime(item.updatedAt, Date.now())}</small>
         </span>
+        <span className={`work-tag tag-${item.kind}`}>{KIND_LABEL[item.kind]}</span>
       </button>}
-    {!editing && <span className="project-card-tools">
-      <button type="button" title="Rename" aria-label={`Rename ${project.name}`}
-        onClick={() => { setDraft(project.name); setEditing(true) }}><Pencil size={14} /></button>
-      <button type="button" title="Duplicate" aria-label={`Duplicate ${project.name}`} disabled={disabled} onClick={onDuplicate}><Copy size={14} /></button>
-      <button type="button" title="Delete" aria-label={`Delete ${project.name}`} disabled={disabled} onClick={onDelete}><Trash2 size={14} /></button>
+    {!editing && (onRename || onDuplicate || onDelete) && <span className="project-card-tools">
+      {onRename && <button type="button" title="Rename" aria-label={`Rename ${item.name}`}
+        onClick={() => { setDraft(item.name); setEditing(true) }}><Pencil size={14} /></button>}
+      {onDuplicate && <button type="button" title="Duplicate" aria-label={`Duplicate ${item.name}`} disabled={disabled} onClick={onDuplicate}><Copy size={14} /></button>}
+      {onDelete && <button type="button" title="Delete" aria-label={`Delete ${item.name}`} disabled={disabled} onClick={onDelete}><Trash2 size={14} /></button>}
     </span>}
   </li>
 }
 
-/** A folder of videos, listed beside the projects. Opening it shows its videos. */
-function FolderCard({ folder, disabled, onOpen }: { folder: LibraryMeta; disabled: boolean; onOpen: () => void }) {
-  return <li className="project-card">
-    <button type="button" className="project-card-body" disabled={disabled} onClick={onOpen}>
-      <span className="project-card-art" aria-hidden="true"><Folder size={22} /><small>{folder.videos}</small></span>
-      <span className="project-card-text">
-        <strong>{folder.name}</strong>
-        <small title={folder.root}>{folder.root}</small>
-        <small>{folder.videos} {folder.videos === 1 ? 'video' : 'videos'} · {longDuration(folder.duration)} · Edited {relativeTime(folder.updatedAt, Date.now())}</small>
-      </span>
-    </button>
-  </li>
-}
-
-/** The first screen: every project, with a way to start another. */
-export function ProjectsHome({ projects, folders, busy, status, onNew, onNewFolder, onOpenFolder, onOpenLink, onOpen, onRename, onDuplicate, onDelete }: {
+/**
+ * The first screen: pick one of the three things the app does, then everything
+ * made that way, newest first and tagged with where it came from.
+ */
+export function ProjectsHome({
+  projects, folders, edits, busy, status, recording,
+  onNew, onNewFolder, onOpenLink, onRecord, onNewEdit,
+  onOpen, onOpenFolder, onOpenEdit, onRename, onDuplicate, onDelete, onDeleteEdit,
+}: {
   projects: ProjectMeta[]
   /** Projects made from a whole folder of videos. */
   folders: LibraryMeta[]
+  /** Timeline edits. */
+  edits: EditMeta[]
   /** Starting or switching is paused while a video is opening or importing. */
   busy: boolean
   /** What is happening while a video opens, if anything. */
   status: string
+  /** False where this computer has no camera, screen capture or phone to record from. */
+  recording: boolean
   onNew: () => void
   onNewFolder: () => void
-  onOpenFolder: (id: string) => void
   onOpenLink: (url: string) => void
+  onRecord: () => void
+  onNewEdit: () => void
   onOpen: (id: string) => void
+  onOpenFolder: (id: string) => void
+  onOpenEdit: (id: string) => void
   onRename: (id: string, name: string) => void
   onDuplicate: (id: string) => void
   onDelete: (id: string) => void
+  onDeleteEdit: (id: string) => void
 }) {
   const [menu, setMenu] = useState(false)
   const [linking, setLinking] = useState(false)
   const [link, setLink] = useState('')
+  const [filter, setFilter] = useState<WorkKind | 'all'>('all')
   const input = useRef<HTMLInputElement>(null)
-  const menuRoot = useRef<HTMLDivElement>(null)
+  const menuRoot = useRef<HTMLLIElement>(null)
   useEffect(() => { if (linking) input.current?.focus() }, [linking])
   useEffect(() => {
     if (!menu) return
@@ -112,27 +149,40 @@ export function ProjectsHome({ projects, folders, busy, status, onNew, onNewFold
     setLinking(false)
   }
   const choose = (action: () => void) => { setMenu(false); action() }
-  const empty = projects.length === 0 && folders.length === 0
 
-  return <section className="projects-home" aria-label="Projects">
+  const items = workItems(projects, folders, edits)
+  const kinds = kindsPresent(items)
+  const shown = ofKind(items, filter)
+
+  return <section className="projects-home" aria-label="Home">
     <div className="projects-inner">
       <header className="projects-head">
         <div>
-          <h1>Projects</h1>
-          <p>{empty ? 'Each video you edit becomes a project that saves itself.' : 'Pick up where you left off, or start something new.'}</p>
+          <h1>What are you making?</h1>
+          <p>Pick a starting point. Everything you make is saved here and keeps working with the rest.</p>
         </div>
-        <div className="projects-actions new-project" ref={menuRoot}>
-          <button type="button" className="button primary" disabled={busy} onClick={() => setMenu(open => !open)} aria-expanded={menu} aria-haspopup="menu">
-            {busy ? <LoaderCircle size={15} className="spin" /> : <Plus size={15} />} New project
-          </button>
-          {menu && <div className="new-menu" role="menu" aria-label="Start from">
+      </header>
+
+      <ul className="start-actions">
+        <StartAction icon={<Scissors size={20} />} title="Turn a long video into shorts"
+          detail="Find the moments worth keeping and cut them out." disabled={busy} expanded={menu}
+          rootRef={menuRoot} onClick={() => setMenu(open => !open)}>
+          {menu && <div className="new-menu start-menu" role="menu" aria-label="Start from">
             <button type="button" role="menuitem" onClick={() => choose(onNew)}><FolderOpen size={17} /><span><strong>Video file</strong><small>Open one video from this computer</small></span></button>
             <button type="button" role="menuitem" onClick={() => choose(() => setLinking(true))}><Link2 size={17} /><span><strong>Video link</strong><small>Paste a link to a video</small></span></button>
             <button type="button" role="menuitem" onClick={() => choose(onNewFolder)}><Folder size={17} /><span><strong>Folder of videos</strong><small>Edit recordings and find clips across the folder</small></span></button>
             <button type="button" role="menuitem" aria-disabled="true" className="soon"><Cloud size={17} /><span><strong>Google Drive <em>Coming next</em></strong><small>Sign in and pick a Drive folder</small></span></button>
           </div>}
-        </div>
-      </header>
+        </StartAction>
+        <StartAction icon={<Video size={20} />} title="Record a video"
+          detail="Your cameras, screen and phone, recorded together." disabled={!recording}
+          note={recording ? undefined : 'No camera, screen capture or phone is available on this computer.'}
+          onClick={onRecord} />
+        <StartAction icon={<Layers size={20} />} title="Edit a video"
+          detail="Pick a file and work on it with tracks, text and captions." disabled={busy}
+          onClick={onNewEdit} />
+      </ul>
+
       {linking && <form className="projects-link" onSubmit={event => { event.preventDefault(); submit() }}>
         <input ref={input} type="url" placeholder="Paste a video link" aria-label="Paste a video link" value={link}
           onChange={event => setLink(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') setLinking(false) }} />
@@ -140,21 +190,32 @@ export function ProjectsHome({ projects, folders, busy, status, onNew, onNewFold
         {link.trim() && !isVideoLink(link) && <p role="status">Paste a valid HTTPS video link.</p>}
       </form>}
       {status && <p className="projects-status" role="status"><LoaderCircle size={14} className="spin" /> {status}</p>}
-      {empty
+
+      {items.length === 0
         ? <div className="projects-empty">
-          <div className="import-graphic" aria-hidden="true"><div /><div /><span><Clapperboard size={31} strokeWidth={1.5} /></span></div>
-          <h2>Drop a long video here</h2>
-          <p>Then describe the clips you want, or mark them by hand.</p>
-          <button type="button" className="button outline" disabled={busy} onClick={onNew}><FolderOpen size={16} /> Browse files</button>
-          <span>MP4, MOV, MKV, WebM and more</span>
+          <div className="import-graphic" aria-hidden="true"><div /><div /><span><Film size={31} strokeWidth={1.5} /></span></div>
+          <h2>Nothing here yet</h2>
+          <p>Whatever you start above shows up here, and saves itself as you work.</p>
         </div>
-        : <ul className="project-grid">
-          {folders.map(folder => <FolderCard key={folder.id} folder={folder} disabled={busy} onOpen={() => onOpenFolder(folder.id)} />)}
-          {projects.map(project => <ProjectCard key={project.id} project={project} disabled={busy}
-            onOpen={() => onOpen(project.id)} onRename={name => onRename(project.id, name)}
-            onDuplicate={() => onDuplicate(project.id)} onDelete={() => onDelete(project.id)} />)}
-        </ul>}
-      {!empty && <p className="projects-foot">Edits save automatically. Deleting a project never touches your video files or exported clips.</p>}
+        : <>
+          <div className="projects-list-head">
+            <h2>Your work</h2>
+            {kinds.length > 1 && <div className="home-tabs" role="tablist" aria-label="Filter by kind">
+              <button type="button" role="tab" aria-selected={filter === 'all'} className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>All</button>
+              {kinds.map(kind => <button key={kind} type="button" role="tab" aria-selected={filter === kind}
+                className={filter === kind ? 'on' : ''} onClick={() => setFilter(kind)}>{KIND_LABEL[kind]}</button>)}
+            </div>}
+          </div>
+          <ul className="project-grid">
+            {shown.map(item => item.kind === 'short'
+              ? <WorkCard key={`short-${item.id}`} item={item} disabled={busy} onOpen={() => onOpen(item.id)}
+                onRename={name => onRename(item.id, name)} onDuplicate={() => onDuplicate(item.id)} onDelete={() => onDelete(item.id)} />
+              : item.kind === 'folder'
+                ? <WorkCard key={`folder-${item.id}`} item={item} disabled={busy} onOpen={() => onOpenFolder(item.id)} />
+                : <WorkCard key={`edit-${item.id}`} item={item} disabled={busy} onOpen={() => onOpenEdit(item.id)} onDelete={() => onDeleteEdit(item.id)} />)}
+          </ul>
+          <p className="projects-foot">Everything saves automatically. Deleting never touches your video files or exported clips.</p>
+        </>}
     </div>
   </section>
 }

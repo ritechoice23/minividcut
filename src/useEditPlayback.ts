@@ -1,96 +1,112 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import { clipAt, editDuration, timelineToSource, videoClips, type EditDocument } from './edit-doc.ts'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { editDuration, timelineToSource, isTimed, type EditDocument } from './edit-doc.ts'
+
+/** How far a player may drift from the clock before it is moved, while playing and while still. */
+const DRIFT_PLAYING = 0.3
+const DRIFT_STILL = 0.04
+const TICK = 1000 / 30
 
 /**
- * Plays an edit with one video element: the video is moved to wherever the clip
- * under the playhead begins, and the timeline clock follows the video. A cut that
- * jumps in the original is a seek; a cut that does not jump plays straight on.
+ * Plays an edit with a clock of its own and one player per file. Each frame the
+ * players that have something under the playhead are lined up with it and told to
+ * play, and the rest are paused, so footage and sounds on different tracks play
+ * together and a cut is just the player jumping to where the next piece starts.
  */
-export function useEditPlayback(doc: EditDocument | null, video: RefObject<HTMLVideoElement | null>) {
+export function useEditPlayback(doc: EditDocument | null) {
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
   const docRef = useRef(doc)
   docRef.current = doc
   const timeRef = useRef(0)
+  const players = useRef(new Map<string, HTMLMediaElement>())
   const frame = useRef(0)
 
-  const moveTo = useCallback((t: number) => {
-    timeRef.current = t
-    setTime(t)
-    const current = docRef.current
-    const player = video.current
-    const source = current ? timelineToSource(current, t) : null
-    if (player && source !== null && Number.isFinite(source) && Math.abs(player.currentTime - source) > 0.02) player.currentTime = source
-  }, [video])
+  /** Each player registers itself under its file's id when it is shown, and unregisters when it goes. */
+  const register = useCallback((id: string, element: HTMLMediaElement | null) => {
+    if (element) players.current.set(id, element)
+    else players.current.delete(id)
+  }, [])
 
-  const seek = useCallback((t: number) => {
+  const align = useCallback((at: number, running: boolean) => {
+    const current = docRef.current
+    const wanted = new Map<string, number>()
+    if (current) {
+      for (const item of current.items) {
+        if (isTimed(item) && at >= item.start && at < item.start + item.length && !wanted.has(item.media)) wanted.set(item.media, timelineToSource(item, at))
+      }
+    }
+    for (const [id, player] of players.current) {
+      const target = wanted.get(id)
+      if (target === undefined) { if (!player.paused) player.pause(); continue }
+      if (Math.abs(player.currentTime - target) > (running ? DRIFT_PLAYING : DRIFT_STILL)) player.currentTime = target
+      if (running && player.paused) void player.play().catch(() => {})
+      else if (!running && !player.paused) player.pause()
+    }
+  }, [])
+
+  const moveTo = useCallback((at: number) => {
+    timeRef.current = at
+    setTime(at)
+    align(at, false)
+  }, [align])
+
+  const seek = useCallback((at: number) => {
     const current = docRef.current
     if (!current) return
-    moveTo(Math.max(0, Math.min(editDuration(current), t)))
+    moveTo(Math.max(0, Math.min(editDuration(current), at)))
   }, [moveTo])
 
   const pause = useCallback(() => {
-    video.current?.pause()
     setPlaying(false)
-  }, [video])
+    for (const player of players.current.values()) if (!player.paused) player.pause()
+  }, [])
 
   const play = useCallback(() => {
     const current = docRef.current
-    const player = video.current
-    if (!current || !player) return
-    if (timeRef.current >= editDuration(current) - 0.05) moveTo(0)
-    void player.play().then(() => setPlaying(true), () => setPlaying(false))
-  }, [video, moveTo])
+    if (!current || editDuration(current) <= 0) return
+    if (timeRef.current >= editDuration(current) - 0.05) timeRef.current = 0
+    setPlaying(true)
+  }, [])
 
   useEffect(() => {
     if (!playing) return
-    const step = () => {
+    let last = performance.now()
+    let shown = last
+    const step = (now: number) => {
       const current = docRef.current
-      const player = video.current
-      if (!current || !player) return
-      const clip = clipAt(current, timeRef.current)
-      if (!clip) { pause(); return }
-      const now = player.currentTime
-      if (now >= clip.sourceStart + clip.length - 0.02 || player.ended) {
-        const next = videoClips(current).find(item => item.id !== clip.id && item.start >= clip.start + clip.length - 1e-6)
-        if (!next) {
-          const total = editDuration(current)
-          timeRef.current = total
-          setTime(total)
-          pause()
-          return
-        }
-        player.currentTime = next.sourceStart
-        timeRef.current = next.start
-        setTime(next.start)
-      } else if (now >= clip.sourceStart - 0.1) {
-        const t = clip.start + (now - clip.sourceStart)
-        timeRef.current = t
-        setTime(t)
-      } else {
-        player.currentTime = clip.sourceStart
+      if (!current) { setPlaying(false); return }
+      const total = editDuration(current)
+      const at = Math.min(total, timeRef.current + (now - last) / 1000)
+      last = now
+      timeRef.current = at
+      align(at, true)
+      if (at >= total) {
+        setTime(total)
+        pause()
+        return
       }
+      if (now - shown >= TICK) { shown = now; setTime(at) }
       frame.current = requestAnimationFrame(step)
     }
     frame.current = requestAnimationFrame(step)
     return () => cancelAnimationFrame(frame.current)
-  }, [playing, video, pause])
+  }, [playing, align, pause])
 
-  // After an edit, the picture must show what is now under the playhead.
+  // After an edit the picture must show what is now under the playhead.
   const items = doc?.items
   useEffect(() => {
     const current = docRef.current
     if (!current) return
     const total = editDuration(current)
-    if (timeRef.current > total) { moveTo(total); return }
-    if (!playing) moveTo(timeRef.current)
-    // Only a change to the edit re-seeks; playing and seeking handle themselves.
+    if (timeRef.current > total) moveTo(total)
+    else if (!playing) align(timeRef.current, false)
+    // Only a change to the edit re-aligns; playing and seeking handle themselves.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items])
 
   // Starting a different edit starts from the beginning.
   const id = doc?.id
-  useEffect(() => { video.current?.pause(); setPlaying(false); moveTo(0) }, [id, video, moveTo])
+  useEffect(() => { pause(); moveTo(0) }, [id, pause, moveTo])
 
-  return { time, playing, seek, play, pause, toggle: () => (playing ? pause() : play()) }
+  return { time, playing, seek, play, pause, register, align, toggle: () => (playing ? pause() : play()) }
 }

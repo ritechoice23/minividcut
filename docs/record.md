@@ -1,0 +1,190 @@
+---
+title: Recording with MiniVidCut
+---
+
+# Record
+
+Record your screen, your cameras and your microphones together, on your own PC, and get one
+file you can edit straight away. Choose **Record → Devices** to see which inputs are available.
+
+Recording and editing happen locally. Phone pairing uses a connection service. No account is needed.
+
+## Windows
+
+Enable camera and microphone access for desktop apps in Windows privacy settings.
+Select a window or display in the system picker. To keep MiniVidCut out of display
+recordings, enable **Hide MiniVidCut from recordings** before you start.
+
+## macOS
+
+Camera and microphone capture require macOS 11 or later. Allow access in Privacy & Security
+and reconnect the source after granting permission. Screen sharing requires macOS 12.3
+or later. System audio requires macOS 13 or later. If the screen picker cannot open,
+enable screen recording for MiniVidCut, then quit and reopen the app.
+
+## Linux
+
+Camera capture uses V4L2. Audio capture and monitoring use the GStreamer PulseAudio
+plugin, which also works with the PipeWire PulseAudio service. For screen sharing,
+install the GStreamer PipeWire plugin and a ScreenCast portal for your desktop.
+The desktop chooser controls what is shared. MiniVidCut and notifications can appear
+in a shared display. Share a window to limit what viewers see.
+
+## Check recording
+
+In **Settings → About**, run **Recording check**. It encodes and decodes a five-second
+test file, then removes it. Select the optional device check to open each camera and
+microphone briefly. No camera or microphone samples are saved. Review the report
+before copying it or opening a public GitHub issue draft. Include what you tried and
+what happened, and remove any details you prefer to keep private.
+
+## What you can record
+
+- Up to four pictures at once: cameras, single windows, or whole displays.
+- Any number of microphones, plus the sound your computer is playing.
+- Part of a screen, or part of a camera, instead of the whole thing.
+- Landscape or portrait, up to 4K or 8K where your encoder and your sources allow it.
+
+On Windows and macOS, you can hide MiniVidCut from display recordings in recording settings.
+
+## A phone as a camera
+
+A phone can be one of those pictures, with nothing to install on it. Put both devices on
+the same Wi-Fi, choose **Add → Phone camera**, and scan the code with the phone's camera.
+Only ever scan a code shown on your own computer. Tap **Start camera** on the page that
+opens and allow it the camera. Use Safari on an iPhone or Chrome on Android if the browser
+built into another app will not open one.
+
+Keep that page open and the phone unlocked while you record. **Flip** swaps the front and
+back cameras, and the page shows a recording light whenever the computer is recording. The
+tile behaves like any other picture: crop it, position it, mirror it, give it a look. The
+size and the frame rate are the ones set on the computer, although a phone may send less
+than it is asked for when it is busy or the connection is poor.
+
+You can pair more than one phone, up to the four pictures a layout holds, which is enough
+for a multi-camera shoot with no cameras in it. Each phone is asked only for the picture its
+own tile shows, so four phones in a grid each send a quarter-size picture rather than four
+full ones: much less work for every phone, for the Wi-Fi and for this computer. Making one
+of them fill the frame asks that one for more, and the others are left alone. While a
+recording is running the size only ever goes up, so rearranging the layout mid-take cannot
+soften what is already being written.
+
+Tap **Stop camera**, or remove the source here, to disconnect. Hiding the tile, switching
+tabs, or stopping the take all leave the camera connected.
+
+If the phone cannot scan, choose **Show six-digit code** and open
+[↗](https://minividcut.zionstack.com/phone/) **minividcut.zionstack.com/phone** on it
+instead. A scanned code keeps the pairing key between your two devices; asking for digits
+leaves that key with the pairing service for up to two minutes, so never pass the digits
+on. Either way the pairing expires after two minutes — use **New code** for another.
+
+The picture itself travels straight from the phone to this computer, encrypted, across your
+own network. The pairing service only passes the two devices' connection details: it never
+sees the video, and there is no relay to fall back on. The phone has to send H.264 and
+share a private IPv4 network with the computer. See [↗](privacy) **Privacy**.
+
+If no picture ever arrives, the network is usually the reason: leave guest Wi-Fi, turn off
+a VPN, or use the phone's own hotspot. On a network you trust, allow MiniVidCut through
+Windows Firewall for private networks, and leave the public ones unticked.
+
+A phone that locks, or takes a call, stops sending. Open the page again, or choose
+**Reconnect** for a fresh code. While a phone is away its tile goes blank and the recording
+carries on. MiniVidCut waits a little longer before drawing each frame while a phone is in
+the picture, so that what it sends lands level with everything else; what you hear in your
+headphones is unaffected. Lower the size or the frame rate if the phone grows hot.
+
+## Arranging the picture
+
+Six layouts cover the usual shapes, and **Arrange by hand** lets you drag and resize each
+picture, round it into a circle, or send it behind another.
+
+**Crop & position** is open under each source. Zoom in, then drag the picture inside its
+tile to choose what is shown, or nudge it with the arrow keys. Hold Shift while dragging
+to move it more finely. Every value beside a slider can be typed in exactly.
+
+Each camera has its own colour: a look, automatic correction, exposure and white balance,
+and colour balance for shadows, midtones and highlights.
+
+## Sound
+
+Every microphone and the system audio get a fader on their own live meter, with a master
+level for the mix. **Clean voice** takes the room noise off a microphone and evens out its
+level.
+
+**Monitoring** plays the mix to the headphones or speakers you choose, so you can hear
+yourself as you record. Headphone level sets how loud that is without changing the
+recording. If what you hear arrives late — Bluetooth headphones usually do — the preview
+waits to match it, and you can set the delay by ear to whatever your headphones need.
+
+Choose an output that is not the one being recorded, or the two would echo. MiniVidCut says
+so when they would.
+
+## Room echo
+
+If your speakers are playing something — a guest on a call, a video, the mix you are
+monitoring — your microphone hears it too, a fraction of a second after the speakers did.
+Recorded, it sounds like everything is said twice.
+
+The **remove room echo** button on a microphone's strip in the mixer takes it back out.
+MiniVidCut listens to what is being sent to your speakers, works out how that sound reaches
+this particular microphone in this particular room, and subtracts it as you record. It
+takes about a second to settle at the start and keeps up as you move about. Point at the
+button to see how much it is removing.
+
+Somebody talking at the microphone while the speakers are playing comes through whole: when
+both are happening at once MiniVidCut stops adjusting and keeps what it has already learned,
+rather than mistaking a person for an echo.
+
+Headphones have no echo to remove, so leave it off for them. It is remembered per
+microphone.
+
+**Keep each sound on its own track**, in the recording settings, writes every microphone and
+the system audio into the file separately, beside the finished mix, together with whatever
+was played out while you were monitoring. Use it when you expect to fix somebody's level
+afterwards. The mix is still the first track, so a player that shows only one shows the mix.
+The file is larger, and to continue a recording you have to record the same sounds again.
+
+## While it runs
+
+- Press **M** to mark a good moment, or on Windows use Ctrl + Shift + F10 from any other app. Each mark
+  opens afterwards as a ready-made clip.
+- On Windows, Ctrl + Shift + F9 stops the recording from any app.
+- **Pause** holds the take; **Continue** after stopping carries on into the same file
+  rather than starting a new one.
+- The activity corner shows what the recording is costing: processor and memory, and the
+  rate it is writing to disk. Open it to see where each frame's time goes — capture,
+  compose, sound, writing and preview — against the time one frame has at your frame rate.
+  If a stage is slower than that, it is the one to look at.
+
+MiniVidCut writes the take in short parts as it goes. If the power goes or the app stops,
+open Record again and it offers to recover what was saved.
+
+## Afterwards
+
+The take lands in the folder shown at the bottom left, as one MP4 or MKV. Open it in Clips
+to cut it, or find the marked moments already waiting as clips.
+
+## Studio voice
+
+**Studio voice…** on the transport, once a take is saved, puts a recorded voice through the
+sort of chain a studio would: the rumble under it taken out, the muddy part eased, presence
+and air added only where they are missing, the "s" sounds held down, the loud and quiet
+parts brought together, and the whole thing set to the loudness everything else here aims
+at. What it does is chosen from the voice itself — a bright microphone is not made brighter
+and a thin one is not thinned further.
+
+- **Amount** runs from Natural to Polished. It moves the shaping and the squeezing
+  together, and never the loudness, which lands where it says either way.
+- **Standard** finishes at −14 LUFS, what social platforms play at, so a take that goes
+  straight on through Clips is not levelled twice. **Podcast** finishes at −16, which is
+  what spoken-word services play at. Neither ever goes above −1 dBTP.
+- **Before and after** plays ten seconds each way so you can hear it rather than trust it.
+
+It never touches your recording. It writes a new video beside it called
+*<name> - Studio voice*, with the same picture and the polished sound, and makes a numbered
+copy rather than replacing one that is already there. The sound does not move against the
+picture: a click on a given moment comes out on that same moment.
+
+If you kept each sound on its own track, the menu on a microphone offers **Studio voice for
+saved take…** for that person alone, which is better than working on the mix — a chain set
+up for a voice has no business deciding what to do about music or a guest's system audio.

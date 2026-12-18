@@ -1,5 +1,10 @@
 {
   "bundle": {
+    "windows": {
+      "nsis": {
+        "installerHooks": "installer/phone.nsh"
+      }
+    },
     "targets": [
       "nsis"
     ],

@@ -8,7 +8,7 @@ import {
   ArrowDownToLine, AudioLines, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Crop, Ellipsis, FastForward, Film, FolderOpen,
   Keyboard, Layers, LoaderCircle, Minus, Monitor, Move, Music2, Pause, Pencil, Play, Plus, Redo2, Rewind, RotateCcw,
   Scissors, ScissorsLineDashed, ScanFace, Search, Settings as SettingsIcon, SlidersHorizontal, Smartphone, Sparkles, Split, Square, Subtitles, Trash2,
-  Undo2, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut, FolderPlus,
+  Undo2, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut, FolderPlus, Activity, Video,
   BookOpen, Flame, Heart, Laugh, Lightbulb, ListChecks, Quote, Rocket, Sun, Zap,
 } from 'lucide-react'
 import {
@@ -67,7 +67,6 @@ import { prepareClipExport } from './clip-export'
 import { CommandPalette } from './CommandPalette'
 import type { PaletteCommand } from './CommandPalette'
 import { ActivityPanel, EDITOR_ACTIVITY_ID } from './ActivityPanel'
-import { VideoImportMenu } from './VideoImportMenu'
 import { ProjectsHome } from './ProjectsHome'
 import { FolderProject } from './FolderProject'
 import type { FolderTarget } from './FolderProject'
@@ -76,6 +75,14 @@ import type { LibraryVideo } from './library'
 import { shotsToClips } from './folder-shots'
 import { ProjectTitle } from './ProjectTitle'
 import { EditsView } from './EditsView'
+import type { EditAsk, EditRequest } from './EditsView'
+import type { EditMeta } from './edit-doc'
+import { RecordView } from './recording/RecordView'
+import { StudioVoice, type VoiceSource } from './recording/StudioVoice'
+import { momentClips } from './recording/studio'
+import { canRecord, TAB_LABELS, workspaceTabs, type AppTab } from './workspace'
+
+import { useCapture } from './recording/capabilities'
 import { cleanProjectName, isProjectId, nameFromVideo, newProjectId, readProjects, removeProject, uniqueName, upsertProject, writeProjects } from './projects'
 import type { ProjectMeta } from './projects'
 import type { ActivityJob } from './ActivityPanel'
@@ -84,7 +91,7 @@ import { usePublisher } from './usePublisher'
 import { defaultPublishTitle, episodeLink } from './publish'
 import type { ExportItem } from './ExportDialog'
 import { activeLook, applyLook, CAPTION_LOOKS } from './caption-looks'
-import { SHORTCUTS } from './shortcuts'
+import { useShortcuts } from './shortcuts'
 import type { ImportedTrack } from './MusicMenu'
 import { DEFAULT_MUSIC_VOLUME, effectiveMusic, kainoKey, musicGain, musicPosition, musicTrackKey, mixStorageKey } from './music'
 import type { KainoCollection, Music, MusicTrack } from './music'
@@ -205,7 +212,7 @@ function ClockDisplay({ duration, toView }: { duration: number; toView: (time: n
   const sequenceTime = useEditor(state => state.sequenceTime)
   const sequenceDuration = useEditor(state => state.sequenceDuration)
   const sequenceActive = useEditor(state => state.sequenceActive)
-  return <span className="clock"><strong>{stamp(sequenceActive ? sequenceTime : toView(time), true)}</strong><span>/</span>{stamp(sequenceActive ? sequenceDuration : duration)}</span>
+  return <span className="clock"><strong>{stamp(sequenceActive ? sequenceTime : toView(time), true)}</strong><span>/ {stamp(sequenceActive ? sequenceDuration : duration)}</span></span>
 }
 
 function TimelinePlayhead({ pct, inView, onDrag, onMove }: {
@@ -256,10 +263,31 @@ function TimeField({ label, value, onChange, onMark, disabled }: {
 }
 
 export function App() {
+  const capture = useCapture()
+  const TABS = workspaceTabs(capture)
+  const recordable = canRecord(capture)
+  const SHORTCUTS = useShortcuts()
   const updates = useAppUpdate()
   const [settingsOpen, setSettingsOpen] = useState(false)
   // Clips cuts short videos out of long ones; Edits is the multi-track editor. Both stay mounted so neither loses its place.
-  const [appTab, setAppTab] = useState<'clips' | 'edits'>('clips')
+  const [appTab, setAppTab] = useState<AppTab>('projects')
+  // Record starts on its first visit, then keeps running behind the other tabs.
+  const [recordOpened, setRecordOpened] = useState(false)
+  const [recordingNow, setRecordingNow] = useState(false)
+  const [recordRename, setRecordRename] = useState(0)
+  useEffect(() => { if (appTab === 'record') setRecordOpened(true) }, [appTab])
+  const showRecord = useCallback(() => { setAppTab('record'); setSettingsOpen(false) }, [])
+  // The Edits tab keeps its own list and documents; the home screen asks it to start, open or delete one.
+  const [edits, setEdits] = useState<EditMeta[]>([])
+  const [editRequest, setEditRequest] = useState<EditRequest | null>(null)
+  const editToken = useRef(0)
+  const askEdits = useCallback((ask: EditAsk, show = true) => {
+    editToken.current += 1
+    setEditRequest({ ...ask, token: editToken.current })
+    if (show) { setAppTab('edits'); setSettingsOpen(false) }
+  }, [])
+  // Where the Edits tab puts its title in the top bar, so the title sits in the same place on every tab.
+  const [titleHost, setTitleHost] = useState<HTMLElement | null>(null)
   const [settingsSection, setSettingsSection] = useState<Section | undefined>()
   /** The assistant whose sign-in stopped working during the last search. */
   const [agentIssue, setAgentIssue] = useState<AgentId | null>(null)
@@ -306,6 +334,7 @@ export function App() {
   /** Files to stop as soon as the export has started, when asked for before it was ready. */
   const pendingFileCancels = useRef<number[]>([])
   const [source, setSource] = useState<VideoInfo | null>(null)
+  const [voiceSource, setVoiceSource] = useState<VoiceSource | null>(null)
   const [previewPath, setPreviewPath] = useState('')
   const [preview, setPreview] = useState<'direct' | 'preparing' | 'proxy' | 'unavailable'>('direct')
   const [frames, setFrames] = useState<Record<string, string>>({})
@@ -665,6 +694,16 @@ export function App() {
     timelinePanned.current = false
     if (!inView(point)) setTimelineStart(zoomTimeline(timelineDuration, timelineZoom, toView(point)))
   }
+
+  /** Deleting an edit from the home screen asks first, like deleting a project. */
+  const deleteEdit = useCallback(async (id: string) => {
+    const edit = edits.find(item => item.id === id)
+    if (!edit) return
+    if (!await confirm(`Delete “${edit.name}”? Its timeline is removed. The files it uses are not touched.`, {
+      title: 'Delete edit?', kind: 'warning', okLabel: 'Delete edit',
+    })) return
+    askEdits({ kind: 'delete', id }, false)
+  }, [edits, askEdits])
 
   useEffect(() => {
     if (!isTauri()) return
@@ -1151,6 +1190,8 @@ export function App() {
       }
       const episodeUrl = episodeLink(importedUrl ?? draft?.source.episodeUrl)
       setSource(episodeUrl ? { ...info, episodeUrl, episodeProjectId: draft?.source.episodeProjectId ?? crypto.randomUUID() } : info)
+      // A project opened from the Projects tab opens in Clips; one opened from anywhere else stays where it is.
+      setAppTab(tab => tab === 'projects' && folderPlayback === undefined ? 'clips' : tab)
       setSourceHasNoAudio(false)
       setPreviewPath(info.path)
       setPreview('direct')
@@ -1453,19 +1494,22 @@ export function App() {
     setTranscriptRevision(value => value + 1)
   }, [source])
 
-  /** Saves the project and returns to the projects list, with the editor reset. */
+  /** Saves the project and shows the projects list. The open video stays loaded in Clips, so coming back to it is instant. */
   const goHome = useCallback(async () => {
     if (exportLock.current || importLock.current || linkImportActive.current) return
     importLock.current = true
     try {
       await saveActiveProject()
-      window.location.reload()
+      refreshProjects()
+      video.current?.pause()
+      setSettingsOpen(false)
+      setAppTab('projects')
     } catch (error) {
       setNotice(message(error))
     } finally {
       importLock.current = false
     }
-  }, [saveActiveProject])
+  }, [saveActiveProject, refreshProjects])
 
   const renameProject = useCallback((id: string, name: string) => {
     const list = readProjects(localStorage)
@@ -2977,7 +3021,7 @@ export function App() {
         setPaletteOpen(open => !open)
         return
       }
-      if (document.querySelector('.settings-page:not([hidden]), .edits-view:not([hidden])') || state.paletteOpen || state.exportOpen) return
+      if (document.querySelector('.settings-page:not([hidden]), .edits-view:not([hidden]), .rec-view:not([hidden])') || state.paletteOpen || state.exportOpen) return
 
       if (event.key === 'Escape') {
         if (document.querySelector('.activity-panel:popover-open')) return
@@ -3053,7 +3097,7 @@ export function App() {
     const playbackShortcut = (event: KeyboardEvent) => {
       const state = shortcutState.current
       if (!isPlaybackShortcut(event,
-        { hasSource: Boolean(state.source) && !document.querySelector('.edits-view:not([hidden])'), settingsOpen: state.settingsOpen, shortcutsOpen: state.shortcuts || state.paletteOpen || state.exportOpen },
+        { hasSource: Boolean(state.source) && !document.querySelector('.edits-view:not([hidden]), .rec-view:not([hidden])'), settingsOpen: state.settingsOpen, shortcutsOpen: state.shortcuts || state.paletteOpen || state.exportOpen },
         event.target instanceof Element ? event.target : null,
         selector => document.querySelector(selector))) return
       event.preventDefault()
@@ -3178,7 +3222,7 @@ export function App() {
   // (the Captions panel offers the one-time download). Each clip is attempted once per source.
   const autoCaptioned = useRef(new Set<string>())
   useEffect(() => {
-    if (!source || settingsOpen || loading || captionsRunning || !captionModel?.installed ||
+    if (!source || settingsOpen || loading || captionsRunning || recordingNow || !captionModel?.installed ||
       captionJob.current || importLock.current) return
     const revision = sourceRequest.current
     const clip = clipsNeedingCaptions(clips).find(item => !clipLocked(item.id) && !autoCaptioned.current.has(`${revision}:${item.id}:${item.start}:${item.end}`))
@@ -3355,11 +3399,28 @@ export function App() {
   listenToVideoRef.current = listenToVideo
   const listenToVideoStable = useCallback(() => void listenToVideoRef.current(), [])
 
+  // The Edits tab transcribes any file it holds, one at a time with the other speech work.
+  const transcribeMedia = useCallback(async (file: { path: string; duration: number }, onProgress: (fraction: number) => void, job: { canceled: boolean }) => {
+    const model = await refreshCaptionModel()
+    if (!model.installed && !await confirm(
+      `Download the ${Math.round(model.bytes / 1_000_000)} MB speech model to transcribe this file? It downloads once and runs on this PC.`,
+      { title: 'Download the speech model?', okLabel: 'Download & transcribe', cancelLabel: 'Not now' })) return null
+    const progress = new Channel<CaptionProgress>()
+    progress.onmessage = update => { if (!job.canceled && update.stage === 'transcribing') onProgress(update.fraction) }
+    const cues = await withSpeech('edits', () => job.canceled ? Promise.resolve([] as CaptionCue[])
+      : invoke<CaptionCue[]>('generate_captions', { request: { path: file.path, range: { start: 0, end: file.duration }, duration: file.duration, allowDownload: true }, progress }))
+    void refreshCaptionModel().catch(() => {})
+    return cues
+  }, [refreshCaptionModel, withSpeech])
+
+  // Leaving Clips stops its video, so it never plays on in the background.
+  useEffect(() => { if (appTab !== 'clips') video.current?.pause() }, [appTab])
+
   // Transcribe each video once, in the background, as soon as it opens. A video still
   // downloading waits for its complete footage; canceling stops it for that video.
   const autoListened = useRef(new Set<number>())
   useEffect(() => {
-    if (folderTarget || !preferences.autoTranscribe || !source || source.partial || settingsOpen || loading || busy ||
+    if (folderTarget || !preferences.autoTranscribe || !source || source.partial || settingsOpen || loading || busy || recordingNow ||
       sourceHasNoAudio || listenJob.current || importLock.current || exportLock.current) return
     const revision = sourceRequest.current
     if (autoListened.current.has(revision)) return
@@ -3722,6 +3783,15 @@ export function App() {
       { label: clip.title ? 'Retitle with AI' : 'Title with AI', icon: <Sparkles size={14} />, disabled: locked, run: () => void titleClip(clip) },
       { label: 'Edit captions', icon: <Subtitles size={14} />, disabled: locked, run: () => captionClip(clip) },
       { label: 'Music for this clip', icon: <Music2 size={14} />, disabled: locked, run: () => { selectClip(clip); togglePanel('music') } },
+      ...(TABS.includes('record') && source ? [{
+        label: 'Studio voice…', icon: <AudioLines size={14} />, disabled: locked || busy || recordingNow || sourceHasNoAudio || !!source.partial,
+        run: () => {
+          video.current?.pause()
+          musicPlayer.current?.pause()
+          sequence.player.current?.pause()
+          setVoiceSource({ path: source.path, range: [clip.start, clip.end] })
+        },
+      }] : []),
       'separator',
       { label: 'Update from timeline range', icon: <Check size={14} />, disabled: locked || busy || !validRange(range, duration), run: () => updateClip(clip) },
       { label: 'Duplicate', icon: <Copy size={14} />, disabled: busy || clips.length >= MAX_CLIPS, run: () => duplicateClip(clip) },
@@ -3842,7 +3912,8 @@ export function App() {
   }[nextStep]
   const commands: PaletteCommand[] = [
     { id: 'open', group: 'Video', label: 'Open video…', icon: <FolderOpen size={16} />, shortcut: 'Ctrl O', keywords: 'import file new project', run: () => void chooseVideo() },
-    { id: 'new-project', group: 'Project', label: 'New project…', icon: <FolderPlus size={16} />, keywords: 'start create another video', disabled: projectBusy, run: () => void chooseVideo() },
+    { id: 'new-project', group: 'Project', label: 'Turn a long video into shorts…', icon: <FolderPlus size={16} />, keywords: 'start create another video new project clips', disabled: projectBusy, run: () => void chooseVideo() },
+    { id: 'new-edit', group: 'Project', label: 'Edit a video…', icon: <Layers size={16} />, keywords: 'timeline tracks new edit start', run: () => askEdits({ kind: 'new' }) },
     { id: 'switch-project', group: 'Project', label: 'All projects', icon: <Film size={16} />, keywords: 'switch projects open recent home back', disabled: noVideo || projectBusy, run: () => void goHome() },
     { id: 'rename-project', group: 'Project', label: 'Rename project…', icon: <Pencil size={16} />, keywords: 'projects name', disabled: noVideo, run: () => setRenameSignal(count => count + 1) },
     { id: 'play', group: 'Video', label: playerPlaying ? 'Pause' : 'Play', icon: <Play size={16} />, shortcut: 'Space', disabled: noVideo, run: togglePlay },
@@ -3896,6 +3967,10 @@ export function App() {
     { id: 'cancel-export', group: 'Output', label: 'Cancel export', icon: <X size={16} />, disabled: !busy || cancelingExport, run: cancelExport },
     { id: 'export-folder', group: 'Output', label: 'Open export folder', icon: <FolderOpen size={16} />, disabled: !summary?.saved, run: () => void invoke('open_export_folder').catch(error => setNotice(message(error))) },
     { id: 'choose-folder', group: 'Output', label: 'Change export folder…', icon: <FolderOpen size={16} />, run: () => void chooseExportFolder() },
+    ...(TABS.includes('record') ? [
+      { id: 'record', group: 'Record', label: 'Record cameras or your screen', icon: <Video size={16} />, keywords: 'webcam podcast screen capture microphone studio', run: showRecord },
+      { id: 'rename-recording', group: 'Record', label: 'Rename recording…', icon: <Pencil size={16} />, keywords: 'file name take', disabled: appTab !== 'record' || recordingNow, run: () => setRecordRename(count => count + 1) },
+    ] : []),
     { id: 'settings', group: 'App', label: 'Settings', icon: <SettingsIcon size={16} />, keywords: 'preferences models updates', run: () => setSettingsOpen(true) },
     { id: 'shortcuts', group: 'App', label: 'Keyboard shortcuts', icon: <Keyboard size={16} />, run: () => setShortcuts(true) },
     { id: 'updates', group: 'App', label: 'Check for updates', icon: <RotateCcw size={16} />, run: () => void updates.checkForUpdates(true) },
@@ -3903,17 +3978,23 @@ export function App() {
 
   return (
     <div className="app" onContextMenu={openContextMenu}>
-      <header className="topbar">
+      {voiceSource && <StudioVoice source={voiceSource} close={() => setVoiceSource(null)} />}
+      <header className={`topbar${appTab === 'record' && !settingsOpen ? ' recording' : ''}`}>
         <div className="brand" data-tauri-drag-region><span className="brand-mark"><Scissors size={17} /></span></div>
         <nav className="app-tabs" aria-label="Workspace">
-          <button type="button" aria-pressed={appTab === 'clips'} onClick={() => { setAppTab('clips'); setSettingsOpen(false) }}>Clips</button>
-          <button type="button" aria-pressed={appTab === 'edits'} onClick={() => { setAppTab('edits'); setSettingsOpen(false) }}>Edits</button>
+          {TABS.map(tab => <button key={tab} type="button" aria-pressed={appTab === tab}
+            onClick={() => { setAppTab(tab); setSettingsOpen(false) }}>{TAB_LABELS[tab]}</button>)}
         </nav>
+        {appTab === 'projects' && <small className="project-stats" data-tauri-drag-region>
+          {[
+            projects.length && `${projects.length} ${projects.length === 1 ? 'project' : 'projects'}`,
+            folders.length && `${folders.length} ${folders.length === 1 ? 'folder' : 'folders'}`,
+            edits.length && `${edits.length} ${edits.length === 1 ? 'edit' : 'edits'}`,
+          ].filter(Boolean).join(' · ') || 'Nothing yet'}</small>}
         {appTab === 'clips' && source && <ProjectTitle name={projectName || baseName} disabled={projectBusy} renameSignal={renameSignal}
-          onBack={() => void goHome()} onRename={name => { if (activeProjectId.current) renameProject(activeProjectId.current, name) }} />}
+          onRename={name => { if (activeProjectId.current) renameProject(activeProjectId.current, name) }} />}
         {appTab === 'clips' && source && <small className="project-stats" data-tauri-drag-region title={source.name}>{stamp(duration)} · {clips.length} {clips.length === 1 ? 'clip' : 'clips'}</small>}
-        {appTab === 'clips' && source && <VideoImportMenu disabled={busy || loading || Boolean(linkProgress)}
-          openFile={() => void chooseVideo()} openLink={url => void importVideoLink(url)} />}
+        <div className="title-slot" ref={setTitleHost} hidden={appTab !== 'edits' && appTab !== 'record' && !recordingNow} />
         {linkProgress && <button type="button" className="icon-button link-import-progress"
           aria-label={linkPercent === undefined ? 'Video import in progress. Show Activity' : `Video import ${linkPercent}%. Show Activity`}
           title="Show import progress" popoverTarget={EDITOR_ACTIVITY_ID}>
@@ -3925,12 +4006,13 @@ export function App() {
         <div className="titlebar-space" data-tauri-drag-region />
         <button type="button" className="ask" onClick={() => setPaletteOpen(true)} aria-haspopup="dialog" title="Search every action (Ctrl K)">
           <Search size={16} aria-hidden="true" />
-          <span>Search actions, tools and settings…</span>
+          <span>{appTab === 'record' && !settingsOpen ? 'Search actions' : 'Search actions, tools and settings…'}</span>
           <kbd aria-hidden="true">Ctrl K</kbd>
         </button>
         <div className="titlebar-space" data-tauri-drag-region />
         <div className="top-actions">
           <UpdatePrompt update={updates} />
+          {appTab === 'record' && !settingsOpen && <button type="button" className="icon-button" aria-label="Activity" title="Activity" popoverTarget={EDITOR_ACTIVITY_ID}><Activity size={16} /></button>}
           {appTab === 'clips' && hasSource && folderTarget && !multipleVideos && <button className="button outline small" onClick={() => togglePanel('videos')}>Folder</button>}
           <button className="icon-button pill-icon settings-trigger" aria-label="Settings" title="Settings"
             aria-pressed={settingsOpen} onClick={() => { setMomentsOpen(false); setSettingsOpen(open => !open) }}><SettingsIcon size={16} /></button>
@@ -3990,17 +4072,31 @@ export function App() {
           if (hasSource) { void goHome(); return }
           setFolders(readLibraries(localStorage))
           setFolderTarget(null)
+          setAppTab('projects')
           setPanel(current => current === 'videos' ? 'captions' : current)
         }} />}
-      {appTab === 'clips' && !hasSource && !settingsOpen && !folderTarget && <ProjectsHome projects={projects} folders={folders} busy={projectBusy}
-        onNewFolder={() => setFolderTarget({ kind: 'new' })} onOpenFolder={id => setFolderTarget({ kind: 'open', id })}
+      {appTab === 'projects' && !settingsOpen && <ProjectsHome projects={projects} folders={folders} edits={edits} busy={projectBusy} recording={recordable}
+        onNewFolder={() => { setFolderTarget({ kind: 'new' }); setAppTab('clips') }} onOpenFolder={id => { setFolderTarget({ kind: 'open', id }); setAppTab('clips') }}
         status={loading ? 'Opening video…' : linkProgress ? 'Preparing video… Editing opens as soon as footage is ready.' : ''}
         onNew={() => { setVisibleHint(null); void chooseVideo() }} onOpenLink={url => void importVideoLink(url)}
-        onOpen={id => void openProject(id)} onRename={renameProject}
+        onRecord={showRecord} onNewEdit={() => askEdits({ kind: 'new' })} onOpenEdit={id => askEdits({ kind: 'open', id })}
+        onDeleteEdit={id => void deleteEdit(id)}
+        onOpen={id => { if (id === activeProjectId.current && hasSource) setAppTab('clips'); else void openProject(id) }} onRename={renameProject}
         onDuplicate={id => void duplicateProject(id)} onDelete={id => void deleteProject(id)} />}
-      <EditsView hidden={settingsOpen || appTab !== 'edits'} source={source} previewPath={previewPath} transcript={transcript}
-        transcribing={listening} preferences={preferences} onPreferences={setPreferences} onOpenAiSettings={openAiSettings}
-        onTranscribe={listenToVideoStable} onOpenClips={() => setAppTab('clips')} />
+      {appTab === 'clips' && !hasSource && !settingsOpen && !folderTarget && <section className="tab-empty" aria-label="Clips">
+        <Scissors size={30} aria-hidden="true" />
+        <h2>No video open</h2>
+        <p>Open a video to cut it into clips, or pick a project you worked on before.</p>
+        <div className="tab-empty-actions">
+          <button type="button" className="button primary" disabled={projectBusy} onClick={() => { setVisibleHint(null); void chooseVideo() }}>Open a video</button>
+          <button type="button" className="button outline" onClick={() => setAppTab('projects')}>Go to Projects</button>
+        </div>
+      </section>}
+      {recordOpened && <RecordView hidden={settingsOpen || appTab !== 'record'} titleHost={titleHost} exporting={busy} renameSignal={recordRename}
+        onActive={setRecordingNow} onShow={showRecord} onOpenInClips={(path, marks, length) => void loadVideo(path, undefined, false, undefined, marks.length ? { projectId: newProjectId(), clips: momentClips(marks, length) } : undefined).then(opened => { if (opened) setAppTab('clips') })} />}
+      <EditsView hidden={settingsOpen || appTab !== 'edits'} titleHost={titleHost} fromClips={source ? { path: source.path, name: source.name, duration: source.duration, width: source.width, height: source.height, previewPath, transcript } : null}
+        preferences={preferences} request={editRequest} onList={setEdits} onPreferences={setPreferences} onOpenAiSettings={openAiSettings}
+        onTranscribe={transcribeMedia} onCancelTranscribe={() => cancelSpeech('edits')} onOpenProjects={() => setAppTab('projects')} />
       <main hidden={settingsOpen || !hasSource || appTab !== 'clips'} className={`workspace${timelineZoom > 1 ? ' timeline-zoomed' : ''}${sections.length ? ' reviewing' : ''}${hasSource ? ' docked' : ''}${momentsOpen && hasSource ? ' finding' : ''}`}>
         <nav className="rail" aria-label="Tools">
           {multipleVideos && <button id="rail-videos" className="rail-button" aria-pressed={!momentsOpen && panel === 'videos'}
@@ -4236,12 +4332,12 @@ export function App() {
                 aria-pressed={option === format} disabled={selectedLocked} onClick={() => setFormat(option)}>{FORMATS[option].ratio}</button>).reverse()}
             </div>
             <button className="icon-button compact" aria-label="Seek back 5 seconds" title="Back 5 seconds (Shift ←)" disabled={disabled} onClick={() => seekPlayback(-5)}><Rewind size={15} /></button>
-            <button className="icon-button compact" aria-label="Seek back 1 second" title="Back 1 second (←)" disabled={disabled} onClick={() => seekPlayback(-1)}><ChevronLeft size={16} /></button>
+            <button className="icon-button compact" aria-label="Seek back 1 second" data-step title="Back 1 second (←)" disabled={disabled} onClick={() => seekPlayback(-1)}><ChevronLeft size={16} /></button>
             <button className="icon-button play" aria-label={sequence.preparing ? 'Cancel clip preview' : playerPlaying ? 'Pause' : 'Play'} title="Play / pause (Space)"
               onClick={togglePlay} disabled={!source || (!sequenceKey && !canMixPreview)}>
               {sequence.preparing ? <Square size={14} /> : playerPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
             </button>
-            <button className="icon-button compact" aria-label="Seek forward 1 second" title="Forward 1 second (→)" disabled={disabled} onClick={() => seekPlayback(1)}><ChevronRight size={16} /></button>
+            <button className="icon-button compact" aria-label="Seek forward 1 second" data-step title="Forward 1 second (→)" disabled={disabled} onClick={() => seekPlayback(1)}><ChevronRight size={16} /></button>
             <button className="icon-button compact" aria-label="Seek forward 5 seconds" title="Forward 5 seconds (Shift →)" disabled={disabled} onClick={() => seekPlayback(5)}><FastForward size={15} /></button>
             <ClockDisplay duration={compact ? timelineDuration : duration} toView={toView} />
             {sequence.path && <button className="icon-button compact" title="Return to source preview" aria-label="Return to source preview" onClick={closeClipPreview}><X size={16} /></button>}
@@ -4253,7 +4349,8 @@ export function App() {
               }}>
                 {muted || !previewVolume ? <VolumeX size={17} /> : <Volume2 size={17} />}
               </button>
-              <input aria-label="Preview volume" title="Preview volume" type="range" min={0} max={100}
+              <input className="slim-range" style={{ '--fill': (muted ? 0 : previewVolume) / 100 } as CSSProperties}
+                aria-label="Preview volume" title="Preview volume" type="range" min={0} max={100}
                 value={muted ? 0 : previewVolume} disabled={!source}
                 onChange={event => {
                   setPreviewVolume(event.target.valueAsNumber)
@@ -4270,8 +4367,8 @@ export function App() {
         {hasSource && <section className="sheet left clips-sheet" id="clips-panel" aria-labelledby="clips-title">
           <header className="sheet-head">
             <div><h2 id="clips-title" className="display-title">Clips</h2>
-              <p>{clips.length} {clips.length === 1 ? 'clip' : 'clips'} · {clipDuration(totalClipSeconds)} total</p></div>
-            <button className="button outline small" disabled={disabled} onClick={() => { setMomentsOpen(true); askInput.current?.focus() }}><Sparkles size={14} /> Find more</button>
+              <p>{clips.length ? `${clips.length} ${clips.length === 1 ? 'clip' : 'clips'} · ${clipDuration(totalClipSeconds)} total` : 'Nothing cut yet'}</p></div>
+            <button className="button outline small" disabled={disabled} onClick={() => { setMomentsOpen(true); askInput.current?.focus() }}><Sparkles size={14} /> {clips.length ? 'Find more' : 'Find clips'}</button>
             <button type="button" className="icon-button compact boxed" title="Clips actions" aria-label="Clips actions"
               aria-expanded={toolbarMenu === 'clips'} aria-controls={toolbarMenu === 'clips' ? 'clips-toolbar-actions' : undefined}
               disabled={disabled} onClick={() => setToolbarMenu(current => current === 'clips' ? null : 'clips')}><Ellipsis size={17} /></button>
@@ -4443,9 +4540,11 @@ export function App() {
                 <PercentInput min={0} max={100} step={1} value={Math.round(position[positionAxis])}
                   label={positionAxis === 'x' ? 'Horizontal frame position' : 'Vertical frame position'}
                   onCommit={value => setFramePosition({ ...position, [positionAxis]: value })} /></label>
+              <div className="sheet-actions frame-actions">
               <button className="button outline small" onClick={() => setFramePosition(CENTER)}><Move size={14} /> Center picture</button>
               <button className="button outline small" aria-describedby="center-speaker-outcome" disabled={findingSpeaker} onClick={() => void centerOnSpeaker()}>
                 {findingSpeaker ? <LoaderCircle size={14} className="spin" /> : <ScanFace size={14} />} Center on speaker</button>
+              </div>
               <p className="sheet-note" id="center-speaker-outcome">{CENTER_OUTCOME} You can also drag the picture in the preview.</p>
             </> : <p className="sheet-note">The whole picture already fits this frame, so there is nothing to move.</p>}
             <p className="sheet-note mono">{activeFormat.ratio} · {activeFormat.size}</p>
@@ -4495,7 +4594,7 @@ export function App() {
             <div className="timeline-zoom" role="group" aria-label="Timeline zoom">
               <button className="icon-button compact" aria-label="Zoom out timeline" title="Zoom out (Ctrl -)"
                 disabled={disabled || timelineZoom === 1} onClick={() => zoomTimelineTo(timelineZoom / 2)}><ZoomOut size={15} /></button>
-              <input type="range" aria-label="Timeline zoom" min={0} max={ZOOM_STEPS.length - 1} step={1} value={zoomLevel} disabled={disabled}
+              <input type="range" className="slim-range" style={{ '--fill': zoomLevel / (ZOOM_STEPS.length - 1) } as CSSProperties} aria-label="Timeline zoom" min={0} max={ZOOM_STEPS.length - 1} step={1} value={zoomLevel} disabled={disabled}
                 onChange={event => zoomTimelineTo(ZOOM_STEPS[event.target.valueAsNumber])} />
               <button className="icon-button compact" aria-label="Zoom in timeline" title="Zoom in (Ctrl +)"
                 disabled={disabled || timelineZoom === MAX_TIMELINE_ZOOM} onClick={() => zoomTimelineTo(timelineZoom * 2)}><ZoomIn size={15} /></button>

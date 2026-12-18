@@ -4,7 +4,7 @@ title: MiniVidCut Privacy Policy
 
 # MiniVidCut Privacy Policy
 
-_Last updated: 3 December 2026_
+_Last updated: 18 December 2026_
 
 MiniVidCut is a free desktop app for turning long videos into short clips. It runs on your own computer. This page explains what it does with your information.
 
@@ -23,10 +23,17 @@ MiniVidCut is a free desktop app for turning long videos into short clips. It ru
 
 You can remove all of this: disconnect an account in **Settings**, or uninstall the app.
 
+## Phone camera on Windows
+
+If you choose **Phone camera**, the phone asks for camera permission. It sends video directly to your computer over encrypted WebRTC on your local network. It does not request the phone microphone. The pairing service never carries video. Stop the camera on the phone or remove the source to disconnect. Changing tabs or hiding the picture keeps the connection open.
+
+The phone downloads the camera page from our website and can cache the page for faster loading. The Cloudflare pairing service handles a random room ID and encrypted connection details, including local network addresses and the computer name. Each pairing lasts up to two minutes. The service uses IP addresses for a ten-minute rate limit. With a QR code, the key stays on the two devices. Requesting six digits temporarily shares the key with the service. Treat both codes as private.
+
 ## When information leaves your computer
 
 | Why | What is sent | To whom |
 | --- | --- | --- |
+| You pair a phone | Room ID, encrypted connection details, and the key only if you request six digits | MiniVidCut pairing service on Cloudflare |
 | You publish a clip | The exported video, its title, description and publishing options | YouTube (Google), TikTok, or Facebook and Instagram (Meta), for the account you connected |
 | You connect an account | A standard sign-in request, and your account's name and picture are read back | Google, TikTok or Meta (Facebook) |
 | First use of a speech or clip-finding model | A one-time download of the model file to your PC. No personal data is sent | The model's download host |

@@ -12,6 +12,8 @@ mod models;
 mod music_library;
 mod progressive_video;
 mod projects;
+mod range_fetch;
+mod recording;
 mod speaker;
 mod streams;
 mod tiktok;
@@ -50,7 +52,56 @@ pub fn run() {
         .manage(meta::MetaState::default())
         .manage(tiktok::TikTokState::default())
         .manage(youtube::YouTubeState::default())
+        .setup(|_app| {
+            recording::commands::install(_app.handle());
+            Ok(())
+        })
+        .on_window_event(|_window, _event| {
+            recording::commands::guard(_window, _event);
+        })
         .invoke_handler(tauri::generate_handler![
+            recording::studio_media::studio_tracks,
+            recording::studio_media::studio_compare,
+            recording::studio_media::studio_render,
+            recording::devices::recording_capabilities,
+            recording::devices::recording_inputs,
+            recording::commands::recording_check,
+            recording::commands::recording_snapshot,
+            recording::commands::recording_pair_phone,
+            recording::commands::recording_phone_code,
+            recording::commands::recording_cancel_pairing,
+            recording::commands::recording_add,
+            recording::commands::recording_pick_screen,
+            recording::commands::recording_remove,
+            recording::commands::recording_reconnect,
+            recording::commands::recording_rename,
+            recording::commands::recording_scene,
+            recording::commands::recording_look,
+            recording::commands::recording_mix,
+            recording::commands::recording_master,
+            recording::commands::recording_monitor_level,
+            recording::commands::recording_clean,
+            recording::commands::recording_cancel,
+            recording::commands::recording_shield,
+            recording::commands::recording_focus,
+            recording::commands::recording_balance,
+            recording::commands::recording_mark,
+            recording::commands::recording_control,
+            recording::commands::recording_cursor,
+            recording::commands::recording_monitor,
+            recording::commands::recording_hear,
+            recording::commands::recording_output,
+            recording::commands::recording_show,
+            recording::commands::recording_start,
+            recording::commands::recording_pause,
+            recording::commands::recording_stop,
+            recording::commands::recording_dismiss,
+            recording::commands::recording_recover,
+            recording::commands::recording_discard,
+            recording::commands::recording_reveal,
+            recording::commands::recording_privacy,
+            recording::commands::recording_preview,
+            recording::commands::recording_preview_shown,
             captions::caption_model,
             captions::generate_captions,
             captions::folder_transcript,
@@ -92,6 +143,7 @@ pub fn run() {
             library::library_delete,
             video::audio_peaks,
             video::allow_asset,
+            video::probe_media,
             video::release_asset,
             video::open_music,
             video::import_music,

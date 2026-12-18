@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Pencil } from 'lucide-react'
+import { Pencil } from 'lucide-react'
 
-/** Back to the projects list, and the current project's name, which can be renamed in place. */
-export function ProjectTitle({ name, disabled, renameSignal, onBack, onRename }: {
+/** The current project's or edit's name, which can be renamed in place. It sits in the top bar on every tab. */
+export function ProjectTitle({ name, disabled, renameSignal, onRename }: {
   name: string; disabled: boolean
   /** Changes when something else (the command palette) asks to rename. */
   renameSignal: number
-  onBack: () => void; onRename: (name: string) => void
+  onRename: (name: string) => void
 }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
@@ -22,18 +22,14 @@ export function ProjectTitle({ name, disabled, renameSignal, onBack, onRename }:
     setEditing(false)
   }
   return <div className="project-title">
-    <button type="button" className="project-back" disabled={disabled} title="All projects" onClick={onBack}>
-      <ArrowLeft size={15} aria-hidden="true" /> Projects
-    </button>
-    <span className="project-sep" aria-hidden="true">/</span>
     {editing
-      ? <input className="project-rename" autoFocus aria-label="Project name" value={draft} maxLength={80}
+      ? <input className="project-rename" autoFocus aria-label="Name" value={draft} maxLength={80}
         onFocus={event => event.currentTarget.select()} onChange={event => setDraft(event.target.value)} onBlur={commit}
         onKeyDown={event => {
           if (event.key === 'Enter') { event.preventDefault(); commit() }
           if (event.key === 'Escape') { event.preventDefault(); canceled.current = true; setEditing(false) }
         }} />
-      : <button type="button" className="project-name-button" title="Rename project" onClick={start}>
+      : <button type="button" className="project-name-button" title="Rename" disabled={disabled} onClick={start}>
         <span>{name}</span><Pencil size={12} aria-hidden="true" />
       </button>}
   </div>

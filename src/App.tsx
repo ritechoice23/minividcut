@@ -75,10 +75,12 @@ import type { LibraryVideo } from './library'
 import { shotsToClips } from './folder-shots'
 import { ProjectTitle } from './ProjectTitle'
 import { EditsView } from './EditsView'
+import type { EditAsk, EditRequest } from './EditsView'
+import type { EditMeta } from './edit-doc'
 import { RecordView } from './recording/RecordView'
 import { StudioVoice, type VoiceSource } from './recording/StudioVoice'
 import { momentClips } from './recording/studio'
-import { TAB_LABELS, workspaceTabs, type AppTab } from './workspace'
+import { canRecord, TAB_LABELS, workspaceTabs, type AppTab } from './workspace'
 
 import { useCapture } from './recording/capabilities'
 import { cleanProjectName, isProjectId, nameFromVideo, newProjectId, readProjects, removeProject, uniqueName, upsertProject, writeProjects } from './projects'
@@ -261,7 +263,9 @@ function TimeField({ label, value, onChange, onMark, disabled }: {
 }
 
 export function App() {
-  const TABS = workspaceTabs(useCapture())
+  const capture = useCapture()
+  const TABS = workspaceTabs(capture)
+  const recordable = canRecord(capture)
   const SHORTCUTS = useShortcuts()
   const updates = useAppUpdate()
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -273,6 +277,15 @@ export function App() {
   const [recordRename, setRecordRename] = useState(0)
   useEffect(() => { if (appTab === 'record') setRecordOpened(true) }, [appTab])
   const showRecord = useCallback(() => { setAppTab('record'); setSettingsOpen(false) }, [])
+  // The Edits tab keeps its own list and documents; the home screen asks it to start, open or delete one.
+  const [edits, setEdits] = useState<EditMeta[]>([])
+  const [editRequest, setEditRequest] = useState<EditRequest | null>(null)
+  const editToken = useRef(0)
+  const askEdits = useCallback((ask: EditAsk, show = true) => {
+    editToken.current += 1
+    setEditRequest({ ...ask, token: editToken.current })
+    if (show) { setAppTab('edits'); setSettingsOpen(false) }
+  }, [])
   // Where the Edits tab puts its title in the top bar, so the title sits in the same place on every tab.
   const [titleHost, setTitleHost] = useState<HTMLElement | null>(null)
   const [settingsSection, setSettingsSection] = useState<Section | undefined>()
@@ -681,6 +694,16 @@ export function App() {
     timelinePanned.current = false
     if (!inView(point)) setTimelineStart(zoomTimeline(timelineDuration, timelineZoom, toView(point)))
   }
+
+  /** Deleting an edit from the home screen asks first, like deleting a project. */
+  const deleteEdit = useCallback(async (id: string) => {
+    const edit = edits.find(item => item.id === id)
+    if (!edit) return
+    if (!await confirm(`Delete “${edit.name}”? Its timeline is removed. The files it uses are not touched.`, {
+      title: 'Delete edit?', kind: 'warning', okLabel: 'Delete edit',
+    })) return
+    askEdits({ kind: 'delete', id }, false)
+  }, [edits, askEdits])
 
   useEffect(() => {
     if (!isTauri()) return
@@ -3889,7 +3912,8 @@ export function App() {
   }[nextStep]
   const commands: PaletteCommand[] = [
     { id: 'open', group: 'Video', label: 'Open video…', icon: <FolderOpen size={16} />, shortcut: 'Ctrl O', keywords: 'import file new project', run: () => void chooseVideo() },
-    { id: 'new-project', group: 'Project', label: 'New project…', icon: <FolderPlus size={16} />, keywords: 'start create another video', disabled: projectBusy, run: () => void chooseVideo() },
+    { id: 'new-project', group: 'Project', label: 'Turn a long video into shorts…', icon: <FolderPlus size={16} />, keywords: 'start create another video new project clips', disabled: projectBusy, run: () => void chooseVideo() },
+    { id: 'new-edit', group: 'Project', label: 'Edit a video…', icon: <Layers size={16} />, keywords: 'timeline tracks new edit start', run: () => askEdits({ kind: 'new' }) },
     { id: 'switch-project', group: 'Project', label: 'All projects', icon: <Film size={16} />, keywords: 'switch projects open recent home back', disabled: noVideo || projectBusy, run: () => void goHome() },
     { id: 'rename-project', group: 'Project', label: 'Rename project…', icon: <Pencil size={16} />, keywords: 'projects name', disabled: noVideo, run: () => setRenameSignal(count => count + 1) },
     { id: 'play', group: 'Video', label: playerPlaying ? 'Pause' : 'Play', icon: <Play size={16} />, shortcut: 'Space', disabled: noVideo, run: togglePlay },
@@ -3962,7 +3986,11 @@ export function App() {
             onClick={() => { setAppTab(tab); setSettingsOpen(false) }}>{TAB_LABELS[tab]}</button>)}
         </nav>
         {appTab === 'projects' && <small className="project-stats" data-tauri-drag-region>
-          {projects.length} {projects.length === 1 ? 'project' : 'projects'}{folders.length ? ` · ${folders.length} ${folders.length === 1 ? 'folder' : 'folders'}` : ''}</small>}
+          {[
+            projects.length && `${projects.length} ${projects.length === 1 ? 'project' : 'projects'}`,
+            folders.length && `${folders.length} ${folders.length === 1 ? 'folder' : 'folders'}`,
+            edits.length && `${edits.length} ${edits.length === 1 ? 'edit' : 'edits'}`,
+          ].filter(Boolean).join(' · ') || 'Nothing yet'}</small>}
         {appTab === 'clips' && source && <ProjectTitle name={projectName || baseName} disabled={projectBusy} renameSignal={renameSignal}
           onRename={name => { if (activeProjectId.current) renameProject(activeProjectId.current, name) }} />}
         {appTab === 'clips' && source && <small className="project-stats" data-tauri-drag-region title={source.name}>{stamp(duration)} · {clips.length} {clips.length === 1 ? 'clip' : 'clips'}</small>}
@@ -4047,10 +4075,12 @@ export function App() {
           setAppTab('projects')
           setPanel(current => current === 'videos' ? 'captions' : current)
         }} />}
-      {appTab === 'projects' && !settingsOpen && <ProjectsHome projects={projects} folders={folders} busy={projectBusy}
+      {appTab === 'projects' && !settingsOpen && <ProjectsHome projects={projects} folders={folders} edits={edits} busy={projectBusy} recording={recordable}
         onNewFolder={() => { setFolderTarget({ kind: 'new' }); setAppTab('clips') }} onOpenFolder={id => { setFolderTarget({ kind: 'open', id }); setAppTab('clips') }}
         status={loading ? 'Opening video…' : linkProgress ? 'Preparing video… Editing opens as soon as footage is ready.' : ''}
         onNew={() => { setVisibleHint(null); void chooseVideo() }} onOpenLink={url => void importVideoLink(url)}
+        onRecord={showRecord} onNewEdit={() => askEdits({ kind: 'new' })} onOpenEdit={id => askEdits({ kind: 'open', id })}
+        onDeleteEdit={id => void deleteEdit(id)}
         onOpen={id => { if (id === activeProjectId.current && hasSource) setAppTab('clips'); else void openProject(id) }} onRename={renameProject}
         onDuplicate={id => void duplicateProject(id)} onDelete={id => void deleteProject(id)} />}
       {appTab === 'clips' && !hasSource && !settingsOpen && !folderTarget && <section className="tab-empty" aria-label="Clips">
@@ -4064,9 +4094,9 @@ export function App() {
       </section>}
       {recordOpened && <RecordView hidden={settingsOpen || appTab !== 'record'} titleHost={titleHost} exporting={busy} renameSignal={recordRename}
         onActive={setRecordingNow} onShow={showRecord} onOpenInClips={(path, marks, length) => void loadVideo(path, undefined, false, undefined, marks.length ? { projectId: newProjectId(), clips: momentClips(marks, length) } : undefined).then(opened => { if (opened) setAppTab('clips') })} />}
-      {TABS.includes('edits') && <EditsView hidden={settingsOpen || appTab !== 'edits'} titleHost={titleHost} fromClips={source ? { path: source.path, name: source.name, duration: source.duration, width: source.width, height: source.height, previewPath, transcript } : null}
-        preferences={preferences} onPreferences={setPreferences} onOpenAiSettings={openAiSettings}
-        onTranscribe={transcribeMedia} onCancelTranscribe={() => cancelSpeech('edits')} onOpenProjects={() => setAppTab('projects')} />}
+      <EditsView hidden={settingsOpen || appTab !== 'edits'} titleHost={titleHost} fromClips={source ? { path: source.path, name: source.name, duration: source.duration, width: source.width, height: source.height, previewPath, transcript } : null}
+        preferences={preferences} request={editRequest} onList={setEdits} onPreferences={setPreferences} onOpenAiSettings={openAiSettings}
+        onTranscribe={transcribeMedia} onCancelTranscribe={() => cancelSpeech('edits')} onOpenProjects={() => setAppTab('projects')} />
       <main hidden={settingsOpen || !hasSource || appTab !== 'clips'} className={`workspace${timelineZoom > 1 ? ' timeline-zoomed' : ''}${sections.length ? ' reviewing' : ''}${hasSource ? ' docked' : ''}${momentsOpen && hasSource ? ' finding' : ''}`}>
         <nav className="rail" aria-label="Tools">
           {multipleVideos && <button id="rail-videos" className="rail-button" aria-pressed={!momentsOpen && panel === 'videos'}

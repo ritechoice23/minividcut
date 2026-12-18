@@ -18,7 +18,7 @@ import { previewLook } from './edit-preview.ts'
 import { mediaUrl } from './edit-url.ts'
 import { useEditPlayback } from './useEditPlayback'
 import { isTextEditing } from './playback-shortcut.ts'
-import { uniqueName } from './projects.ts'
+import { nameFromVideo, uniqueName } from './projects.ts'
 import { selectionRange } from './transcript-edit.ts'
 import { zoomTimeline, MAX_TIMELINE_ZOOM } from './timeline.ts'
 import type { CaptionCue } from './captions'
@@ -26,6 +26,13 @@ import type { Preferences } from './preferences'
 
 /** A video open in Clips that Edits can bring in, with the words already heard there. */
 export type FromClips = { path: string; name: string; duration: number; width: number; height: number; previewPath: string; transcript: CaptionCue[] }
+
+/**
+ * Something the home screen asked for. `token` rises each time so the same
+ * request can be made twice; nothing happens until it changes.
+ */
+export type EditAsk = { kind: 'new' } | { kind: 'open'; id: string } | { kind: 'delete'; id: string }
+export type EditRequest = EditAsk & { token: number }
 type MediaInfo = { kind: MediaKind; path: string; name: string; duration: number; width: number; height: number }
 
 const EDIT_KEY = (id: string) => `minividcut.edit.${id}`
@@ -57,12 +64,16 @@ const clock = (seconds: number) => {
 }
 const message = (error: unknown) => typeof error === 'string' ? error : error instanceof Error ? error.message : 'Something went wrong.'
 
-export function EditsView({ hidden, titleHost, fromClips, preferences, onPreferences, onOpenAiSettings, onTranscribe, onCancelTranscribe, onOpenProjects }: {
+export function EditsView({ hidden, titleHost, fromClips, preferences, request, onList, onPreferences, onOpenAiSettings, onTranscribe, onCancelTranscribe, onOpenProjects }: {
   hidden: boolean
   /** Where the top bar shows the title of the open edit. */
   titleHost: HTMLElement | null
   fromClips: FromClips | null
   preferences: Preferences
+  /** What the home screen asked for: start an edit, open one, or delete one. */
+  request: EditRequest | null
+  /** Keeps the home screen's list of edits in step with this one. */
+  onList: (list: EditMeta[]) => void
   onPreferences: (preferences: Preferences) => void
   onOpenAiSettings: () => void
   /** Listens to a file and returns what is said in it, or null if the person declined to download the speech model. */
@@ -180,8 +191,8 @@ export function EditsView({ hidden, titleHost, fromClips, preferences, onPrefere
   useEffect(() => { if (hidden) pause() }, [hidden, pause])
 
   /** Starts an empty edit: no file is needed first, files are added from inside it. */
-  const startEdit = () => {
-    const created = newEdit({ id: crypto.randomUUID(), name: uniqueName('Untitled edit', list.map(item => item.name)), now: Date.now() })
+  const startEdit = (name?: string) => {
+    const created = newEdit({ id: crypto.randomUUID(), name: uniqueName(name || 'Untitled edit', list.map(item => item.name)), now: Date.now() })
     loading.current++
     past.current = []
     future.current = []
@@ -191,6 +202,7 @@ export function EditsView({ hidden, titleHost, fromClips, preferences, onPrefere
     setView({ zoom: 1, start: 0 })
     show(created)
     setList(current => upsertEditMeta(current, metaOf(created)))
+    return created
   }
 
   const removeEdit = async (id: string) => {
@@ -203,6 +215,19 @@ export function EditsView({ hidden, titleHost, fromClips, preferences, onPrefere
       else { loading.current++; show(null) }
     }
   }
+
+  // Keeps the home screen's list of edits in step with this one.
+  useEffect(() => { onList(list) }, [list, onList])
+
+  // What the home screen asked for. A request is acted on once, when its token rises.
+  const handled = useRef(0)
+  useEffect(() => {
+    if (!request || request.token <= handled.current) return
+    handled.current = request.token
+    if (request.kind === 'new') void startFromFiles()
+    else if (request.kind === 'open') { if (docRef.current?.id !== request.id) void open_(request.id) }
+    else void removeEdit(request.id)
+  }, [request])
 
   // ------------------------------------------------------------------ media
   const classify = (path: string): MediaKind | null => {
@@ -242,6 +267,19 @@ export function EditsView({ hidden, titleHost, fromClips, preferences, onPrefere
       const chosen = await open({ title: 'Add files to this edit', multiple: true, filters: [{ name: 'Videos, sounds and pictures', extensions: [...VIDEO_TYPES, ...SOUND_TYPES, ...PICTURE_TYPES] }] })
       if (chosen) await addPaths(Array.isArray(chosen) ? chosen : [chosen])
     } catch (error) { setNotice(message(error)) }
+  }
+
+  /** "Edit a video" on the home screen: choose the files first, then open an edit holding them. */
+  const startFromFiles = async () => {
+    if (!isTauri()) { setNotice('Open MiniVidCut as a desktop app to choose files.'); return }
+    let chosen: string | string[] | null
+    try {
+      chosen = await open({ title: 'Choose what to edit', multiple: true, filters: [{ name: 'Videos, sounds and pictures', extensions: [...VIDEO_TYPES, ...SOUND_TYPES, ...PICTURE_TYPES] }] })
+    } catch (error) { setNotice(message(error)); return }
+    const paths = chosen === null ? [] : Array.isArray(chosen) ? chosen : [chosen]
+    if (!paths.length) return
+    startEdit(nameFromVideo(paths[0].split(/[\\/]/).pop() ?? ''))
+    await addPaths(paths)
   }
 
   const useClips = async () => {
@@ -478,7 +516,7 @@ export function EditsView({ hidden, titleHost, fromClips, preferences, onPrefere
             : <><button type="button" role="tab" aria-selected={doc?.id === meta.id} onClick={() => { if (doc?.id !== meta.id) void open_(meta.id) }}>{meta.name}</button>
               <button type="button" className="edit-tab-close" aria-label={`Delete ${meta.name}`} title="Delete this edit" onClick={() => setConfirmDelete(meta.id)}><X size={12} aria-hidden="true" /></button></>}
         </div>)}
-        <button type="button" className="button ghost small" onClick={startEdit} title="Start a new, empty edit"><Plus size={13} aria-hidden="true" /> New edit</button>
+        <button type="button" className="button ghost small" onClick={() => startEdit()} title="Start a new, empty edit"><Plus size={13} aria-hidden="true" /> New edit</button>
       </div>
       {notice && <span className="edit-notice" role="status">{notice}<button type="button" className="icon-button compact" aria-label="Dismiss" onClick={() => setNotice('')}><X size={11} aria-hidden="true" /></button></span>}
       <button type="button" className="button primary small" disabled title="Exporting an edit arrives in the next update"><ArrowDownToLine size={14} aria-hidden="true" /> Export</button>
@@ -490,8 +528,9 @@ export function EditsView({ hidden, titleHost, fromClips, preferences, onPrefere
         <h2>Edits</h2>
         <p>Cut, caption and polish videos on a timeline with tracks, with the AI doing the first pass. You stay in control of every change.</p>
         <div className="tab-empty-actions">
-          <button type="button" className="button primary" onClick={startEdit}>Start an edit</button>
-          <button type="button" className="button outline" onClick={onOpenProjects}>Go to Projects</button>
+          <button type="button" className="button primary" disabled={adding} onClick={() => void startFromFiles()}>Choose a video</button>
+          <button type="button" className="button outline" onClick={() => startEdit()}>Start empty</button>
+          <button type="button" className="button outline" onClick={onOpenProjects}>Go home</button>
         </div>
       </div>
       : <>

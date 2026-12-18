@@ -5,7 +5,7 @@ import * as layout from '../src/recording/layout.ts'
 import * as listbox from '../src/recording/listbox.ts'
 import * as figure from '../src/recording/figure.ts'
 import * as studio from '../src/recording/studio.ts'
-import { workspaceTabs, unavailable } from '../src/workspace.ts'
+import { canRecord, workspaceTabs, unavailable } from '../src/workspace.ts'
 
 const none = () => false
 const inside = rect => rect.x >= -1e-9 && rect.y >= -1e-9 && rect.x + rect.w <= 1 + 1e-9 && rect.y + rect.h <= 1 + 1e-9
@@ -147,13 +147,19 @@ test('the status line names the most urgent problem', () => {
   assert.equal(studio.health({ ...session, phase: 'setup' }, ['a']).text, 'Ready to record')
 })
 
-test('Record takes the place of Edits only where recording works', () => {
+test('Record joins the other tabs only where recording works', () => {
   const none = { camera: false, microphone: false, screen: false, systemAudio: false, monitoring: false, phone: false, globalKeys: false }
   assert.deepEqual(workspaceTabs(none), ['projects', 'clips', 'edits'])
+  assert.equal(canRecord(none), false)
+  assert.equal(canRecord(undefined), false)
+  assert.deepEqual(workspaceTabs(undefined), ['projects', 'clips', 'edits'])
   assert.equal(unavailable(none).length, 6)
   for (const source of ['phone', 'camera', 'screen']) {
-    assert.deepEqual(workspaceTabs({ ...none, [source]: true }), ['projects', 'clips', 'record'])
+    assert.deepEqual(workspaceTabs({ ...none, [source]: true }), ['projects', 'clips', 'edits', 'record'])
+    assert.equal(canRecord({ ...none, [source]: true }), true)
   }
+  // The microphone alone records nothing that can be watched.
+  assert.deepEqual(workspaceTabs({ ...none, microphone: true }), ['projects', 'clips', 'edits'])
   const full = Object.fromEntries(Object.keys(none).map(key => [key, true]))
   assert.deepEqual(unavailable(full), [])
   assert.deepEqual(unavailable({ ...full, systemAudio: false }), ['System audio capture is unavailable on this system.'])

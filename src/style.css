@@ -1539,15 +1539,37 @@ button.ask kbd { color: var(--mute); }
 .projects-link input { flex: 1; min-width: 200px; padding: 8px 12px; border: 1px solid var(--edge); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); font-size: var(--type-base); }
 .projects-link p { flex-basis: 100%; margin: 0; color: var(--mute); font-size: var(--type-sm); }
 .projects-status { display: flex; align-items: center; gap: 8px; margin: 0 0 16px; padding: 9px 12px; border: 1px solid #cefa7244; border-radius: var(--radius-md); background: #cefa720d; color: var(--ink); font-size: var(--type-base); }
+
+/* Home: the three ways to start, above everything already made */
+.start-actions { list-style: none; margin: 0 0 30px; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.start-action { position: relative; }
+.start-action-button { width: 100%; height: 100%; display: grid; justify-items: start; gap: 6px; padding: 18px 16px; border: 1px solid var(--edge); border-radius: var(--radius-lg); background: var(--card); color: var(--ink); text-align: left; transition: border-color .15s, background .15s, transform .15s; }
+.start-action-button:hover:not(:disabled) { border-color: #cefa7266; background: #1c1b15; transform: translateY(-1px); }
+.start-action-button:focus-visible { outline: 2px solid #cefa72aa; outline-offset: 2px; }
+.start-action-button[aria-expanded="true"] { border-color: var(--lime); background: #1c1b15; }
+.start-action-button:disabled { opacity: .55; }
+.start-action-art { display: grid; place-items: center; width: 38px; height: 38px; margin-bottom: 4px; border-radius: 10px; background: linear-gradient(135deg, #232a1a, #171a12); color: var(--lime); }
+.start-action-button strong { font-size: var(--type-lg); letter-spacing: -.2px; line-height: 1.25; }
+.start-action-button small { color: var(--dim); font-size: var(--type-sm); line-height: 1.4; }
+.start-menu { left: 0; right: auto; top: calc(100% + 8px); width: min(340px, calc(100vw - 48px)); }
+
+.projects-list-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+.projects-list-head h2 { margin: 0; font-size: var(--type-lg); letter-spacing: -.2px; }
+.projects-list-head .home-tabs { margin: 0; }
+.work-tag { flex: none; align-self: flex-start; margin-left: auto; padding: 2px 9px; border: 1px solid var(--edge); border-radius: 10px; color: var(--mute); font-size: var(--type-xs); font-weight: 600; white-space: nowrap; }
+.tag-short { border-color: #cefa7244; color: var(--lime); }
+.tag-folder { border-color: #7cc3ff44; color: #9ecdff; }
+.tag-edit { border-color: #f0b96b44; color: #f3c788; }
+
 .project-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
 .project-card { position: relative; border: 1px solid var(--hair); border-radius: var(--radius-lg); background: var(--card); transition: border-color .15s, background .15s; }
 .project-card:hover, .project-card:focus-within { border-color: #cefa7255; background: #1c1b15; }
-.project-card-body { width: 100%; display: flex; align-items: center; gap: 14px; padding: 14px; border: 0; border-radius: var(--radius-lg); background: transparent; color: var(--ink); text-align: left; }
+.project-card-body { width: 100%; display: flex; align-items: center; gap: 12px; padding: 14px; border: 0; border-radius: var(--radius-lg); background: transparent; color: var(--ink); text-align: left; }
 .project-card-body:disabled { opacity: .6; }
 .project-card-body:focus-visible { outline: 2px solid #cefa72aa; outline-offset: -2px; }
 .project-card-art { flex: none; width: 76px; height: 56px; display: grid; place-items: center; align-content: center; gap: 3px; border-radius: var(--radius-md); background: linear-gradient(135deg, #232a1a, #171a12); color: var(--lime); }
 .project-card-art small { color: var(--mute); font: var(--type-xs) var(--mono); }
-.project-card-text { min-width: 0; display: grid; gap: 3px; }
+.project-card-text { min-width: 0; flex: 1; display: grid; gap: 3px; }
 .project-card-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-lg); }
 .project-card-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: var(--type-xs); }
 .project-card-tools { position: absolute; bottom: 8px; right: 8px; border-radius: var(--radius-sm); background: #1c1b15; display: flex; opacity: 0; transition: opacity .12s; }

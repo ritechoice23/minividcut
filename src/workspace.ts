@@ -7,9 +7,12 @@ export type Capture = {
   monitoring: boolean; phone: boolean; globalKeys: boolean; screenControls: boolean; privacySettings: boolean
 }
 
+/** True where something can actually be recorded: a camera, the screen, or a paired phone. */
+export const canRecord = (capture?: Capture) => Boolean(capture && (capture.camera || capture.screen || capture.phone))
+
+/** Home, then the three things the app does. Record only shows where recording works. */
 export function workspaceTabs(capture?: Capture): AppTab[] {
-  return capture && (capture.camera || capture.screen || capture.phone)
-    ? ['projects', 'clips', 'record'] : ['projects', 'clips', 'edits']
+  return canRecord(capture) ? ['projects', 'clips', 'edits', 'record'] : ['projects', 'clips', 'edits']
 }
 
 export function unavailable(c: Capture): string[] {

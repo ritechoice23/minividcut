@@ -10,14 +10,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering::Relaxed},
     time::Instant,
 };
-use windows::Win32::{
-    Foundation::FILETIME,
-    System::{
-        ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
-        SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
-        Threading::{GetCurrentProcess, GetProcessTimes},
-    },
-};
+use super::platform::machine::measure;
 
 /// The parts of a frame worth telling apart. Ordered as the work happens.
 #[derive(Clone, Copy, Debug)]
@@ -157,22 +150,6 @@ impl Watcher {
                 })
             })
             .collect()
-    }
-}
-
-/// Processor time used so far in hundred-nanosecond ticks, bytes held, and bytes fitted.
-fn measure() -> (u64, u64, u64) {
-    let ticks = |time: FILETIME| u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime);
-    // SAFETY: plain reads about this process. Every structure is sized before it is filled.
-    unsafe {
-        let process = GetCurrentProcess();
-        let (mut start, mut exit, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
-        let busy = if GetProcessTimes(process, &mut start, &mut exit, &mut kernel, &mut user).is_ok() { ticks(kernel) + ticks(user) } else { 0 };
-        let mut counters = PROCESS_MEMORY_COUNTERS { cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32, ..Default::default() };
-        let memory = if GetProcessMemoryInfo(process, &mut counters, counters.cb).is_ok() { counters.WorkingSetSize as u64 } else { 0 };
-        let mut status = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
-        let total = if GlobalMemoryStatusEx(&mut status).is_ok() { status.ullTotalPhys } else { 0 };
-        (busy, memory, total)
     }
 }
 

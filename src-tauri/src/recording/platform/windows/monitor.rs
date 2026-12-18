@@ -1,6 +1,6 @@
 //! Headphone monitoring. It listens to the devices directly instead of waiting for the
 //! recorder, which holds every sound back so that late pictures can still catch up.
-use super::{
+use crate::recording::{
     audio::{self, FORMAT},
     clock::{now, RATE, SECOND},
     feed::{lock, AudioFeed, Failure, Line},
@@ -30,7 +30,7 @@ const LONGEST: i64 = SECOND * 3 / 20;
 const SPARE: i64 = SECOND / 500;
 
 /// One sound that should be heard, and how loud.
-pub(super) struct Channel {
+pub(in crate::recording) struct Channel {
     pub id: String,
     pub feed: Arc<AudioFeed>,
     pub gain: f32,
@@ -47,7 +47,7 @@ struct Shared {
     lag: std::sync::atomic::AtomicI64,
 }
 
-pub(super) struct Monitor(Arc<Shared>);
+pub(in crate::recording) struct Monitor(Arc<Shared>);
 
 impl Monitor {
     /// `None` plays on the default output and moves along when Windows changes it.
@@ -57,7 +57,7 @@ impl Monitor {
         audio::spawn("monitor", move || {
             // SAFETY: every COM object lives and dies on this thread.
             let result = unsafe { play(&inner, path.as_deref()) };
-            inner.line.close(result, "speaker");
+            inner.line.close(super::closing(result, "speaker"));
         });
         Self(shared)
     }

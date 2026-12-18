@@ -4,8 +4,7 @@ use super::writer::{replace, Container, Profile, PART};
 use crate::video::command;
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::{self, File, OpenOptions},
-    os::windows::fs::OpenOptionsExt,
+    fs::{self, File},
     path::{Path, PathBuf},
 };
 
@@ -72,7 +71,7 @@ pub(super) struct Take {
 }
 
 fn hold(folder: &Path) -> std::io::Result<File> {
-    OpenOptions::new().write(true).create(true).truncate(false).share_mode(0).open(folder.join(LOCK))
+    super::platform::disk::lock(&folder.join(LOCK))
 }
 
 /// A file name Windows accepts, from whatever the person typed.
@@ -105,14 +104,7 @@ pub(super) fn prepare_folder(folder: &Path) -> Result<(), String> {
         .map_err(|_| "MiniVidCut can’t save to that folder. Choose another one.".into())
 }
 
-pub(super) fn free_space(folder: &Path) -> Option<u64> {
-    use windows::{core::HSTRING, Win32::Storage::FileSystem::GetDiskFreeSpaceExW};
-    let existing = folder.ancestors().find(|path| path.is_dir())?;
-    let mut free = 0;
-    // SAFETY: writes only to the local integer.
-    unsafe { GetDiskFreeSpaceExW(&HSTRING::from(existing), Some(&mut free), None, None).ok()? };
-    Some(free)
-}
+pub(super) use super::platform::disk::free_space;
 
 const RESERVE: u64 = 500_000_000;
 
@@ -435,22 +427,10 @@ file 'second.{ext}'
 
 /// Moves the file next to the others under the first free name. Never overwrites.
 fn claim(file: &Path, folder: &Path, name: &str, extension: &str) -> Result<PathBuf, String> {
-    use windows::{
-        core::HSTRING,
-        Win32::{
-            Foundation::{ERROR_ALREADY_EXISTS, ERROR_FILE_EXISTS},
-            Storage::FileSystem::{MoveFileExW, MOVEFILE_WRITE_THROUGH},
-        },
-    };
     for copy in 1..10_000 {
         let name = if copy == 1 { format!("{name}.{extension}") } else { format!("{name} ({copy}).{extension}") };
         let path = folder.join(name);
-        // SAFETY: both strings outlive the call. Without REPLACE_EXISTING this is atomic.
-        match unsafe { MoveFileExW(&HSTRING::from(file), &HSTRING::from(path.as_path()), MOVEFILE_WRITE_THROUGH) } {
-            Ok(()) => return Ok(path),
-            Err(error) if [ERROR_ALREADY_EXISTS.to_hresult(), ERROR_FILE_EXISTS.to_hresult()].contains(&error.code()) => {}
-            Err(error) => return Err(format!("Could not save the recording: {}", error.message())),
-        }
+        if super::platform::disk::claim(file,&path)? { return Ok(path); }
     }
     Err("Too many recordings have this name.".into())
 }

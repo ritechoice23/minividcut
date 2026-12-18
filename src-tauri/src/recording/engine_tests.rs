@@ -723,18 +723,18 @@ fn sounds_can_be_left_out_of_the_headphones() {
 fn monitoring_never_feeds_the_recorded_speaker() {
     let folder = tempfile::tempdir().unwrap();
     let engine = Engine::new(folder.path().join("out"), folder.path().join("index.json"), Box::new(|_| {}));
-    let speakers = super::super::audio::speakers().unwrap();
+    let speakers = super::super::platform::devices::speakers().unwrap();
     let usual = speakers.iter().find(|speaker| speaker.default).unwrap();
     assert!(engine.set_monitor(true, None).unwrap().monitoring);
     // Recording the same output ends it.
     assert!(!engine.add(Origin::System, "System".into(), "system".into(), "System audio".into()).unwrap().monitoring);
     assert!(engine.set_monitor(true, None).is_err());
-    assert!(engine.set_monitor(true, Some(usual.path.clone())).is_err());
+    assert!(engine.set_monitor(true, Some(usual.key.clone())).is_err());
     for other in speakers.iter().filter(|speaker| !speaker.default) {
-        assert!(engine.set_monitor(true, Some(other.path.clone())).unwrap().monitoring);
+        assert!(engine.set_monitor(true, Some(other.key.clone())).unwrap().monitoring);
         std::thread::sleep(Duration::from_secs(1));
         assert!(engine.snapshot().monitoring, "{:?}", engine.snapshot().problem);
-        eprintln!("also listened on {}", other.name);
+        eprintln!("also listened on {}", other.label);
     }
     engine.set_mix("s1", 0.0, true).unwrap();
     assert!(engine.set_monitor(true, None).unwrap().monitoring);

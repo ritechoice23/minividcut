@@ -1,5 +1,5 @@
 //! Microphones, the sound this computer plays, and the outputs it can play on.
-use super::{
+use crate::recording::{
     clock::{now, RATE, SECOND},
     feed::{lock, AudioFeed},
     mixer::Sample,
@@ -15,7 +15,7 @@ use windows::{
 };
 
 /// Windows converts every device to 48 kHz stereo, so the mixer sees one format.
-pub(super) const FORMAT: WAVEFORMATEX = WAVEFORMATEX {
+pub(in crate::recording) const FORMAT: WAVEFORMATEX = WAVEFORMATEX {
     wFormatTag: WAVE_FORMAT_IEEE_FLOAT as u16,
     nChannels: 2,
     nSamplesPerSec: RATE,
@@ -28,7 +28,7 @@ pub(super) const FORMAT: WAVEFORMATEX = WAVEFORMATEX {
 /// `path` names a device from the device list. With `played`, it records what that output
 /// plays instead of what it hears; `None` then means whichever output Windows is using.
 /// That is how system audio is recorded, and how the echo canceller hears what to remove.
-pub(super) fn listen(path: Option<String>, played: bool) -> Arc<AudioFeed> {
+pub(in crate::recording) fn listen(path: Option<String>, played: bool) -> Arc<AudioFeed> {
     // A microphone always delivers. A speaker with nothing playing does not.
     let feed = Arc::new(AudioFeed { steady: !played, ..AudioFeed::default() });
     let shared = feed.clone();
@@ -36,13 +36,13 @@ pub(super) fn listen(path: Option<String>, played: bool) -> Arc<AudioFeed> {
     spawn(what, move || {
         // SAFETY: every COM object lives and dies on this thread.
         let result = unsafe { capture(path.as_deref(), played, &shared) };
-        shared.line.close(result, what);
+        shared.line.close(super::closing(result, what));
     });
     feed
 }
 
-pub(super) fn spawn(name: &str, work: impl FnOnce() + Send + 'static) {
-    super::feed::apartment();
+pub(in crate::recording) fn spawn(name: &str, work: impl FnOnce() + Send + 'static) {
+    super::ready();
     let _ = std::thread::Builder::new().name(format!("recording-{name}")).spawn(work);
 }
 
@@ -52,7 +52,7 @@ fn endpoint(path: &str) -> &str {
     path.split_once('#').map_or(path, |(id, _)| id)
 }
 
-pub(super) unsafe fn device(path: Option<&str>) -> Result<IMMDevice> {
+pub(in crate::recording) unsafe fn device(path: Option<&str>) -> Result<IMMDevice> {
     let list: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
     match path {
         Some(path) => list.GetDevice(&HSTRING::from(endpoint(path))),
@@ -101,15 +101,15 @@ unsafe fn capture(path: Option<&str>, played: bool, feed: &AudioFeed) -> Result<
 }
 
 /// One output people can listen on.
-pub(super) struct Speaker {
+pub(in crate::recording) struct Speaker {
     pub path: String,
     pub name: String,
     pub wireless: bool,
     pub default: bool,
 }
 
-pub(super) fn speakers() -> Result<Vec<Speaker>> {
-    super::feed::apartment();
+pub(in crate::recording) fn speakers() -> Result<Vec<Speaker>> {
+    super::ready();
     // SAFETY: plain COM calls. Nothing is opened or played.
     unsafe {
         let list: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
@@ -133,14 +133,14 @@ fn wireless(bus: &str, name: &str) -> bool {
     bus.to_uppercase().starts_with("BTH") || ["bluetooth", "airpods"].iter().any(|word| name.contains(word))
 }
 
-pub(super) fn default_speaker() -> Option<String> {
-    super::feed::apartment();
+pub(in crate::recording) fn default_speaker() -> Option<String> {
+    super::ready();
     // SAFETY: plain COM calls.
     unsafe { device(None).and_then(|device| identity(&device)).ok() }
 }
 
 /// The name Core Audio knows a device by.
-pub(super) unsafe fn identity(device: &IMMDevice) -> Result<String> {
+pub(in crate::recording) unsafe fn identity(device: &IMMDevice) -> Result<String> {
     let id = device.GetId()?;
     let text = id.to_string();
     CoTaskMemFree(Some(id.as_ptr().cast()));
@@ -167,7 +167,7 @@ fn endpoint_ids_come_out_of_device_paths() {
 #[test]
 #[ignore = "opens every microphone and the speaker loopback"]
 fn microphones_share_the_clock() {
-    let inventory = super::devices::scan().unwrap();
+    let inventory = crate::recording::devices::scan().unwrap();
     let microphones = inventory.inputs.iter().filter(|input| input.kind == "microphone");
     let mut feeds: Vec<_> = microphones.map(|input| (input.name.clone(), listen(Some(input.path.clone()), false))).collect();
     feeds.push(("system".into(), listen(None, true)));
@@ -190,7 +190,7 @@ fn microphones_share_the_clock() {
     for (index, (name, feed)) in feeds.iter().enumerate() {
         let ring = lock(&feed.ring);
         eprintln!("{name}: peak {:.1} dB · drift {:.2} ms in 10 s · gaps {} · exact zero samples {} · {:?}",
-            super::mixer::decibels(peaks[index]), ring.drift_ms(), ring.gaps, silent[index], feed.line.failure());
+            crate::recording::mixer::decibels(peaks[index]), ring.drift_ms(), ring.gaps, silent[index], feed.line.failure());
         feed.line.stop();
     }
     assert!(feeds.iter().all(|(_, feed)| feed.line.wait(Duration::from_secs(2))));

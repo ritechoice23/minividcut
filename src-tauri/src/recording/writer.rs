@@ -15,10 +15,9 @@ use std::{
     sync::{mpsc as results, Arc, Mutex},
     time::{Duration, Instant},
 };
-use windows::Win32::System::Threading::{ABOVE_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW};
+use super::platform::pipes::{self,Channel,create as pipe};
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::windows::named_pipe::{NamedPipeServer, ServerOptions},
+    io::AsyncReadExt,
     sync::mpsc,
 };
 
@@ -195,42 +194,7 @@ fn audio_args(tracks: usize) -> Vec<String> {
     args
 }
 
-/// Lets only the current user open the pipe.
-fn pipe(name: &str, buffer: usize) -> std::io::Result<NamedPipeServer> {
-    use windows::{
-        core::w,
-        Win32::{
-            Foundation::{LocalFree, HLOCAL},
-            Security::{
-                Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1},
-                PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES,
-            },
-        },
-    };
-    let mut descriptor = PSECURITY_DESCRIPTOR::default();
-    // SAFETY: the descriptor is valid for the whole call that uses it and freed once after.
-    unsafe {
-        // Full access for the owner of the pipe, inherited by nobody else.
-        let rule = w!("D:P(A;;GA;;;OW)");
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(rule, SDDL_REVISION_1, &mut descriptor, None)?;
-        let mut attributes = SECURITY_ATTRIBUTES {
-            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
-            lpSecurityDescriptor: descriptor.0,
-            bInheritHandle: false.into(),
-        };
-        let server = ServerOptions::new()
-            .first_pipe_instance(true)
-            .max_instances(1)
-            .access_inbound(false)
-            .reject_remote_clients(true)
-            .out_buffer_size(buffer as u32)
-            .create_with_security_attributes_raw(name, (&raw mut attributes).cast());
-        LocalFree(Some(HLOCAL(descriptor.0)));
-        server
-    }
-}
-
-async fn drain(mut pipe: NamedPipeServer, mut queue: mpsc::Receiver<Arc<Vec<u8>>>, ready: Option<results::Sender<()>>) -> std::io::Result<()> {
+async fn drain(mut pipe: Channel, mut queue: mpsc::Receiver<Arc<Vec<u8>>>, ready: Option<results::Sender<()>>) -> std::io::Result<()> {
     pipe.connect().await?;
     if let Some(ready) = ready { let _ = ready.send(()); }
     while let Some(block) = queue.recv().await {
@@ -255,9 +219,9 @@ impl Writer {
     /// Starts encoding numbered parts into `folder`.
     pub fn start(folder: &Path, profile: &Profile, encoder: usize, tracks: &[Track]) -> Result<Self, String> {
         let id = getrandom::u64().map_err(|error| error.to_string())?;
-        let [video_pipe, audio_pipe] = ["video", "audio"].map(|kind| format!(r"\\.\pipe\minividcut-{kind}-{id:016x}"));
-        let track_pipes: Vec<String> =
-            (0..tracks.len()).map(|index| format!(r"\\.\pipe\minividcut-track{index}-{id:016x}")).collect();
+        let dir = super::platform::disk::channel_dir(id).map_err(|e| e.to_string())?;
+        let [video_pipe,audio_pipe]=["video","audio"].map(|kind|pipes::name(dir.as_ref().map(|dir|dir.path()),id,kind));
+        let track_pipes:Vec<_>=(0..tracks.len()).map(|index|pipes::name(dir.as_ref().map(|dir|dir.path()),id,&format!("track{index}"))).collect();
         // Keep roughly the same memory ceiling even at 8K (about 48 MiB per NV12 frame).
         let backlog = (375_000_000 / frame_bytes(profile.width, profile.height)).clamp(2, BACKLOG);
         let (video, frames) = mpsc::channel(backlog);
@@ -269,7 +233,7 @@ impl Writer {
         let mut encode = tokio::process::Command::from(command("ffmpeg"));
         let size = format!("{}x{}", profile.width, profile.height);
         // No console window, and ahead of exports and other background work: a take can’t be redone.
-        encode.creation_flags((CREATE_NO_WINDOW | ABOVE_NORMAL_PRIORITY_CLASS).0);
+        pipes::configure(&mut encode);
         encode.current_dir(folder).kill_on_drop(true).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
         encode.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-n"]);
         encode.args(["-thread_queue_size", "4", "-probesize", "32", "-analyzeduration", "1", "-f", "rawvideo", "-pixel_format", "nv12", "-video_size", &size]);
@@ -298,6 +262,7 @@ impl Writer {
         let stop = kill.clone();
         let (track_senders, track_queues): (Vec<_>, Vec<_>) = track_pipes.iter().map(|_| mpsc::channel(backlog + 2)).unzip();
         tauri::async_runtime::spawn(async move {
+            let _directory = dir;
             let work = async {
                 let pipes = pipe(&video_pipe, bytes).and_then(|video| {
                     let audio = pipe(&audio_pipe, 65_536)?;

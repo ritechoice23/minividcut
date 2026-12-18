@@ -1,100 +1,9 @@
-use super::{camera::Format, clock::{now, SECOND}, compositor::Frame, feed::{lock, VideoFeed}, usage::{timed, Stage}};
-use std::{mem::ManuallyDrop, sync::Arc};
-use windows::{core::{Error, Result as WinResult}, Win32::{Media::MediaFoundation::*, System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER}}};
-
-/// One synchronous transform per receiver. All COM calls stay on the owning MTA thread.
-struct Decoder {
-    transform: IMFTransform,
-    output: Option<IMFSample>,
-    format: Option<Format>,
-}
-
-unsafe fn sample(size: u32) -> WinResult<IMFSample> {
-    let sample = MFCreateSample()?;
-    sample.AddBuffer(&MFCreateMemoryBuffer(size)?)?;
-    Ok(sample)
-}
-
-impl Decoder {
-    unsafe fn new() -> WinResult<Self> {
-        let transform: IMFTransform = CoCreateInstance(&CLSID_MSH264DecoderMFT, None, CLSCTX_INPROC_SERVER)?;
-        transform.GetAttributes()?.SetUINT32(&MF_LOW_LATENCY, 1)?;
-        let input = MFCreateMediaType()?;
-        input.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
-        input.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_H264)?;
-        input.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
-        transform.SetInputType(0, &input, 0)?;
-        let mut decoder = Self { transform, output: None, format: None };
-        decoder.configure()?;
-        decoder.transform.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)?;
-        decoder.transform.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)?;
-        Ok(decoder)
-    }
-
-    unsafe fn configure(&mut self) -> WinResult<()> {
-        for index in 0..32 {
-            let kind = self.transform.GetOutputAvailableType(0, index)?;
-            if kind.GetGUID(&MF_MT_SUBTYPE)? != MFVideoFormat_NV12 { continue; }
-            self.transform.SetOutputType(0, &kind, 0)?;
-            let info = self.transform.GetOutputStreamInfo(0)?;
-            if info.cbSize > 64 * 1024 * 1024 { return Err(Error::from_hresult(MF_E_INVALIDMEDIATYPE)); }
-            self.output = if info.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 as u32 == 0 {
-                Some(sample(info.cbSize.max(1))?)
-            } else { None };
-            self.format = Format::from_type(&kind).ok();
-            return Ok(());
-        }
-        Err(Error::from_hresult(MF_E_INVALIDMEDIATYPE))
-    }
-
-    unsafe fn push(&mut self, bytes: &[u8], time: i64, feed: &VideoFeed) -> WinResult<()> {
-        // ProcessInput can retain a compressed sample, so only recycle the synchronous output.
-        let input = sample(bytes.len().try_into().map_err(|_| Error::from_hresult(MF_E_INVALIDMEDIATYPE))?)?;
-        let buffer = input.GetBufferByIndex(0)?;
-        let mut dst = std::ptr::null_mut();
-        buffer.Lock(&mut dst, None, None)?;
-        std::ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len());
-        buffer.Unlock()?;
-        buffer.SetCurrentLength(bytes.len() as u32)?;
-        input.SetSampleTime(time)?;
-        self.transform.ProcessInput(0, &input, 0)?;
-        self.read(feed)
-    }
-
-    unsafe fn read(&mut self, feed: &VideoFeed) -> WinResult<()> {
-        loop {
-            if let Some(sample) = &self.output { sample.GetBufferByIndex(0)?.SetCurrentLength(0)?; }
-            let mut slot = [MFT_OUTPUT_DATA_BUFFER { pSample: ManuallyDrop::new(self.output.clone()), ..Default::default() }];
-            let result = self.transform.ProcessOutput(0, &mut slot, &mut 0);
-            // Windows bindings leave both COM references to the caller on every exit path.
-            let picture = ManuallyDrop::take(&mut slot[0].pSample);
-            ManuallyDrop::drop(&mut slot[0].pEvents);
-            match result {
-                Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => return Ok(()),
-                Err(e) if e.code() == MF_E_TRANSFORM_STREAM_CHANGE => { self.configure()?; continue; }
-                other => other?,
-            }
-            let picture = picture.ok_or_else(|| Error::from_hresult(MF_E_INVALIDMEDIATYPE))?;
-            let format = self.format.ok_or_else(|| Error::from_hresult(MF_E_INVALIDMEDIATYPE))?;
-            let (width,height) = format.dimensions();
-            if width == 0 || height == 0 || width.max(height) > 4096 { return Err(Error::from_hresult(MF_E_INVALIDMEDIATYPE)); }
-            let time = picture.GetSampleTime()?;
-            let mut data = feed.buffer();
-            if format.copy(&picture.ConvertToContiguousBuffer()?, &mut data)? {
-                if feed.frame(None).is_none_or(|old| (old.width,old.height)!=(width,height)) {
-                    *lock(&feed.mode) = format!("{width} × {height}");
-                }
-                feed.push(Frame { width, height, data, time, bt709: height >= 720, full_range:false });
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 #[path="phone_tests.rs"]
 mod tests;
 
-use super::{engine::Output as Settings, feed::{Failure, Reason}};
+use super::{clock::{now, SECOND}, engine::Output as Settings, feed::{lock, Failure, Reason, VideoFeed}, platform::decode::Decoder, usage::{timed, Stage}};
+use std::sync::Arc;
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce, aead::{Aead, Payload}};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use reqwest::blocking::Client;
@@ -230,7 +139,7 @@ impl Link {
                 let _=ready.try_send(Err(message));
                 shared.feed.line.fail(Failure{reason:if shared.latency.load(Relaxed)>0{Reason::Lost}else{Reason::Failed}, message:message.into()});
             }
-            shared.feed.line.close(Ok(()),"phone");
+            shared.feed.line.close(Ok(()));
         }).map_err(|_|VIDEO)?;
         wait.recv().map_err(|_|VIDEO)??;
         Ok(link)
@@ -298,16 +207,10 @@ impl Peer {
         if !answer.contains("H264/90000") || !answer.contains("a=sendonly"){return Err(VIDEO)}
         let answer=SdpAnswer::from_sdp_string(answer).map_err(|_|VIDEO)?;
         self.rtc.sdp_api().accept_answer(self.pending.take().ok_or(EXPIRED)?,answer).map_err(|_|VIDEO)?;
-        super::feed::apartment();
-        // SAFETY: all decoder references are dropped before MFShutdown on this thread.
-        unsafe{
-            MFStartup(MF_VERSION,MFSTARTUP_LITE).map_err(|_|VIDEO)?;
-            let result=Decoder::new().map_err(|_|VIDEO).and_then(|mut decoder|self.run(link,&mut decoder));
-            let _=MFShutdown();
-            result
-        }
+        let _session=super::platform::decode::Session::start().map_err(|_|VIDEO)?;
+        let mut decoder=Decoder::open().map_err(|_|VIDEO)?;
+        self.run(link,&mut decoder)
     }
-
 
     fn send(&mut self, msg:Value) {
         if let Some(mut channel)=self.control.and_then(|id|self.rtc.channel(id)) {
@@ -372,7 +275,7 @@ impl Peer {
                         }
                         let capture=clock.capture(&frame);
                         // SAFETY: the transform never crosses threads, and str0m has reassembled Annex B.
-                        timed(Stage::Decode,||unsafe{decoder.push(&frame.data,capture,&link.feed)}).map_err(|_|VIDEO)?;
+                        timed(Stage::Decode,||decoder.give(&frame.data,capture,&link.feed)).map_err(|_|VIDEO)?;
                         let latency=(now()-capture).clamp(0,SECOND/2);
                         let old=link.latency.load(Relaxed);
                         link.latency.store(latency.max(old-old/100),Relaxed);
@@ -441,23 +344,4 @@ impl SyncClock {
 }
 
 
-pub(super) fn firewall_ready() -> bool {
-    use windows::Win32::NetworkManagement::WindowsFirewall::*;
-    super::feed::apartment();
-    fn check() -> WinResult<bool> {
-        // SAFETY: read-only policy access from a blocking MTA thread.
-        unsafe {
-            let policy: INetFwPolicy2 = CoCreateInstance(&NetFwPolicy2, None, CLSCTX_INPROC_SERVER)?;
-            let rule = policy.Rules()?.Item(&"MiniVidCut Phone Camera".into())?;
-            let path = rule.ApplicationName()?.to_string();
-            Ok(rule.Enabled()?.as_bool()
-                && rule.Profiles()? == NET_FW_PROFILE2_PRIVATE.0
-                && rule.Action()? == NET_FW_ACTION_ALLOW
-                && rule.Direction()? == NET_FW_RULE_DIR_IN
-                && rule.Protocol()? == NET_FW_IP_PROTOCOL_UDP.0
-                && std::env::current_exe().is_ok_and(|exe| exe.to_string_lossy().eq_ignore_ascii_case(&path)))
-        }
-    }
-    check().unwrap_or(false)
-}
-
+pub(super) use super::platform::decode::firewall_ready;

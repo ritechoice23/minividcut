@@ -14,16 +14,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Keeps one multithreaded COM apartment for the life of the app. Cached WinRT
-/// factories would otherwise outlive the last device thread and crash the next one.
-pub(super) fn apartment() {
-    static KEEP: std::sync::Once = std::sync::Once::new();
-    // SAFETY: takes no arguments. The returned cookie is never released on purpose.
-    KEEP.call_once(|| unsafe {
-        let _ = windows::Win32::System::Com::CoIncrementMTAUsage();
-    });
-}
-
 /// A worker that panicked must not take the rest of a take down with it.
 pub(super) fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().unwrap_or_else(PoisonError::into_inner)
@@ -42,22 +32,6 @@ pub(crate) enum Reason {
 pub(crate) struct Failure {
     pub reason: Reason,
     pub message: String,
-}
-
-impl Failure {
-    pub fn new(error: &windows::core::Error, what: &str) -> Self {
-        let (reason, message) = match error.code().0 as u32 {
-            0x8007_0005 => (Reason::Denied, format!("Windows is blocking access to this {what}.")),
-            0xC00D_3704 | 0xC00D_3EA3 | 0x8007_00AA | 0x8007_0020 | 0x8889_000A => {
-                (Reason::Busy, format!("Another app is using this {what}."))
-            }
-            0xC00D_3EA2 | 0x8889_0004 | 0x8007_048F | 0x8007_0002 | 0x8007_0003 | 0x8007_001F | 0x8007_0490 => {
-                (Reason::Lost, format!("This {what} was disconnected."))
-            }
-            code => (Reason::Failed, format!("This {what} could not be used ({code:#010x}).")),
-        };
-        Self { reason, message }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -88,9 +62,9 @@ impl Line {
     pub fn stop(&self) {
         self.stop.store(true, Relaxed);
     }
-    pub fn close(&self, result: windows::core::Result<()>, what: &str) {
+    pub fn close(&self, result: Result<(), Failure>) {
         if let Err(error) = result {
-            self.fail(Failure::new(&error, what));
+            self.fail(error);
         }
         self.closed.store(true, Relaxed);
     }

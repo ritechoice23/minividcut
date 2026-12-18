@@ -124,18 +124,9 @@ pub(crate) async fn recording_add(engine: Shared<'_>, device: String, label: Str
 /// Shows the Windows picker. Nothing but the chosen window or display can be captured.
 #[tauri::command]
 pub(crate) async fn recording_pick_screen(app: AppHandle, window: WebviewWindow, engine: Shared<'_>, replace: Option<String>) -> Reply {
-    let (sender, receiver) = tokio::sync::oneshot::channel();
-    let owner = window.hwnd().map_err(|error| error.to_string())?.0 as isize;
-    app.run_on_main_thread(move || {
-        let _ = sender.send(screen::pick(windows::Win32::Foundation::HWND(owner as _)));
-    })
-    .map_err(|error| error.to_string())?;
-    let picking = receiver.await.map_err(|error| error.to_string())?.map_err(|_| "Windows could not open its screen picker.")?;
+    let Some((item,name)) = screen::select(app,&window).await? else { return Ok(engine.snapshot()) };
     let own = window.title().unwrap_or_default();
     off_thread(engine, move |engine| {
-        // Closing the picker gives no item, which Windows reports as an empty error.
-        let Ok(item) = picking.get() else { return Ok(engine.snapshot()) };
-        let name = item.DisplayName().map(|name| name.to_string()).unwrap_or_default();
         let (kind, label) = match screen::is_display(&item) {
             true => (Kind::Display, "Display".into()),
             false => (Kind::Window, name.clone()),
@@ -275,36 +266,17 @@ pub(crate) async fn recording_start(window: WebviewWindow, engine: Shared<'_>, c
 /// Listens for the shortcuts for as long as one take lasts, and gets the window out of the way
 /// of a recorded display when asked to.
 fn accompany(window: WebviewWindow, engine: Arc<Engine>, minimize: bool) {
-    use windows::Win32::UI::{
-        Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, VK_F10, VK_F9},
-        WindowsAndMessaging::{PeekMessageW, MSG, PM_REMOVE, WM_HOTKEY},
-    };
-    // SAFETY: the shortcut belongs to this thread, which registers, reads and releases it.
-    let ready = unsafe { RegisterHotKey(None, 1, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, VK_F9.0.into()) }.is_ok();
-    // SAFETY: as above.
-    let marking = unsafe { RegisterHotKey(None, 2, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, VK_F10.0.into()) }.is_ok();
-    // Without the shortcut the window stays, so the take can always be stopped.
-    let minimize = minimize && ready;
+    use super::platform::{shortcuts::Shortcuts,Shortcut};
+    let mut shortcuts=Shortcuts::register();
+    let minimize=minimize && shortcuts.can_stop();
     if minimize {
         let _ = window.minimize();
     }
-    let mut message = MSG::default();
     while engine.busy() {
-        // SAFETY: `message` outlives the call.
-        while unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
-            if message.message == WM_HOTKEY {
-                let _ = if message.wParam.0 == 2 { engine.mark(false) } else { engine.stop() };
-            }
+        for key in shortcuts.pressed() {
+            let _ = match key { Shortcut::Mark => engine.mark(false), Shortcut::Stop => engine.stop() };
         }
         std::thread::sleep(Duration::from_millis(40));
-    }
-    if ready {
-        // SAFETY: as above.
-        let _ = unsafe { UnregisterHotKey(None, 1) };
-    }
-    if marking {
-        // SAFETY: as above.
-        let _ = unsafe { UnregisterHotKey(None, 2) };
     }
     if minimize && window.is_minimized().unwrap_or(false) {
         let _ = window.unminimize();

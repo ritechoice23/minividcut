@@ -13,7 +13,6 @@ mod music_library;
 mod progressive_video;
 mod projects;
 mod range_fetch;
-#[cfg(windows)]
 mod recording;
 mod speaker;
 mod streams;
@@ -54,91 +53,52 @@ pub fn run() {
         .manage(tiktok::TikTokState::default())
         .manage(youtube::YouTubeState::default())
         .setup(|_app| {
-            #[cfg(windows)]
             recording::commands::install(_app.handle());
             Ok(())
         })
         .on_window_event(|_window, _event| {
-            #[cfg(windows)]
             recording::commands::guard(_window, _event);
         })
         .invoke_handler(tauri::generate_handler![
-            #[cfg(windows)]
             recording::studio_media::studio_tracks,
-            #[cfg(windows)]
             recording::studio_media::studio_compare,
-            #[cfg(windows)]
             recording::studio_media::studio_render,
-            #[cfg(windows)]
             recording::devices::recording_inputs,
-            #[cfg(windows)]
             recording::commands::recording_snapshot,
-            #[cfg(windows)]
             recording::commands::recording_pair_phone,
-            #[cfg(windows)]
             recording::commands::recording_phone_code,
-            #[cfg(windows)]
             recording::commands::recording_cancel_pairing,
-            #[cfg(windows)]
             recording::commands::recording_add,
-            #[cfg(windows)]
             recording::commands::recording_pick_screen,
-            #[cfg(windows)]
             recording::commands::recording_remove,
-            #[cfg(windows)]
             recording::commands::recording_reconnect,
-            #[cfg(windows)]
             recording::commands::recording_rename,
-            #[cfg(windows)]
             recording::commands::recording_scene,
-            #[cfg(windows)]
             recording::commands::recording_look,
-            #[cfg(windows)]
             recording::commands::recording_mix,
-            #[cfg(windows)]
             recording::commands::recording_master,
             recording::commands::recording_monitor_level,
-            #[cfg(windows)]
             recording::commands::recording_clean,
             recording::commands::recording_cancel,
-            #[cfg(windows)]
             recording::commands::recording_shield,
-            #[cfg(windows)]
             recording::commands::recording_focus,
-            #[cfg(windows)]
             recording::commands::recording_balance,
-            #[cfg(windows)]
             recording::commands::recording_mark,
-            #[cfg(windows)]
             recording::commands::recording_control,
-            #[cfg(windows)]
             recording::commands::recording_cursor,
-            #[cfg(windows)]
             recording::commands::recording_monitor,
             recording::commands::recording_hear,
-            #[cfg(windows)]
             recording::commands::recording_output,
-            #[cfg(windows)]
             recording::commands::recording_show,
-            #[cfg(windows)]
             recording::commands::recording_start,
-            #[cfg(windows)]
             recording::commands::recording_pause,
-            #[cfg(windows)]
             recording::commands::recording_stop,
-            #[cfg(windows)]
             recording::commands::recording_dismiss,
-            #[cfg(windows)]
             recording::commands::recording_recover,
-            #[cfg(windows)]
             recording::commands::recording_discard,
-            #[cfg(windows)]
             recording::commands::recording_reveal,
-            #[cfg(windows)]
             recording::commands::recording_privacy,
-            #[cfg(windows)]
             recording::commands::recording_preview,
-            #[cfg(windows)]
             recording::commands::recording_preview_shown,
             captions::caption_model,
             captions::generate_captions,

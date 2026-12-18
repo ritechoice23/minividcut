@@ -1,5 +1,5 @@
 //! Windows-only encoder experiment. Synthetic inputs only, never opens user devices.
-use super::fixtures::{render, tone};
+use crate::recording::fixtures::{render, tone};
 use crate::video::command;
 use std::{io, path::Path, process::Stdio, time::Duration};
 use tokio::{

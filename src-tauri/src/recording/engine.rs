@@ -24,7 +24,7 @@ use std::{
     sync::{atomic::Ordering::Relaxed, Arc, Mutex},
     time::Duration,
 };
-use windows::Graphics::Capture::GraphicsCaptureItem;
+use super::platform::{machine,ScreenTarget};
 
 /// Every input gets this long to deliver before its moment is written. Webcams in low
 /// light were measured up to 120 ms late.
@@ -93,7 +93,7 @@ pub(super) enum Origin {
     Phone(Arc<super::phone::Link>),
     Microphone(String),
     System,
-    Screen(GraphicsCaptureItem, Kind),
+    Screen(ScreenTarget, Kind),
     #[cfg(test)]
     FakeVideo(Arc<VideoFeed>),
     #[cfg(test)]
@@ -1395,14 +1395,7 @@ impl Engine {
     }
 
     fn run(self: Arc<Self>) {
-        use windows::Win32::System::{
-            Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED},
-            Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST},
-        };
-        // SAFETY: both calls only affect the current thread.
-        unsafe {
-            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
-        }
+        machine::prioritize();
         // Made once for the whole take: the same threads paint every frame.
         let painters = Painters::new(std::thread::available_parallelism().map_or(2, |count| count.get() / 2).clamp(1, 6));
         let mut sound = Sound::default();
@@ -1422,11 +1415,7 @@ impl Engine {
                     (base, count) = (now(), 0);
                     interval_delay = plan.delay;
                 }
-                // SAFETY: as above.
-                unsafe {
-                    let awake = if plan.phase == Phase::Setup { ES_CONTINUOUS } else { ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED };
-                    SetThreadExecutionState(awake);
-                }
+                machine::awake(plan.phase != Phase::Setup);
                 before = plan.phase;
             }
             if plan.phase == Phase::Finalizing {

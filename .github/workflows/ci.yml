@@ -63,6 +63,15 @@ jobs:
       - run: npm run build
       - name: Download and check the bundled tools
         run: node scripts/prepare-binaries.mjs --verify
+      - name: Check recording portability and compositor
+        shell: bash
+        working-directory: src-tauri
+        run: |
+          if git grep -nE 'cfg.*(windows|unix|target_os)|windows::|std::os::(windows|unix)' -- src/recording ':!src/recording/platform'; then
+            echo "::error::Keep OS-specific recording code under platform/"
+            exit 1
+          fi
+          cargo test --manifest-path picture/Cargo.toml
       - name: Test
         shell: bash
         working-directory: src-tauri

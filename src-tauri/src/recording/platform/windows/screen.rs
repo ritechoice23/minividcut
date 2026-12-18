@@ -1,6 +1,6 @@
 //! Windows Graphics Capture. A capture stays attached to the one window or display
 //! the person picked and ends when that target goes away.
-use super::{
+use crate::recording::{
     clock::now,
     compositor::{from_bgra, Frame},
     compositor::Painters,
@@ -36,14 +36,14 @@ use windows::{
 };
 
 /// Shows the system picker. Call on the window's own thread, then wait elsewhere.
-pub(super) fn pick(owner: HWND) -> Result<windows_future::IAsyncOperation<GraphicsCaptureItem>> {
+pub(in crate::recording) fn pick(owner: HWND) -> Result<windows_future::IAsyncOperation<GraphicsCaptureItem>> {
     let picker = GraphicsCapturePicker::new()?;
     // SAFETY: `owner` is the app's live main window.
     unsafe { picker.cast::<IInitializeWithWindow>()?.Initialize(owner)? };
     picker.PickSingleItemAsync()
 }
 
-pub(super) fn monitors() -> Vec<GraphicsCaptureItem> {
+pub(in crate::recording) fn monitors() -> Vec<GraphicsCaptureItem> {
     unsafe extern "system" fn add(monitor: HMONITOR, _: HDC, _: *mut RECT, list: LPARAM) -> windows::core::BOOL {
         (*(list.0 as *mut Vec<HMONITOR>)).push(monitor);
         true.into()
@@ -58,14 +58,14 @@ pub(super) fn monitors() -> Vec<GraphicsCaptureItem> {
 }
 
 /// The picker does not say what was chosen, so compare it with the real displays.
-pub(super) fn is_display(item: &GraphicsCaptureItem) -> bool {
+pub(in crate::recording) fn is_display(item: &GraphicsCaptureItem) -> bool {
     let name = |item: &GraphicsCaptureItem| item.DisplayName().ok().zip(item.Size().ok());
     let picked = name(item);
     picked.is_none() || monitors().iter().any(|monitor| name(monitor) == picked)
 }
 
-pub(super) fn open(item: GraphicsCaptureItem, fps: u32, cursor: bool, shield: bool) -> Arc<VideoFeed> {
-    super::feed::apartment();
+pub(in crate::recording) fn open(item: GraphicsCaptureItem, fps: u32, cursor: bool, shield: bool) -> Arc<VideoFeed> {
+    super::ready();
     let feed = VideoFeed::new(false);
     feed.cursor.store(cursor, Relaxed);
     feed.shield.store(shield, Relaxed);
@@ -74,10 +74,10 @@ pub(super) fn open(item: GraphicsCaptureItem, fps: u32, cursor: bool, shield: bo
         // SAFETY: every capture object lives and dies on this thread.
         let result = unsafe { capture(&item, fps, &shared) };
         drop(item);
-        shared.line.close(result, "screen");
+        shared.line.close(super::closing(result, "screen"));
     });
     if let Err(error) = worker {
-        feed.line.close(Err(error.into()), "screen");
+        feed.line.close(super::closing(Err(error.into()), "screen"));
     }
     feed
 }
@@ -186,7 +186,7 @@ unsafe fn capture(item: &GraphicsCaptureItem, fps: u32, feed: &VideoFeed) -> Res
         if wait > 0 {
             std::thread::sleep(Duration::from_nanos(wait as u64 * 100));
         }
-        due = now() + super::clock::SECOND / i64::from(fps) * 3 / 4;
+        due = now() + crate::recording::clock::SECOND / i64::from(fps) * 3 / 4;
         if cursor && !pointer_allowed(feed) { let _ = frame.Close(); continue; }
         // Reading back from the GPU and turning BGRA into NV12 is the capture's own cost.
         result = timed(Stage::Capture, || copy(&device, &context, &frame, content, &mut staging, feed, &painters));
@@ -250,3 +250,19 @@ unsafe fn copy(
 #[cfg(test)]
 #[path = "screen_tests.rs"]
 mod tests;
+
+pub(in crate::recording) type Target = GraphicsCaptureItem;
+pub(in crate::recording) async fn select(app:tauri::AppHandle,window:&tauri::WebviewWindow)->std::result::Result<Option<(Target,String)>,String>{
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    let owner = window.hwnd().map_err(|error| error.to_string())?.0 as isize;
+    app.run_on_main_thread(move || {
+        let _ = sender.send(pick(windows::Win32::Foundation::HWND(owner as _)));
+    })
+    .map_err(|error| error.to_string())?;
+    let picking = receiver.await.map_err(|error| error.to_string())?.map_err(|_| "Windows could not open its screen picker.")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let item=picking.get().ok()?;
+        let name=item.DisplayName().map(|name|name.to_string()).unwrap_or_default();
+        Some((item,name))
+    }).await.map_err(|e|e.to_string())
+}

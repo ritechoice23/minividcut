@@ -177,7 +177,7 @@ fn a_torn_last_part_is_left_out_and_the_rest_survives_retries() {
     let (take, writer) = record(folder.path(), 270, Container::Mp4);
     writer.finish(Duration::from_secs(30)).unwrap();
     let working = take.folder.clone();
-    OpenOptions::new().write(true).open(working.join("part-00002.mkv")).unwrap().set_len(64).unwrap();
+    std::fs::OpenOptions::new().write(true).open(working.join("part-00002.mkv")).unwrap().set_len(64).unwrap();
     drop(take);
     // A damaged journal hides the take instead of guessing, and deletes nothing.
     let journal = fs::read(working.join(JOURNAL)).unwrap();

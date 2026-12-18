@@ -1,19 +1,7 @@
-//! One monotonic timeline for every input. Times are 100 ns units of the Windows
-//! performance counter, the unit Media Foundation, WASAPI and screen capture report.
-use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
-
+//! Shared timeline in units of 100 ns.
+pub(super) use super::platform::clock::now;
 pub(super) const SECOND: i64 = 10_000_000;
 pub(super) const RATE: u32 = 48_000;
-
-pub(super) fn now() -> i64 {
-    let (mut count, mut frequency) = (0, 0);
-    // SAFETY: both calls only write to the two local integers.
-    unsafe {
-        let _ = QueryPerformanceCounter(&mut count);
-        let _ = QueryPerformanceFrequency(&mut frequency);
-    }
-    (i128::from(count) * i128::from(SECOND) / i128::from(frequency.max(1))) as i64
-}
 
 /// The moment tick `n` is due. Derived from the count, so rounding never accumulates.
 pub(super) fn tick(base: i64, n: u64, fps: u32) -> i64 {

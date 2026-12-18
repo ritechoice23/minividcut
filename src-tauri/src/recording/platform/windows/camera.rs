@@ -1,5 +1,5 @@
 //! One thread per webcam or capture card, reading through Media Foundation.
-use super::{
+use crate::recording::{
     clock::{now, SECOND},
     compositor::{frame_bytes, Frame},
     feed::{lock, Control, VideoFeed},
@@ -15,8 +15,8 @@ const AUTO: i32 = 1;
 const MANUAL: i32 = 2;
 
 /// Opens the camera at `path`. Pictures no taller than `target` are preferred.
-pub(super) fn open(path: String, target: u32, fps: u32) -> Arc<VideoFeed> {
-    super::feed::apartment();
+pub(in crate::recording) fn open(path: String, target: u32, fps: u32) -> Arc<VideoFeed> {
+    super::ready();
     let feed = VideoFeed::new(true);
     let shared = feed.clone();
     let worker = std::thread::Builder::new().name("recording-camera".into()).spawn(move || {
@@ -26,10 +26,10 @@ pub(super) fn open(path: String, target: u32, fps: u32) -> Arc<VideoFeed> {
             let _ = MFShutdown();
             result
         };
-        shared.line.close(result, "camera");
+        shared.line.close(super::closing(result, "camera"));
     });
     if let Err(error) = worker {
-        feed.line.close(Err(error.into()), "camera");
+        feed.line.close(super::closing(Err(error.into()), "camera"));
     }
     feed
 }
@@ -149,7 +149,7 @@ unsafe fn capture(source: &IMFMediaSource, controls: &Controls, target: u32, fps
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Format {
+pub(in crate::recording) struct Format {
     width: usize,
     height: usize,
     stride: usize,
@@ -158,13 +158,13 @@ pub(super) struct Format {
 }
 
 impl Format {
-    pub(super) fn dimensions(self) -> (usize, usize) { (self.width, self.height) }
+    pub(in crate::recording) fn dimensions(self) -> (usize, usize) { (self.width, self.height) }
 
     unsafe fn read(reader: &IMFSourceReader) -> Result<Self> {
         Self::from_type(&reader.GetCurrentMediaType(VIDEO)?)
     }
 
-    pub(super) unsafe fn from_type(kind: &IMFMediaType) -> Result<Self> {
+    pub(in crate::recording) unsafe fn from_type(kind: &IMFMediaType) -> Result<Self> {
         let (width, height) = pair(kind.GetUINT64(&MF_MT_FRAME_SIZE)?);
         // H.264 codes 1080 lines as 1088, and the frame size above says 1088. The picture is
         // the aperture the decoder declares beside it; the rows past it are padding, and a
@@ -191,7 +191,7 @@ impl Format {
     }
 
     /// Copies a picture row by row, dropping any padding the decoder added.
-    pub(super) unsafe fn copy(&self, buffer: &IMFMediaBuffer, out: &mut Vec<u8>) -> Result<bool> {
+    pub(in crate::recording) unsafe fn copy(&self, buffer: &IMFMediaBuffer, out: &mut Vec<u8>) -> Result<bool> {
         let (mut data, mut length) = (std::ptr::null_mut(), 0);
         buffer.Lock(&mut data, None, Some(&mut length))?;
         let bytes = std::slice::from_raw_parts(data, length as usize);
@@ -334,7 +334,7 @@ fn camera_modes_favour_smooth_pictures_near_the_wanted_size() {
 #[test]
 #[ignore = "opens every physical camera at once"]
 fn cameras_run_together_and_release() {
-    let inventory = super::devices::scan().unwrap();
+    let inventory = crate::recording::devices::scan().unwrap();
     let cameras: Vec<_> = inventory.inputs.iter().filter(|input| input.kind == "camera").collect();
     let round = |label: &str| {
         let feeds: Vec<_> = cameras.iter().map(|camera| open(camera.path.clone(), 1080, 30)).collect();

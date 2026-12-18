@@ -1,11 +1,7 @@
 //! Enumeration never opens a camera or microphone. Keep Windows endpoint paths native.
-use super::audio::speakers;
+use super::platform::{devices as native, SpeakerFound};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use windows::{
-    Devices::Enumeration::{DeviceClass, DeviceInformation},
-    Graphics::Capture::GraphicsCaptureSession,
-};
 
 #[derive(Serialize)]
 pub(crate) struct Input {
@@ -60,45 +56,60 @@ fn describe(mut endpoints: Vec<(String, String)>, kind: &'static str) -> Vec<Inp
         .collect()
 }
 
-fn endpoints(class: DeviceClass) -> windows::core::Result<Vec<(String, String)>> {
-    let list = DeviceInformation::FindAllAsyncDeviceClass(class)?.get()?;
-    let mut rows = Vec::new();
-    for i in 0..list.Size()? {
-        let device = list.GetAt(i)?;
-        if device.IsEnabled()? {
-            rows.push((device.Id()?.to_string(), device.Name()?.to_string()));
-        }
-    }
-    Ok(rows)
-}
-
-fn outputs() -> windows::core::Result<Vec<Speaker>> {
-    let found = speakers()?;
-    let named = describe(found.iter().map(|speaker| (speaker.path.clone(), speaker.name.clone())).collect(), "speaker");
-    Ok(named.into_iter().map(|Input { id, name, path, .. }| {
-        let is = |fact: fn(&super::audio::Speaker) -> bool| found.iter().any(|speaker| speaker.path == path && fact(speaker));
-        Speaker { id, name, wireless: is(|speaker| speaker.wireless), default: is(|speaker| speaker.default), path }
-    }).collect())
+fn outputs() -> Result<Vec<Speaker>, String> {
+    let found = native::speakers().map_err(|e| e.to_string())?;
+    let named = describe(
+        found.iter().map(|speaker| (speaker.key.clone(), speaker.label.clone())).collect(),
+        "speaker",
+    );
+    Ok(named
+        .into_iter()
+        .map(|Input { id, name, path, .. }| {
+            let is = |fact: fn(&SpeakerFound) -> bool| found.iter().any(|speaker| speaker.key == path && fact(speaker));
+            Speaker {
+                id,
+                name,
+                wireless: is(|speaker| speaker.wireless),
+                default: is(|speaker| speaker.default),
+                path,
+            }
+        })
+        .collect())
 }
 
 /// Turns the name the window knows an output by into the device.
 pub(super) fn output(id: &str) -> Result<String, String> {
     let found = outputs().map_err(|_| "Could not list outputs.")?;
-    found.into_iter().find(|speaker| speaker.id == id).map(|speaker| speaker.path).ok_or("That output is no longer connected.".into())
+    found
+        .into_iter()
+        .find(|speaker| speaker.id == id)
+        .map(|speaker| speaker.path)
+        .ok_or("That output is no longer connected.".into())
 }
 
-pub(super) fn scan() -> windows::core::Result<Inventory> {
-    super::feed::apartment();
-    let mut inputs = describe(endpoints(DeviceClass::VideoCapture)?, "camera");
+pub(super) fn scan() -> Result<Inventory, String> {
+    super::platform::ready();
+    let mut inputs = describe(
+        native::cameras()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|d| (d.key, d.label))
+            .collect(),
+        "camera",
+    );
     inputs.extend(describe(
-        endpoints(DeviceClass::AudioCapture)?,
+        native::microphones()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|d| (d.key, d.label))
+            .collect(),
         "microphone",
     ));
     Ok(Inventory {
         // Recording works without anything to listen on.
         outputs: outputs().unwrap_or_default(),
         inputs,
-        screen_supported: GraphicsCaptureSession::IsSupported().unwrap_or(false),
+        screen_supported: native::screen_supported(),
     })
 }
 
@@ -108,14 +119,10 @@ pub(crate) async fn recording_inputs() -> Result<Inventory, String> {
     std::thread::Builder::new()
         .name("recording-inputs".into())
         .spawn(move || {
-            let _ = sender.send(
-                scan().map_err(|e| format!("Could not list recording devices ({:?})", e.code())),
-            );
+            let _ = sender.send(scan().map_err(|e| format!("Could not list recording devices ({:?})", e)));
         })
         .map_err(|e| e.to_string())?;
-    receiver
-        .await
-        .map_err(|_| "Device scan interrupted".to_string())?
+    receiver.await.map_err(|_| "Device scan interrupted".to_string())?
 }
 
 #[test]
@@ -123,10 +130,7 @@ pub(crate) async fn recording_inputs() -> Result<Inventory, String> {
 fn windows_inventory() {
     let inventory = scan().unwrap();
     for kind in ["camera", "microphone"] {
-        eprintln!(
-            "{kind} count: {}",
-            inventory.inputs.iter().filter(|d| d.kind == kind).count()
-        );
+        eprintln!("{kind} count: {}", inventory.inputs.iter().filter(|d| d.kind == kind).count());
     }
     eprintln!("Screen capture supported: {}", inventory.screen_supported);
 }

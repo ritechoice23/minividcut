@@ -110,6 +110,16 @@ pub(in super::super) fn repeats(path: &Path) -> (usize, usize) {
     (frames.windows(2).filter(|pair| pair[0] == pair[1]).count(), frames.len())
 }
 
+/// What the flash detector actually saw: the brightest frame, and how many frames clear
+/// each threshold. A flash that is present but too dim to count reads nothing like one
+/// that never reached the file, and only this tells the two apart.
+pub(in super::super) fn luma(path: &Path) -> (u32, usize, usize, usize) {
+    let raw = decode(path, &["-map", "0:v", "-vf", "fps=30,scale=64:36,format=gray", "-f", "rawvideo", "-"]);
+    let levels: Vec<u32> = raw.chunks_exact(64 * 36).map(|f| f.iter().map(|&y| u32::from(y)).sum::<u32>() / (64 * 36)).collect();
+    let over = |limit: u32| levels.iter().filter(|&&level| level > limit).count();
+    (levels.iter().copied().max().unwrap_or(0), over(150), over(100), over(80))
+}
+
 /// Seconds at which flashes are seen and tones are heard.
 pub(in super::super) fn markers(path: &Path, fps: f64) -> (Vec<f64>, Vec<f64>) {
     // Frames and samples keep their own timestamps, so gaps cannot hide.

@@ -248,3 +248,104 @@ fn display_frame_budget() {
         }
     }
 }
+
+/// Does the conversion go faster when more cores work on it? A sum that is limited by
+/// arithmetic scales with the workers; one limited by how fast memory can be read and
+/// written flattens out early. Which it is decides whether hand-written SIMD is worth
+/// anything here, so measure it rather than guess.
+#[test]
+#[ignore = "timing on this machine; prints numbers and checks nothing"]
+fn does_the_conversion_scale_with_cores() {
+    for (w, h) in [(1920, 1080), (3840, 2160), (7680, 4320)] {
+        let pixels = vec![127; w * h * 4];
+        let mut frame = solid(w, h, [0; 3]);
+        let mut best = 0.0f64;
+        eprintln!("\n{w} x {h}, {} MB in and {} MB out a frame", w * h * 4 / 1_000_000, frame_bytes(w, h) / 1_000_000);
+        for workers in [1, 2, 4, 6] {
+            let painters = Painters::new(workers);
+            let mut times: Vec<f64> = Vec::new();
+            for i in 0..45 {
+                let start = std::time::Instant::now();
+                from_bgra(&pixels, w * 4, w, h, &mut frame.data, &painters);
+                if i >= 5 {
+                    times.push(start.elapsed().as_secs_f64() * 1000.0);
+                }
+            }
+            times.sort_by(f64::total_cmp);
+            let (p50, rate) = (times[20], (w * h * 4 + frame_bytes(w, h)) as f64 / times[20] / 1e6);
+            if workers == 1 {
+                best = p50;
+            }
+            eprintln!("  {workers} workers: p50 {p50:.2} ms, {:.1}x of one, {rate:.1} GB/s touched", best / p50);
+        }
+    }
+}
+
+/// The same question for the compositor, on the scene the engine measurement used: two
+/// cameras scaled up side by side, so the sideways resampling runs rather than the
+/// straight copy a full-size screen takes.
+#[test]
+#[ignore = "timing on this machine; prints numbers and checks nothing"]
+fn does_composing_scale_with_cores() {
+    let (a, b) = (solid(1920, 1080, [90, 120, 130]), solid(1920, 1080, [160, 130, 120]));
+    let half = |x| Tile { rect: Rect { x, y: 0.0, w: 0.5, h: 1.0 }, ..Tile::new("a") };
+    let (left, right) = (half(0.0), half(0.5));
+    for (w, h) in [(1920, 1080), (3840, 2160), (7680, 4320)] {
+        let mut out = vec![0; frame_bytes(w, h)];
+        let mut best = 0.0f64;
+        eprintln!("\n{w} x {h}, two 1080p cameras scaled side by side");
+        for workers in [1, 2, 4, 6] {
+            let painters = Painters::new(workers);
+            let layers = [layer(&a, &left), layer(&b, &right)];
+            let mut times: Vec<f64> = Vec::new();
+            for i in 0..45 {
+                let start = std::time::Instant::now();
+                compose(&mut out, w, h, &layers, &painters);
+                if i >= 5 {
+                    times.push(start.elapsed().as_secs_f64() * 1000.0);
+                }
+            }
+            times.sort_by(f64::total_cmp);
+            let p50 = times[20];
+            if workers == 1 {
+                best = p50;
+            }
+            eprintln!("  {workers} workers: p50 {p50:.2} ms, {:.1}x of one", best / p50);
+        }
+    }
+}
+
+/// The conversion compiled with AVX2 against the same code on the baseline instruction
+/// set. Run alternately in one process: this machine has enough else going on that two
+/// separate runs cannot be compared, and the minimum of many tries is the one least
+/// spoiled by whatever else wanted the cores.
+#[test]
+#[ignore = "timing on this machine; prints numbers and checks nothing"]
+fn avx2_against_the_baseline_for_the_conversion() {
+    let painters = Painters::new(6);
+    for (w, h) in [(1920, 1080), (3840, 2160), (7680, 4320)] {
+        let pixels: Vec<u8> = (0..w * h * 4).map(|i| (i * 37 % 251) as u8).collect();
+        let (mut fast, mut plain) = (solid(w, h, [0; 3]), solid(w, h, [0; 3]));
+        let (mut quick, mut slow) = (Vec::new(), Vec::new());
+        for i in 0..40 {
+            let start = std::time::Instant::now();
+            from_bgra(std::hint::black_box(&pixels), w * 4, w, h, &mut fast.data, &painters);
+            let with_avx2 = start.elapsed().as_secs_f64() * 1000.0;
+            let start = std::time::Instant::now();
+            from_bgra_plain(std::hint::black_box(&pixels), w * 4, w, h, &mut plain.data, &painters);
+            let baseline = start.elapsed().as_secs_f64() * 1000.0;
+            if i >= 5 {
+                quick.push(with_avx2);
+                slow.push(baseline);
+            }
+        }
+        assert_eq!(fast.data, plain.data, "the two instruction sets disagreed about the picture");
+        for list in [&mut quick, &mut slow] {
+            list.sort_by(f64::total_cmp);
+        }
+        eprintln!(
+            "{h}p: avx2 {:.2} ms best, {:.2} median | baseline {:.2} best, {:.2} median | {:+.1}%",
+            quick[0], quick[17], slow[0], slow[17], (quick[0] - slow[0]) / slow[0] * 100.0
+        );
+    }
+}

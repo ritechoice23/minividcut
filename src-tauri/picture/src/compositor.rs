@@ -529,8 +529,55 @@ pub fn compose(out: &mut [u8], width: usize, height: usize, layers: &[Layer], pa
     painters.scatter(work);
 }
 
-/// BGRA screen pixels to BT.709 NV12. `stride` is in bytes.
+/// Two rows of BGRA turned into NV12. Pulled out of `from_bgra` so the whole of it can be
+/// compiled a second time with AVX2, the way `Placed::draw` does for the compositor. The
+/// conversion had been left on the baseline instruction set while the compositor was not.
+#[inline(always)]
+fn convert_pair(upper: &[u8], lower: &[u8], luma: &mut [u8], chroma: &mut [u8], width: usize) {
+    let (first, second) = luma.split_at_mut(width);
+    for (source, target) in [(upper, first), (lower, second)] {
+        for (cell, p) in target.iter_mut().zip(source.chunks_exact(4)) {
+            let (b, g, r) = (i32::from(p[0]), i32::from(p[1]), i32::from(p[2]));
+            *cell = ((r * 748 + g * 2516 + b * 254 + 67_584) >> 12) as u8;
+        }
+    }
+    let blocks = upper.chunks_exact(8).zip(lower.chunks_exact(8));
+    for (cell, (a, b)) in chroma.chunks_exact_mut(2).zip(blocks) {
+        let sum = |i: usize| i32::from(a[i]) + i32::from(a[i + 4]) + i32::from(b[i]) + i32::from(b[i + 4]);
+        let (blue, green, red) = (sum(0), sum(1), sum(2));
+        cell[0] = ((-412 * red - 1387 * green + 1799 * blue + 2_105_344) >> 14) as u8;
+        cell[1] = ((1799 * red - 1634 * green - 165 * blue + 2_105_344) >> 14) as u8;
+    }
+}
+
+/// The same work, on whichever instruction set this processor turns out to have.
+fn convert_pair_fastest(upper: &[u8], lower: &[u8], luma: &mut [u8], chroma: &mut [u8], width: usize) {
+    #[cfg(target_arch = "x86_64")]
+    {
+        #[target_feature(enable = "avx2")]
+        unsafe fn fast(upper: &[u8], lower: &[u8], luma: &mut [u8], chroma: &mut [u8], width: usize) {
+            convert_pair(upper, lower, luma, chroma, width);
+        }
+        if is_x86_feature_detected!("avx2") {
+            // SAFETY: this processor supports AVX2, and the body is ordinary safe code.
+            return unsafe { fast(upper, lower, luma, chroma, width) };
+        }
+    }
+    convert_pair(upper, lower, luma, chroma, width);
+}
+
+/// BGRA screen pixels to BT.709 NV12. `stride` is in bytes. `plain` keeps to the baseline
+/// instruction set, so the benchmark can measure the two against each other in one process.
 pub fn from_bgra(bgra: &[u8], stride: usize, width: usize, height: usize, out: &mut Vec<u8>, painters: &Painters) {
+    convert(bgra, stride, (width, height), out, painters, false);
+}
+
+#[cfg(test)]
+pub(crate) fn from_bgra_plain(bgra: &[u8], stride: usize, width: usize, height: usize, out: &mut Vec<u8>, painters: &Painters) {
+    convert(bgra, stride, (width, height), out, painters, true);
+}
+
+fn convert(bgra: &[u8], stride: usize, (width, height): (usize, usize), out: &mut Vec<u8>, painters: &Painters, plain: bool) {
     out.resize(frame_bytes(width, height), 0);
     let (luma, chroma) = out.split_at_mut(width * height);
     let rows = (height / 2).div_ceil(painters.hands());
@@ -544,21 +591,10 @@ pub fn from_bgra(bgra: &[u8], stride: usize, width: usize, height: usize, out: &
                     let y = (band * rows + pair) * 2;
                     let upper = &bgra[y * stride..][..width * 4];
                     let lower = &bgra[(y + 1) * stride..][..width * 4];
-                    let (first, second) = luma.split_at_mut(width);
-                    for (source, target) in [(upper, first), (lower, second)] {
-                        for (cell, p) in target.iter_mut().zip(source.chunks_exact(4)) {
-                            let (b, g, r) = (i32::from(p[0]), i32::from(p[1]), i32::from(p[2]));
-                            *cell = ((r * 748 + g * 2516 + b * 254 + 67_584) >> 12) as u8;
-                        }
-                    }
-                    let blocks = upper.chunks_exact(8).zip(lower.chunks_exact(8));
-                    for (cell, (a, b)) in chroma.chunks_exact_mut(2).zip(blocks) {
-                        let sum = |i: usize| {
-                            i32::from(a[i]) + i32::from(a[i + 4]) + i32::from(b[i]) + i32::from(b[i + 4])
-                        };
-                        let (blue, green, red) = (sum(0), sum(1), sum(2));
-                        cell[0] = ((-412 * red - 1387 * green + 1799 * blue + 2_105_344) >> 14) as u8;
-                        cell[1] = ((1799 * red - 1634 * green - 165 * blue + 2_105_344) >> 14) as u8;
+                    if plain {
+                        convert_pair(upper, lower, luma, chroma, width);
+                    } else {
+                        convert_pair_fastest(upper, lower, luma, chroma, width);
                     }
                 }
             }) as Box<dyn FnOnce() + Send>

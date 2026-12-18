@@ -137,7 +137,7 @@ const spare = (c: MenuContext, kind?: Input['kind']): MenuItem[] => c.inputs
   .map(input => ({ label: `Add ${input.name}`, icon: input.kind === 'camera' ? <Video size={S} /> : <Mic size={S} />, run: () => c.add(input) }))
 
 const screens = (c: MenuContext): MenuItem[] => [
-  ...c.session.sources.some(source => source.kind === 'phone') ? [] : [{ label: 'Phone camera…', icon: <Video size={S} />, run: c.phone }],
+  { label: 'Phone camera…', icon: <Video size={S} />, run: c.phone },
   { label: 'Share a screen or window…', icon: <MonitorUp size={S} />, run: c.share },
   { label: 'Share an area of the screen…', icon: <Crop size={S} />, run: c.shareArea },
 ]

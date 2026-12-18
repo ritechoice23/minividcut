@@ -262,7 +262,6 @@ fn a_lost_phone_blanks_without_pausing_the_take() {
     let link = super::super::phone::Link::fake(studio.video[0].clone(), &studio.engine.snapshot().output);
     let engine = &studio.engine;
     lock(&engine.state).sources[0].origin = Origin::Phone(link.clone());
-    assert!(engine.add(Origin::Phone(link.clone()), "Second".into(), "room".into(), "Second".into()).is_err());
     engine.show(false).unwrap();
     assert!(!link.feed.line.stopping());
     engine.show(true).unwrap();
@@ -277,6 +276,72 @@ fn a_lost_phone_blanks_without_pausing_the_take() {
     assert!(studio.finish().duration > 0.8);
     engine.remove("s1").unwrap();
     assert!(link.feed.line.stopping());
+}
+
+#[test]
+fn several_phones_are_each_asked_only_for_the_picture_their_tile_shows() {
+    let mut studio = Studio::new(0, 0, (320, 180));
+    studio.output(1080, false, 30, Container::Mkv);
+    let output = studio.engine.snapshot().output;
+    let phones: Vec<_> = (1..=4)
+        .map(|number| {
+            let link = super::super::phone::Link::fake(VideoFeed::new(true), &output);
+            let room = format!("room{number}");
+            studio.engine.add(Origin::Phone(link.clone()), "Phone".into(), room, format!("Phone {number}")).unwrap();
+            let mut data = link.feed.buffer();
+            data.resize(frame_bytes(320, 180), 0);
+            link.feed.push(Frame { width: 320, height: 180, data, time: now(), bt709: true, full_range: false });
+            link
+        })
+        .collect();
+    let quarter = |id: &str, x: f64, y: f64| Tile { rect: Rect { x, y, w: 0.5, h: 0.5 }, ..Tile::new(id) };
+    // Four phones in a grid. Each fills a quarter of the frame, so each is asked for a
+    // half-height picture: a quarter of the pixels to carry, and a quarter to decode.
+    studio.scene(vec![quarter("s1", 0.0, 0.0), quarter("s2", 0.5, 0.0), quarter("s3", 0.0, 0.5), quarter("s4", 0.5, 0.5)]);
+    for link in &phones {
+        assert_eq!(link.asked(), (960, 540, 30));
+    }
+    // One of them across the whole frame is asked for the whole frame, and a phone in no
+    // tile at all drops to a thumbnail until it is put back.
+    studio.scene(vec![Tile::new("s1"), quarter("s2", 0.5, 0.5)]);
+    assert_eq!(phones[0].asked(), (1920, 1080, 30));
+    assert_eq!(phones[1].asked(), (960, 540, 30));
+    assert_eq!(phones[2].asked(), (640, 360, 30));
+    // A quarter of the frame showing a quarter of the picture needs all of the picture.
+    let close = Tile { crop: Rect { x: 0.0, y: 0.0, w: 0.5, h: 0.5 }, ..quarter("s3", 0.0, 0.0) };
+    studio.scene(vec![close]);
+    assert_eq!(phones[2].asked(), (1920, 1080, 30));
+    // While a take is running the ask only grows, so a layout being played with cannot
+    // soften what is already being written.
+    studio.engine.start(0, true).unwrap();
+    studio.phase(Phase::Recording);
+    studio.scene(vec![quarter("s3", 0.0, 0.0)]);
+    assert_eq!(phones[2].asked(), (1920, 1080, 30));
+}
+
+#[test]
+fn the_frame_waits_for_the_slowest_phone_in_the_scene() {
+    let mut studio = Studio::new(0, 0, (320, 180));
+    let output = studio.engine.snapshot().output;
+    let phones: Vec<_> = (1..=2)
+        .map(|number| {
+            let link = super::super::phone::Link::fake(VideoFeed::new(true), &output);
+            let room = format!("room{number}");
+            studio.engine.add(Origin::Phone(link.clone()), "Phone".into(), room, format!("Phone {number}")).unwrap();
+            let mut data = link.feed.buffer();
+            data.resize(frame_bytes(320, 180), 0);
+            link.feed.push(Frame { width: 320, height: 180, data, time: now(), bt709: true, full_range: false });
+            link
+        })
+        .collect();
+    phones[0].latency.store(SECOND / 10, Relaxed);
+    phones[1].latency.store(SECOND * 3 / 10, Relaxed);
+    let half = |id: &str, y: f64| Tile { rect: Rect { x: 0.0, y, w: 1.0, h: 0.5 }, ..Tile::new(id) };
+    studio.scene(vec![half("s1", 0.0), half("s2", 0.5)]);
+    assert_eq!(studio.engine.plan().unwrap().delay, SECOND * 3 / 10 + SECOND / 20);
+    // Taking the slow one out of the scene lets the frame go back to the quick one.
+    studio.scene(vec![half("s1", 0.0)]);
+    assert_eq!(studio.engine.plan().unwrap().delay, DELAY);
 }
 
 #[test]

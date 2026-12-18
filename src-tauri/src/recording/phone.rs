@@ -111,12 +111,23 @@ const VIDEO: &str = "Could not receive H.264. Try Safari or Chrome and check tha
 const LOST: &str = "Phone disconnected. Keep its camera page open and reconnect.";
 type Result<T> = std::result::Result<T, &'static str>;
 
+/// The only sizes a phone is ever asked for. A tile nudged a few pixels wider must not make
+/// the sender change size, which costs a keyframe, so the ask climbs in steps.
+const STEPS: [u32; 6] = [360, 540, 720, 1080, 1440, 2160];
+
 #[derive(Clone, Copy, PartialEq, Serialize)]
 struct Profile { width:u32, height:u32, fps:u32, bitrate:u32 }
 
 impl Profile {
-    fn new(output: &Settings) -> Self {
-        let short = output.resolution.min(2160);
+    /// `share` is how much of the frame's own height this phone has to fill. A quarter of the
+    /// frame is asked for a quarter of the picture: the rest would be encoded on a phone that
+    /// gets hot, carried over the Wi-Fi and decoded here, all to be thrown away on the way
+    /// into a small tile. With four phones in a grid that is the difference between holding
+    /// the take and dropping frames.
+    fn new(output: &Settings, share: f64) -> Self {
+        let full = output.resolution.min(2160);
+        let wanted = (f64::from(full) * share.clamp(0.0, 1.0)).ceil() as u32;
+        let short = STEPS.into_iter().find(|step| *step >= wanted).unwrap_or(2160).min(full);
         let long = short*16/9;
         let (width,height) = if output.portrait {(short,long)} else {(long,short)};
         let fps=output.fps;
@@ -169,12 +180,28 @@ pub(super) struct Link {
 impl Link {
     #[cfg(test)]
     pub(super) fn fake(feed: Arc<VideoFeed>, output: &Settings) -> Arc<Self> {
-        Arc::new(Self {feed, secret:Secret::new().unwrap(), profile:Mutex::new(Profile::new(output)), recording:AtomicBool::new(false), strained:AtomicBool::new(false), latency:AtomicI64::new(SECOND/4), created:Instant::now()})
+        Arc::new(Self {feed, secret:Secret::new().unwrap(), profile:Mutex::new(Profile::new(output,1.0)), recording:AtomicBool::new(false), strained:AtomicBool::new(false), latency:AtomicI64::new(SECOND/4), created:Instant::now()})
     }
+
+    /// The size the phone is being asked for, so a test can check that we never ask for
+    /// pixels we are about to throw away.
+    #[cfg(test)]
+    pub(super) fn asked(&self)->(u32,u32,u32){ let it=*lock(&self.profile); (it.width,it.height,it.fps) }
 
     pub fn room(&self)->&str{&self.secret.room}
     pub fn url(&self)->String{format!("https://minividcut.zionstack.com/phone/#{}.{}",self.room(),URL_SAFE_NO_PAD.encode(self.secret.key))}
-    pub fn configure(&self,settings:&Settings){ *lock(&self.profile)=Profile::new(settings); }
+    /// Asks the phone for the size its tile actually needs. Changing size mid-take costs the
+    /// sender a keyframe and shows as a step in the picture, so while the recorder is running
+    /// the ask only ever grows: a layout somebody is still playing with must never soften what
+    /// is already being written.
+    pub fn configure(&self,settings:&Settings,share:f64,recording:bool){
+        // A phone that has not sent a frame into this take has nothing to soften yet, so one
+        // paired in the middle of a shoot still settles straight to the size of its tile.
+        let settled=recording && self.feed.line.status(true)==super::feed::Status::Live;
+        let next=Profile::new(settings,share);
+        let mut profile=lock(&self.profile);
+        if !settled || next.height>profile.height || next.fps>profile.fps { *profile=next; }
+    }
     pub fn code(&self)->Result<String>{
         if self.feed.line.stopping() || self.created.elapsed().as_secs()>=120 || self.feed.line.status(true)!=super::feed::Status::Opening {return Err(EXPIRED)}
         let body=json!({"room":self.room(),"key":URL_SAFE_NO_PAD.encode(self.secret.key)});
@@ -184,7 +211,7 @@ impl Link {
         data["code"].as_str().filter(|s|s.len()==6 && s.bytes().all(|b|b.is_ascii_digit())).map(String::from).ok_or(EXPIRED)
     }
     pub fn prepare(settings:&Settings)->Result<Arc<Self>>{
-        let link=Arc::new(Self{feed:VideoFeed::new(true),secret:Secret::new()?,profile:Mutex::new(Profile::new(settings)),recording:AtomicBool::new(false),strained:AtomicBool::new(false),latency:AtomicI64::new(0),created:Instant::now()});
+        let link=Arc::new(Self{feed:VideoFeed::new(true),secret:Secret::new()?,profile:Mutex::new(Profile::new(settings,1.0)),recording:AtomicBool::new(false),strained:AtomicBool::new(false),latency:AtomicI64::new(0),created:Instant::now()});
         let shared=link.clone();
         let (ready,wait)=std::sync::mpsc::sync_channel(1);
         std::thread::Builder::new().name("phone-camera".into()).spawn(move||{

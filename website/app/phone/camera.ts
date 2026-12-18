@@ -94,7 +94,15 @@ export function camera(video: HTMLVideoElement, update: (patch: Partial<View>) =
     if (!sender || signal.aborted) return;
     const params = sender.getParameters();
     if (params.encodings?.length) {
-      for (const encoding of params.encodings) encoding.maxBitrate = wanted.bitrate;
+      // A camera may keep its own size whatever we ask for, and then the computer would
+      // decode a picture it is only going to shrink. Scaling at the sender makes the ask
+      // binding: fewer pixels over the Wi-Fi, and fewer to decode at the other end.
+      const live = track?.getSettings().height;
+      const down = live && live > wanted.height ? live / wanted.height : 1;
+      for (const encoding of params.encodings) {
+        encoding.maxBitrate = wanted.bitrate;
+        encoding.scaleResolutionDownBy = down;
+      }
       await sender.setParameters(params);
     }
     report();

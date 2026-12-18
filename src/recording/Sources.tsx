@@ -41,7 +41,7 @@ export function Sources({ session, inputs, outputs, listening, shown, selected, 
     if (naming && session.sources.some(source => source.id === naming && source.kind === 'microphone')) setPanel('Audio')
   }, [naming, session.sources])
   const items: MenuItem[] = []
-  if (!pictures.some(source => source.kind === 'phone')) items.push({
+  items.push({
     group: 'Capture', label: 'Phone camera…', detail: 'Scan a QR code over Wi-Fi', icon: <Smartphone size={17} />,
     run: () => { setPanel('Sources'); actions.phone() },
   })

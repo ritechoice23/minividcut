@@ -454,11 +454,35 @@ impl State {
         }
     }
 
+    /// How much of the frame's own height a source has to supply, which is what a phone is
+    /// then asked for. The crop tool shows one source whole, so that one is asked for
+    /// everything; a source in no tile at all is a thumbnail and no more. Otherwise it is the
+    /// largest tile the source fills, widened by the crop and the zoom drawn inside it, since
+    /// showing a quarter of a picture at full size needs four times the picture.
+    fn share(&self, id: &str) -> f64 {
+        if self.focus.as_deref() == Some(id) {
+            return 1.0;
+        }
+        self.scene
+            .tiles
+            .iter()
+            .filter(|tile| tile.source == id)
+            .map(|tile| {
+                let (across, down) = (tile.rect.w / tile.crop.w, tile.rect.h / tile.crop.h);
+                // Filling a tile covers it, so the larger side is the one that has to be
+                // supplied. A tile set to show the whole picture letterboxes instead, and
+                // then the smaller side is all that is ever drawn.
+                let need = if tile.fit { across.min(down) } else { across.max(down) };
+                need * tile.zoom
+            })
+            .fold(0.0, f64::max)
+    }
+
     /// Tells the headphones about levels and devices that changed.
     fn tune(&self) {
         for source in &self.sources {
             if let Origin::Phone(link) = &source.origin {
-                link.configure(&self.output);
+                link.configure(&self.output, self.share(&source.id), self.phase == Phase::Recording);
                 link.recording.store(self.phase == Phase::Recording, Relaxed);
             }
         }
@@ -635,9 +659,6 @@ impl Engine {
         let view = self.change(|state| {
             if matches!(state.phase, Phase::Preparing | Phase::Finalizing) {
                 return Err("Wait until this recording is saved.".into());
-            }
-            if origin.kind() == Kind::Phone && state.sources.iter().any(|s| s.origin.kind() == Kind::Phone) {
-                return Err("A phone camera is already in use.".into());
             }
             let video = origin.kind().is_video();
             let (limit, what) = if video { (MAX_VIDEO, "pictures") } else { (MAX_AUDIO, "sounds") };
@@ -1326,12 +1347,15 @@ impl Engine {
             state.looping = false;
             return None;
         }
-        let phone = state.sources.iter().find_map(|source| match &source.origin {
+        // Every phone in the scene, because one frame holds all of them and the moment it is
+        // written has to be late enough for the slowest.
+        let phones: Vec<_> = state.sources.iter().filter_map(|source| match &source.origin {
             Origin::Phone(link) if state.scene.tiles.iter().any(|tile| tile.source == source.id) => Some(link),
             _ => None,
-        });
-        let delay = phone.filter(|link| link.feed.line.status(true) == Status::Live)
-            .map_or(DELAY, |link| (link.latency.load(Relaxed) + SECOND / 20).clamp(DELAY, SECOND * 4 / 10));
+        }).collect();
+        let delay = phones.iter().filter(|link| link.feed.line.status(true) == Status::Live)
+            .map(|link| link.latency.load(Relaxed)).max()
+            .map_or(DELAY, |latency| (latency + SECOND / 20).clamp(DELAY, SECOND * 4 / 10));
         let layers = state.scene.tiles.iter().filter_map(|tile| {
             let source = state.sources.iter().find(|source| source.id == tile.source)?;
             match &source.input {
@@ -1359,7 +1383,7 @@ impl Engine {
         });
         Some(Plan {
             delay,
-            phone_visible: phone.is_some(),
+            phone_visible: !phones.is_empty(),
             phase: state.phase,
             profile: state.output.profile().ok(),
             layers: layers.collect(),

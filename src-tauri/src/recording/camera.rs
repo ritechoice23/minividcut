@@ -166,12 +166,23 @@ impl Format {
 
     pub(super) unsafe fn from_type(kind: &IMFMediaType) -> Result<Self> {
         let (width, height) = pair(kind.GetUINT64(&MF_MT_FRAME_SIZE)?);
+        // H.264 codes 1080 lines as 1088, and the frame size above says 1088. The picture is
+        // the aperture the decoder declares beside it; the rows past it are padding, and a
+        // compositor that stretches them shows a squashed frame with a strip of nothing.
+        let mut blob = [0u8; size_of::<MFVideoArea>()];
+        let area = kind.GetBlob(&MF_MT_MINIMUM_DISPLAY_APERTURE, &mut blob, None).map(|()| blob.as_ptr().cast::<MFVideoArea>().read_unaligned());
+        let area = area.unwrap_or_default();
+        let aperture = (area.OffsetX.value, area.OffsetY.value) == (0, 0)
+            && (1..=width as i32).contains(&area.Area.cx)
+            && (1..=height as i32).contains(&area.Area.cy);
+        let (shown, lines) = if aperture { (area.Area.cx as usize, area.Area.cy as usize) } else { (width as usize, height as usize) };
         let stride = kind.GetUINT32(&MF_MT_DEFAULT_STRIDE).map_or(0, |stride| stride as i32);
         let matrix = kind.GetUINT32(&MF_MT_YUV_MATRIX).unwrap_or(0) as i32;
         let range = kind.GetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE).unwrap_or(0) as i32;
         Ok(Self {
-            width: width as usize & !1,
-            height: height as usize & !1,
+            width: shown & !1,
+            height: lines & !1,
+            // Rows are as long as the coded width, whatever part of them is shown.
             stride: (stride.max(0) as usize).max(width as usize),
             // Webcams that say nothing follow the JPEG and USB video default, BT.601.
             bt709: matrix == MFVideoTransferMatrix_BT709.0,

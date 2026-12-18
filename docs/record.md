@@ -33,6 +33,14 @@ tile behaves like any other picture: crop it, position it, mirror it, give it a 
 size and the frame rate are the ones set on the computer, although a phone may send less
 than it is asked for when it is busy or the connection is poor.
 
+You can pair more than one phone, up to the four pictures a layout holds, which is enough
+for a multi-camera shoot with no cameras in it. Each phone is asked only for the picture its
+own tile shows, so four phones in a grid each send a quarter-size picture rather than four
+full ones: much less work for every phone, for the Wi-Fi and for this computer. Making one
+of them fill the frame asks that one for more, and the others are left alone. While a
+recording is running the size only ever goes up, so rearranging the layout mid-take cannot
+soften what is already being written.
+
 Tap **Stop camera**, or remove the source here, to disconnect. Hiding the tile, switching
 tabs, or stopping the take all leave the camera connected.
 

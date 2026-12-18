@@ -84,8 +84,10 @@ pub(crate) struct Pairing {
 pub(crate) async fn recording_pair_phone(engine: Shared<'_>, replace: Option<String>) -> Result<Pairing, String> {
     off_thread(engine, move |engine| {
         let view = engine.snapshot();
-        if view.sources.iter().find(|s| s.kind == Kind::Phone).map(|s| &s.id) != replace.as_ref() {
-            return Err("Remove the current phone or choose Reconnect.".into());
+        // Several phones are a multi-camera shoot, and the engine's own limit on pictures is
+        // what bounds them. Only a reconnect has to name a phone that is still here.
+        if replace.as_ref().is_some_and(|id| !view.sources.iter().any(|s| s.kind == Kind::Phone && &s.id == id)) {
+            return Err("That phone is no longer in the scene.".into());
         }
         let link = super::phone::Link::prepare(&view.output)?;
         let session = match replace {

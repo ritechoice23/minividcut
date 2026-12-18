@@ -12,7 +12,7 @@ import { isScreen, type Input, type Look, type Session, type Source, type Tile }
 export type MenuContext = {
   session: Session; inputs: Input[]; tiles: Tile[]; order: string[]; preset: Preset | null; portrait: boolean; arranging: boolean; canUndo: boolean
   minimize: boolean; copied: Look | null; canStart: boolean
-  add: (input: Input) => void; addSystem: () => void; addCamera: () => void; share: () => void; shareArea: () => void; refresh: () => void
+  add: (input: Input) => void; addSystem: () => void; phone: () => void; addCamera: () => void; share: () => void; shareArea: () => void; refresh: () => void
   toggle: (id: string) => void; crop: (id: string) => void; expand: (id: string) => void; frame: (id: string, change: Partial<Pick<Tile, 'fit' | 'mirror' | 'crop' | 'panX' | 'panY'>>) => void
   round: (id: string, circle: boolean) => void; raise: (id: string, forward: boolean) => void; place: () => void; undo: () => void; reset: () => void
   auto: (id: string) => void; look: (id: string, look: Look) => void; copy: (look: Look) => void; cursor: (id: string, shown: boolean) => void
@@ -134,6 +134,7 @@ const spare = (c: MenuContext, kind?: Input['kind']): MenuItem[] => c.inputs
   .map(input => ({ label: `Add ${input.name}`, icon: input.kind === 'camera' ? <Video size={S} /> : <Mic size={S} />, run: () => c.add(input) }))
 
 const screens = (c: MenuContext): MenuItem[] => [
+  ...c.session.sources.some(source => source.kind === 'phone') ? [] : [{ label: 'Phone camera…', icon: <Video size={S} />, run: c.phone }],
   { label: 'Share a screen or window…', icon: <MonitorUp size={S} />, run: c.share },
   { label: 'Share an area of the screen…', icon: <Crop size={S} />, run: c.shareArea },
 ]

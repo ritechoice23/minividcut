@@ -16,6 +16,7 @@ export default function CameraView() {
   const [code, setCode] = useState("");
   const [view, setView] = useState(initial);
   const [low, setLow] = useState(false);
+  const [pressure, setPressure] = useState(false);
   const active = !!view.status;
 
   useEffect(() => {
@@ -34,6 +35,9 @@ export default function CameraView() {
       }
     }
     readLink();
+    if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
+      void navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
+    }
     window.addEventListener("hashchange", readLink);
     return () => {
       window.removeEventListener("hashchange", readLink);
@@ -45,6 +49,19 @@ export default function CameraView() {
     if (!active) return;
     const controller = new AbortController();
     const { signal } = controller;
+    // Browsers expose CPU pressure on some devices, never assume a temperature.
+    type Observer = { observe: (source: string) => Promise<void>; disconnect: () => void };
+    const ObserverType = (window as Window & {
+      PressureObserver?: new (callback: (entries: { state: string }[]) => void) => Observer;
+    }).PressureObserver;
+    if (ObserverType) {
+      const observer = new ObserverType(entries => {
+        const state = entries.at(-1)?.state;
+        setPressure(state === "serious" || state === "critical");
+      });
+      signal.addEventListener("abort", () => observer.disconnect());
+      void observer.observe("cpu").catch(() => {});
+    }
     const device = navigator as Navigator & { getBattery?: () => Promise<Battery> };
     device.getBattery?.().then(battery => {
       if (signal.aborted) return;
@@ -56,6 +73,9 @@ export default function CameraView() {
     return () => controller.abort();
   }, [active]);
 
+  // Tell the computer too, so the size can be lowered there before the picture softens.
+  useEffect(() => { session.current?.strain(pressure); }, [pressure, view.live]);
+
   function start() {
     if (session.current || !video.current) return;
     if (window.self !== window.top || !navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection || !crypto.subtle) {
@@ -63,6 +83,7 @@ export default function CameraView() {
       return;
     }
     setLow(false);
+    setPressure(false);
     setError("");
     setView({ ...initial, status: "Opening camera…" });
     try {
@@ -90,7 +111,7 @@ export default function CameraView() {
           <small>{view.size}</small>
         </div>
         <div className="phone-tools">
-          <div role="status">{low && <div>Low battery. Plug in your phone.</div>}{view.warning}</div>
+          <div role="status">{low && <div>Low battery. Plug in your phone.</div>}{pressure && <div>High CPU load. Keep your phone cool or lower the recording resolution.</div>}{view.warning}</div>
           Keep this page open
           <div>
             <button disabled={!view.live || view.busy} onClick={() => session.current?.flip()}>

@@ -68,6 +68,12 @@ pub fn run() {
             #[cfg(windows)]
             recording::commands::recording_snapshot,
             #[cfg(windows)]
+            recording::commands::recording_pair_phone,
+            #[cfg(windows)]
+            recording::commands::recording_phone_code,
+            #[cfg(windows)]
+            recording::commands::recording_cancel_pairing,
+            #[cfg(windows)]
             recording::commands::recording_add,
             #[cfg(windows)]
             recording::commands::recording_pick_screen,

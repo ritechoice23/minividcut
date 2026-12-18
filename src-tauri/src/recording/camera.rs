@@ -149,7 +149,7 @@ unsafe fn capture(source: &IMFMediaSource, controls: &Controls, target: u32, fps
 }
 
 #[derive(Clone, Copy)]
-struct Format {
+pub(super) struct Format {
     width: usize,
     height: usize,
     stride: usize,
@@ -158,8 +158,13 @@ struct Format {
 }
 
 impl Format {
+    pub(super) fn dimensions(self) -> (usize, usize) { (self.width, self.height) }
+
     unsafe fn read(reader: &IMFSourceReader) -> Result<Self> {
-        let kind = reader.GetCurrentMediaType(VIDEO)?;
+        Self::from_type(&reader.GetCurrentMediaType(VIDEO)?)
+    }
+
+    pub(super) unsafe fn from_type(kind: &IMFMediaType) -> Result<Self> {
         let (width, height) = pair(kind.GetUINT64(&MF_MT_FRAME_SIZE)?);
         let stride = kind.GetUINT32(&MF_MT_DEFAULT_STRIDE).map_or(0, |stride| stride as i32);
         let matrix = kind.GetUINT32(&MF_MT_YUV_MATRIX).unwrap_or(0) as i32;
@@ -175,7 +180,7 @@ impl Format {
     }
 
     /// Copies a picture row by row, dropping any padding the decoder added.
-    unsafe fn copy(&self, buffer: &IMFMediaBuffer, out: &mut Vec<u8>) -> Result<bool> {
+    pub(super) unsafe fn copy(&self, buffer: &IMFMediaBuffer, out: &mut Vec<u8>) -> Result<bool> {
         let (mut data, mut length) = (std::ptr::null_mut(), 0);
         buffer.Lock(&mut data, None, Some(&mut length))?;
         let bytes = std::slice::from_raw_parts(data, length as usize);

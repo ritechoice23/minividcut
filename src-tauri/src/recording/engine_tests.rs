@@ -239,6 +239,29 @@ fn pausing_ten_times_leaves_no_gaps() {
 }
 
 #[test]
+fn a_lost_phone_blanks_without_pausing_the_take() {
+    let studio = Studio::new(1, 1, (320, 180));
+    let link = super::super::phone::Link::fake(studio.video[0].clone(), &studio.engine.snapshot().output);
+    let engine = &studio.engine;
+    lock(&engine.state).sources[0].origin = Origin::Phone(link.clone());
+    assert!(engine.add(Origin::Phone(link.clone()), "Second".into(), "room".into(), "Second".into()).is_err());
+    engine.show(false).unwrap();
+    assert!(!link.feed.line.stopping());
+    engine.show(true).unwrap();
+    assert!(engine.plan().unwrap().delay > DELAY);
+    engine.start(0, false).unwrap();
+    studio.phase(Phase::Recording);
+    std::thread::sleep(Duration::from_millis(500));
+    link.feed.line.fail(Failure { reason: Reason::Lost, message: "Phone stopped".into() });
+    assert!(link.feed.frame(None).is_none());
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(engine.snapshot().phase, Phase::Recording);
+    assert!(studio.finish().duration > 0.8);
+    engine.remove("s1").unwrap();
+    assert!(link.feed.line.stopping());
+}
+
+#[test]
 fn a_lost_camera_goes_blank_then_the_take_pauses_by_itself() {
     let studio = Studio::new(2, 1, (320, 180));
     studio.engine.start(0, false).unwrap();

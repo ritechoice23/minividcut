@@ -1,6 +1,6 @@
 /** What the native recording session reports. It owns this state, the window only shows it. */
 export type Phase = 'setup' | 'preparing' | 'countdown' | 'recording' | 'paused' | 'finalizing'
-export type SourceKind = 'camera' | 'window' | 'display' | 'microphone' | 'system'
+export type SourceKind = 'camera' | 'phone' | 'window' | 'display' | 'microphone' | 'system'
 export type SourceStatus = 'opening' | 'live' | 'stalled' | 'lost' | 'released'
 
 export type Rect = { x: number; y: number; w: number; h: number }
@@ -31,6 +31,8 @@ export type Source = {
   id: string; kind: SourceKind; label: string; device: string; deviceId: string
   status: SourceStatus
   failure: { reason: 'denied' | 'busy' | 'lost' | 'failed'; message: string } | null
+  /** A phone that says it is working hard. */
+  strained: boolean
   mode: string; controls: Control[]; look: Look; gain: number; muted: boolean; clean: boolean; cancel: boolean; heard: boolean; cursor: boolean
   /** Pixels it delivers, or zero before the first picture. */
   width: number; height: number
@@ -83,5 +85,5 @@ export type Input = { id: string; name: string; kind: 'camera' | 'microphone' }
 /** Somewhere to listen. `default` is the one Windows plays on now. */
 export type Speaker = { id: string; name: string; wireless: boolean; default: boolean }
 
-export const isPicture = (kind: SourceKind) => kind === 'camera' || kind === 'window' || kind === 'display'
+export const isPicture = (kind: SourceKind) => kind === 'camera' || kind === 'phone' || kind === 'window' || kind === 'display'
 export const isScreen = (kind: SourceKind) => kind === 'window' || kind === 'display'

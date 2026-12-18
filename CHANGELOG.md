@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Record (Windows).** Record up to four cameras, windows or displays with your microphones and system audio. Arrange them live in six layouts, landscape or portrait, correct each camera’s light and colour, and save one MP4 or MKV on your computer. Interrupted recordings can be recovered. The Edits tab is hidden on Windows for now; saved edits are kept.
+  - **Phone camera.** In Record, choose Add → Phone camera and scan the QR code. Send video over the same Wi-Fi with no app to install. One phone is supported at a time. Use a microphone on your computer for sound.
   - **Screen area and camera region.** Record only part of a screen or camera, or expand one camera to fill the whole frame.
   - **Audio mixer.** Every microphone and the system audio have a volume fader on their live meter, with a master level for the mix.
   - **Clean voice.** Removes background noise from a microphone and evens out its level.

@@ -27,10 +27,11 @@ pub(crate) enum Stage {
     Sound = 2,
     Push = 3,
     Preview = 4,
+    Decode = 5,
 }
 
-const STAGES: usize = 5;
-pub(crate) const STAGE_NAMES: [&str; STAGES] = ["Capture", "Compose", "Sound", "Push", "Preview"];
+const STAGES: usize = 6;
+pub(crate) const STAGE_NAMES: [&str; STAGES] = ["Capture", "Compose", "Sound", "Push", "Preview", "Decode"];
 
 #[derive(Default)]
 struct Tally {
@@ -39,7 +40,7 @@ struct Tally {
     count: AtomicU64,
 }
 
-static TIMES: [Tally; STAGES] = [Tally::NEW, Tally::NEW, Tally::NEW, Tally::NEW, Tally::NEW];
+static TIMES: [Tally; STAGES] = [const { Tally::NEW }; STAGES];
 
 impl Tally {
     #[allow(clippy::declare_interior_mutable_const)]

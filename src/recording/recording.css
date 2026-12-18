@@ -387,3 +387,6 @@
 .rec-stages td:first-of-type { width: 100%; padding-left: 10px; }
 .rec-stages td:first-of-type .rec-meter { width: 100%; }
 .rec-stages td.over { color: #e8955a; }
+
+.rec-phone { text-align: center; max-height: 92vh; overflow: auto; }
+.rec-phone-qr { display: block; margin: 12px auto; max-width: 100%; height: auto; }

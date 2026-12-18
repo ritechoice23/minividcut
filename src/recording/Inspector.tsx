@@ -34,12 +34,16 @@ function SourcePanel({ source, spare, visible, framing, slack, naming, setNaming
           { label: 'Rename', icon: <Pencil size={15} />, run: () => setNaming(id) },
           ...screen ? [] : [{ label: 'Camera settings', icon: <SlidersHorizontal size={15} />, run: showColour }],
           { label: 'Reconnect', icon: <RotateCw size={15} />, run: () => actions.reconnect(id) },
-          ...screen ? [] : [{ label: 'Windows camera privacy', icon: <ShieldCheck size={15} />, run: actions.privacy }],
+          ...source.kind !== 'camera' ? [] : [{ label: 'Windows camera privacy', icon: <ShieldCheck size={15} />, run: actions.privacy }],
           { label: 'Remove', icon: <Trash2 size={15} />, danger: true, run: () => actions.remove(id) },
         ]}><Ellipsis size={16} /></Menu></div>
       {screen
         ? <div className="rec-field"><span>{source.kind === 'display' ? 'Display' : 'Window'}</span>
           <button type="button" className="rec-button spread" title="Choose something else to share" onClick={() => actions.pickScreen(id)}><span>{source.device || 'Choose…'}</span><ChevronRight size={14} /></button></div>
+        : source.kind === 'phone'
+          ? <p className="rec-hint">{source.failure?.message ?? (source.strained
+            ? 'The phone is working hard. Lower the size or the frame rate if the picture softens.'
+            : 'The preview waits for phone video to keep sound in sync. Headphones stay live.')}</p>
         : <Choice label="Input" value={source.deviceId} onChange={device => actions.replace(id, device)}
           options={[{ value: source.deviceId, label: source.device }, ...spare.map(input => ({ value: input.id, label: input.name }))]} />}
       {source.width > 0 && <p className="rec-hint">{source.width} × {source.height} source</p>}
@@ -81,7 +85,7 @@ export function Inspector({ session, source, inputs, visible, framing, minimize,
   const [panel, setPanel] = useState('Source')
   useEffect(() => { setPanel('Source') }, [source?.id])
   useEffect(() => { if (naming && naming === source?.id) setPanel('Source') }, [naming, source?.id])
-  const tabs = source?.kind === 'camera' ? ['Source', 'Color', 'Output'] : ['Source', 'Output']
+  const tabs = source?.kind === 'camera' || source?.kind === 'phone' ? ['Source', 'Color', 'Output'] : ['Source', 'Output']
   const current = !source ? 'Output' : tabs.includes(panel) ? panel : 'Source'
   const codec = output.resolution === 4320 ? 'HEVC' : 'H.264'
   const locked = session.phase !== 'setup'

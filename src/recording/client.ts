@@ -2,6 +2,8 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type { Input, Look, Output, Session, Speaker, Tile } from './types'
 
+export type Pairing = { session: Session; room: string; url: string; firewall: boolean }
+
 const call = (command: string, args?: Record<string, unknown>) => invoke<Session>(`recording_${command}`, args)
 
 /** Everything the Record tab may ask the native session to do. Each call returns the new state. */
@@ -9,6 +11,9 @@ export const recorder = {
   inputs: () => invoke<{ inputs: Input[]; outputs: Speaker[]; screenSupported: boolean }>('recording_inputs'),
   snapshot: () => call('snapshot'),
   add: (device: string, label: string) => call('add', { device, label }),
+  pairPhone: (replace?: string) => invoke<Pairing>('recording_pair_phone', { replace: replace ?? null }),
+  phoneCode: (room: string) => invoke<string>('recording_phone_code', { room }),
+  cancelPairing: (room: string) => call('cancel_pairing', { room }),
   pickScreen: (replace?: string) => call('pick_screen', { replace: replace ?? null }),
   remove: (id: string) => call('remove', { id }),
   reconnect: (id: string, device?: string) => call('reconnect', { id, device: device ?? null }),

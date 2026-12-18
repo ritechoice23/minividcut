@@ -186,5 +186,5 @@ export function camera(video: HTMLVideoElement, update: (patch: Partial<View>) =
     }
   }
 
-  return { start, flip, close, stop() { send({ type: "stop" }); finish(); } };
+  return { start, flip, close, strain(high: boolean) { send({ type: "strain", high }); }, stop() { send({ type: "stop" }); finish(); } };
 }

@@ -72,6 +72,40 @@ pub(crate) async fn recording_snapshot(engine: Shared<'_>) -> Reply {
     off_thread(engine, |engine| engine.refresh_unfinished()).await
 }
 
+#[derive(serde::Serialize)]
+pub(crate) struct Pairing {
+    session: Snapshot,
+    url: String,
+    room: String,
+    firewall: bool,
+}
+
+#[tauri::command]
+pub(crate) async fn recording_pair_phone(engine: Shared<'_>, replace: Option<String>) -> Result<Pairing, String> {
+    off_thread(engine, move |engine| {
+        let view = engine.snapshot();
+        if view.sources.iter().find(|s| s.kind == Kind::Phone).map(|s| &s.id) != replace.as_ref() {
+            return Err("Remove the current phone or choose Reconnect.".into());
+        }
+        let link = super::phone::Link::prepare(&view.output)?;
+        let session = match replace {
+            Some(id) => engine.replace_phone(&id, link.clone()),
+            None => engine.add(Origin::Phone(link.clone()), "Phone camera".into(), link.room().into(), "Phone camera".into()),
+        }.inspect_err(|_| link.feed.line.stop())?;
+        Ok(Pairing { session, firewall: super::phone::firewall_ready(), url: link.url(), room: link.room().into() })
+    }).await
+}
+
+#[tauri::command]
+pub(crate) async fn recording_phone_code(engine: Shared<'_>, room: String) -> Result<String, String> {
+    off_thread(engine, move |engine| Ok(engine.phone(&room)?.code()?)).await
+}
+
+#[tauri::command]
+pub(crate) async fn recording_cancel_pairing(engine: Shared<'_>, room: String) -> Reply {
+    off_thread(engine, move |engine| engine.cancel_pairing(&room)).await
+}
+
 #[tauri::command]
 pub(crate) async fn recording_add(engine: Shared<'_>, device: String, label: String) -> Reply {
     off_thread(engine, move |engine| {

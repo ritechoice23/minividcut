@@ -64,13 +64,14 @@ export function nextLabel(kind: 'camera' | 'microphone', sources: Pick<Source, '
   return names.find(name => !used.has(name)) ?? names[names.length - 1]
 }
 
-const KIND_LABEL: Record<SourceKind, string> = { camera: 'Camera', window: 'Window', display: 'Display', microphone: 'Microphone', system: 'System audio' }
+const KIND_LABEL: Record<SourceKind, string> = { camera: 'Camera', phone: 'Phone camera', window: 'Window', display: 'Display', microphone: 'Microphone', system: 'System audio' }
 
 export function sourceDetail(source: Source) {
   if (source.failure) return source.failure.message
   if (source.status === 'lost') return 'No picture from this device'
   if (source.status === 'stalled') return 'Waiting for a picture…'
   if (source.status === 'opening') return 'Starting…'
+  if (source.kind === 'phone') return source.mode || 'Phone camera'
   return isScreen(source.kind) ? KIND_LABEL[source.kind] : source.device
 }
 

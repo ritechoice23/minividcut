@@ -52,6 +52,7 @@ pub(crate) enum Phase {
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Kind {
     Camera,
+    Phone,
     Window,
     Display,
     Microphone,
@@ -60,7 +61,7 @@ pub(crate) enum Kind {
 
 impl Kind {
     fn is_video(self) -> bool {
-        matches!(self, Self::Camera | Self::Window | Self::Display)
+        matches!(self, Self::Camera | Self::Phone | Self::Window | Self::Display)
     }
 }
 
@@ -89,6 +90,7 @@ impl Output {
 #[derive(Clone)]
 pub(super) enum Origin {
     Camera(String),
+    Phone(Arc<super::phone::Link>),
     Microphone(String),
     System,
     Screen(GraphicsCaptureItem, Kind),
@@ -108,6 +110,7 @@ impl Origin {
     fn kind(&self) -> Kind {
         match self {
             Self::Camera(_) => Kind::Camera,
+            Self::Phone(_) => Kind::Phone,
             Self::Microphone(_) => Kind::Microphone,
             Self::System => Kind::System,
             Self::Screen(_, kind) => *kind,
@@ -120,6 +123,7 @@ impl Origin {
 
     fn open(&self, output: &Output, cursor: bool, shield: bool) -> Input {
         match self {
+            Self::Phone(link) => Input::Video(link.feed.clone()),
             Self::Camera(path) => Input::Video(camera::open(path.clone(), output.resolution, output.fps)),
             Self::Microphone(path) => Input::Audio(listen(Some(path.clone()), false)),
             Self::System => Input::Audio(listen(None, true)),
@@ -265,6 +269,8 @@ pub(crate) struct SourceView {
     device_id: String,
     pub status: Status,
     failure: Option<Failure>,
+    /// A phone that says it is working hard.
+    strained: bool,
     mode: String,
     controls: Vec<Control>,
     look: Look,
@@ -333,6 +339,7 @@ impl State {
                 device_id: source.device_id.clone(),
                 status: source.input.as_ref().map_or(Status::Released, Input::status),
                 failure: source.input.as_ref().and_then(Input::failure),
+                strained: matches!(&source.origin, Origin::Phone(link) if link.strained.load(Relaxed)),
                 mode: video.map(|feed| lock(&feed.mode).clone()).unwrap_or_default(),
                 controls: video.map(|feed| lock(&feed.controls).clone()).unwrap_or_default(),
                 look: source.look,
@@ -449,6 +456,12 @@ impl State {
 
     /// Tells the headphones about levels and devices that changed.
     fn tune(&self) {
+        for source in &self.sources {
+            if let Origin::Phone(link) = &source.origin {
+                link.configure(&self.output);
+                link.recording.store(self.phase == Phase::Recording, Relaxed);
+            }
+        }
         let Some(monitor) = &self.monitor else { return };
         let channels = self.sources.iter().filter(|source| source.heard).filter_map(|source| match &source.input {
             Some(Input::Audio(feed)) => Some(Channel {
@@ -536,6 +549,8 @@ struct Spare {
 
 /// What one frame is made from, copied out so the state is never held while drawing.
 struct Plan {
+    delay: i64,
+    phone_visible: bool,
     phase: Phase,
     profile: Option<Profile>,
     layers: Vec<(Tile, Arc<VideoFeed>, Look)>,
@@ -620,6 +635,9 @@ impl Engine {
             if matches!(state.phase, Phase::Preparing | Phase::Finalizing) {
                 return Err("Wait until this recording is saved.".into());
             }
+            if origin.kind() == Kind::Phone && state.sources.iter().any(|s| s.origin.kind() == Kind::Phone) {
+                return Err("A phone camera is already in use.".into());
+            }
             let video = origin.kind().is_video();
             let (limit, what) = if video { (MAX_VIDEO, "pictures") } else { (MAX_AUDIO, "sounds") };
             if state.sources.iter().filter(|source| source.origin.kind().is_video() == video).count() >= limit {
@@ -640,6 +658,38 @@ impl Engine {
         })?;
         self.wake();
         Ok(view)
+    }
+
+    pub(super) fn phone(&self, room: &str) -> Result<Arc<super::phone::Link>, String> {
+        lock(&self.state).sources.iter().find_map(|source| match &source.origin {
+            Origin::Phone(link) if link.room() == room => Some(link.clone()),
+            _ => None,
+        }).ok_or_else(|| "This pairing is no longer active.".into())
+    }
+
+    pub(super) fn replace_phone(self: &Arc<Self>, id: &str, next: Arc<super::phone::Link>) -> Result<Snapshot, String> {
+        let view = self.change(|state| {
+            let source = state.source(id)?;
+            let Origin::Phone(old) = &source.origin else { return Err("Select a phone camera.".into()) };
+            old.feed.line.stop();
+            source.device_id = next.room().into();
+            source.input = Some(Input::Video(next.feed.clone()));
+            source.origin = Origin::Phone(next);
+            Ok(())
+        })?;
+        self.wake();
+        Ok(view)
+    }
+
+    pub(super) fn cancel_pairing(&self, room: &str) -> Result<Snapshot, String> {
+        self.change(|state| {
+            if let Some(index) = state.sources.iter().position(|s| matches!(&s.origin, Origin::Phone(link) if link.room() == room && link.feed.line.status(true) != Status::Live)) {
+                let gone = state.sources.remove(index);
+                if let Some(input) = gone.input { input.stop(); }
+                state.scene.tiles.retain(|tile| tile.source != gone.id);
+            }
+            Ok(())
+        })
     }
 
     pub fn remove(&self, id: &str) -> Result<Snapshot, String> {
@@ -666,6 +716,7 @@ impl Engine {
                     return Err("That device is already in use here.".into());
                 }
             }
+            if state.source(id)?.origin.kind() == Kind::Phone { return Err("Pair this phone with a new QR code.".into()); }
             state.source(id)?.input.take()
         };
         if let Some(input) = old {
@@ -694,6 +745,7 @@ impl Engine {
             }
             let output = state.output.clone();
             for source in &mut state.sources {
+                if source.origin.kind() == Kind::Phone { continue; }
                 if !visible {
                     if let Some(input) = source.input.take() {
                         input.stop();
@@ -1272,10 +1324,19 @@ impl Engine {
             state.looping = false;
             return None;
         }
+        let phone = state.sources.iter().find_map(|source| match &source.origin {
+            Origin::Phone(link) if state.scene.tiles.iter().any(|tile| tile.source == source.id) => Some(link),
+            _ => None,
+        });
+        let delay = phone.filter(|link| link.feed.line.status(true) == Status::Live)
+            .map_or(DELAY, |link| (link.latency.load(Relaxed) + SECOND / 20).clamp(DELAY, SECOND * 4 / 10));
         let layers = state.scene.tiles.iter().filter_map(|tile| {
             let source = state.sources.iter().find(|source| source.id == tile.source)?;
             match &source.input {
-                Some(Input::Video(feed)) => Some((tile.clone(), feed.clone(), source.look)),
+                Some(Input::Video(feed)) => {
+                    feed.hold(delay);
+                    Some((tile.clone(), feed.clone(), source.look))
+                },
                 _ => None,
             }
         });
@@ -1295,6 +1356,8 @@ impl Engine {
             _ => None,
         });
         Some(Plan {
+            delay,
+            phone_visible: phone.is_some(),
             phase: state.phase,
             profile: state.output.profile().ok(),
             layers: layers.collect(),
@@ -1320,6 +1383,8 @@ impl Engine {
         let mut active: Option<(Take, Writer)> = None;
         let mut pool = Pool::default();
         let (mut base, mut count, mut total, mut late) = (now(), 0u64, 0u64, 0u64);
+        // Change the wait, never the source timestamps. A new delay must not duplicate audio.
+        let mut interval_delay = DELAY;
         let mut before = Phase::Setup;
         let mut last: Option<Arc<Vec<u8>>> = None;
         while let Some(plan) = self.plan() {
@@ -1329,6 +1394,7 @@ impl Engine {
                 if recording || before == Phase::Recording {
                     // Start counting again from here, so paused time leaves no trace.
                     (base, count) = (now(), 0);
+                    interval_delay = plan.delay;
                 }
                 // SAFETY: as above.
                 unsafe {
@@ -1346,7 +1412,8 @@ impl Engine {
                     let _ = std::thread::Builder::new().name("recording-save".into()).spawn(move || engine.save(take, writer, frames));
                 }
             }
-            let wait = tick(base, count, fps) - now();
+            let adjustment = if recording { plan.delay - interval_delay } else { 0 };
+            let wait = tick(base, count, fps) + adjustment - now();
             if wait > 0 {
                 std::thread::sleep(Duration::from_nanos(wait as u64 * 100));
             }
@@ -1361,7 +1428,7 @@ impl Engine {
                     continue;
                 }
             }
-            let due = ((now() - base).max(0) * i64::from(fps) / SECOND) as u64;
+            let due = ((now() - base - adjustment).max(0) * i64::from(fps) / SECOND) as u64;
             let missed = due.saturating_sub(count);
             if recording && missed as i64 * SECOND / i64::from(fps) > ASLEEP {
                 let _ = self.change(|state| {
@@ -1378,7 +1445,7 @@ impl Engine {
                     let portrait = lock(&self.state).output.portrait;
                     let (width, height) = if portrait { (720, 1280) } else { (1280, 720) };
                     let mut frame = pool.get(frame_bytes(width, height));
-                    timed(Stage::Compose, || draw(&plan, None, Arc::make_mut(&mut frame).as_mut_slice(), width, height, &painters));
+                    timed(Stage::Compose, || draw(&plan, plan.phone_visible.then(|| now() - plan.delay), Arc::make_mut(&mut frame).as_mut_slice(), width, height, &painters));
                     pool.keep(&frame);
                     self.preview.send(frame, width, height);
                 }
@@ -1386,7 +1453,7 @@ impl Engine {
             };
             let Some((_, writer)) = &active else { continue };
             let samples = (RATE / fps) as usize;
-            let blank = !plan.layers.is_empty() && plan.layers.iter().all(|(_, feed, _)| feed.line.status(feed.steady) == Status::Lost);
+            let blank = !plan.phone_visible && !plan.layers.is_empty() && plan.layers.iter().all(|(_, feed, _)| feed.line.status(feed.steady) == Status::Lost);
             if blank {
                 let _ = self.change(|state| {
                     state.pause(Some("Every picture was lost. Reconnect one or finish the recording.".into()));
@@ -1396,7 +1463,7 @@ impl Engine {
             }
             let mut result = Ok(());
             for number in count..=due {
-                let time = tick(base, number, fps) - DELAY;
+                let time = tick(base, number, fps) - interval_delay;
                 let pcm = timed(Stage::Sound, || self.sounds(&mut sound, &plan, time, samples));
                 // A missed frame repeats the one before it, so sound and picture stay level.
                 let frame = match &last {

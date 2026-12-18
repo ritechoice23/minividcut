@@ -13,6 +13,7 @@ mod feed;
 mod fixtures;
 mod mixer;
 mod monitor;
+mod phone;
 mod preview;
 mod screen;
 mod take;

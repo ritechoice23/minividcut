@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { isPicture, isScreen } from '../src/recording/types.ts'
 import * as layout from '../src/recording/layout.ts'
 import * as listbox from '../src/recording/listbox.ts'
 import * as figure from '../src/recording/figure.ts'
@@ -10,6 +11,16 @@ const none = () => false
 const inside = rect => rect.x >= -1e-9 && rect.y >= -1e-9 && rect.x + rect.w <= 1 + 1e-9 && rect.y + rect.h <= 1 + 1e-9
 const overlap = (a, b) => a.x < b.x + b.w - 1e-9 && b.x < a.x + a.w - 1e-9 && a.y < b.y + b.h - 1e-9 && b.y < a.y + a.h - 1e-9
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} is not ${b}`)
+
+test('a phone camera is a picture in every landscape and portrait arrangement', () => {
+  assert.ok(isPicture('phone'))
+  assert.equal(isScreen('phone'), false)
+  for (const portrait of [false, true]) for (const { id } of layout.PRESETS) {
+    const scene = { ...layout.emptyArrangement(), preset: id, order: ['phone', 'camera'] }
+    const phone = layout.arrange(scene, portrait, none).find(tile => tile.source === 'phone')
+    assert.ok(phone && inside(phone.rect), id)
+  }
+})
 
 test('every preset fits one to four sources in both orientations', () => {
   for (const { id } of layout.PRESETS) for (const portrait of [false, true]) for (let count = 0; count <= 6; count++) {

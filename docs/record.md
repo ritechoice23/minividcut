@@ -19,6 +19,44 @@ Everything here happens on your computer. Nothing is uploaded, and no account is
 MiniVidCut hides its own window from display recordings. You can turn that off in the
 recording settings.
 
+## A phone as a camera
+
+A phone can be one of those pictures, with nothing to install on it. Put both devices on
+the same Wi-Fi, choose **Add → Phone camera**, and scan the code with the phone's camera.
+Only ever scan a code shown on your own computer. Tap **Start camera** on the page that
+opens and allow it the camera. Use Safari on an iPhone or Chrome on Android if the browser
+built into another app will not open one.
+
+Keep that page open and the phone unlocked while you record. **Flip** swaps the front and
+back cameras, and the page shows a recording light whenever the computer is recording. The
+tile behaves like any other picture: crop it, position it, mirror it, give it a look. The
+size and the frame rate are the ones set on the computer, although a phone may send less
+than it is asked for when it is busy or the connection is poor.
+
+Tap **Stop camera**, or remove the source here, to disconnect. Hiding the tile, switching
+tabs, or stopping the take all leave the camera connected.
+
+If the phone cannot scan, choose **Show six-digit code** and open
+[↗](https://minividcut.zionstack.com/phone/) **minividcut.zionstack.com/phone** on it
+instead. A scanned code keeps the pairing key between your two devices; asking for digits
+leaves that key with the pairing service for up to two minutes, so never pass the digits
+on. Either way the pairing expires after two minutes — use **New code** for another.
+
+The picture itself travels straight from the phone to this computer, encrypted, across your
+own network. The pairing service only passes the two devices' connection details: it never
+sees the video, and there is no relay to fall back on. The phone has to send H.264 and
+share a private IPv4 network with the computer. See [↗](privacy) **Privacy**.
+
+If no picture ever arrives, the network is usually the reason: leave guest Wi-Fi, turn off
+a VPN, or use the phone's own hotspot. On a network you trust, allow MiniVidCut through
+Windows Firewall for private networks, and leave the public ones unticked.
+
+A phone that locks, or takes a call, stops sending. Open the page again, or choose
+**Reconnect** for a fresh code. While a phone is away its tile goes blank and the recording
+carries on. MiniVidCut waits a little longer before drawing each frame while a phone is in
+the picture, so that what it sends lands level with everything else; what you hear in your
+headphones is unaffected. Lower the size or the frame rate if the phone grows hot.
+
 ## Arranging the picture
 
 Six layouts cover the usual shapes, and **Arrange by hand** lets you drag and resize each

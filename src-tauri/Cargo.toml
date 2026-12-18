@@ -36,6 +36,10 @@ rustface = "0.1.7"
 
 
 [target.'cfg(windows)'.dependencies]
+str0m = { version = "0.26", default-features = false, features = ["wincrypto"] }
+aes-gcm = "0.10"
+if-addrs = "0.14"
+reqwest = { version = "0.13", features = ["blocking"] }
 # Draws recorded frames. See [profile.dev.package] below.
 recording-picture = { path = "picture" }
 # Removes background noise from microphones while recording.
@@ -47,7 +51,7 @@ windows = { version = "0.61.3", features = [
     "Media_Capture", "Media_Devices", "Media_MediaProperties",
     "Win32_Devices_FunctionDiscovery", "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Media_DirectShow", "Win32_Media_KernelStreaming", "Win32_Media_MediaFoundation",
-    "Win32_Media_Multimedia", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem",
+    "Win32_NetworkManagement_WindowsFirewall", "Win32_Media_Multimedia", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem",
     "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Performance", "Win32_System_Power",
     "Win32_System_ProcessStatus", "Win32_System_SystemInformation",
     "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem", "Win32_System_WinRT", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture",

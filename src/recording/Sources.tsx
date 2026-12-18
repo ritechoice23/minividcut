@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ChevronDown, Crop, Eye, EyeOff, LockKeyhole, Mic, Monitor, MonitorUp, Plus, RefreshCw, RotateCw, Video, Volume2, Webcam,
+  ChevronDown, Crop, Eye, EyeOff, LockKeyhole, Mic, Monitor, MonitorUp, Plus, RefreshCw, RotateCw, Smartphone, Video, Volume2, Webcam,
 } from 'lucide-react'
 import { paint } from './client'
 import { Mixer, type MixerActions } from './Mixer'
@@ -9,7 +9,7 @@ import { sourceDetail, type Listening } from './studio'
 import { isPicture, isScreen, type Input, type Session, type Source, type Speaker } from './types'
 
 export type SourceActions = MixerActions & {
-  share: () => void; shareArea: () => void; toggle: (id: string) => void; refresh: () => void; select: (id: string) => void
+  phone: () => void; share: () => void; shareArea: () => void; toggle: (id: string) => void; refresh: () => void; select: (id: string) => void
 }
 
 const deviceIcon = (input: Input, size: number) => input.kind === 'camera' ? <Webcam size={size} /> : <Mic size={size} />
@@ -24,7 +24,7 @@ function Thumbnail({ source }: { source: Source }) {
   const showing = seen && source.status !== 'lost' && source.status !== 'released'
   return <span className={`rec-thumb${isScreen(source.kind) ? ' screen' : ''}`}>
     <canvas ref={canvas} width={104} height={88} hidden={!showing} aria-hidden="true" />
-    {!showing && (isScreen(source.kind) ? <Monitor size={22} /> : <Video size={20} />)}
+    {!showing && (source.kind === 'phone' ? <Smartphone size={20} /> : isScreen(source.kind) ? <Monitor size={22} /> : <Video size={20} />)}
   </span>
 }
 
@@ -41,6 +41,10 @@ export function Sources({ session, inputs, outputs, listening, shown, selected, 
     if (naming && session.sources.some(source => source.id === naming && source.kind === 'microphone')) setPanel('Audio')
   }, [naming, session.sources])
   const items: MenuItem[] = []
+  if (!pictures.some(source => source.kind === 'phone')) items.push({
+    group: 'Capture', label: 'Phone camera…', detail: 'Scan a QR code over Wi-Fi', icon: <Smartphone size={17} />,
+    run: () => { setPanel('Sources'); actions.phone() },
+  })
   if (screenSupported) items.push(
     { group: 'Capture', label: 'Screen or window…', detail: 'Choose what to share', icon: <MonitorUp size={17} />, run: actions.share },
     { group: 'Capture', label: 'Screen area…', detail: 'Draw a region before adding it', icon: <Crop size={17} />, run: actions.shareArea })

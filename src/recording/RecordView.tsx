@@ -1,3 +1,5 @@
+import { Phone } from './Phone'
+import type { Pairing } from './client'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -49,6 +51,19 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const [question, setQuestion] = useState<Question | null>(null)
   const [drawer, setDrawer] = useState<'left' | 'right' | null>(null)
   const [past, setPast] = useState<Arrangement[]>([])
+  const [pairing, setPairing] = useState<Pairing | null>(null)
+  const [pairingBusy, setPairingBusy] = useState(false)
+  const pairingSource = session?.sources.find(source => source.kind === 'phone' && source.deviceId === pairing?.room)
+  useEffect(() => {
+    if (pairing && (pairingSource?.status === 'live' || !pairingSource)) setPairing(null)
+    else if (pairing && hidden) {
+      void runCancel(pairing.room)
+      setPairing(null)
+    }
+    async function runCancel(room: string) {
+      try { await recorder.cancelPairing(room) } catch (problem) { setError(reason(problem)) }
+    }
+  }, [pairing, pairingSource, hidden])
   const [pendingArea, setPendingArea] = useState<string | null>(null)
   const [cropping, setCropping] = useState<string | null>(null)
   const [naming, setNaming] = useState<string | null>(null)
@@ -252,7 +267,21 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     setScenes(all => ({ landscape: exclude(all.landscape, id), portrait: exclude(all.portrait, id) }))
     void run(recorder.remove(id))
   }
-  const reconnect = (id: string) => void run(recorder.reconnect(id))
+  const pairPhone = async (replace?: string) => {
+    if (pairingBusy) return
+    setPairingBusy(true)
+    setDrawer(null)
+    try {
+      const next = await recorder.pairPhone(replace)
+      accept(next.session)
+      if (!replace) addTo(next.session, before)
+      setError('')
+      setPairing(next)
+    } catch (problem) { setError(reason(problem)) }
+    finally { setPairingBusy(false) }
+  }
+  const reconnect = (id: string) => before.some(s => s.id === id && s.kind === 'phone')
+    ? void pairPhone(id) : void run(recorder.reconnect(id))
   const toggle = (id: string) => {
     if (shown.includes(id)) commit(exclude(scene, id))
     else if (scene.order.includes(id) || tiles.length >= capacity(scene.preset)) commit(promote(scene, id))
@@ -321,7 +350,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
 
   const sourceActions: SourceActions = {
     add: input => void add(input), addSystem: () => void (async () => addTo(await run(recorder.add('system', 'System audio')), before))(),
-    share: () => void share(), shareArea: () => void share(true), remove, reconnect, toggle,
+    phone: () => void pairPhone(), share: () => void share(), shareArea: () => void share(true), remove, reconnect, toggle,
     mix: (id, gain, muted) => {
       const deviceId = before.find(source => source.id === id)?.deviceId
       if (deviceId) remember({ gains: { ...preferences.gains, [deviceId]: gain } })
@@ -451,7 +480,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const context: MenuContext = {
     session, inputs, tiles, order: scene.order, preset: scene.manual ? null : scene.preset, portrait, arranging, canUndo: past.length > 0,
     minimize: preferences.minimize, copied, canStart,
-    add: sourceActions.add, addSystem: sourceActions.addSystem, addCamera: stageActions.addCamera, share: sourceActions.share, shareArea: sourceActions.shareArea, refresh: sourceActions.refresh,
+    phone: sourceActions.phone, add: sourceActions.add, addSystem: sourceActions.addSystem, addCamera: stageActions.addCamera, share: sourceActions.share, shareArea: sourceActions.shareArea, refresh: sourceActions.refresh,
     toggle, crop: stageActions.crop, expand: stageActions.expand, frame: reframeSource, round: stageActions.round, raise: stageActions.raise,
     place: () => setArranging(value => !value), undo: stageActions.undo, reset: stageActions.reset,
     auto, look: inspectorActions.look, copy: setCopied, cursor: inspectorActions.cursor, pickScreen: inspectorActions.pickScreen,
@@ -483,6 +512,12 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   }
 
   return <>
+    {!hidden && (pairing || pairingBusy) && <Phone key={pairing?.room} pairing={pairing} busy={pairingBusy}
+      problem={pairingSource?.failure?.message || error} renew={() => void pairPhone(pairingSource?.id)}
+      close={() => {
+        if (pairing) void run(recorder.cancelPairing(pairing.room))
+        setPairing(null)
+      }} />}
     {titleHost && !hidden && createPortal(<ProjectTitle name={session.output.name} disabled={active} renameSignal={renameSignal}
       onRename={name => { if (name.trim()) setOutput({ name: name.trim() }) }} />, titleHost)}
     {titleHost && hidden && active && createPortal(<div className="rec-pill" role="status">

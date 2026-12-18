@@ -22,3 +22,9 @@ driver version, source media, and results.
 - Before distributing the installer, make the complete corresponding
   source for the exact bundled FFmpeg build available alongside it. The
   third-party notice identifies the upstream revision and build scripts.
+
+## Phone camera
+
+- Test a standard-user install and an elevated install. For an elevated install, check that the MiniVidCut Phone Camera rule allows inbound UDP for the installed executable on the private profile and local subnet only. Upgrade twice and check for duplicate rules. Uninstall elevated and confirm removal. If a user install cannot write a rule, check that pairing explains private-network access.
+- On a trusted network, pair an iPhone in Safari and an Android phone in Chrome. Try QR and six digits, permission denial, expiry, a second scan, lens switching, a call, locking the screen and reconnecting. Repeat on isolated guest Wi-Fi and a hotspot. Confirm guest isolation never falls back to a relay.
+- Record a flash and clap with a local microphone. Check the saved file at 1080p30, 1080p60 and 2160p30. Compare Decode, Compose, Push, memory and CPU against the same scene without a phone. Hide the tile, leave Record, resume, then disconnect during a take. Check for a blank tile and uninterrupted audio.

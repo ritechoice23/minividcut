@@ -218,3 +218,33 @@ fn compositor_benchmark() {
         }
     }
 }
+
+#[test]
+#[ignore = "release timing for display conversion and composition, without capture or encoding"]
+fn display_frame_budget() {
+    let workers = std::thread::available_parallelism().map_or(2, |count| count.get() / 2).clamp(1, 6);
+    let painters = Painters::new(workers);
+    let screen = Tile::new("screen");
+    let camera = solid(1920, 1080, [90, 120, 130]);
+    let inset = Tile { rect: Rect { x: 0.7, y: 0.55, w: 0.23, h: 0.41 }, circle: true, ..Tile::new("camera") };
+    for (w, h, fps) in [(1920, 1080, 60), (3840, 2160, 60), (7680, 4320, 30)] {
+        let pixels = vec![127; w * h * 4];
+        let mut frame = solid(w, h, [0; 3]);
+        let mut out = vec![0; frame_bytes(w, h)];
+        let mut samples = [Vec::new(), Vec::new()];
+        for i in 0..65 {
+            let start = std::time::Instant::now();
+            from_bgra(&pixels, w * 4, w, h, &mut frame.data, &painters);
+            let converted = std::time::Instant::now();
+            compose(&mut out, w, h, &[layer(&frame, &screen), layer(&camera, &inset)], &painters);
+            if i >= 5 {
+                samples[0].push((converted - start).as_secs_f64() * 1000.0);
+                samples[1].push(converted.elapsed().as_secs_f64() * 1000.0);
+            }
+        }
+        for (name, mut times) in ["convert", "compose"].into_iter().zip(samples) {
+            times.sort_by(f64::total_cmp);
+            eprintln!("{h}p{fps} {workers} workers {name} p50 {:.2} p95 {:.2} ms", times[30], times[57]);
+        }
+    }
+}

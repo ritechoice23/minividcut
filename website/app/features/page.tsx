@@ -15,6 +15,16 @@ export const metadata: Metadata = {
 
 const GROUPS: { id: string; title: string; intro: string; items: [string, string][] }[] = [
   {
+    id: "phone-camera",
+    title: "Use your phone as a camera",
+    intro: "Coming to Record on Windows. Put your phone and computer on the same Wi-Fi. No mobile app is required.",
+    items: [
+      ["Pair", "In Record, choose Add → Phone camera. Scan the QR code on your computer, tap Start camera and allow camera access."],
+      ["Frame your shot", "Switch lenses on the phone. Keep the page open and arrange the picture in MiniVidCut. Choose a microphone on your computer for sound."],
+      ["Keep video local", "Pairing uses the internet. Encrypted video travels directly over your network. The optional six-digit code shares the key with the pairing service for up to two minutes."],
+    ],
+  },
+  {
     id: "folders",
     title: "Work with a whole folder",
     intro: "Put interviews, events or several takes in one project.",

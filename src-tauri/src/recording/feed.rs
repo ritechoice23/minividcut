@@ -154,6 +154,7 @@ pub(super) struct VideoFeed {
     pub line: Line,
     pub steady: bool,
     frames: Mutex<VecDeque<Arc<Frame>>>,
+    held: AtomicI64,
     spare: Mutex<Vec<Vec<u8>>>,
     pub mode: Mutex<String>,
     pub controls: Mutex<Vec<Control>>,
@@ -172,14 +173,21 @@ impl VideoFeed {
         lock(&self.spare).pop().unwrap_or_default()
     }
 
+    pub fn hold(&self, delay: i64) {
+        let held = (delay + SECOND / 20).max(HELD);
+        debug_assert!(held > delay);
+        self.held.store(held, Relaxed);
+    }
+
     pub fn push(&self, frame: Frame) {
+        let held = self.held.load(Relaxed).max(HELD);
         let most = (HOARD / frame.data.len().max(1)).clamp(LEAST, 64);
         let newest = frame.time;
         let mut frames = lock(&self.frames);
         frames.push_back(Arc::new(frame));
         // Everything older than the delay goes, and so does anything over the memory the
         // frames are allowed, whichever comes first.
-        while frames.len() > LEAST && (frames.len() > most || frames.front().is_some_and(|old| newest - old.time > HELD)) {
+        while frames.len() > LEAST && (frames.len() > most || frames.front().is_some_and(|old| newest - old.time > held)) {
             let Some(old) = frames.pop_front() else { break };
             if let Ok(old) = Arc::try_unwrap(old) {
                 let mut spare = lock(&self.spare);
@@ -282,6 +290,23 @@ mod tests {
             // And no more of it than the delay needs.
             let held = lock(&feed.frames).len();
             assert!(held <= (fps * HELD / SECOND) as usize + 2, "{fps} fps kept {held}");
+        }
+    }
+
+    #[test]
+    fn phone_delay_keeps_the_requested_frame_at_4k30_and_1080p60() {
+        for (width, height, fps) in [(3840, 2160, 30), (1920, 1080, 60)] {
+            let feed = VideoFeed::new(true);
+            let delay = SECOND * 4 / 10;
+            feed.hold(delay);
+            for i in 0..35 {
+                let mut data = feed.buffer();
+                data.resize(width * height * 3 / 2, 0);
+                feed.push(Frame { width, height, data, ..frame(i * SECOND / fps) });
+            }
+            let wanted = feed.frame(None).unwrap().time - delay;
+            assert!(feed.frame(Some(wanted)).unwrap().time <= wanted);
+            assert!(lock(&feed.frames).len() * width * height * 3 / 2 <= HOARD);
         }
     }
 

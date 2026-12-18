@@ -236,12 +236,15 @@ impl Writer {
         pipes::configure(&mut encode);
         encode.current_dir(folder).kill_on_drop(true).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
         encode.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-n"]);
-        encode.args(["-thread_queue_size", "4", "-probesize", "32", "-analyzeduration", "1", "-f", "rawvideo", "-pixel_format", "nv12", "-video_size", &size]);
+        pipes::input_queue(&mut encode, "4");
+        encode.args(["-probesize", "32", "-analyzeduration", "1", "-f", "rawvideo", "-pixel_format", "nv12", "-video_size", &size]);
         encode.args(["-color_range", "tv", "-colorspace", "bt709", "-framerate", &profile.fps.to_string(), "-i", &video_pipe]);
-        encode.args(["-thread_queue_size", "32", "-probesize", "32", "-analyzeduration", "1", "-f", "s16le"]);
+        pipes::input_queue(&mut encode, "32");
+        encode.args(["-probesize", "32", "-analyzeduration", "1", "-f", "s16le"]);
         encode.args(["-ar", &RATE.to_string(), "-ch_layout", "stereo", "-i", &audio_pipe]);
         for pipe in &track_pipes {
-            encode.args(["-thread_queue_size", "32", "-probesize", "32", "-analyzeduration", "1", "-f", "s16le"]);
+            pipes::input_queue(&mut encode, "32");
+            encode.args(["-probesize", "32", "-analyzeduration", "1", "-f", "s16le"]);
             encode.args(["-ar", &RATE.to_string(), "-ch_layout", "stereo", "-i", pipe]);
         }
         encode.args(["-map", "0:v", "-map", "1:a"]);

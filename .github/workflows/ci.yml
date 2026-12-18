@@ -54,7 +54,7 @@ jobs:
           cache: npm
       - name: Install Linux build libraries
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev pkg-config patchelf xdg-utils
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev pkg-config patchelf xdg-utils
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -63,18 +63,6 @@ jobs:
       - run: npm run build
       - name: Download and check the bundled tools
         run: node scripts/prepare-binaries.mjs --verify
-      - name: Probe recording inputs on macOS
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          ffmpeg=$(find src-tauri/binaries -name 'ffmpeg-*-apple-darwin' -type f | head -1)
-          "$ffmpeg" -hide_banner -devices
-          for opts in "-color_range tv -colorspace bt709" ""; do
-            "$ffmpeg" -v error -thread_queue_size 4 -probesize 32 -analyzeduration 1 -f rawvideo -pixel_format nv12 -video_size 320x180 $opts -framerate 30 -i /dev/zero -frames:v 1 -f null - || echo "Video failed with $opts"
-          done
-          for opts in "-ch_layout stereo" "-ac 2"; do
-            "$ffmpeg" -v error -thread_queue_size 32 -probesize 32 -analyzeduration 1 -f s16le -ar 48000 $opts -i /dev/zero -frames:a 1 -f null - || echo "Audio failed with $opts"
-          done
       - name: Check recording portability and compositor
         shell: bash
         working-directory: src-tauri

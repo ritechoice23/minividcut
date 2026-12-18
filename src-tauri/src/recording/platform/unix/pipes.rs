@@ -67,3 +67,8 @@ async fn private_fifo_waits_for_reader_and_delivers_eof() {
     drop(channel);
     assert_eq!(reader.await.unwrap(), vec![42; 200000]);
 }
+
+/// FFmpeg 9 (bundled on macOS) only accepts thread_queue_size on outputs.
+pub(in crate::recording) fn input_queue(command:&mut tokio::process::Command, packets:&str) {
+    if !cfg!(target_os="macos") {command.args(["-thread_queue_size", packets]);}
+}

@@ -72,3 +72,8 @@ pub(in crate::recording) fn encoder_flags() -> u32 {
 pub(in crate::recording) fn configure(command:&mut tokio::process::Command){
  command.creation_flags(encoder_flags());
 }
+
+/// FFmpeg 9 (bundled on macOS) only accepts thread_queue_size on outputs.
+pub(in crate::recording) fn input_queue(command:&mut tokio::process::Command, packets:&str) {
+    if !cfg!(target_os="macos") {command.args(["-thread_queue_size", packets]);}
+}

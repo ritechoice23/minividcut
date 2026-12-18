@@ -88,7 +88,7 @@ jobs:
           sudo apt-get update
           # The runner image ships LLVM's libunwind, which conflicts with the libunwind GStreamer's headers need.
           sudo apt-get remove -y 'libunwind-*-dev' || true
-          if ! sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev pkg-config patchelf xdg-utils \
+          if ! sudo apt-get install -y libwebkit2gtk-4.1-dev libgstreamer-plugins-base1.0-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev pkg-config patchelf xdg-utils \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav 2>&1 | tee apt.log; then
             echo "::error title=apt install failed::$(grep -E 'unmet|Depends:|Breaks:|Conflicts:|^E:|Unable to|held broken' apt.log | head -30 | sed ':a;N;$!ba;s/\n/%0A/g')"
             exit 1

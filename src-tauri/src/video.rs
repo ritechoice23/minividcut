@@ -797,7 +797,7 @@ pub async fn probe_media(app: AppHandle, path: PathBuf) -> Result<MediaInfo> {
 }
 
 /// The waveform source check: a video, or a sound file added in the Edits tab.
-fn peak_source(path: &Path) -> Result<PathBuf> {
+pub(crate) fn peak_source(path: &Path) -> Result<PathBuf> {
     match source(path) {
         Ok(video) => Ok(video),
         Err(error) => {

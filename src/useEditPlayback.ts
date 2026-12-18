@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useMemo, useCallback, useEffect, useRef, useState } from 'react'
 import { editDuration, timelineToSource, isTimed, type EditDocument } from './edit-doc.ts'
 
 /** How far a player may drift from the clock before it is moved, while playing and while still. */
-const DRIFT_PLAYING = 0.3
+import { compileMix, mixLevel } from './edit-render.ts'
+const DRIFT_PLAYING = 0.08
 const DRIFT_STILL = 0.04
 const TICK = 1000 / 30
 
 /**
- * Plays an edit with a clock of its own and one player per file. Each frame the
+ * Plays an edit with a clock of its own and one player per occurrence. Each frame the
  * players that have something under the playhead are lined up with it and told to
  * play, and the rest are paused, so footage and sounds on different tracks play
  * together and a cut is just the player jumping to where the next piece starts.
@@ -18,10 +19,15 @@ export function useEditPlayback(doc: EditDocument | null) {
   const docRef = useRef(doc)
   docRef.current = doc
   const timeRef = useRef(0)
+  const mix = useMemo(()=>new Map(doc?compileMix(doc).map(s=>[s.id,s]):[]),[doc])
+  const mixRef=useRef(mix)
+  mixRef.current=mix
+  const [volume,setVolume]=useState(1)
+  const [speed,setSpeed]=useState(1)
   const players = useRef(new Map<string, HTMLMediaElement>())
   const frame = useRef(0)
 
-  /** Each player registers itself under its file's id when it is shown, and unregisters when it goes. */
+  /** Each player registers itself under its item's id when it is shown, and unregisters when it goes. */
   const register = useCallback((id: string, element: HTMLMediaElement | null) => {
     if (element) players.current.set(id, element)
     else players.current.delete(id)
@@ -32,7 +38,15 @@ export function useEditPlayback(doc: EditDocument | null) {
     const wanted = new Map<string, number>()
     if (current) {
       for (const item of current.items) {
-        if (isTimed(item) && at >= item.start && at < item.start + item.length && !wanted.has(item.media)) wanted.set(item.media, timelineToSource(item, at))
+        if (isTimed(item) && at >= item.start && at < item.start + item.length) {
+          wanted.set(item.id, timelineToSource(item, at))
+          const player=players.current.get(item.id)
+          if(player){
+            const sound=mixRef.current.get(item.id)
+            player.volume=sound?volume*mixLevel(sound,at):0
+            player.playbackRate=speed*(item.props?.rate??1)
+          }
+        }
       }
     }
     for (const [id, player] of players.current) {
@@ -42,7 +56,7 @@ export function useEditPlayback(doc: EditDocument | null) {
       if (running && player.paused) void player.play().catch(() => {})
       else if (!running && !player.paused) player.pause()
     }
-  }, [])
+  }, [speed,volume])
 
   const moveTo = useCallback((at: number) => {
     timeRef.current = at
@@ -76,7 +90,7 @@ export function useEditPlayback(doc: EditDocument | null) {
       const current = docRef.current
       if (!current) { setPlaying(false); return }
       const total = editDuration(current)
-      const at = Math.min(total, timeRef.current + (now - last) / 1000)
+      const at = Math.min(total, timeRef.current + speed*(now - last) / 1000)
       last = now
       timeRef.current = at
       align(at, true)
@@ -90,7 +104,7 @@ export function useEditPlayback(doc: EditDocument | null) {
     }
     frame.current = requestAnimationFrame(step)
     return () => cancelAnimationFrame(frame.current)
-  }, [playing, align, pause])
+  }, [playing, align, pause, speed])
 
   // After an edit the picture must show what is now under the playhead.
   const items = doc?.items
@@ -102,11 +116,11 @@ export function useEditPlayback(doc: EditDocument | null) {
     else if (!playing) align(timeRef.current, false)
     // Only a change to the edit re-aligns; playing and seeking handle themselves.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items])
+  }, [items, mix, volume, speed])
 
   // Starting a different edit starts from the beginning.
   const id = doc?.id
   useEffect(() => { pause(); moveTo(0) }, [id, pause, moveTo])
 
-  return { time, playing, seek, play, pause, register, align, toggle: () => (playing ? pause() : play()) }
+  return { players, volume, setVolume, speed, setSpeed, time, playing, seek, play, pause, register, align, toggle: () => (playing ? pause() : play()) }
 }

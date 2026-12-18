@@ -3,6 +3,7 @@ mod bookends;
 mod caption_overlay;
 mod caption_render;
 mod captions;
+mod edit_render;
 mod export_batch;
 mod import_link;
 mod kaino;
@@ -40,6 +41,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(video::PreviewFiles::default())
+        .manage(edit_render::EditRender::default())
         .manage(video::Exports::default())
         .manage(captions::CaptionEngine::default())
         .manage(titles::TitleEngine::default())
@@ -134,6 +136,9 @@ pub fn run() {
             import_link::download_link_video,
             import_link::cancel_link_video,
             import_link::prune_link_videos,
+            edit_render::edit_export_start,
+            edit_render::edit_export_frame,
+            edit_render::edit_export_end,
             projects::project_save,
             projects::project_load,
             projects::project_delete,

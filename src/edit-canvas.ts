@@ -1,0 +1,226 @@
+import { active, frameLayers } from './edit-render.ts'
+import { isText, trackCaptions, type EditDocument, type Item } from './edit-doc.ts'
+import { position, filters, stickers, symbols, type Props } from './edit-properties.ts'
+type Context = CanvasRenderingContext2D
+type Picture = HTMLVideoElement | HTMLImageElement
+
+export function colorFilter(p: Props) {
+  const look = filters[p.filter as keyof typeof filters]
+  return [
+    look,
+    p.warmth ? 'sepia(' + Math.abs(p.warmth) / 150 + ') hue-rotate(' + (p.warmth < 0 ? 165 : 0) + 'deg)' : '',
+    'contrast(' +
+      (1 + (p.contrast ?? 0) / 100) +
+      ') saturate(' +
+      (1 + (p.saturation ?? 0) / 100) +
+      ') brightness(' +
+      (1 + (p.brightness ?? 0) / 100) +
+      ')',
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
+function transform(ctx: Context, item: Item, t: number) {
+  const p = item.props ?? {}
+  const m = position(p, t)
+  const ramp = Math.min(1, t / 0.35)
+  const scale = (m.scale / 100) * (p.animation === 'Pop' ? 0.65 + 0.35 * ramp : 1)
+  ctx.translate(
+    ctx.canvas.width * (0.5 + m.x / 100),
+    ctx.canvas.height * (0.5 + m.y / 100 + (p.animation === 'Rise' ? (1 - ramp) * 0.1 : 0)),
+  )
+  ctx.rotate((m.rotation * Math.PI) / 180)
+  ctx.scale(scale, scale)
+  ctx.globalAlpha *= (m.opacity / 100) * (p.animation === 'Fade' ? ramp : 1)
+  ctx.globalCompositeOperation = (p.blend ?? 'source-over') as GlobalCompositeOperation
+}
+function drawTitle(ctx: Context, item: Extract<Item, { kind: 'text' }>, time: number) {
+  const p = item.props ?? {}
+  const t = time - item.start
+  ctx.save()
+  transform(ctx, item, t)
+  const size = ((p.size ?? 56) * ctx.canvas.height) / 480
+  const style = p.title
+  if (style === 'Lower third') ctx.translate(0, ctx.canvas.height * 0.3)
+  if (style === 'Motion') ctx.translate(0, Math.max(0, 0.4 - t) * size)
+  const font =
+    p.font ?? (style === 'Editorial' || style === 'Journal' ? 'Georgia' : style === 'Typewriter' ? 'Consolas' : 'Arial')
+  ctx.font = (style === 'Journal' ? 'italic ' : '') + (style === 'Editorial' ? '400 ' : '900 ') + size + 'px "' + font + '"'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.shadowColor = '#0008'
+  ctx.shadowBlur = 8
+  const text = p.sticker
+    ? symbols[stickers.indexOf(p.sticker)]
+    : style === 'Typewriter'
+      ? item.text.slice(0, Math.ceil(t * 14))
+      : item.text
+  if (p.sticker === 'Alpine stamp') {
+    ctx.fillStyle = '#fff4d3'
+    ctx.beginPath()
+    ctx.arc(0, 0, size, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.strokeStyle = '#254b45'
+    ctx.lineWidth = size * 0.05
+    ctx.stroke()
+    ctx.fillStyle = '#254b45'
+    ctx.font = 'bold ' + size * 0.22 + 'px Arial'
+    ctx.fillText('DOLOMITES', 0, -size * 0.53)
+    ctx.fillText('ITALIA', 0, size * 0.55)
+    ctx.font = size * 0.8 + 'px Arial'
+    ctx.fillStyle = '#cb5835'
+    ctx.fillText('⛰', 0, 0)
+  } else {
+    const lines = text.split('\n')
+    lines.forEach((line, n) => {
+      const y = (n - (lines.length - 1) / 2) * size * 1.13
+      const limit = ctx.canvas.width * 0.9
+      if (style === 'Highlight' || style === 'Callout') {
+        const w = Math.min(limit, ctx.measureText(line).width) + size * 0.4
+        ctx.fillStyle = style === 'Highlight' ? '#cefa72' : '#161715'
+        ctx.fillRect(-w / 2, y - 0.6 * size, w, size * 1.2)
+      }
+      ctx.fillStyle = p.color ?? (style === 'Highlight' ? '#161715' : 'white')
+      ctx.fillText(line, 0, y, limit)
+    })
+  }
+  ctx.restore()
+}
+export function captionMap(doc: EditDocument) {
+  return new Map(doc.tracks.map((t) => [t.id, trackCaptions(doc, t.id)]))
+}
+export function paint(
+  ctx: Context,
+  doc: EditDocument,
+  time: number,
+  source: (id: string) => Picture | undefined,
+  cues: ReturnType<typeof captionMap>,
+  original = false,
+) {
+  const { width: w, height: h } = ctx.canvas
+  ctx.fillStyle = '#000'
+  ctx.fillRect(0, 0, w, h)
+  const layers = frameLayers(doc, time)
+  for (const { item, progress: f, outgoing } of layers) {
+    const img = source(item.id)
+    if (!img) continue
+    const iw = 'videoWidth' in img ? img.videoWidth : img.naturalWidth
+    const ih = 'videoHeight' in img ? img.videoHeight : img.naturalHeight
+    if (!iw || !ih || ('readyState' in img && img.readyState < 2)) continue
+    const p = item.props ?? {},
+      t = time - item.start
+    const effects = original ? [] : item.effects
+    const strength = (p.intensity ?? 100) / 100
+    const kind = item.transition?.kind
+    ctx.save()
+    if (outgoing) ctx.translate(-outgoing * w, 0)
+    if (f < 1) {
+      if (kind === 'swipe' || kind === 'iris' || kind === 'diagonal') {
+        ctx.beginPath()
+        if (kind === 'iris') ctx.arc(w / 2, h / 2, (Math.hypot(w, h) * f) / 2, 0, Math.PI * 2)
+        else if (kind === 'diagonal') {
+          ctx.moveTo(w, 0)
+          ctx.lineTo(w * 1.3 * (1 - f), 0)
+          ctx.lineTo(w * (1 - 1.3 * f), h)
+          ctx.lineTo(w, h)
+        } else if (p.direction === 'Right') ctx.rect(0, 0, w * f, h)
+        else if (p.direction === 'Up' || p.direction === 'Down')
+          ctx.rect(0, p.direction === 'Up' ? h * (1 - f) : 0, w, h * f)
+        else ctx.rect(w * (1 - f), 0, w * f, h)
+        ctx.clip()
+      } else if (kind === 'push') ctx.translate((1 - f) * w, 0)
+      else if (kind === 'dip-black') {
+        ctx.fillStyle = 'black'
+        ctx.globalAlpha = Math.min(1, 2 * f)
+        ctx.fillRect(0, 0, w, h)
+        ctx.globalAlpha = Math.max(0, 2 * f - 1)
+      } else ctx.globalAlpha = f
+    }
+    transform(ctx, item, t)
+    if (p.crop) {
+      ctx.beginPath()
+      ctx.rect(-w * (0.5 - p.crop / 100), -h * (0.5 - p.crop / 100), w * (1 - p.crop / 50), h * (1 - p.crop / 50))
+      ctx.clip()
+    }
+    const zoom =
+      Math.max(w / iw, h / ih) *
+      (effects.includes('punch-in') ? 1 + 0.15 * strength : 1) *
+      (effects.includes('slow-zoom') ? 1 + (0.15 * strength * t) / item.length : 1) *
+      (kind === 'quick-zoom' ? 1 + 0.4 * (1 - f) : 1)
+    const filter = [
+      original ? '' : colorFilter(p),
+      effects.includes('black-white') ? 'grayscale(' + strength + ')' : '',
+      effects.includes('colour-pop')
+        ? 'saturate(' + (1 + strength * 0.55) + ') contrast(' + (1 + strength * 0.15) + ')'
+        : '',
+      effects.includes('glow') ? 'brightness(' + (1 + strength * 0.32) + ') blur(2px)' : '',
+      kind === 'blur' && f < 1 ? 'blur(' + (1 - f) * 20 + 'px)' : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+    const draw = () => ctx.drawImage(img, (-iw * zoom) / 2, (-ih * zoom) / 2, iw * zoom, ih * zoom)
+    if (!original && p.filter && strength < 1) {
+      draw()
+      ctx.globalAlpha *= strength
+    }
+    ctx.filter = filter || 'none'
+    draw()
+    ctx.filter = 'none'
+    for (const fx of effects) {
+      if (fx === 'leak' || fx === 'vignette') {
+        const g =
+          fx === 'leak'
+            ? ctx.createLinearGradient(-w / 2, 0, 0, 0)
+            : ctx.createRadialGradient(0, 0, h * 0.12, 0, 0, Math.hypot(w, h) / 2)
+        g.addColorStop(0, fx === 'leak' ? '#ff7427bf' : 'transparent')
+        g.addColorStop(1, fx === 'leak' ? 'transparent' : '#000c')
+        ctx.fillStyle = g
+        ctx.save()
+        ctx.globalAlpha *= strength
+        ctx.fillRect(-w / 2, -h / 2, w, h)
+        ctx.restore()
+      }
+      if (fx === 'grain') {
+        let seed = Math.floor(time * 30) + 1
+        const rand = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
+        ctx.fillStyle = 'rgba(255,255,255,' + strength * 0.28 + ')'
+        for (let j = 0; j < 5000; j++) ctx.fillRect((rand() - 0.5) * w, (rand() - 0.5) * h, 2, 2)
+      }
+    }
+    ctx.restore()
+  }
+  for (const item of doc.items.filter(isText))
+    if (active(item, time) && !doc.tracks.find((t) => t.id === item.track)?.hidden) drawTitle(ctx, item, time)
+  const top = layers.at(-1)?.item
+  const mode = top?.props?.caption ?? 'Highlight'
+  const cue = top && cues.get(top.track)?.find((c) => time >= c.start && time < c.end)
+  if (!cue?.words || mode === 'Off') return
+  ctx.save()
+  const words = cue.words.filter((word) => mode !== 'Word by word' || (time >= word.start && time < word.end))
+  const size = h * 0.052
+  ctx.font = 'bold ' + size + 'px ' + (mode === 'Serif' ? 'Georgia' : 'Arial')
+  ctx.textBaseline = 'middle'
+  const width = words.reduce((sum, word) => sum + ctx.measureText(word.text.trim() + ' ').width, 0)
+  ctx.translate(w / 2, h * 0.84)
+  const scale = Math.min(1, (w * 0.92) / width)
+  ctx.scale(scale, scale)
+  let x = -width / 2
+  if (mode === 'Soft box') {
+    ctx.fillStyle = '#111c'
+    ctx.fillRect(x - size * 0.2, -size * 0.75, width + size * 0.4, size * 1.5)
+  }
+  for (const word of words) {
+    const str = word.text.trim() + ' '
+    ctx.shadowColor = '#000'
+    ctx.shadowBlur = 7
+    ctx.fillStyle =
+      mode === 'Bold yellow'
+        ? '#ffda55'
+        : mode === 'Highlight' && time >= word.start && time < word.end
+          ? '#cefa72'
+          : 'white'
+    ctx.fillText(str, x, 0)
+    x += ctx.measureText(str).width
+  }
+  ctx.restore()
+}

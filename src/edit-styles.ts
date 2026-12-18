@@ -1,0 +1,120 @@
+import {
+  addText,
+  editDuration,
+  isClip,
+  isVisual,
+  rippleDelete,
+  trackWords,
+  type EditDocument,
+  type TransitionKind,
+} from './edit-doc.ts'
+import { lockedChange } from './edit-render.ts'
+
+export type Recipe = {
+  name: string
+  category: string
+  shot: number
+  transition: TransitionKind
+  filter: string
+  title: string
+  caption: string
+  portrait?: boolean
+}
+export const recipes: Recipe[] = [
+  ['Travel film', 'Travel', 4.5, 'crossfade', 'Golden hour', 'Editorial', 'Serif'],
+  ['Beat sync', 'Social', 2, 'swipe', 'Vivid', 'Motion', 'Highlight'],
+  ['Documentary', 'Story', 12, 'dip-black', 'Nordic', 'Lower third', 'Soft box'],
+  ['Daily vlog', 'Travel', 6, 'push', 'Airy', 'Journal', 'Minimal'],
+  ['Fast cuts', 'Social', 1.5, 'quick-zoom', 'Vivid', 'Bold', 'Bold yellow'],
+  ['Quiet moments', 'Travel', 10, 'crossfade', 'Faded film', 'Editorial', 'Minimal'],
+  ['Podcast highlights', 'Story', 15, 'crossfade', 'Nordic', 'Lower third', 'Highlight'],
+  ['Social reels', 'Social', 3, 'swipe', 'Vivid', 'Highlight', 'Word by word', true],
+  ['Talking head', 'Story', 20, 'crossfade', 'Airy', 'Lower third', 'Soft box'],
+  ['Product showcase', 'Social', 4, 'iris', 'Deep sea', 'Callout', 'Minimal'],
+  ['Educational tutorial', 'Story', 30, 'push', 'Airy', 'Typewriter', 'Soft box'],
+  ['Gaming highlights', 'Social', 3, 'quick-zoom', 'Vivid', 'Motion', 'Bold yellow'],
+  ['Motivational shorts', 'Social', 5, 'blur', 'Amber', 'Bold', 'Highlight', true],
+].map(([name, category, shot, transition, filter, title, caption, portrait]) => ({
+  name: String(name),
+  category: String(category),
+  shot: Number(shot),
+  transition: transition as TransitionKind,
+  filter: String(filter),
+  title: String(title),
+  caption: String(caption),
+  portrait: !!portrait,
+}))
+
+export const groups = ['Pacing', 'Transitions', 'Titles', 'Color', 'Captions', 'Mix', 'Portrait'] as const
+export type Group = (typeof groups)[number]
+export function styleGroups(doc: EditDocument, r: Recipe): Group[] {
+  const visual = doc.items.filter(isVisual)
+  const speech = doc.tracks.some((t) => trackWords(doc, t.id).length)
+  return groups.filter((g) => {
+    switch (g) {
+      case 'Pacing':
+        return visual.some((i) => i.length > r.shot + 0.04)
+      case 'Transitions':
+        return visual.some((a) => visual.some((b) => b.track === a.track && Math.abs(b.start + b.length - a.start) < 0.001))
+      case 'Titles':
+        return doc.items.some((i) => i.kind === 'text' && !i.props?.sticker) || visual.length > 0
+      case 'Captions':
+        return speech
+      case 'Mix':
+        return doc.items.some((i) => i.kind === 'audio')
+      case 'Portrait':
+        return !!r.portrait && doc.format !== 'portrait'
+      default:
+        return visual.length > 0
+    }
+  })
+}
+
+// Cut only at safe gaps when there is speech and keep the other lanes in sync.
+export function styleDraft(doc: EditDocument, recipe: Recipe, picks: readonly Group[], target?: number) {
+  const has = (key: Group) => picks.includes(key)
+  let next = doc
+  const shots = doc.items
+    .filter(isVisual)
+    .filter((i) => i.track === doc.tracks[0].id)
+    .sort((a, b) => b.start - a.start)
+  if (has('Pacing') && shots.length) {
+    const words = doc.tracks.flatMap((t) => trackWords(doc, t.id))
+    const length = target ? Math.max(0.5, target / shots.length) : recipe.shot
+    for (const shot of shots) {
+      const end = shot.start + shot.length
+      if (shot.length - length <= 0.04) continue
+      if (words.some((w) => w.start < end && w.end > shot.start + length)) continue
+      next = rippleDelete(next, { start: shot.start + length, end })
+    }
+  }
+  if (has('Titles') && !next.items.some((i) => i.kind === 'text' && !i.props?.sticker) && editDuration(next) >= 0.2) {
+    next = addText(next, { track: next.tracks.at(-1)!.id, start: 0 }, doc.name, Math.min(3, editDuration(next)))?.doc ?? next
+  }
+  const items = next.items.map((i) => {
+    const props = { ...i.props }
+    if (i.kind === 'audio' && has('Mix'))
+      Object.assign(props, { duck: true, fadeIn: 0.4, fadeOut: Math.min(2, i.length / 2), gain: -6 })
+    if (i.kind === 'text' && !props.sticker && has('Titles'))
+      Object.assign(props, { title: recipe.title, animation: 'Fade' })
+    if (isVisual(i)) {
+      if (has('Color')) Object.assign(props, { filter: recipe.filter, intensity: 80 })
+      if (has('Captions') && isClip(i)) props.caption = recipe.caption
+      if (
+        has('Transitions') &&
+        i.length >= 0.2 &&
+        next.items.some((b) => isVisual(b) && b.track === i.track && Math.abs(b.start + b.length - i.start) < 0.001)
+      ) {
+        return { ...i, props, transition: { kind: recipe.transition, length: Math.min(0.4, i.length / 2) } }
+      }
+    }
+    return Object.keys(props).length ? { ...i, props } : i
+  })
+  const draft: EditDocument = { ...next, items, format: has('Portrait') ? 'portrait' : next.format }
+  if (lockedChange(doc, draft)) throw Error('Unlock the affected tracks before applying this style.')
+  return draft
+}
+
+export function draftCopy(draft: EditDocument, name: string, id: string, now: number): EditDocument {
+  return { ...draft, id, name: name.slice(0, 80), createdAt: now, updatedAt: now }
+}

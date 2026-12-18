@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { Plus, X } from 'lucide-react'
+import { Plus, X, Eye, EyeOff, Lock, LockOpen, Volume2, VolumeX } from 'lucide-react'
 import { SoundLane } from './SoundLane'
 import { WordsLane } from './WordsLane'
 import { MEDIA_DRAG, mediaUrl } from './edit-url.ts'
@@ -43,6 +43,7 @@ type Props = {
   onSelect: (id: string | null) => void
   onMove: (id: string, start: number, track: string, done: boolean) => void
   onDropMedia: (media: string, track: string, start: number) => void
+  onToggle:(id:string,key:'locked'|'hidden'|'muted')=>void
   onAddTrack: () => void
   onRemoveTrack: (id: string) => void
   onTranscribe: (media: string) => void
@@ -117,7 +118,7 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
       if (to <= from) continue
       const count = Math.max(1, Math.min(40, Math.round((to - from) / span * width / TILE_WIDTH)))
       for (let index = 0; index < count; index++) {
-        const at = item.sourceStart + (from - item.start) + (to - from) * (index + 0.5) / count
+        const at = item.sourceStart + ((from - item.start) + (to - from) * (index + 0.5) / count)*(item.props?.rate??1)
         const quantised = Math.min(Math.max(0, media.duration - 0.1), Math.round(at * 2) / 2)
         wanted.push({ key: `${media.path}@${quantised}`, path: media.path, duration: media.duration, time: quantised })
       }
@@ -135,7 +136,15 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
       for (const [path, group] of byPath) {
         const unique = [...new Map(group.map(tile => [tile.key, tile])).values()]
         unique.forEach(tile => requested.current.add(tile.key))
-        void invoke<string[]>('thumbnails', { path, duration: unique[0].duration, times: unique.map(tile => tile.time) })
+        const batches=async()=>{
+          const frames:string[]=[]
+          for(let offset=0;offset<unique.length;offset+=12) {
+            const times=unique.slice(offset,offset+12).map(tile=>tile.time)
+            frames.push(...await invoke<string[]>('thumbnails',{path,duration:unique[0].duration,times}))
+          }
+          return frames
+        }
+        void batches()
           .then(images => setThumbs(current => {
             const next = { ...current }
             unique.forEach((tile, index) => { next[tile.key] = images[index] ?? '' })
@@ -218,7 +227,7 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     const from = Math.max(item.start, win.start)
     const to = Math.min(item.start + item.length, win.end)
     if (to <= from) return null
-    const sourceStart = 'sourceStart' in item ? item.sourceStart + (from - item.start) : 0
+    const sourceStart = 'sourceStart' in item ? item.sourceStart + (from - item.start)*(item.props?.rate??1) : 0
     const slice = to - from
     const count = Math.max(1, Math.min(40, Math.round(slice / span * width / TILE_WIDTH)))
     return <div key={`${item.id}:${lane}`} role="button" tabIndex={0}
@@ -231,14 +240,14 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
       onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(item.id) } }}>
       {lane === 'video' && isClip(item) && media && <div className="et-film" aria-hidden="true">
         {Array.from({ length: count }, (_, index) => {
-          const at = sourceStart + slice * (index + 0.5) / count
+          const at = sourceStart + slice * (index + 0.5) / count*(item.props?.rate??1)
           const key = `${media.path}@${Math.min(Math.max(0, media.duration - 0.1), Math.round(at * 2) / 2)}`
           return <span key={index} style={{ width: `${100 / count}%` }}>{thumbs[key] && <img draggable={false} alt="" src={thumbs[key]} />}</span>
         })}
       </div>}
       {lane === 'video' && item.kind === 'image' && media && <div className="et-film" aria-hidden="true"><span style={{ width: '100%' }}><img draggable={false} alt="" src={mediaUrl(media.path)} /></span></div>}
       {lane === 'audio' && media && peaks[media.id] && <SoundLane peaks={peaks[media.id]} duration={media.duration}
-        view={{ start: sourceStart, end: sourceStart + slice }} range={{ start: 0, end: 0 }} highlight={false} />}
+        view={{ start: sourceStart, end: sourceStart + slice*(item.props?.rate??1) }} range={{ start: 0, end: 0 }} highlight={false} />}
       <span className="et-name">
         {isText(item) ? item.text : lane === 'audio' && isVisual(item) ? '' : media?.name}
         {isVisual(item) && item.transition && <em title="Transition into this picture">{TRANSITIONS.find(entry => entry.kind === item.transition!.kind)?.label}</em>}
@@ -266,6 +275,10 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
         {visuals.map(item => block(item, 'video', mediaById(doc, 'media' in item ? item.media : '')))}
         {!visuals.length && <span className="et-hint">{emptyDrop ? 'Drop a video or picture here, or press + on a file' : 'Drop a video or picture here'}</span>}
       </>, <><b title={track.name}>{track.name}</b>
+        {(['locked','hidden','muted'] as const).map(key=>{
+          const Icon=key==='locked'?(track.locked?Lock:LockOpen):key==='hidden'?(track.hidden?EyeOff:Eye):track.muted?VolumeX:Volume2
+          return <button key={key} className="et-x" title={key} aria-label={track.name+' '+key} aria-pressed={!!track[key]} onClick={()=>props.onToggle(track.id,key)}><Icon size={13}/></button>
+        })}
         {doc.tracks.length > 1 && <button type="button" className="et-x" aria-label={`Remove ${track.name}`} title="Remove this track and what is on it" onClick={() => onRemoveTrack(track.id)}><X size={11} aria-hidden="true" /></button>}</>),
       ...lane('audio', sounds.map(item => block(item, 'audio', mediaById(doc, 'media' in item ? item.media : ''))), 'Audio'),
       ...(hasClips ? lane('captions', <WordsLane cues={words[track.id] ?? []} viewStart={win.start} viewEnd={win.end} rangeStart={0} rangeEnd={0}

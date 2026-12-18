@@ -76,7 +76,7 @@ export function tightenChanges(doc: EditDocument): Change[] {
     const ranges: Range[] = []
     for (const clip of doc.items.filter(isClip)) {
       if (clip.media !== media.id) continue
-      ranges.push(...findCuts(media.transcript, { start: clip.sourceStart, end: clip.sourceStart + clip.length }))
+      ranges.push(...findCuts(media.transcript, { start: clip.sourceStart, end: clip.sourceStart + clip.length * (clip.props?.rate ?? 1) }))
     }
     const unique = ranges.filter((range, index) => ranges.findIndex(other => other.start === range.start && other.end === range.end) === index)
     if (!unique.length) continue

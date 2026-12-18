@@ -11,6 +11,7 @@
 
 import type { CaptionCue, CaptionWord } from './captions'
 import type { Range } from './clip'
+import { properties, position, type Props } from './edit-properties.ts'
 import { wordsIn } from './tighten.ts'
 
 export const EDIT_VERSION = 3
@@ -27,8 +28,8 @@ export const MAX_TRANSITION = 1.5
 export const MIN_TRANSITION = 0.1
 export const DEFAULT_TRANSITION = 0.3
 
-export type EffectKind = 'punch-in' | 'slow-zoom' | 'colour-pop' | 'black-white'
-export type TransitionKind = 'crossfade' | 'dip-black' | 'quick-zoom' | 'swipe'
+export type EffectKind = 'punch-in' | 'slow-zoom' | 'colour-pop' | 'black-white' | 'glow' | 'grain' | 'leak' | 'vignette'
+export type TransitionKind = 'crossfade' | 'dip-black' | 'quick-zoom' | 'swipe' | 'push' | 'blur' | 'iris' | 'diagonal'
 export type MediaKind = 'video' | 'audio' | 'image'
 export type Lane = 'video' | 'audio' | 'captions' | 'text'
 
@@ -36,12 +37,20 @@ export const EFFECTS: readonly { kind: EffectKind; label: string; hint: string }
   { kind: 'punch-in', label: 'Punch-in', hint: 'Zooms in a little for emphasis' },
   { kind: 'slow-zoom', label: 'Slow zoom', hint: 'Drifts closer over the clip' },
   { kind: 'colour-pop', label: 'Colour pop', hint: 'More contrast and colour' },
+  { kind: 'glow', label: 'Soft glow', hint: 'Lighten the highlights' },
+  { kind: 'grain', label: 'Film grain', hint: 'Add moving texture' },
+  { kind: 'leak', label: 'Light leak', hint: 'Add warm edge light' },
+  { kind: 'vignette', label: 'Vignette', hint: 'Darken the edges' },
   { kind: 'black-white', label: 'Black & white', hint: 'Removes the colour' },
 ]
 export const TRANSITIONS: readonly { kind: TransitionKind; label: string }[] = [
   { kind: 'crossfade', label: 'Crossfade' },
   { kind: 'dip-black', label: 'Dip to black' },
   { kind: 'quick-zoom', label: 'Quick zoom' },
+  { kind: 'push', label: 'Push' },
+  { kind: 'blur', label: 'Blur' },
+  { kind: 'iris', label: 'Iris' },
+  { kind: 'diagonal', label: 'Diagonal wipe' },
   { kind: 'swipe', label: 'Swipe' },
 ]
 const EFFECT_KINDS = new Set<string>(EFFECTS.map(item => item.kind))
@@ -61,10 +70,10 @@ export type Media = {
   /** A copy the app can play smoothly, when one was made. */
   previewPath?: string
 }
-export type Track = { id: string; name: string }
+export type Track = { id: string; name: string; locked?:boolean; muted?:boolean; hidden?:boolean }
 export type Transition = { kind: TransitionKind; length: number }
 
-type Placed = { id: string; track: string; start: number; length: number }
+type Placed = { props?:Props; id: string; track: string; start: number; length: number }
 /** Footage. `sourceStart` is where in the media this stretch begins. */
 export type ClipItem = Placed & { kind: 'clip'; media: string; sourceStart: number; effects: EffectKind[]; transition?: Transition }
 export type ImageItem = Placed & { kind: 'image'; media: string; effects: EffectKind[]; transition?: Transition }
@@ -181,14 +190,14 @@ export const editDuration = (doc: EditDocument) => doc.items.reduce((top, item) 
 
 /** Pictures showing at `time`, topmost track first. */
 export function visualsAt(doc: EditDocument, time: number): Visual[] {
-  return doc.items.filter(isVisual).filter(item => time >= item.start && time < end(item))
+  return doc.items.filter(isVisual).filter(item => !doc.tracks.find(t=>t.id===item.track)?.hidden && time >= item.start && time < end(item))
     .sort((a, b) => trackIndex(doc, b.track) - trackIndex(doc, a.track))
 }
 /** The picture a viewer shows at `time`: the topmost track's. */
 export const topVisualAt = (doc: EditDocument, time: number): Visual | undefined => visualsAt(doc, time)[0]
 
 export function timelineToSource(item: Timed, time: number) {
-  return item.sourceStart + Math.min(Math.max(time, item.start), end(item)) - item.start
+  return item.sourceStart + (Math.min(Math.max(time, item.start), end(item)) - item.start) * (item.props?.rate ?? 1)
 }
 
 /** Every place on the timeline that shows part of the media range. A range used twice appears twice. */
@@ -197,8 +206,8 @@ export function sourceToTimeline(doc: EditDocument, mediaId: string, range: Rang
   for (const clip of doc.items.filter(isClip)) {
     if (clip.media !== mediaId) continue
     const from = Math.max(range.start, clip.sourceStart)
-    const to = Math.min(range.end, clip.sourceStart + clip.length)
-    if (to - from > 1e-6) found.push({ start: clip.start + from - clip.sourceStart, end: clip.start + to - clip.sourceStart })
+    const to = Math.min(range.end, clip.sourceStart + clip.length * (clip.props?.rate ?? 1))
+    if (to - from > 1e-6) found.push({ start: clip.start + (from - clip.sourceStart) / (clip.props?.rate ?? 1), end: clip.start + (to - clip.sourceStart) / (clip.props?.rate ?? 1) })
   }
   return found.sort((a, b) => a.start - b.start)
 }
@@ -210,10 +219,10 @@ export function trackWords(doc: EditDocument, track: string): CaptionWord[] {
     if (clip.track !== track) continue
     const media = mediaById(doc, clip.media)
     if (!media) continue
-    const range = { start: clip.sourceStart, end: clip.sourceStart + clip.length }
+    const range = { start: clip.sourceStart, end: clip.sourceStart + clip.length * (clip.props?.rate ?? 1) }
     for (const word of wordsIn(media.transcript, range)) {
-      const start = clip.start + Math.max(word.start, range.start) - range.start
-      const finish = clip.start + Math.min(word.end, range.end) - range.start
+      const start = clip.start + (Math.max(word.start, range.start) - range.start) / (clip.props?.rate ?? 1)
+      const finish = clip.start + (Math.min(word.end, range.end) - range.start) / (clip.props?.rate ?? 1)
       if (finish - start >= 0.02) words.push({ text: word.text, start, end: finish })
     }
   }
@@ -298,7 +307,10 @@ export function splitAt(doc: EditDocument, id: string, time: number): EditDocume
   if (!item || time <= item.start + MIN_ITEM || time >= end(item) - MIN_ITEM || doc.items.length >= MAX_EDIT_ITEMS) return doc
   const cut = round(time - item.start)
   const second = { ...item, id: freshId(doc), start: round(item.start + cut), length: round(item.length - cut) } as Item
-  if (isTimed(item) && isTimed(second)) second.sourceStart = round(item.sourceStart + cut)
+  if (isTimed(item) && isTimed(second)) second.sourceStart = timelineToSource(item, time)
+  if (item.props?.motion?.length) {
+    second.props = { ...item.props, motion:[{...position(item.props,cut),at:0}, ...item.props.motion.filter(k=>k.at>cut).map(k=>({...k,at:k.at-cut}))] }
+  }
   if (isVisual(second)) delete second.transition
   const first: Item = { ...item, length: cut }
   return touch(doc, { items: doc.items.flatMap(other => other.id === id ? [first, second] : [other]) })
@@ -335,7 +347,7 @@ export function rippleDelete(doc: EditDocument, range: Range, tracks?: readonly 
     if (isTimed(item)) {
       if (before > MIN_ITEM) items.push({ ...item, length: round(before) })
       if (after > MIN_ITEM) {
-        const part = { ...item, id: before > MIN_ITEM ? nextId() : item.id, start: round(from), length: round(after), sourceStart: round(item.sourceStart + (to - item.start)) }
+        const part = { ...item, id: before > MIN_ITEM ? nextId() : item.id, start: round(from), length: round(after), sourceStart: timelineToSource(item, to) }
         // A transition belongs to the start of a clip, and this piece no longer starts where the clip did.
         if (isClip(part)) delete part.transition
         items.push(part)
@@ -495,12 +507,12 @@ function parseItem(value: unknown, media: ReadonlyMap<string, Media>, tracks: Re
   const item = value as Record<string, unknown>
   if (typeof item.id !== 'string' || !/^i\d{1,9}$/.test(item.id) || typeof item.track !== 'string' || !tracks.has(item.track)) return null
   if (!finite(item.start) || !finite(item.length) || item.start < 0 || item.length < MIN_ITEM || item.start > 86_400 * 2 || item.length > 86_400 * 2) return null
-  const base = { id: item.id, track: item.track, start: item.start, length: item.length }
+  const base = { id: item.id, track: item.track, start: item.start, length: item.length, ...(item.props == null ? {} : {props: properties(item.props)}) }
   if (item.kind === 'text') return { ...base, kind: 'text', text: text(item.text, MAX_TEXT) }
   const source = typeof item.media === 'string' ? media.get(item.media) : undefined
   if (!source) return null
   if (item.kind === 'image') return source.kind === 'image' ? { ...base, kind: 'image', media: source.id, ...parseVisualExtras(item) } : null
-  if ((item.kind !== 'clip' && item.kind !== 'audio') || !finite(item.sourceStart) || item.sourceStart < 0 || item.sourceStart + item.length > source.duration + 0.01) return null
+  if ((item.kind !== 'clip' && item.kind !== 'audio') || !finite(item.sourceStart) || item.sourceStart < 0 || item.sourceStart + item.length * (base.props?.rate ?? 1) > source.duration + 0.01) return null
   if (item.kind === 'audio') return source.kind === 'audio' ? { ...base, kind: 'audio', media: source.id, sourceStart: item.sourceStart } : null
   return source.kind === 'video' ? { ...base, kind: 'clip', media: source.id, sourceStart: item.sourceStart, ...parseVisualExtras(item) } : null
 }
@@ -517,7 +529,7 @@ export function parseEdit(raw: string | null): EditDocument | null {
     for (const entry of data.tracks.slice(0, MAX_EDIT_TRACKS)) {
       const track = entry as Record<string, unknown> | null
       if (track && typeof track.id === 'string' && /^t\d{1,9}$/.test(track.id) && !tracks.some(other => other.id === track.id)) {
-        tracks.push({ id: track.id, name: cleanEditName(text(track.name, 200)) || `Track ${tracks.length + 1}` })
+        tracks.push({ ...(track.locked === true && {locked:true}), ...(track.muted === true && {muted:true}), ...(track.hidden === true && {hidden:true}), id: track.id, name: cleanEditName(text(track.name, 200)) || `Track ${tracks.length + 1}` })
       }
     }
     if (!tracks.length) return null

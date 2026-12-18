@@ -1,0 +1,365 @@
+//! The webview composites one frame at a time. FFmpeg encodes the stream and
+//! mixes original audio. A cancelled or invalid stream never replaces a file.
+use crate::video;
+use serde::Deserialize;
+use std::{
+    collections::HashMap,
+    io::Write,
+    path::PathBuf,
+    process::{Child, Stdio},
+    sync::Mutex,
+};
+use tauri::{
+    ipc::{InvokeBody, Request},
+    Manager,
+};
+use tempfile::NamedTempFile;
+
+#[derive(Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Sound {
+    path: PathBuf,
+    start: f64,
+    source_start: f64,
+    length: f64,
+    gain: f64,
+    fade_in: f64,
+    fade_out: f64,
+    rate: f64,
+    enhance: bool,
+    duck: Vec<[f64; 2]>,
+}
+
+struct Render {
+    child: Child,
+    file: NamedTempFile,
+    destination: PathBuf,
+    frames: u32,
+    expected: u32,
+    _filter: NamedTempFile,
+}
+
+impl Drop for Render {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[derive(Default)]
+pub struct EditRender(Mutex<Option<Render>>);
+
+fn begin(destination: PathBuf, expected: u32, sounds: Vec<Sound>) -> Result<Render, String> {
+    if !destination.is_absolute()
+        || destination.exists()
+        || !destination
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("mp4"))
+    {
+        return Err("Choose a new MP4 file. Existing files are protected.".into());
+    }
+    if expected == 0 || expected > 30 * 86400 || sounds.len() > 2000 {
+        return Err("Invalid export duration or sound count.".into());
+    }
+    let file = tempfile::Builder::new()
+        .suffix(".mp4")
+        .tempfile_in(destination.parent().ok_or("Missing destination folder")?)
+        .map_err(|e| e.to_string())?;
+    let mut cmd = video::ffmpeg();
+    cmd.args([
+        "-f",
+        "image2pipe",
+        "-framerate",
+        "30",
+        "-vcodec",
+        "mjpeg",
+        "-i",
+        "pipe:0",
+    ]);
+    let mut inputs = HashMap::new();
+    let mut graph = String::new();
+    let mut labels = String::new();
+    for (k, s) in sounds.iter().enumerate() {
+        if [s.start, s.source_start, s.length, s.fade_in, s.fade_out]
+            .iter()
+            .any(|n| !(0.0..=172800.).contains(n))
+            || !(0.0..=4.).contains(&s.gain)
+            || !(0.5..=2.).contains(&s.rate)
+            || s.length <= 0.
+            || s.duck.len() > 1000
+        {
+            return Err("Invalid audio envelope.".into());
+        }
+        if !inputs.contains_key(&s.path) {
+            video::peak_source(&s.path)?;
+            let index = if video::audio_stream(&s.path, None)? {
+                video::input(&mut cmd, &s.path);
+                Some(
+                    inputs
+                        .values()
+                        .filter(|v: &&Option<usize>| v.is_some())
+                        .count()
+                        + 1,
+                )
+            } else {
+                None
+            };
+            inputs.insert(s.path.clone(), index);
+        }
+        let Some(input) = inputs[&s.path] else {
+            continue;
+        };
+        let duration = s.length * s.rate;
+        graph += &format!(
+            "[{input}:a:0]atrim=start={}:duration={duration},asetpts=PTS-STARTPTS,aresample=48000",
+            s.source_start
+        );
+        if s.rate != 1. {
+            graph += &format!(",atempo={}", s.rate)
+        }
+        if s.enhance {
+            graph += ",highpass=f=80,afftdn=nr=10"
+        }
+        graph += &format!(",volume={}", s.gain);
+        if s.fade_in > 0. {
+            graph += &format!(",afade=t=in:d={}", s.fade_in.min(s.length))
+        }
+        if s.fade_out > 0. {
+            graph += &format!(
+                ",afade=t=out:st={}:d={}",
+                (s.length - s.fade_out).max(0.),
+                s.fade_out.min(s.length)
+            )
+        }
+        if !s.duck.is_empty() {
+            let mut times = vec![];
+            for [a, b] in &s.duck {
+                if !a.is_finite() || !b.is_finite() || b <= a {
+                    return Err("Invalid ducking region".into());
+                }
+                times.push(format!("between(t,{a},{b})"));
+            }
+            graph += &format!(",volume=0.251189:enable='{}'", times.join("+"));
+        }
+        graph += &format!(
+            ",adelay={}S:all=1[a{k}];",
+            (s.start * 48000.).round() as u64
+        );
+        labels += &format!("[a{k}]");
+    }
+    let mut filter = NamedTempFile::new().map_err(|e| e.to_string())?;
+    let length = expected as f64 / 30.;
+    if !labels.is_empty() {
+        let count = labels.matches('[').count();
+        graph+=&format!("{labels}amix=inputs={count}:normalize=0,alimiter=limit=0.98:level=false:latency=true,apad,atrim=duration={length}[mix]");
+        filter
+            .write_all(graph.as_bytes())
+            .map_err(|e| e.to_string())?;
+        cmd.arg("-/filter_complex")
+            .arg(filter.path())
+            .args(["-map", "[mix]", "-c:a", "aac", "-b:a", "192k"]);
+    }
+    cmd.args([
+        "-map",
+        "0:v:0",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "18",
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "+faststart",
+    ])
+    .arg(file.path());
+    let child = cmd
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(Render {
+        child,
+        file,
+        destination,
+        frames: 0,
+        expected,
+        _filter: filter,
+    })
+}
+
+impl Render {
+    fn push(&mut self, jpeg: &[u8]) -> Result<(), String> {
+        if self.frames >= self.expected
+            || jpeg.len() > 16 * 1024 * 1024
+            || !jpeg.starts_with(&[255, 216])
+            || !jpeg.ends_with(&[255, 217])
+        {
+            return Err("Invalid export frame.".into());
+        }
+        self.child
+            .stdin
+            .as_mut()
+            .ok_or("Encoder closed")?
+            .write_all(jpeg)
+            .map_err(|e| e.to_string())?;
+        self.frames += 1;
+        Ok(())
+    }
+    fn finish(mut self) -> Result<(), String> {
+        drop(self.child.stdin.take());
+        if self.frames != self.expected || !self.child.wait().map_err(|e| e.to_string())?.success()
+        {
+            return Err("Could not finish encoding the edit.".into());
+        }
+        let info = video::probe(self.file.path().to_owned())?;
+        if (info.duration - self.frames as f64 / 30.).abs() > 0.05 {
+            return Err("The exported duration does not match the edit.".into());
+        }
+        std::fs::hard_link(self.file.path(), &self.destination)
+            .map_err(|e| format!("Could not finalize MP4: {e}"))
+    }
+}
+
+#[tauri::command]
+pub async fn edit_export_start(
+    app: tauri::AppHandle,
+    destination: PathBuf,
+    frames: u32,
+    sounds: Vec<Sound>,
+) -> Result<(), String> {
+    for s in &sounds {
+        if !app.asset_protocol_scope().is_allowed(&s.path) {
+            return Err("Relink the source before exporting.".into());
+        }
+    }
+    video::background(move || {
+        let state = app.state::<EditRender>();
+        let mut slot = state.0.lock().map_err(|_| "Encoder unavailable")?;
+        if slot.is_some() {
+            return Err("Another edit is exporting.".into());
+        }
+        *slot = Some(begin(destination, frames, sounds)?);
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn edit_export_frame(app: tauri::AppHandle, request: Request<'_>) -> Result<(), String> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected image bytes".into());
+    };
+    let frame = bytes.clone();
+    video::background(move || {
+        let state = app.state::<EditRender>();
+        let mut slot = state.0.lock().map_err(|_| "Encoder unavailable")?;
+        slot.as_mut().ok_or("Export stopped")?.push(&frame)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn edit_export_end(app: tauri::AppHandle, cancel: bool) -> Result<(), String> {
+    video::background(move || {
+        let render = app
+            .state::<EditRender>()
+            .0
+            .lock()
+            .map_err(|_| "Encoder unavailable")?
+            .take();
+        if cancel {
+            return Ok(());
+        }
+        render.ok_or("Export stopped")?.finish()
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn encode_mix_and_cancel() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sample.mp4");
+        let tone = dir.path().join("tone.wav");
+        assert!(video::ffmpeg()
+            .args(["-f", "lavfi", "-i", "sine=frequency=830:duration=1"])
+            .arg(&tone)
+            .status()
+            .unwrap()
+            .success());
+        let frame = |color: &str| {
+            video::ffmpeg()
+                .args([
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    &format!("color=c={color}:size=160x90"),
+                    "-frames:v",
+                    "1",
+                    "-c:v",
+                    "mjpeg",
+                    "-f",
+                    "image2pipe",
+                    "-",
+                ])
+                .output()
+                .unwrap()
+                .stdout
+        };
+        let white = frame("white");
+        let black = frame("black");
+        let sound = Sound {
+            path: tone,
+            start: 0.5,
+            source_start: 0.,
+            length: 0.5,
+            gain: 1.,
+            fade_in: 0.,
+            fade_out: 0.1,
+            rate: 1.,
+            enhance: false,
+            duck: vec![[0.25, 0.4]],
+        };
+        let mut encoder = begin(path.clone(), 30, vec![sound]).unwrap();
+        for n in 0..30 {
+            encoder.push(if n == 15 { &white } else { &black }).unwrap();
+        }
+        encoder.finish().unwrap();
+        assert!(begin(path.clone(), 1, vec![]).is_err());
+        let decoded = |args: &[&str]| {
+            video::ffmpeg()
+                .arg("-i")
+                .arg(&path)
+                .args(args)
+                .output()
+                .unwrap()
+                .stdout
+        };
+        let pixels = decoded(&[
+            "-vf",
+            "scale=1:1",
+            "-pix_fmt",
+            "gray",
+            "-f",
+            "rawvideo",
+            "-",
+        ]);
+        assert_eq!(pixels.len(), 30);
+        assert!(pixels[15] > 200 && pixels[14] < 20);
+        let pcm = decoded(&["-vn", "-ar", "48000", "-ac", "1", "-f", "s16le", "-"]);
+        let onset = pcm
+            .chunks_exact(2)
+            .position(|s| i16::from_le_bytes([s[0], s[1]]).abs() > 500)
+            .unwrap();
+        assert!(onset.abs_diff(24000) < 1600);
+        let other = dir.path().join("cancel.mp4");
+        let mut session = begin(other.clone(), 30, vec![]).unwrap();
+        session.push(&black).unwrap();
+        drop(session);
+        assert!(!other.exists());
+    }
+}

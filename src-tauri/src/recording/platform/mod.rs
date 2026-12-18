@@ -69,3 +69,6 @@ pub(super) struct SpeakerFound {
     pub wireless: bool,
     pub default: bool,
 }
+
+#[cfg(any(unix,test))]
+pub(in crate::recording) mod ffmpeg;

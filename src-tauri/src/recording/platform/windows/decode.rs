@@ -134,7 +134,7 @@ impl Decoder {
 
 impl Decoder {
     /// Opens the decoder. The caller is on the thread that will feed it and no other.
-    pub(in crate::recording) fn open() -> Result<Self, Failure> {
+    pub(in crate::recording) fn open(_: &std::sync::Arc<VideoFeed>) -> Result<Self, Failure> {
         // SAFETY: every COM object made here lives and dies on this thread.
         unsafe { Self::new() }.map_err(|error| failure(&error, "phone camera"))
     }
@@ -147,7 +147,7 @@ impl Decoder {
     }
 }
 
-pub(in crate::recording) fn firewall_ready() -> bool {
+pub(in crate::recording) fn firewall_ready() -> Option<bool> {
     use windows::Win32::NetworkManagement::WindowsFirewall::*;
     super::ready();
     fn check() -> WinResult<bool> {
@@ -164,7 +164,7 @@ pub(in crate::recording) fn firewall_ready() -> bool {
                 && std::env::current_exe().is_ok_and(|exe| exe.to_string_lossy().eq_ignore_ascii_case(&path)))
         }
     }
-    check().unwrap_or(false)
+    Some(check().unwrap_or(false))
 }
 
 pub(in crate::recording) struct Session;

@@ -77,7 +77,7 @@ pub(crate) struct Pairing {
     session: Snapshot,
     url: String,
     room: String,
-    firewall: bool,
+    firewall: Option<bool>,
 }
 
 #[tauri::command]
@@ -112,6 +112,7 @@ pub(crate) async fn recording_cancel_pairing(engine: Shared<'_>, room: String) -
 pub(crate) async fn recording_add(engine: Shared<'_>, device: String, label: String) -> Reply {
     off_thread(engine, move |engine| {
         let (origin, name, id) = if device == "system" {
+            if !super::devices::recording_capabilities().system_audio {return Err("System audio is unavailable on this system.".into())}
             (Origin::System, "Everything this computer plays".into(), device)
         } else {
             find(&device)?
@@ -231,6 +232,7 @@ pub(crate) async fn recording_mark(engine: Shared<'_>, undo: bool) -> Reply {
 #[tauri::command]
 pub(crate) async fn recording_monitor(engine: Shared<'_>, on: bool, device: Option<String>) -> Reply {
     off_thread(engine, move |engine| {
+        if on && !super::devices::recording_capabilities().monitoring {return Err("Audio monitoring is unavailable on this system.".into())}
         let path = device.filter(|_| on).map(|device| output(&device)).transpose()?;
         engine.set_monitor(on, path)
     })

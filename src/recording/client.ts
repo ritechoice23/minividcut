@@ -2,7 +2,7 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type { Input, Look, Output, Session, Speaker, Tile } from './types'
 
-export type Pairing = { session: Session; room: string; url: string; firewall: boolean }
+export type Pairing = { session: Session; room: string; url: string; firewall: boolean | null }
 
 const call = (command: string, args?: Record<string, unknown>) => invoke<Session>(`recording_${command}`, args)
 

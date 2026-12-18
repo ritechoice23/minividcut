@@ -153,3 +153,20 @@ fn duplicates_are_numbered_by_device_identity() {
     );
     assert_ne!(devices[0].id, devices[1].id);
 }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Capabilities {
+    pub camera: bool,
+    pub microphone: bool,
+    pub screen: bool,
+    pub system_audio: bool,
+    pub monitoring: bool,
+    pub phone: bool,
+    pub global_keys: bool,
+}
+
+#[tauri::command]
+pub(crate) fn recording_capabilities() -> Capabilities {
+    native::capabilities()
+}

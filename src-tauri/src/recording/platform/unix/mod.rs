@@ -17,12 +17,7 @@ fn unavailable(kind: &str) -> Failure {
 pub(in crate::recording) mod clock {
     pub(in crate::recording) fn now() -> i64 {
         static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-        10_000_000
-            + (START
-                .get_or_init(std::time::Instant::now)
-                .elapsed()
-                .as_nanos()
-                / 100) as i64
+        10_000_000 + (START.get_or_init(std::time::Instant::now).elapsed().as_nanos() / 100) as i64
     }
 }
 pub(in crate::recording) mod devices {
@@ -35,6 +30,17 @@ pub(in crate::recording) mod devices {
     }
     pub(in crate::recording) fn speakers() -> Result<Vec<SpeakerFound>, String> {
         Ok(vec![])
+    }
+    pub(in crate::recording) fn capabilities() -> crate::recording::devices::Capabilities {
+        crate::recording::devices::Capabilities {
+            camera: false,
+            microphone: false,
+            screen: screen_supported(),
+            system_audio: false,
+            monitoring: false,
+            phone: true,
+            global_keys: false,
+        }
     }
     pub(in crate::recording) fn screen_supported() -> bool {
         false
@@ -63,10 +69,7 @@ pub(in crate::recording) mod screen {
     use super::*;
     #[derive(Clone, PartialEq, Debug)]
     pub(in crate::recording) enum Target {}
-    pub(in crate::recording) async fn select(
-        _: tauri::AppHandle,
-        _: &tauri::WebviewWindow,
-    ) -> Result<Option<(Target, String)>, String> {
+    pub(in crate::recording) async fn select(_: tauri::AppHandle, _: &tauri::WebviewWindow) -> Result<Option<(Target, String)>, String> {
         Err(unavailable("Screen sharing").message)
     }
     pub(in crate::recording) fn is_display(target: &Target) -> bool {
@@ -113,24 +116,4 @@ pub(in crate::recording) mod shortcuts {
         }
     }
 }
-pub(in crate::recording) mod decode {
-    use super::*;
-    pub(in crate::recording) struct Session;
-    impl Session {
-        pub fn start() -> Result<Self, Failure> {
-            Err(unavailable("Phone camera"))
-        }
-    }
-    pub(in crate::recording) struct Decoder;
-    impl Decoder {
-        pub fn open() -> Result<Self, Failure> {
-            Err(unavailable("Phone camera"))
-        }
-        pub fn give(&mut self, _: &[u8], _: i64, _: &VideoFeed) -> Result<(), Failure> {
-            Err(unavailable("Phone camera"))
-        }
-    }
-    pub(in crate::recording) fn firewall_ready() -> bool {
-        false
-    }
-}
+pub(in crate::recording) use super::ffmpeg as decode;

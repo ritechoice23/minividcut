@@ -178,22 +178,24 @@ mod tests {
 
     #[test]
     fn stages_report_their_mean_and_their_worst() {
-        // Nothing else may be timing a stage while this reads them.
-        let _alone = ALONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Exercise the rolling window with local samples. Other recording threads
+        // can update or drain the process-wide counters at any time.
         let mut watcher = Watcher::default();
-        watcher.sample(0);
-        for round in 0..4 {
-            timed(Stage::Compose, || std::thread::sleep(std::time::Duration::from_millis(if round == 3 { 25 } else { 5 })));
-        }
-        let seen = watcher.sample(0);
-        let compose = seen.stages.iter().find(|stage| stage.name == "Compose").expect("compose was not reported");
-        assert!(compose.worst >= 24.0, "{compose:?}");
+        let tally = Tally::NEW;
+        for micros in [5000, 5000, 5000, 25000] { tally.add(micros); }
+        let mut first = [(0,0,0); STAGES];
+        first[Stage::Compose as usize] = tally.take();
+        watcher.window.push_back((0, first));
+        watcher.window.push_back((SECOND, [(0,0,0); STAGES]));
+        let stages = watcher.stages();
+        let compose = stages.iter().find(|stage| stage.name == "Compose").expect("compose was not reported");
+        assert_eq!(compose.worst, 25.0);
         // Three short waits and one long one: the mean sits well between them.
-        assert!((6.0..20.0).contains(&compose.mean), "{compose:?}");
+        assert_eq!(compose.mean, 10.0);
         assert!(compose.mean < compose.worst, "{compose:?}");
         // A stage that never ran is left out rather than reported as nothing.
-        assert!(seen.stages.iter().all(|stage| stage.name != "Capture"));
+        assert!(stages.iter().all(|stage| stage.name != "Capture"));
         // Reading it empties it, so the next window starts clean.
-        assert!(watcher.sample(0).stages.iter().find(|stage| stage.name == "Compose").is_some_and(|stage| stage.worst >= 24.0));
+        assert_eq!(tally.take(), (0, 0, 0));
     }
 }

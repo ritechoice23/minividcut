@@ -10,6 +10,7 @@ import { isScreen, type Input, type Look, type Session, type Source, type Tile }
 
 /** Everything a right-click can reach. Each menu below picks what fits the thing that was clicked. */
 export type MenuContext = {
+  capture: import('../workspace').Capture
   studioVoice: (track: number) => void
   session: Session; inputs: Input[]; tiles: Tile[]; order: string[]; preset: Preset | null; portrait: boolean; arranging: boolean; canUndo: boolean
   minimize: boolean; copied: Look | null; canStart: boolean
@@ -125,7 +126,7 @@ function mixer(c: MenuContext): MenuItem[] {
     [
       { label: loud ? 'Mute everything' : 'Unmute everything', icon: loud ? <VolumeX size={S} /> : <Volume2 size={S} />, disabled: !sounds.length, run: () => c.muteAll(loud) },
       { label: 'Set master to 0 dB', icon: <RotateCcw size={S} />, disabled: !c.session.master, run: () => c.master(0) },
-      { label: c.session.monitoring ? 'Stop monitoring' : 'Monitor audio', icon: <Headphones size={S} />,
+      c.capture.monitoring && { label: c.session.monitoring ? 'Stop monitoring' : 'Monitor audio', icon: <Headphones size={S} />,
         disabled: !c.session.monitoring && !c.canMonitor, run: () => c.monitor(!c.session.monitoring) },
     ],
     spare(c, 'microphone'),
@@ -137,9 +138,10 @@ const spare = (c: MenuContext, kind?: Input['kind']): MenuItem[] => c.inputs
   .map(input => ({ label: `Add ${input.name}`, icon: input.kind === 'camera' ? <Video size={S} /> : <Mic size={S} />, run: () => c.add(input) }))
 
 const screens = (c: MenuContext): MenuItem[] => [
-  { label: 'Phone camera…', icon: <Video size={S} />, run: c.phone },
+  ...c.capture.phone ? [{ label: 'Phone camera…', icon: <Video size={S} />, run: c.phone }] : [],
+  ...c.capture.screen ? [
   { label: 'Share a screen or window…', icon: <MonitorUp size={S} />, run: c.share },
-  { label: 'Share an area of the screen…', icon: <Crop size={S} />, run: c.shareArea },
+  { label: 'Share an area of the screen…', icon: <Crop size={S} />, run: c.shareArea }] : [],
 ]
 
 function stage(c: MenuContext): MenuItem[] {
@@ -152,7 +154,7 @@ function stage(c: MenuContext): MenuItem[] {
       !c.preset && { label: 'Undo my arrangement', icon: <RotateCcw size={S} />, run: c.reset },
       { label: 'Full screen preview', icon: <Maximize size={S} />, run: c.fullScreen },
     ] : [],
-    [{ label: 'Add camera', icon: <Video size={S} />, run: c.addCamera }, ...screens(c)],
+    [c.capture.camera && { label: 'Add camera', icon: <Video size={S} />, run: c.addCamera }, ...screens(c)],
     setup ? [{ label: c.portrait ? 'Landscape video' : 'Portrait video', icon: c.portrait ? <RectangleHorizontal size={S} /> : <RectangleVertical size={S} />, run: () => c.orient(!c.portrait) }] : [],
   )
 }
@@ -166,7 +168,7 @@ function transport(c: MenuContext): MenuItem[] {
     ],
     [
       { label: phase === 'paused' ? 'Resume' : 'Pause', icon: phase === 'paused' ? <Play size={S} /> : <Pause size={S} />, run: () => c.pause(phase === 'recording') },
-      { label: 'Stop and save', icon: <Square size={S} />, shortcut: 'Ctrl Shift F9', run: c.stop },
+      { label: 'Stop and save', icon: <Square size={S} />, shortcut: c.capture.globalKeys ? 'Ctrl Shift F9' : undefined, run: c.stop },
     ],
     [{ label: 'Open folder', icon: <FolderOpen size={S} />, run: c.reveal }],
   )

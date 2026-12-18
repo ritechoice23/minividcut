@@ -1,3 +1,5 @@
+import { unavailable } from '../workspace'
+import { useCapture } from './capabilities'
 import { useEffect, useRef, useState } from 'react'
 import {
   ChevronDown, Crop, Eye, EyeOff, LockKeyhole, Mic, Monitor, MonitorUp, Plus, RefreshCw, RotateCw, Smartphone, Video, Volume2, Webcam,
@@ -32,6 +34,7 @@ export function Sources({ session, inputs, outputs, listening, shown, selected, 
   session: Session; inputs: Input[]; outputs: Speaker[]; listening: Listening; shown: string[]; selected: string | null; cropped: (id: string) => boolean; screenSupported: boolean; scanning: boolean
   naming: string | null; setNaming: (id: string | null) => void; actions: SourceActions
 }) {
+  const capture = useCapture()!
   const pictures = session.sources.filter(source => isPicture(source.kind))
   const system = session.sources.find(source => source.kind === 'system')
   const screens = pictures.filter(source => isScreen(source.kind))
@@ -41,7 +44,7 @@ export function Sources({ session, inputs, outputs, listening, shown, selected, 
     if (naming && session.sources.some(source => source.id === naming && source.kind === 'microphone')) setPanel('Audio')
   }, [naming, session.sources])
   const items: MenuItem[] = []
-  items.push({
+  if (capture.phone) items.push({
     group: 'Capture', label: 'Phone camera…', detail: 'Scan a QR code over Wi-Fi', icon: <Smartphone size={17} />,
     run: () => { setPanel('Sources'); actions.phone() },
   })
@@ -56,7 +59,7 @@ export function Sources({ session, inputs, outputs, listening, shown, selected, 
       } })
     }
   }
-  if (!system) items.push({ group: 'Audio', label: 'System audio', detail: 'Everything this computer plays', icon: <Volume2 size={17} />, run: () => { setPanel('Audio'); actions.addSystem() } })
+  if (capture.systemAudio && !system) items.push({ group: 'Audio', label: 'System audio', detail: 'Everything this computer plays', icon: <Volume2 size={17} />, run: () => { setPanel('Audio'); actions.addSystem() } })
   items.push({ group: 'Devices', label: 'Refresh devices', icon: <RefreshCw size={16} />, run: actions.refresh })
 
   return <aside className="rec-side left" aria-label="Sources and sound">
@@ -64,7 +67,7 @@ export function Sources({ session, inputs, outputs, listening, shown, selected, 
     {panel === 'Sources' && <section data-menu="sources">
       <div className="rec-row"><strong>Sources</strong><i />
         <Menu label="Add a source" className="rec-button" items={items}><Plus size={16} /> Add <ChevronDown size={14} /></Menu></div>
-      {!pictures.length && <p className="rec-hint">Add a camera, screen, window or area to begin.</p>}
+      {!pictures.length && <p className="rec-hint">Use Add to choose a video source.</p>}
       {pictures.map(source => {
         const visible = shown.includes(source.id)
         const broken = Boolean(source.failure) || source.status === 'lost'
@@ -93,7 +96,8 @@ export function Sources({ session, inputs, outputs, listening, shown, selected, 
         <div><span title={input.name}>{input.name}</span><small>Available</small></div><i />
         <button type="button" className="rec-icon" aria-label={`Add ${input.name}`} title="Add" onClick={() => { setPanel(input.kind === 'microphone' ? 'Audio' : 'Sources'); actions.add(input) }}><Plus size={16} /></button>
       </div>)}
-      {!spare.length && <p className="rec-hint">{scanning ? 'Looking for devices…' : inputs.length ? 'Every connected device is in use.' : 'Connect a camera or microphone.'}</p>}
+      {unavailable(capture).map(reason => <p className="rec-hint" key={reason}>{reason}</p>)}
+      {(capture.camera || capture.microphone) && !spare.length && <p className="rec-hint">{scanning ? 'Looking for devices…' : inputs.length ? 'Every connected device is in use.' : 'Connect a camera or microphone.'}</p>}
     </section>}
   </aside>
 }

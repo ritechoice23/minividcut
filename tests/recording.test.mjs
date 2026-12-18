@@ -5,7 +5,7 @@ import * as layout from '../src/recording/layout.ts'
 import * as listbox from '../src/recording/listbox.ts'
 import * as figure from '../src/recording/figure.ts'
 import * as studio from '../src/recording/studio.ts'
-import { workspaceTabs } from '../src/workspace.ts'
+import { workspaceTabs, unavailable } from '../src/workspace.ts'
 
 const none = () => false
 const inside = rect => rect.x >= -1e-9 && rect.y >= -1e-9 && rect.x + rect.w <= 1 + 1e-9 && rect.y + rect.h <= 1 + 1e-9
@@ -148,8 +148,15 @@ test('the status line names the most urgent problem', () => {
 })
 
 test('Record takes the place of Edits only where recording works', () => {
-  assert.deepEqual(workspaceTabs('Mozilla/5.0 (Windows NT 10.0; Win64; x64)'), ['projects', 'clips', 'record'])
-  assert.deepEqual(workspaceTabs('Mozilla/5.0 (Macintosh; Intel Mac OS X)'), ['projects', 'clips', 'edits'])
+  const none = { camera: false, microphone: false, screen: false, systemAudio: false, monitoring: false, phone: false, globalKeys: false }
+  assert.deepEqual(workspaceTabs(none), ['projects', 'clips', 'edits'])
+  assert.equal(unavailable(none).length, 6)
+  for (const source of ['phone', 'camera', 'screen']) {
+    assert.deepEqual(workspaceTabs({ ...none, [source]: true }), ['projects', 'clips', 'record'])
+  }
+  const full = Object.fromEntries(Object.keys(none).map(key => [key, true]))
+  assert.deepEqual(unavailable(full), [])
+  assert.deepEqual(unavailable({ ...full, systemAudio: false }), ['System audio capture is unavailable on this system.'])
 })
 
 test('a region keeps its shape and never leaves the source', () => {

@@ -1,3 +1,4 @@
+import { useCapture } from './capabilities'
 import { useState } from 'react'
 import {
   AlertTriangle, CircleCheck, Flag, FolderOpen, HardDriveDownload, LoaderCircle, Pause, Play, Scissors, Square, Timer, X,
@@ -53,6 +54,7 @@ function Result({ session: { saved, problem, phase }, actions, canStart }: { ses
 export function Transport({ session, status, countdown, canStart, actions }: {
   session: Session; status: Health; countdown: number; canStart: boolean; actions: TransportActions
 }) {
+  const capture = useCapture()!
   const { phase, progress, output, free } = session
   const active = phase === 'recording' || phase === 'paused'
   const setup = phase === 'setup'
@@ -67,11 +69,11 @@ export function Transport({ session, status, countdown, canStart, actions }: {
           <small>{free === null ? 'Not available' : `${bytesLabel(free)} free`}　·　<button type="button" onClick={setup ? actions.chooseFolder : actions.reveal}>{setup ? 'Change folder' : 'Open folder'}</button></small></div></div>
       <div className="rec-transport">
         <time className="rec-clock" aria-label="Recorded time">{clockLabel(active || phase === 'finalizing' ? progress.seconds : 0)}</time>
-        {active && <button type="button" className="rec-button rec-mark" title="Mark this moment (M, or Ctrl + Shift + F10 from any app). Each one opens as a clip afterwards." onClick={actions.mark}>
+        {active && <button type="button" className="rec-button rec-mark" title={capture.globalKeys ? "Mark this moment (M, or Ctrl + Shift + F10 from any app)" : "Mark this moment (M)"} onClick={actions.mark}>
           <Flag size={16} /> Mark{session.marks.length > 0 && <span key={session.marks.length}>{session.marks.length}</span>}</button>}
         {active && <button type="button" className="rec-button" onClick={() => actions.pause(phase === 'recording')}>
           {phase === 'recording' ? <><Pause size={16} /> Pause</> : <><Play size={16} /> Resume</>}</button>}
-        {active ? <button type="button" className="rec-record red" title="Ctrl + Shift + F9 works from any app" onClick={actions.stop}><Square size={16} /> Stop & save</button>
+        {active ? <button type="button" className="rec-record red" title={capture.globalKeys ? "Ctrl + Shift + F9 works from any app" : "Stop and save"} onClick={actions.stop}><Square size={16} /> Stop & save</button>
           : phase === 'countdown' ? <button type="button" className="rec-record red" onClick={actions.stop}><X size={16} /> Cancel</button>
             : <button type="button" className="rec-record" disabled={!setup || !canStart} onClick={actions.start}>
               {setup ? <><span className="rec-dot" /> Start recording</> : <><LoaderCircle size={16} className="spin" /> {phase === 'finalizing' ? 'Saving…' : 'Getting ready…'}</>}</button>}

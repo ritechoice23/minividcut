@@ -15,7 +15,10 @@ fn endpoints(class: DeviceClass) -> Result<Vec<Found>> {
     for i in 0..list.Size()? {
         let device = list.GetAt(i)?;
         if device.IsEnabled()? {
-            rows.push(Found { key: device.Id()?.to_string(), label: device.Name()?.to_string() });
+            rows.push(Found {
+                key: device.Id()?.to_string(),
+                label: device.Name()?.to_string(),
+            });
         }
     }
     Ok(rows)
@@ -42,6 +45,17 @@ pub(in crate::recording) fn speakers() -> Result<Vec<SpeakerFound>> {
 }
 
 /// Windows Graphics Capture is there from Windows 10 1903, but a machine can still say no.
+pub(in crate::recording) fn capabilities() -> crate::recording::devices::Capabilities {
+    crate::recording::devices::Capabilities {
+        camera: true,
+        microphone: true,
+        screen: screen_supported(),
+        system_audio: true,
+        monitoring: true,
+        phone: true,
+        global_keys: true,
+    }
+}
 pub(in crate::recording) fn screen_supported() -> bool {
     GraphicsCaptureSession::IsSupported().unwrap_or(false)
 }

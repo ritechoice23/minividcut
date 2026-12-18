@@ -1,3 +1,7 @@
+import { invoke } from '@tauri-apps/api/core'
+import { useEffect, useState } from 'react'
+import { RecordingSupport } from './recording/capabilities'
+import type { Capture } from './workspace'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import '@fontsource/open-sans/400.css'
@@ -8,4 +12,12 @@ import { installSlimScrollbars } from './slim-scrollbars'
 
 installSlimScrollbars()
 
-createRoot(document.getElementById('root')!).render(<App />)
+function Desktop() {
+  const [capture, setCapture] = useState<Capture>()
+  useEffect(() => {
+    void invoke<Capture>('recording_capabilities').then(setCapture, () => setCapture(undefined))
+  }, [])
+  return <RecordingSupport.Provider value={capture}><App /></RecordingSupport.Provider>
+}
+
+createRoot(document.getElementById('root')!).render(<Desktop />)

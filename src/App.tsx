@@ -80,7 +80,7 @@ import { StudioVoice, type VoiceSource } from './recording/StudioVoice'
 import { momentClips } from './recording/studio'
 import { TAB_LABELS, workspaceTabs, type AppTab } from './workspace'
 
-const TABS = workspaceTabs(navigator.userAgent)
+import { useCapture } from './recording/capabilities'
 import { cleanProjectName, isProjectId, nameFromVideo, newProjectId, readProjects, removeProject, uniqueName, upsertProject, writeProjects } from './projects'
 import type { ProjectMeta } from './projects'
 import type { ActivityJob } from './ActivityPanel'
@@ -89,7 +89,7 @@ import { usePublisher } from './usePublisher'
 import { defaultPublishTitle, episodeLink } from './publish'
 import type { ExportItem } from './ExportDialog'
 import { activeLook, applyLook, CAPTION_LOOKS } from './caption-looks'
-import { SHORTCUTS } from './shortcuts'
+import { useShortcuts } from './shortcuts'
 import type { ImportedTrack } from './MusicMenu'
 import { DEFAULT_MUSIC_VOLUME, effectiveMusic, kainoKey, musicGain, musicPosition, musicTrackKey, mixStorageKey } from './music'
 import type { KainoCollection, Music, MusicTrack } from './music'
@@ -261,6 +261,8 @@ function TimeField({ label, value, onChange, onMark, disabled }: {
 }
 
 export function App() {
+  const TABS = workspaceTabs(useCapture())
+  const SHORTCUTS = useShortcuts()
   const updates = useAppUpdate()
   const [settingsOpen, setSettingsOpen] = useState(false)
   // Clips cuts short videos out of long ones; Edits is the multi-track editor. Both stay mounted so neither loses its place.

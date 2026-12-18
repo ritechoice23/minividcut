@@ -1,3 +1,4 @@
+import { useCapture } from './capabilities'
 import { useEffect, useRef } from 'react'
 import type { MouseEvent, RefObject } from 'react'
 import { AudioLines, Ellipsis, Headphones, Mic, MicOff, Plus, RotateCw, SlidersVertical, Volume2, VolumeX, Waves } from 'lucide-react'
@@ -129,7 +130,7 @@ function Listen({ session, outputs, listening, microphones, actions }: {
       <Switch label="Monitor audio" on={on} onChange={actions.monitor} disabled={!on && (echoes || !output)}
         title={echoes ? 'Choose another output first. This one is being recorded, so it would echo' : 'Hear the mix. Use headphones so the microphones don’t pick it up.'} /></div>
     {output ? <Choice label="Listen on" value={device} onChange={actions.listenOn}
-      options={[{ value: '', label: `Windows default${usual ? ` · ${usual.name}` : ''}` }, ...outputs.map(item => ({ value: item.id, label: item.name }))]} />
+      options={[{ value: '', label: `System default${usual ? ` · ${usual.name}` : ''}` }, ...outputs.map(item => ({ value: item.id, label: item.name }))]} />
       : <p className="rec-hint">Connect headphones or speakers to listen.</p>}
     {echoes && <p className="rec-hint">System audio is recorded from this output. Choose another one to listen while you record.</p>}
     {on && <Slider label="Headphone delay" shown={`${delay} ms`} note={automatic ? 'Auto' : undefined} value={delay} min={0}
@@ -152,6 +153,7 @@ function Listen({ session, outputs, listening, microphones, actions }: {
 export function Mixer({ session, outputs, listening, spare, naming, setNaming, actions }: {
   session: Session; outputs: Speaker[]; listening: Listening; spare: Input[]; naming: string | null; setNaming: (id: string | null) => void; actions: MixerActions
 }) {
+  const capture = useCapture()!
   const microphones = session.sources.filter(source => source.kind === 'microphone')
   const system = session.sources.find(source => source.kind === 'system')
   const live = microphones.length || system
@@ -163,11 +165,11 @@ export function Mixer({ session, outputs, listening, spare, naming, setNaming, a
       <div className="rec-row"><MicOff size={16} /><b>No microphone</b><i />
         {spare[0] && <button type="button" className="rec-link" title={spare[0].name} onClick={() => actions.add(spare[0])}><Plus size={14} /> Add</button>}</div>
     </div>}
-    <Channel source={system} label="System audio" naming={false} setNaming={setNaming} actions={actions} />
+    {capture.systemAudio && <Channel source={system} label="System audio" naming={false} setNaming={setNaming} actions={actions} />}
     <div className={`rec-channel rec-master${live ? '' : ' off'}`} data-menu="master">
       <div className="rec-row"><SlidersVertical size={16} /><b>Master</b><i /><Gain value={session.master} /><span ref={text} className="rec-mono" /></div>
       <Fader label="Master volume" gain={session.master} bar={bar} onChange={actions.master} />
     </div>
-    <Listen session={session} outputs={outputs} listening={listening} microphones={microphones} actions={actions} />
+    {capture.monitoring && <Listen session={session} outputs={outputs} listening={listening} microphones={microphones} actions={actions} />}
   </section>
 }

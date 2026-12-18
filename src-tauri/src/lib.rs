@@ -63,6 +63,7 @@ pub fn run() {
             recording::studio_media::studio_tracks,
             recording::studio_media::studio_compare,
             recording::studio_media::studio_render,
+            recording::devices::recording_capabilities,
             recording::devices::recording_inputs,
             recording::commands::recording_snapshot,
             recording::commands::recording_pair_phone,

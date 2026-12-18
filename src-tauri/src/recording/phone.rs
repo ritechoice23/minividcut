@@ -15,8 +15,8 @@ use str0m::{Rtc, Candidate, Input, Output, Event, change::{SdpAnswer, SdpPending
 const HOST: &str = "https://minividcut-pair.zionstack.com";
 const OFFLINE: &str = "Pairing needs internet access. Check your connection and try again.";
 const EXPIRED: &str = "Pairing expired. Get a new code.";
-const NETWORK: &str = "Connect both devices to the same private Wi-Fi. Guest networks may block video. Try your phone’s hotspot and allow MiniVidCut through Windows Firewall.";
-const VIDEO: &str = "Could not receive H.264. Try Safari or Chrome and check that Windows Media Foundation is installed.";
+const NETWORK: &str = "Connect both devices to the same private Wi-Fi. Guest networks may block video. Try your phone’s hotspot and allow MiniVidCut through your firewall.";
+const VIDEO: &str = "Could not receive H.264. Try Safari or Chrome and reconnect the phone.";
 const LOST: &str = "Phone disconnected. Keep its camera page open and reconnect.";
 type Result<T> = std::result::Result<T, &'static str>;
 
@@ -208,7 +208,7 @@ impl Peer {
         let answer=SdpAnswer::from_sdp_string(answer).map_err(|_|VIDEO)?;
         self.rtc.sdp_api().accept_answer(self.pending.take().ok_or(EXPIRED)?,answer).map_err(|_|VIDEO)?;
         let _session=super::platform::decode::Session::start().map_err(|_|VIDEO)?;
-        let mut decoder=Decoder::open().map_err(|_|VIDEO)?;
+        let mut decoder=Decoder::open(&link.feed).map_err(|_|VIDEO)?;
         self.run(link,&mut decoder)
     }
 
@@ -274,7 +274,6 @@ impl Peer {
                             if !frame.is_keyframe(){continue}
                         }
                         let capture=clock.capture(&frame);
-                        // SAFETY: the transform never crosses threads, and str0m has reassembled Annex B.
                         timed(Stage::Decode,||decoder.give(&frame.data,capture,&link.feed)).map_err(|_|VIDEO)?;
                         let latency=(now()-capture).clamp(0,SECOND/2);
                         let old=link.latency.load(Relaxed);

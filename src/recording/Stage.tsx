@@ -152,7 +152,7 @@ export function Stage({ session, portrait, preset, order, tiles, selected, arran
         {!tiles.length && <div className="rec-empty">
           <Video size={30} aria-hidden="true" />
           <h2>{sources.some(source => isPicture(source.kind)) ? 'Every source is hidden' : 'Set up your recording'}</h2>
-          <p>Use Add in Sources to choose a camera, screen, window or area.</p>
+          <p>Use Add in Sources to choose a video source.</p>
         </div>}
         {tiles.map(tile => {
           const source = sources.find(item => item.id === tile.source)

@@ -1,3 +1,4 @@
+import { useCapture } from './capabilities'
 import { Phone } from './Phone'
 import type { Pairing } from './client'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -39,6 +40,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   onActive: (active: boolean) => void
   onShow: () => void
 }) {
+  const capture = useCapture()!
   const [session, setSession] = useState<Session | null>(null)
   const [inputs, setInputs] = useState<Input[]>([])
   const [outputs, setOutputs] = useState<Speaker[]>([])
@@ -484,6 +486,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const { seconds } = session.progress
   const sounds = before.filter(source => !isPicture(source.kind))
   const context: MenuContext = {
+    capture,
     studioVoice: transportActions.studioVoice,
     session, inputs, tiles, order: scene.order, preset: scene.manual ? null : scene.preset, portrait, arranging, canUndo: past.length > 0,
     minimize: preferences.minimize, copied, canStart,

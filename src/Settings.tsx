@@ -7,7 +7,7 @@ import { ArrowDownToLine, ArrowLeft, AudioLines, Clapperboard, Info, Keyboard, L
 import type { AppUpdate } from './useAppUpdate'
 import { fileNameExample, QUALITY_OPTIONS } from './preferences'
 import type { FileNameParts, Preferences } from './preferences'
-import { SHORTCUTS } from './shortcuts'
+import { useShortcuts } from './shortcuts'
 import { AgentSetup } from './AgentSetup'
 import { YouTubeSetup } from './YouTubeSetup'
 import { TikTokSetup } from './TikTokSetup'
@@ -69,6 +69,7 @@ export function Settings({
   autoTitles: boolean; onToggleAutoTitles: () => void
   exportFolder: string; onChooseExportFolder: () => void; onClearExportFolder: () => void
 }) {
+  const SHORTCUTS = useShortcuts()
   const [query, setQuery] = useState('')
   const [active, setActive] = useState<Section>('exporting')
   const [models, setModels] = useState<LocalModel[]>([])

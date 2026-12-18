@@ -2,3 +2,8 @@
 # so building needs neither CMake nor the Vulkan SDK.
 [env]
 TRANSCRIBE_DIR = { value = "src-tauri/binaries/speech-native/install", relative = true }
+# The app's minimum (tauri.macos.conf.json), so plain cargo builds and tests match
+# `tauri build`. Below 10.14.4 the Swift runtime that str0m's CryptoKit bridge
+# needs is linked as @rpath/libswiftCore.dylib, which an Intel test binary cannot
+# load. rustc's x86_64 default is 10.12. Ignored on other systems.
+MACOSX_DEPLOYMENT_TARGET = "11.0"

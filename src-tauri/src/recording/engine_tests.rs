@@ -476,7 +476,7 @@ fn the_crop_preview_and_the_mixer_never_disturb_a_take() {
     assert!(view.master == -6.0 && view.monitor_level == -18.0, "levels: {} {}", view.master, view.monitor_level);
     assert!(view.shield && !view.shielded());
     // Separate, because this one depends on what else the machine is doing.
-    assert!(view.progress.late < 10, "{} frames were late", view.progress.late);
+    assert!(view.progress.late < 10, "{} frames were late out of {}. Stage timings {:#?}", view.progress.late, view.progress.frames, view.progress.usage.stages);
     assert!(studio.finish().duration > 1.4);
 }
 

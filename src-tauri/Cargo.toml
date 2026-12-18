@@ -89,3 +89,14 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.jpeg-encoder]
 opt-level = 3
+# Voice cleaning calls the FFT implementation for every 10 ms packet.
+# Optimizing just nnnoiseless leaves the transform itself in debug mode.
+[profile.dev.package.rustfft]
+opt-level = 3
+[profile.dev.package.realfft]
+opt-level = 3
+
+# Exercise the actual mixer, frame loop and capture callbacks at real-time rates.
+# Keep debug assertions and overflow checks on in tests.
+[profile.test.package.minividcut]
+opt-level = 1

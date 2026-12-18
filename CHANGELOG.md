@@ -2,11 +2,9 @@
 
 ## 1.35.0
 
-- **One way in.** The first screen now asks what you are making and gives you the three answers: turn a long video into shorts, record a video, or edit a video. Shorts asks where the video comes from — a file, a link or a folder; Record opens the studio; Edit asks for the file and opens it on a timeline. Underneath, everything you have made is one list, newest first, each tagged Shorts, Folder or Edit, with a filter when there is more than one kind. The catch-all New project button is gone.
-
 - **Studio voice.** Compare a voice before and after processing, choose Standard or Podcast loudness, and save a separate video from a take or clip. Select an individual microphone when you recorded separate tracks.
 
-- **Record on Windows, macOS and Linux.** Record up to four cameras, windows or displays with your microphones and system audio. Arrange them live in six layouts, landscape or portrait, correct each camera’s light and colour, and save one MP4 or MKV on your computer. Interrupted recordings can be recovered.
+- **Record on Windows, macOS and Linux.** Record up to four cameras, windows or displays with your microphones and system audio. Arrange them live in six layouts, landscape or portrait, correct each camera’s light and colour, and save one MP4 or MKV on your computer. Interrupted recordings can be recovered. Record takes the place of the Edits tab for now; saved edits are kept.
   - **macOS.** Cameras and microphones from macOS 11, screen sharing from 12.3 and system audio from 13. Allow each one in Privacy & Security when macOS asks.
   - **Linux.** Cameras through V4L2, sound through PulseAudio or PipeWire, and screen sharing through your desktop’s own chooser. Record shows which inputs are available on your system.
   - **Recording check.** Settings → About → Recording check makes and reads back a short test file, and can briefly open each camera and microphone. Nothing it captures is kept, and you review the report before sharing it.

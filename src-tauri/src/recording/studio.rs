@@ -353,8 +353,8 @@ impl Default for TruePeak {
 impl TruePeak {
     pub fn feed(&mut self, block: &[Sample]) {
         for sample in block {
-            for channel in 0..2 {
-                let value = f64::from(sample[channel]);
+            for (channel, &side) in sample.iter().enumerate() {
+                let value = f64::from(side);
                 self.remember(channel, value);
                 self.worst = self.worst.max(value.abs().max(self.between(channel)));
             }
@@ -368,8 +368,8 @@ impl TruePeak {
     fn at(&mut self, sample: Sample) -> f64 {
         let mut highest = 0.0f64;
 
-        for channel in 0..2 {
-            let value = f64::from(sample[channel]);
+        for (channel, &side) in sample.iter().enumerate() {
+            let value = f64::from(side);
             self.remember(channel, value);
             highest = highest.max(value.abs());
             highest = highest.max(self.between(channel));

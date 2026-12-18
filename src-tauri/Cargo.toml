@@ -96,7 +96,3 @@ opt-level = 3
 [profile.dev.package.realfft]
 opt-level = 3
 
-# Exercise the actual mixer, frame loop and capture callbacks at real-time rates.
-# Keep debug assertions and overflow checks on in tests.
-[profile.test.package.minividcut]
-opt-level = 1

@@ -8,7 +8,41 @@
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <AudioToolbox/AudioToolbox.h>
 
-void mvc_prioritize(void) { pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0); }
+#include <mach/mach.h>
+#include <mach/mach_time.h>
+#include <mach/thread_policy.h>
+
+// A sleeping thread in a process macOS considers in the background wakes up to
+// 170 ms late, even at the highest QoS. A time-constraint thread wakes within a
+// millisecond. Its own work per frame is small (composing runs on other threads),
+// and the kernel demotes it rather than let it starve the system if that changes.
+void mvc_prioritize(void) {
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+    mach_timebase_info_data_t base;
+    if (mach_timebase_info(&base) != KERN_SUCCESS || base.numer == 0) return;
+    double ms = 1e6 * base.denom / base.numer;
+    thread_time_constraint_policy_data_t policy = {
+        .period = (uint32_t)(33.3 * ms), .computation = (uint32_t)(10 * ms),
+        .constraint = (uint32_t)(33.3 * ms), .preemptible = TRUE };
+    thread_policy_set(pthread_mach_thread_np(pthread_self()), THREAD_TIME_CONSTRAINT_POLICY,
+        (thread_policy_t)&policy, THREAD_TIME_CONSTRAINT_POLICY_COUNT);
+}
+
+// Held from the countdown to the end of a take: no App Nap, no timer coalescing,
+// and neither the system nor the display sleeps while recording.
+static id<NSObject> recording_activity;
+void mvc_awake(bool on) {
+    @autoreleasepool {
+        NSProcessInfo *process = [NSProcessInfo processInfo];
+        if (on && !recording_activity) {
+            recording_activity = [process beginActivityWithOptions:NSActivityUserInitiated | NSActivityLatencyCritical | NSActivityIdleDisplaySleepDisabled
+                                                            reason:@"Recording"];
+        } else if (!on && recording_activity) {
+            [process endActivity:recording_activity];
+            recording_activity = nil;
+        }
+    }
+}
 
 int mvc_level(void) {
     if (@available(macOS 13.0, *)) return 3;

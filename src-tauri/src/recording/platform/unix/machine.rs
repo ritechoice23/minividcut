@@ -6,6 +6,13 @@ pub(in crate::recording) fn prioritize() {
         mvc_prioritize();
     }
 }
+#[cfg(target_os = "macos")]
+pub(in crate::recording) fn awake(on: bool) {
+    extern "C" { fn mvc_awake(on: bool); }
+    // SAFETY: only the recording worker calls this, and the activity is released by the same call.
+    unsafe { mvc_awake(on) }
+}
+#[cfg(not(target_os = "macos"))]
 pub(in crate::recording) fn awake(_: bool) {}
 pub(in crate::recording) fn measure() -> (u64, u64, u64) {
     let mut out = std::mem::MaybeUninit::uninit();

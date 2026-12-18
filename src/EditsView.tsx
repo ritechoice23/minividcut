@@ -14,6 +14,7 @@ import {
   trackHasWords, trackWords, TRANSITIONS, updateText, upsertEditMeta,
   type EditDocument, type EditMeta, type EffectKind, type MediaKind, type TransitionKind,
 } from './edit-doc.ts'
+import { editStorage } from './edit-storage.ts'
 import { previewLook } from './edit-preview.ts'
 import { mediaUrl } from './edit-url.ts'
 import { useEditPlayback } from './useEditPlayback'
@@ -42,21 +43,20 @@ const VIDEO_TYPES = ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'mts', 'm2ts', '
 const SOUND_TYPES = ['mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'opus']
 const PICTURE_TYPES = ['png', 'jpg', 'jpeg', 'webp']
 
-const store = {
-  async save(doc: EditDocument) {
-    const json = serializeEdit(doc)
-    if (isTauri()) await invoke('project_save', { id: editFileId(doc.id), json })
-    else localStorage.setItem(EDIT_KEY(doc.id), json)
+const store = editStorage({
+  async write(id, json) {
+    if (isTauri()) await invoke('project_save', { id: editFileId(id), json })
+    else localStorage.setItem(EDIT_KEY(id), json)
   },
-  async load(id: string) {
+  async read(id: string) {
     const raw = isTauri() ? await invoke<string | null>('project_load', { id: editFileId(id) }) : localStorage.getItem(EDIT_KEY(id))
-    return parseEdit(raw)
+    return raw
   },
   async remove(id: string) {
     if (isTauri()) await invoke('project_delete', { id: editFileId(id) })
     else localStorage.removeItem(EDIT_KEY(id))
   },
-}
+})
 
 const clock = (seconds: number) => {
   const whole = Math.max(0, Math.round(seconds))
@@ -142,13 +142,20 @@ export function EditsView({ hidden, titleHost, fromClips, preferences, request, 
     bump(value => value + 1)
   }, [show])
 
+  const flushPending = useCallback(() => {
+    const current = docRef.current
+    if (!current || !dirty.current) return
+    dirty.current = false
+    void store.save(current).then(() => setList(items => upsertEditMeta(items, metaOf(current))), () => setNotice('Unable to save ' + current.name))
+  }, [])
+
   const open_ = useCallback(async (id: string) => {
+    flushPending()
     const request = ++loading.current
     const opened = await store.load(id).catch(() => null)
     if (request !== loading.current) return
     if (!opened) {
-      setNotice('That edit could not be opened, so it was removed from the list.')
-      setList(current => removeEditMeta(current, id))
+      setNotice('Unable to read this edit. The original file and list entry are preserved.')
       return
     }
     past.current = []
@@ -178,13 +185,7 @@ export function EditsView({ hidden, titleHost, fromClips, preferences, request, 
   // Save a moment after the last change.
   useEffect(() => {
     if (!doc || !dirty.current) return
-    const timer = window.setTimeout(() => {
-      dirty.current = false
-      void store.save(doc).then(
-        () => setList(current => upsertEditMeta(current, metaOf(doc))),
-        () => setNotice('This edit could not be saved.'),
-      )
-    }, 400)
+    const timer = window.setTimeout(flushPending, 400)
     return () => window.clearTimeout(timer)
   }, [doc])
 
@@ -192,6 +193,7 @@ export function EditsView({ hidden, titleHost, fromClips, preferences, request, 
 
   /** Starts an empty edit: no file is needed first, files are added from inside it. */
   const startEdit = (name?: string) => {
+    flushPending()
     const created = newEdit({ id: crypto.randomUUID(), name: uniqueName(name || 'Untitled edit', list.map(item => item.name)), now: Date.now() })
     loading.current++
     past.current = []
@@ -207,7 +209,8 @@ export function EditsView({ hidden, titleHost, fromClips, preferences, request, 
 
   const removeEdit = async (id: string) => {
     setConfirmDelete(null)
-    await store.remove(id).catch(() => {})
+    if (docRef.current?.id === id) dirty.current = false
+    try { await store.remove(id) } catch { setNotice('Unable to delete this edit.'); return }
     const rest = removeEditMeta(list, id)
     setList(rest)
     if (docRef.current?.id === id) {
@@ -239,6 +242,7 @@ export function EditsView({ hidden, titleHost, fromClips, preferences, request, 
   const addPaths = async (paths: string[]) => {
     if (!docRef.current) return
     setAdding(true)
+    const initial = docRef.current
     const failures: string[] = []
     let next = docRef.current
     let placed = false
@@ -257,7 +261,8 @@ export function EditsView({ hidden, titleHost, fromClips, preferences, request, 
         } catch (error) { failures.push(`${path.split(/[\\/]/).pop()}: ${message(error)}`) }
       }
     } finally { setAdding(false) }
-    if (docRef.current?.id === next.id) commit(next)
+    if (docRef.current !== initial) { setNotice("Edit changed during import. Please import again."); return }
+    commit(next)
     setNotice(failures.join(' '))
   }
 

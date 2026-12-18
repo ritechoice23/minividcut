@@ -13,7 +13,7 @@ import type { CaptionCue, CaptionWord } from './captions'
 import type { Range } from './clip'
 import { wordsIn } from './tighten.ts'
 
-export const EDIT_VERSION = 2
+export const EDIT_VERSION = 3
 export const MAX_EDIT_ITEMS = 2000
 export const MAX_EDIT_MEDIA = 60
 export const MAX_EDIT_TRACKS = 12
@@ -509,7 +509,7 @@ function parseItem(value: unknown, media: ReadonlyMap<string, Media>, tracks: Re
 export function parseEdit(raw: string | null): EditDocument | null {
   try {
     const data = JSON.parse(raw ?? 'null') as Record<string, unknown> | null
-    if (!data || data.version !== EDIT_VERSION || typeof data.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(data.id)) return null
+    if (!data || (data.version !== EDIT_VERSION && data.version !== 2) || typeof data.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(data.id)) return null
     if (!Array.isArray(data.media) || !Array.isArray(data.tracks) || !Array.isArray(data.items) || data.items.length > MAX_EDIT_ITEMS) return null
     const media = new Map<string, Media>()
     for (const entry of data.media.slice(0, MAX_EDIT_MEDIA)) { const parsed = parseMedia(entry); if (parsed && !media.has(parsed.id)) media.set(parsed.id, parsed) }

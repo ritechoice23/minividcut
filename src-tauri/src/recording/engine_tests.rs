@@ -5,7 +5,7 @@ use super::super::{
     feed::{Failure, Reason},
     fixtures::{render, tone},
     scene::Rect,
-    take::tests::{luma, markers, repeats},
+    take::tests::markers,
 };
 use super::*;
 use std::{
@@ -187,13 +187,9 @@ fn two_cameras_and_two_microphones_stay_in_sync() {
     let studio = Studio::new(2, 2, (640, 360));
     let saved = studio.record(Duration::from_secs(9));
     let (seen, heard) = markers(&saved.path, 30.0);
-    let (peak, over150, over100, over80) = luma(&saved.path);
     let (markers, worst) = worst_sync(&saved.path, 30.0);
-    let (repeated, pictures) = repeats(&saved.path);
     eprintln!(
-        "{:.2} s, {markers} markers, worst offset {:.1} ms, {repeated} of {pictures} pictures repeated, \
-         peak luma {peak}, frames over 150/100/80: {over150}/{over100}/{over80}, \
-         {} flashes at {:.2?}, {} clicks at {:.2?}, {:?}",
+        "{:.2} s, {markers} markers, worst offset {:.1} ms, {} flashes at {:.2?}, {} clicks at {:.2?}, {:?}",
         saved.duration, worst * 1000.0, seen.len(), seen, heard.len(), heard, studio.engine.snapshot().progress
     );
     // Other tests can starve this debug build, and a repeated frame hides a flash. `sustained_load` counts them all.

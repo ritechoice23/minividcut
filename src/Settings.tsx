@@ -173,7 +173,7 @@ export function Settings({
     shortcuts: match('shortcuts keyboard keys', ...SHORTCUTS.flat()),
     updates: match('updates check version'),
     background: match('download updates background'),
-    about: match('about version creator license notices'),
+    about: match('about version creator license notices recording check camera microphone diagnostics'),
   }
   const visible = {
     exporting: show.folder || show.format || show.quality || show.names || show.openFolder || show.levelAudio,
@@ -304,6 +304,7 @@ export function Settings({
           </section>}
           {shown.about && <section className="settings-card" id="settings-about">
             <h2>About</h2>
+            <RecordingCheck />
             <Row title={<span className="settings-product"><span className="brand-mark"><Scissors size={14} /></span> MiniVidCut {version}</span>} detail="Turn long videos into shorts with less editing">
               <a className="button ghost small" href="https://github.com/ritechoice23/minividcut/releases" target="_blank" rel="noopener noreferrer">What’s new</a>
             </Row>
@@ -316,4 +317,43 @@ export function Settings({
     </div>
     <p className="settings-saved">Changes save automatically</p>
   </section>
+}
+
+
+function RecordingCheck() {
+  const [devices, setDevices] = useState(false)
+  const [running, setRunning] = useState(false)
+  const [report, setReport] = useState('')
+  const [notice, setNotice] = useState('')
+  async function run() {
+    setRunning(true)
+    setNotice('')
+    setReport('')
+    try {
+      setReport(await invoke<string>('recording_check', { devices }))
+    } catch (error) {
+      setNotice(String(error))
+    } finally {
+      setRunning(false)
+    }
+  }
+  const issue = 'https://github.com/ritechoice23/minividcut/issues/new?title=Recording%20problem&body=' +
+    encodeURIComponent('What happened?\n\nSteps to reproduce\n\nRecording check\n' + report.slice(0, 1500))
+  return <div>
+    <h3>Recording check</h3>
+    <p>Encode and play back five seconds of generated video and sound. The temporary file is deleted after the check.</p>
+    <label><input type="checkbox" checked={devices} disabled={running} onChange={event => setDevices(event.target.checked)} />
+      Also open each camera and microphone for two seconds. Nothing from them is saved.</label>
+    <p><button type="button" className="button outline small" disabled={running} onClick={() => void run()}>
+      {running ? 'Checking recording…' : 'Run recording check'}</button></p>
+    {report && <>
+      <pre style={{ whiteSpace: 'pre-wrap', userSelect: 'text' }}>{report}</pre>
+      <p>Review the report before sharing. GitHub opens a draft for a public issue.</p>
+      <button type="button" className="button outline small" onClick={() => void navigator.clipboard.writeText(report)
+        .then(() => setNotice('Report copied.'), () => setNotice('Select the report and copy it manually.'))}>Copy report</button>{' '}
+      <button type="button" className="button outline small" onClick={() => void invoke('open_external', { url: issue })
+        .catch(() => setNotice('Could not open GitHub. Copy the report to share it manually.'))}>Open issue draft</button>
+    </>}
+    <p role="status">{notice}</p>
+  </div>
 }

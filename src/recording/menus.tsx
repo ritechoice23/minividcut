@@ -62,7 +62,7 @@ function sourceRow(source: Source, c: MenuContext, cropped: boolean): MenuItem[]
   return groups(
     [{ label: shown ? 'Hide from the recording' : 'Show in the recording', icon: shown ? <EyeOff size={S} /> : <Eye size={S} />, run: () => c.toggle(source.id) }, ...crop(source, c, cropped)],
     screen ? [
-      { label: source.cursor ? 'Hide the pointer' : 'Show the pointer', icon: <MousePointer2 size={S} />, run: () => c.cursor(source.id, !source.cursor) },
+      c.capture.screenControls && { label: source.cursor ? 'Hide the pointer' : 'Show the pointer', icon: <MousePointer2 size={S} />, run: () => c.cursor(source.id, !source.cursor) },
       { label: 'Share something else…', icon: <Monitor size={S} />, run: () => c.pickScreen(source.id) },
     ] : colour(source, c),
     manage(source, c),
@@ -183,8 +183,8 @@ function transport(c: MenuContext): MenuItem[] {
 
 const settings = (c: MenuContext): MenuItem[] => groups(
   [
-    { label: c.session.shield ? 'Let MiniVidCut be recorded' : 'Hide MiniVidCut from recordings', icon: <ShieldCheck size={S} />, run: () => c.shield(!c.session.shield) },
-    { label: c.minimize ? 'Keep this window open' : 'Minimize for display recordings', icon: <Monitor size={S} />, run: () => c.setMinimize(!c.minimize) },
+    c.capture.screenControls && { label: c.session.shield ? 'Let MiniVidCut be recorded' : 'Hide MiniVidCut from recordings', icon: <ShieldCheck size={S} />, run: () => c.shield(!c.session.shield) },
+    c.capture.globalKeys && { label: c.minimize ? 'Keep this window open' : 'Minimize for display recordings', icon: <Monitor size={S} />, run: () => c.setMinimize(!c.minimize) },
   ],
   [{ label: 'Use the recommended settings', icon: <Settings2 size={S} />, disabled: c.session.phase !== 'setup', run: c.recommended }],
 )

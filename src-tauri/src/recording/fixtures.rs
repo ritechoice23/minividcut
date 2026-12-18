@@ -1,3 +1,4 @@
+#[cfg(test)]
 use sha2::{Digest, Sha256};
 
 #[test]
@@ -29,6 +30,7 @@ fn frames_and_stereo_tones_repeat_with_one_marker_per_second() {
     assert_eq!(run(), run());
 }
 // A synthetic 30 fps camera with an independently adjustable device clock.
+#[cfg(test)]
 fn timestamp_ns(tick: u32, drift_ppm: i32) -> u64 {
     u64::from(tick) * (1_000_000 + drift_ppm) as u64 * 1000 / 30
 }

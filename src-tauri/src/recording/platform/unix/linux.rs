@@ -28,6 +28,9 @@ fn device_failure(what: &str) -> Failure {
 
 pub(in crate::recording) mod devices {
     use super::*;
+    pub(in crate::recording) fn privacy(_camera: bool) -> &'static str {
+        ""
+    }
     pub(in crate::recording) fn capabilities() -> crate::recording::devices::Capabilities {
         let pulse = has("pulsesrc");
         crate::recording::devices::Capabilities {
@@ -37,6 +40,8 @@ pub(in crate::recording) mod devices {
             system_audio: pulse,
             monitoring: has("pulsesink"),
             phone: true,
+            screen_controls: false,
+            privacy_settings: false,
             global_keys: false,
         }
     }
@@ -442,4 +447,40 @@ fn live_source_converts_strided_video_and_stops() {
     thread.join().unwrap().unwrap();
     let frame = feed.frame(None).unwrap();
     assert_eq!(frame.data.len(), frame.width * frame.height * 3 / 2);
+}
+
+#[test]
+#[ignore = "CI creates the mvc_ci PulseAudio null sink"]
+fn virtual_output_round_trip() {
+    let feed = audio::listen(Some("mvc_ci".into()), true);
+    let output = monitor::Monitor::start(Some("mvc_ci".into()));
+    let mic = Arc::new(AudioFeed {
+        steady: true,
+        ..Default::default()
+    });
+    output.set(vec![monitor::Channel {
+        id: "test".into(),
+        feed: mic.clone(),
+        gain: 1.0,
+        clean: false,
+    }]);
+    let mut samples = [[0.0; 2]; 480];
+    let mut heard = false;
+    for _ in 0..800 {
+        mic.push(now(), &[[0.25; 2]; 480]);
+        std::thread::sleep(Duration::from_millis(10));
+        let mut ring = lock(&feed.ring);
+        if let Some(end) = ring.end() {
+            ring.read(end - SECOND / 100, &mut samples);
+            if samples.iter().any(|v| v[0].abs() > 0.01) {
+                heard = true;
+                break;
+            }
+        }
+        if feed.line.failure().is_some() || output.failure().is_some() {
+            break;
+        }
+    }
+    feed.line.stop();
+    assert!(heard, "capture {:?}, output {:?}", feed.line.failure(), output.failure());
 }

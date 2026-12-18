@@ -5,9 +5,38 @@ title: Recording with MiniVidCut
 # Record
 
 Record your screen, your cameras and your microphones together, on your own PC, and get one
-file you can edit straight away. Windows only for now.
+file you can edit straight away. Choose **Record → Devices** to see which inputs are available.
 
-Everything here happens on your computer. Nothing is uploaded, and no account is needed.
+Recording and editing happen locally. Phone pairing uses a connection service. No account is needed.
+
+## Windows
+
+Enable camera and microphone access for desktop apps in Windows privacy settings.
+Select a window or display in the system picker. To keep MiniVidCut out of display
+recordings, enable **Hide MiniVidCut from recordings** before you start.
+
+## macOS
+
+Camera and microphone capture require macOS 11 or later. Allow access in Privacy & Security
+and reconnect the source after granting permission. Screen sharing requires macOS 12.3
+or later. System audio requires macOS 13 or later. If the screen picker cannot open,
+enable screen recording for MiniVidCut, then quit and reopen the app.
+
+## Linux
+
+Camera capture uses V4L2. Audio capture and monitoring use the GStreamer PulseAudio
+plugin, which also works with the PipeWire PulseAudio service. For screen sharing,
+install the GStreamer PipeWire plugin and a ScreenCast portal for your desktop.
+The desktop chooser controls what is shared. MiniVidCut and notifications can appear
+in a shared display. Share a window to limit what viewers see.
+
+## Check recording
+
+In **Settings → About**, run **Recording check**. It encodes and decodes a five-second
+test file, then removes it. Select the optional device check to open each camera and
+microphone briefly. No camera or microphone samples are saved. Review the report
+before copying it or opening a public GitHub issue draft. Include what you tried and
+what happened, and remove any details you prefer to keep private.
 
 ## What you can record
 
@@ -16,8 +45,7 @@ Everything here happens on your computer. Nothing is uploaded, and no account is
 - Part of a screen, or part of a camera, instead of the whole thing.
 - Landscape or portrait, up to 4K or 8K where your encoder and your sources allow it.
 
-MiniVidCut hides its own window from display recordings. You can turn that off in the
-recording settings.
+On Windows and macOS, you can hide MiniVidCut from display recordings in recording settings.
 
 ## A phone as a camera
 
@@ -118,9 +146,9 @@ The file is larger, and to continue a recording you have to record the same soun
 
 ## While it runs
 
-- Press **M** to mark a good moment, or Ctrl + Shift + F10 from any other app. Each mark
+- Press **M** to mark a good moment, or on Windows use Ctrl + Shift + F10 from any other app. Each mark
   opens afterwards as a ready-made clip.
-- Ctrl + Shift + F9 stops the recording from any app.
+- On Windows, Ctrl + Shift + F9 stops the recording from any app.
 - **Pause** holds the take; **Continue** after stopping carries on into the same file
   rather than starting a new one.
 - The activity corner shows what the recording is costing: processor and memory, and the

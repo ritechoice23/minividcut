@@ -1,82 +1,349 @@
+//! Native AVFoundation and ScreenCaptureKit feeds. The bridge retains samples on
+//! the capture queues and borrows Rust state only during a synchronous poll.
 use super::*;
+use crate::recording::{
+    clock::now,
+    compositor::Frame,
+    feed::{lock, Line},
+    platform::listening::Mix,
+};
+use std::{
+    ffi::{c_char, c_void, CStr, CString},
+    sync::{atomic::Ordering::Relaxed, Mutex},
+    time::Duration,
+};
+
+type Picture = unsafe extern "C" fn(*mut c_void, usize, usize, *const u8, usize, *const u8, usize, i64);
+type Sound = unsafe extern "C" fn(*mut c_void, *const f32, *const f32, usize, i64);
+extern "C" {
+    fn mvc_level() -> i32;
+    fn mvc_devices(
+        kind: i32,
+        context: *mut c_void,
+        found: unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, bool),
+    );
+    fn mvc_pick() -> i64;
+    fn mvc_open(
+        kind: i32,
+        key: *const c_char,
+        screen: i64,
+        resolution: i32,
+        fps: i32,
+        cursor: bool,
+        shield: bool,
+    ) -> *mut c_void;
+    fn mvc_next(handle: *mut c_void, context: *mut c_void, picture: Option<Picture>, sound: Option<Sound>) -> bool;
+    fn mvc_close(handle: *mut c_void);
+    fn mvc_output(key: *const c_char) -> *mut c_void;
+    fn mvc_write(output: *mut c_void, samples: *const f32) -> i32;
+    fn mvc_dispose(output: *mut c_void);
+}
+
 pub(in crate::recording) mod devices {
     use super::*;
+    unsafe extern "C" fn found(ctx: *mut c_void, key: *const c_char, name: *const c_char, default: bool) {
+        // SAFETY: mvc_devices passes valid UTF-8 C strings and the exclusive list from list().
+        let items = &mut *ctx.cast::<Vec<SpeakerFound>>();
+        let key = CStr::from_ptr(key).to_string_lossy().into_owned();
+        let label = CStr::from_ptr(name).to_string_lossy().into_owned();
+        items.push(SpeakerFound {
+            wireless: key.to_lowercase().contains("bluetooth"),
+            key,
+            label,
+            default,
+        });
+    }
+    fn list(kind: i32) -> Vec<SpeakerFound> {
+        let mut items = Vec::new();
+        // SAFETY: enumeration is synchronous and never retains the output pointer.
+        unsafe { mvc_devices(kind, (&mut items as *mut Vec<SpeakerFound>).cast(), found) }
+        items
+    }
+    fn inputs(kind: i32) -> Result<Vec<Found>, String> {
+        Ok(list(kind)
+            .into_iter()
+            .map(|d| Found {
+                key: d.key,
+                label: d.label,
+            })
+            .collect())
+    }
     pub(in crate::recording) fn cameras() -> Result<Vec<Found>, String> {
-        Ok(vec![])
+        inputs(0)
     }
     pub(in crate::recording) fn microphones() -> Result<Vec<Found>, String> {
-        Ok(vec![])
+        inputs(1)
     }
     pub(in crate::recording) fn speakers() -> Result<Vec<SpeakerFound>, String> {
-        Ok(vec![])
+        Ok(list(2))
+    }
+    pub(in crate::recording) fn screen_supported() -> bool {
+        unsafe { mvc_level() >= 2 }
+    }
+    pub(in crate::recording) fn privacy(camera: bool) -> &'static str {
+        if camera {
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera"
+        } else {
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
+        }
     }
     pub(in crate::recording) fn capabilities() -> crate::recording::devices::Capabilities {
         crate::recording::devices::Capabilities {
-            camera: false,
-            microphone: false,
+            camera: true,
+            microphone: true,
             screen: screen_supported(),
-            system_audio: false,
-            monitoring: false,
+            system_audio: unsafe { mvc_level() >= 3 },
+            monitoring: true,
             phone: true,
+            screen_controls: screen_supported(),
+            privacy_settings: true,
             global_keys: false,
         }
     }
-    pub(in crate::recording) fn screen_supported() -> bool {
-        false
+}
+unsafe extern "C" fn picture(
+    ctx: *mut c_void,
+    w: usize,
+    h: usize,
+    y: *const u8,
+    ys: usize,
+    uv: *const u8,
+    uvs: usize,
+    lag: i64,
+) {
+    // SAFETY: mvc_next holds the two NV12 planes locked for the entire callback.
+    let feed = &*ctx.cast::<VideoFeed>();
+    if w == 0 || h == 0 || w.max(h) > 8192 || ys < w || uvs < w || y.is_null() || uv.is_null() {
+        return;
     }
+    let (width, height) = (w & !1, h & !1);
+    let mut data = feed.buffer();
+    data.clear();
+    for (base, stride, rows) in [(y, ys, height), (uv, uvs, height / 2)] {
+        for row in 0..rows {
+            data.extend_from_slice(std::slice::from_raw_parts(base.add(row * stride), width))
+        }
+    }
+    if feed.frame(None).is_none_or(|f| (f.width, f.height) != (width, height)) {
+        *lock(&feed.mode) = format!("{width} × {height}")
+    }
+    feed.push(Frame {
+        width,
+        height,
+        data,
+        time: now() - lag,
+        bt709: height >= 720,
+        full_range: false,
+    });
+}
+unsafe extern "C" fn sound(ctx: *mut c_void, left: *const f32, right: *const f32, n: usize, lag: i64) {
+    // SAFETY: the bridge checks format and byte lengths before invoking us.
+    let feed = &*ctx.cast::<AudioFeed>();
+    if left.is_null() || n == 0 || n > 480000 {
+        return;
+    }
+    let time = now() - lag;
+    if right.is_null() {
+        feed.push(time, std::slice::from_raw_parts(left.cast::<[f32; 2]>(), n))
+    } else {
+        let samples: Vec<_> = (0..n).map(|i| [*left.add(i), *right.add(i)]).collect();
+        feed.push(time, &samples)
+    }
+}
+struct Input(*mut c_void);
+impl Drop for Input {
+    fn drop(&mut self) {
+        unsafe { mvc_close(self.0) }
+    }
+}
+const PERMISSION: &str =
+    "Allow Screen & System Audio Recording for MiniVidCut in Privacy & Security, then quit and reopen MiniVidCut.";
+fn denied(message: &str) -> Failure {
+    Failure {
+        reason: Reason::Denied,
+        message: message.into(),
+    }
+}
+fn lost() -> Failure {
+    Failure {
+        reason: Reason::Lost,
+        message: "Capture ended. Check the device or choose the source again.".into(),
+    }
+}
+fn video(path: String, id: i64, resolution: u32, fps: u32, cursor: bool, shield: bool) -> Arc<VideoFeed> {
+    let feed = VideoFeed::new(id == 0);
+    feed.cursor.store(cursor, Relaxed);
+    feed.shield.store(shield, Relaxed);
+    let f = feed.clone();
+    std::thread::spawn(move || {
+        let key = CString::new(path).unwrap_or_default();
+        while !f.line.stopping() {
+            let flags = (f.cursor.load(Relaxed), f.shield.load(Relaxed));
+            // SAFETY: the key lives through the call. Input owns the returned handle on this thread.
+            let handle = unsafe {
+                mvc_open(
+                    if id == 0 { 0 } else { 2 },
+                    key.as_ptr(),
+                    id,
+                    resolution as i32,
+                    fps as i32,
+                    flags.0,
+                    flags.1,
+                )
+            };
+            if handle.is_null() {
+                f.line.close(Err(denied(if id == 0 {
+                    "Allow camera access in Privacy & Security, close other camera apps and reconnect."
+                } else {
+                    PERMISSION
+                })));
+                return;
+            }
+            let input = Input(handle);
+            while !f.line.stopping() && (id == 0 || flags == (f.cursor.load(Relaxed), f.shield.load(Relaxed))) {
+                if !unsafe { mvc_next(input.0, Arc::as_ptr(&f) as *mut c_void, Some(picture), None) } {
+                    f.line.close(Err(lost()));
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(3));
+            }
+        }
+        f.line.close(Ok(()));
+    });
+    feed
 }
 pub(in crate::recording) mod camera {
     use super::*;
-    pub(in crate::recording) fn open(_: String, _: u32, _: u32) -> Arc<VideoFeed> {
-        let feed = VideoFeed::new(true);
-        feed.line.close(Err(unavailable("Camera capture")));
-        feed
+    pub(in crate::recording) fn open(path: String, res: u32, fps: u32) -> Arc<VideoFeed> {
+        video(path, 0, res, fps, false, false)
+    }
+}
+pub(in crate::recording) mod screen {
+    use super::*;
+    pub(in crate::recording) type Target = i64;
+    pub(in crate::recording) fn is_display(id: &Target) -> bool {
+        *id > 0
+    }
+    pub(in crate::recording) async fn select(
+        _: tauri::AppHandle,
+        _: &tauri::WebviewWindow,
+    ) -> Result<Option<(Target, String)>, String> {
+        if !devices::screen_supported() {
+            return Err("Screen capture requires macOS 12.3 or later.".into());
+        }
+        let id = tauri::async_runtime::spawn_blocking(|| unsafe { mvc_pick() })
+            .await
+            .map_err(|e| e.to_string())?;
+        match id {
+            i64::MIN => Err(PERMISSION.into()),
+            0 => Ok(None),
+            _ => Ok(Some((id, if id > 0 { "Display" } else { "Window" }.into()))),
+        }
+    }
+    pub(in crate::recording) fn open(id: Target, fps: u32, cursor: bool, shield: bool) -> Arc<VideoFeed> {
+        video(String::new(), id, 0, fps, cursor, shield)
     }
 }
 pub(in crate::recording) mod audio {
     use super::*;
     pub(in crate::recording) fn default_speaker() -> Option<String> {
-        None
+        devices::speakers().ok()?.into_iter().find(|s| s.default).map(|s| s.key)
     }
-    pub(in crate::recording) fn listen(_: Option<String>, _: bool) -> Arc<AudioFeed> {
-        let feed = Arc::new(AudioFeed::default());
-        feed.line.close(Err(unavailable("Audio capture")));
+    pub(in crate::recording) fn listen(path: Option<String>, played: bool) -> Arc<AudioFeed> {
+        let feed = Arc::new(AudioFeed {
+            steady: !played,
+            ..Default::default()
+        });
+        let f = feed.clone();
+        std::thread::spawn(move || {
+            let key = CString::new(path.unwrap_or_default()).unwrap_or_default();
+            if played {
+                *lock(&f.device) = default_speaker().unwrap_or_default();
+            }
+            let handle = unsafe { mvc_open(if played { 3 } else { 1 }, key.as_ptr(), 0, 0, 0, false, true) };
+            if handle.is_null() {
+                f.line.close(Err(denied(if played {
+                    PERMISSION
+                } else {
+                    "Allow microphone access in Privacy & Security and reconnect."
+                })));
+                return;
+            }
+            let input = Input(handle);
+            while !f.line.stopping() {
+                if !unsafe { mvc_next(input.0, Arc::as_ptr(&f) as *mut c_void, None, Some(sound)) } {
+                    f.line.close(Err(lost()));
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(3));
+            }
+            f.line.close(Ok(()));
+        });
         feed
-    }
-}
-pub(in crate::recording) mod screen {
-    use super::*;
-    #[derive(Clone, PartialEq, Debug)]
-    pub(in crate::recording) enum Target {}
-    pub(in crate::recording) async fn select(_: tauri::AppHandle, _: &tauri::WebviewWindow) -> Result<Option<(Target, String)>, String> {
-        Err(unavailable("Screen sharing").message)
-    }
-    pub(in crate::recording) fn is_display(target: &Target) -> bool {
-        match *target {}
-    }
-    pub(in crate::recording) fn open(target: Target, _: u32, _: bool, _: bool) -> Arc<VideoFeed> {
-        match target {}
     }
 }
 pub(in crate::recording) mod monitor {
     use super::*;
-    pub(in crate::recording) struct Channel {
-        pub id: String,
-        pub feed: Arc<AudioFeed>,
-        pub gain: f32,
-        pub clean: bool,
+    pub(in crate::recording) use crate::recording::platform::listening::Channel;
+    #[derive(Default)]
+    struct Shared {
+        line: Line,
+        channels: Mutex<Vec<Channel>>,
+        playing: Mutex<String>,
     }
-    pub(in crate::recording) struct Monitor;
-    impl Monitor {
-        pub fn start(_: Option<String>) -> Self {
-            Self
+    pub(in crate::recording) struct Monitor(Arc<Shared>);
+    impl Drop for Monitor {
+        fn drop(&mut self) {
+            self.0.line.stop()
         }
-        pub fn set(&self, _: Vec<Channel>) {}
+    }
+    impl Monitor {
+        pub fn start(path: Option<String>) -> Self {
+            let inner = Arc::new(Shared::default());
+            let shared = inner.clone();
+            std::thread::spawn(move || shared.line.close(play(&shared, path)));
+            Self(inner)
+        }
         pub fn playing(&self) -> String {
-            String::new()
+            lock(&self.0.playing).clone()
+        }
+        pub fn set(&self, channels: Vec<Channel>) {
+            *lock(&self.0.channels) = channels
         }
         pub fn failure(&self) -> Option<Failure> {
-            Some(unavailable("Monitoring"))
+            self.0.line.failure()
         }
+    }
+    fn play(shared: &Shared, path: Option<String>) -> Result<(), Failure> {
+        let device = path.or_else(audio::default_speaker);
+        *lock(&shared.playing) = device.clone().unwrap_or_default();
+        let key = device.and_then(|s| CString::new(s).ok());
+        let output = unsafe { mvc_output(key.as_ref().map_or(std::ptr::null(), |k| k.as_ptr())) };
+        if output.is_null() {
+            return Err(unavailable("Audio output"));
+        }
+        let mut mix = Mix::default();
+        let mut block = [[0.0; 2]; 480];
+        let mut pending = false;
+        let mut result = Ok(());
+        while !shared.line.stopping() {
+            if !pending {
+                mix.fill(&lock(&shared.channels), now(), &mut block)
+            }
+            // SAFETY: each call copies exactly 480 stereo frames to an available AudioQueue buffer.
+            match unsafe { mvc_write(output, block.as_ptr().cast()) } {
+                0 => {
+                    pending = true;
+                    std::thread::sleep(Duration::from_millis(2))
+                }
+                1 => pending = false,
+                _ => {
+                    result = Err(lost());
+                    break;
+                }
+            }
+        }
+        unsafe { mvc_dispose(output) }
+        result
     }
 }

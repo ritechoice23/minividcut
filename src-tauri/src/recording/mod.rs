@@ -9,8 +9,8 @@ pub(crate) mod devices;
 mod echo;
 mod engine;
 mod feed;
-#[cfg(test)]
 mod fixtures;
+mod check;
 mod mixer;
 mod phone;
 mod preview;

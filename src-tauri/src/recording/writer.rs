@@ -92,6 +92,7 @@ impl Profile {
     }
 }
 
+pub(super) const SOFTWARE: usize = 4;
 const ENCODERS: [(&str, &[&str]); 8] = [
     ("h264_nvenc", &["-preset", "p4", "-rc", "vbr", "-no-scenecut", "1", "-forced-idr", "1"]),
     ("h264_qsv", &["-preset", "fast", "-forced_idr", "1"]),

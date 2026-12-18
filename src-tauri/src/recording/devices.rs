@@ -164,6 +164,8 @@ pub(crate) struct Capabilities {
     pub monitoring: bool,
     pub phone: bool,
     pub global_keys: bool,
+    pub screen_controls: bool,
+    pub privacy_settings: bool,
 }
 
 #[tauri::command]

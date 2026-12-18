@@ -70,7 +70,26 @@ pub(super) struct SpeakerFound {
     pub default: bool,
 }
 
-#[cfg(any(unix,test))]
+#[cfg(any(unix, test))]
 pub(in crate::recording) mod ffmpeg;
 
 mod listening;
+
+pub(super) fn description() -> &'static str {
+    #[cfg(windows)]
+    {
+        "Media Foundation / WASAPI / Windows Graphics Capture"
+    }
+    #[cfg(target_os = "macos")]
+    {
+        "AVFoundation / Core Audio / ScreenCaptureKit"
+    }
+    #[cfg(target_os = "linux")]
+    {
+        match std::env::var("XDG_SESSION_TYPE").as_deref() {
+            Ok("wayland") => "GStreamer / Wayland",
+            Ok("x11") => "GStreamer / X11",
+            _ => "GStreamer / unknown session",
+        }
+    }
+}

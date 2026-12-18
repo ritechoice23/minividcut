@@ -323,8 +323,9 @@ pub(crate) async fn recording_reveal(app: AppHandle, engine: Shared<'_>) -> Resu
 
 #[tauri::command]
 pub(crate) async fn recording_privacy(app: AppHandle, camera: bool) -> Result<(), String> {
-    let page = if camera { "ms-settings:privacy-webcam" } else { "ms-settings:privacy-microphone" };
-    app.opener().open_url(page, None::<&str>).map_err(|_| "Could not open Windows Settings.".into())
+    let page = super::platform::devices::privacy(camera);
+    if page.is_empty() { return Err("Check camera and microphone access in your desktop settings.".into()); }
+    app.opener().open_url(page, None::<&str>).map_err(|_| "Could not open privacy settings.".into())
 }
 
 #[tauri::command]
@@ -339,4 +340,14 @@ pub(crate) async fn recording_preview(engine: Shared<'_>, channel: Channel<Invok
 pub(crate) async fn recording_preview_shown(engine: Shared<'_>) -> Result<(), String> {
     engine.preview.confirm();
     Ok(())
+}
+
+#[tauri::command]
+pub(crate) async fn recording_check(engine: Shared<'_>, devices: bool) -> Result<String,String> {
+    off_thread(engine, move |engine| {
+        static CHECK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = CHECK.try_lock().map_err(|_| "A recording check is already running.")?;
+        if engine.busy() {return Err("Finish the recording before running a check.".into())}
+        Ok(super::check::report(devices))
+    }).await
 }

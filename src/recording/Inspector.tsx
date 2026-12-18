@@ -1,3 +1,4 @@
+import { useCapture } from './capabilities'
 import { useEffect, useState } from 'react'
 import { ChevronRight, Crop, Ellipsis, Expand, HardDrive, Lock, Monitor, Move, Pencil, RotateCw, Settings2, ShieldCheck, SlidersHorizontal, Trash2, Video } from 'lucide-react'
 import { Colour } from './Colour'
@@ -20,6 +21,7 @@ function SourcePanel({ source, spare, visible, framing, slack, naming, setNaming
   source: Source; spare: Input[]; visible: boolean; framing: Framing; slack: Slack
   naming: boolean; setNaming: (id: string | null) => void; showColour: () => void; actions: InspectorActions
 }) {
+  const capture = useCapture()!
   const { id } = source
   const screen = isScreen(source.kind)
   const cropped = !isFull(framing.crop)
@@ -34,7 +36,7 @@ function SourcePanel({ source, spare, visible, framing, slack, naming, setNaming
           { label: 'Rename', icon: <Pencil size={15} />, run: () => setNaming(id) },
           ...screen ? [] : [{ label: 'Camera settings', icon: <SlidersHorizontal size={15} />, run: showColour }],
           { label: 'Reconnect', icon: <RotateCw size={15} />, run: () => actions.reconnect(id) },
-          ...source.kind !== 'camera' ? [] : [{ label: 'Windows camera privacy', icon: <ShieldCheck size={15} />, run: actions.privacy }],
+          ...source.kind !== 'camera' || !capture.privacySettings ? [] : [{ label: 'Camera privacy settings', icon: <ShieldCheck size={15} />, run: actions.privacy }],
           { label: 'Remove', icon: <Trash2 size={15} />, danger: true, run: () => actions.remove(id) },
         ]}><Ellipsis size={16} /></Menu></div>
       {screen
@@ -47,7 +49,7 @@ function SourcePanel({ source, spare, visible, framing, slack, naming, setNaming
         : <Choice label="Input" value={source.deviceId} onChange={device => actions.replace(id, device)}
           options={[{ value: source.deviceId, label: source.device }, ...spare.map(input => ({ value: input.id, label: input.name }))]} />}
       {source.width > 0 && <p className="rec-hint">{source.width} × {source.height} source</p>}
-      {screen && <div className="rec-row rec-muted rec-inline">Show the pointer<i /><Switch label="Show the pointer" on={source.cursor} onChange={shown => actions.cursor(id, shown)} /></div>}
+      {screen && capture.screenControls && <div className="rec-row rec-muted rec-inline">Show the pointer<i /><Switch label="Show the pointer" on={source.cursor} onChange={shown => actions.cursor(id, shown)} /></div>}
       <div className="rec-row rec-head"><Crop size={16} /> Crop & position</div>
       <div className="rec-panel">
         {!visible && <p className="rec-hint">Hidden from the recording right now.</p>}
@@ -81,6 +83,7 @@ export function Inspector({ session, source, inputs, visible, framing, minimize,
   session: Session; source: Source | null; inputs: Input[]; visible: boolean; framing: Framing; minimize: boolean
   naming: string | null; setNaming: (id: string | null) => void; actions: InspectorActions
 }) {
+  const capture = useCapture()!
   const { output, progress } = session
   const [panel, setPanel] = useState('Source')
   useEffect(() => { setPanel('Source') }, [source?.id])
@@ -130,10 +133,10 @@ export function Inspector({ session, source, inputs, visible, framing, minimize,
       <div className="rec-row rec-muted rec-inline" title="Keeps every microphone, and the sound your computer played, on its own track beside the finished mix, so levels can be fixed afterwards. The file is larger and some players show only the first track.">Keep each sound on its own track<i />
         <Switch label="Keep each sound on its own track" on={output.separateTracks} disabled={locked} onChange={separateTracks => actions.output({ separateTracks })} /></div>
       {output.separateTracks && <p className="rec-hint">One track for each microphone and for system audio, plus what was played out while monitoring. To continue a recording, record the same ones again.</p>}
-      <div className="rec-row rec-muted rec-inline" title="Windows leaves this window out when it captures a display, so what is behind it is recorded instead. Screenshots can’t see it either while a display is shared.">Hide MiniVidCut from recordings<i />
-        <Switch label="Hide MiniVidCut from recordings" on={session.shield} onChange={actions.shield} /></div>
-      <div className="rec-row rec-muted rec-inline" title="Minimizes when a take with a display in it starts, and comes back when it ends">Minimize for display takes<i />
-        <Switch label="Minimize for display takes" on={minimize} onChange={actions.minimize} /></div>
+      {capture.screenControls && <div className="rec-row rec-muted rec-inline" title="Exclude the MiniVidCut window from display capture">Hide MiniVidCut from recordings<i />
+        <Switch label="Hide MiniVidCut from recordings" on={session.shield} onChange={actions.shield} /></div>}
+      {capture.globalKeys && <div className="rec-row rec-muted rec-inline" title="Minimizes when a take with a display in it starts, and comes back when it ends">Minimize for display takes<i />
+        <Switch label="Minimize for display takes" on={minimize} onChange={actions.minimize} /></div>}
     </section>
   </aside>
 }

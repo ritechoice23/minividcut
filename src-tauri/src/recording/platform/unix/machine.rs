@@ -1,4 +1,11 @@
-pub(in crate::recording) fn prioritize() {}
+pub(in crate::recording) fn prioritize() {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        extern "C" { fn mvc_prioritize(); }
+        // Only this worker has a frame deadline.
+        mvc_prioritize();
+    }
+}
 pub(in crate::recording) fn awake(_: bool) {}
 pub(in crate::recording) fn measure() -> (u64, u64, u64) {
     let mut out = std::mem::MaybeUninit::uninit();

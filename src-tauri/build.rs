@@ -20,6 +20,9 @@ fn main() {
 
     let target = env::var("TARGET").expect("Cargo sets TARGET");
     let os = env::var("CARGO_CFG_TARGET_OS").expect("Cargo sets the target OS");
+    if os == "macos" {
+        compile_capture(&target);
+    }
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("Cargo sets the manifest folder"));
 
     // FFmpeg, yt-dlp, Deno and the speech runtime for this platform. Already
@@ -92,4 +95,23 @@ fn stage_dlls(source: &std::path::Path) {
             }
         }
     }
+}
+
+// Link the capture bridge into the app so the system grants permissions to
+// MiniVidCut itself. ScreenCaptureKit is absent on Big Sur and early Monterey.
+fn compile_capture(target: &str) {
+    let source = "src/recording/platform/unix/capture.m";
+    println!("cargo:rerun-if-changed={source}");
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let arch = if target.starts_with("aarch64") { "arm64" } else { "x86_64" };
+    let object = out.join("capture.o");
+    assert!(Command::new("xcrun").args(["clang", "-arch", arch, "-mmacosx-version-min=11.0",
+        "-fobjc-arc", "-fblocks", "-O2", "-c", source, "-o"]).arg(&object).status().unwrap().success());
+    assert!(Command::new("xcrun").args(["ar", "rcs"]).arg(out.join("libmvc_capture.a")).arg(object).status().unwrap().success());
+    println!("cargo:rustc-link-search=native={}", out.display());
+    println!("cargo:rustc-link-lib=static=mvc_capture");
+    for framework in ["AppKit", "AVFoundation", "CoreMedia", "CoreAudio", "CoreVideo", "AudioToolbox", "CoreGraphics"] {
+        println!("cargo:rustc-link-lib=framework={framework}");
+    }
+    println!("cargo:rustc-link-arg=-Wl,-weak_framework,ScreenCaptureKit");
 }

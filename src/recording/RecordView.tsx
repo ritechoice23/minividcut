@@ -137,7 +137,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
       if (adopted) return
       const { resolution, portrait, fps, quality, container, separateTracks, name } = preferences
       await run(recorder.output({ resolution, portrait, fps, quality, container, separateTracks, name, folder: preferences.folder || current.output.folder }))
-      await run(recorder.shield(preferences.shield))
+      await run(recorder.shield(capture.screenControls && preferences.shield))
       await run(recorder.master(preferences.master))
       await run(recorder.monitorLevel(preferences.monitorLevel))
     })()
@@ -331,7 +331,8 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     const notes = [
       previous && 'The new footage will follow “' + previous.name + '” in a longer copy. The original file stays in place.',
       silent && 'No microphone or system audio is on, so this recording will have no sound.',
-      display && `${preferences.minimize ? 'MiniVidCut minimizes while your display is recorded.' : session?.shield ? 'MiniVidCut stays open but is left out of the recording.' : 'MiniVidCut stays open and will be visible in the recording.'} From any app, Ctrl + Shift + F9 stops and saves, and Ctrl + Shift + F10 marks a moment. Notifications that appear will be recorded.`,
+      display && !capture.globalKeys && `Use Stop & save in MiniVidCut to end the recording. ${capture.screenControls && session?.shield ? "MiniVidCut is excluded." : "The app window may appear in the recording."} Notifications will be recorded.`,
+      display && capture.globalKeys && `${preferences.minimize ? 'MiniVidCut minimizes while your display is recorded.' : session?.shield ? 'MiniVidCut stays open but is left out of the recording.' : 'MiniVidCut stays open and will be visible in the recording.'} From any app, Ctrl + Shift + F9 stops and saves, and Ctrl + Shift + F10 marks a moment. Notifications that appear will be recorded.`,
       exporting && 'An export is still running. It uses the same encoder, so the recording may fall behind.',
     ].filter(Boolean)
     if (!notes.length) { begin(false); return }

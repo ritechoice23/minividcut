@@ -16,7 +16,7 @@ const controlValue = (control: Control) => control.auto ? 'Auto' : control.id ==
  */
 function CameraSettings({ source, onControl }: { source: Source; onControl: (control: string, value: number | null) => void }) {
   const controls = source.controls.filter(control => control.id !== 'whiteBalance')
-  if (!controls.length) return <p className="rec-hint">This camera has no other settings that Windows can change.</p>
+  if (!controls.length) return <p className="rec-hint">This camera has no other settings that MiniVidCut can change.</p>
   return <>{controls.map(control => <div key={control.id}>
     <Slider label={CONTROL_LABEL[control.id]} shown={controlValue(control)} note={control.auto ? 'Auto' : undefined}
       value={control.value} min={control.min} max={control.max} step={control.step} disabled={!control.canManual}

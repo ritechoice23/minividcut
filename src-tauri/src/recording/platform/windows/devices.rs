@@ -45,6 +45,13 @@ pub(in crate::recording) fn speakers() -> Result<Vec<SpeakerFound>> {
 }
 
 /// Windows Graphics Capture is there from Windows 10 1903, but a machine can still say no.
+pub(in crate::recording) fn privacy(camera: bool) -> &'static str {
+    if camera {
+        "ms-settings:privacy-webcam"
+    } else {
+        "ms-settings:privacy-microphone"
+    }
+}
 pub(in crate::recording) fn capabilities() -> crate::recording::devices::Capabilities {
     crate::recording::devices::Capabilities {
         camera: true,
@@ -53,6 +60,8 @@ pub(in crate::recording) fn capabilities() -> crate::recording::devices::Capabil
         system_audio: true,
         monitoring: true,
         phone: true,
+        screen_controls: screen_supported(),
+        privacy_settings: true,
         global_keys: true,
     }
 }

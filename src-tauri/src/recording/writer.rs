@@ -380,6 +380,8 @@ fn send<T>(queue: &mpsc::Sender<T>, mut item: T, late: impl Fn() -> bool, failur
 }
 
 fn explain(text: &str) -> String {
+    #[cfg(test)]
+    eprintln!("Recording encoder: {text}");
     let lower = text.to_lowercase();
     if lower.contains("no space left") || lower.contains("error code: -28") {
         return "The disk is full.".into();

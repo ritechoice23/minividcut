@@ -2,9 +2,13 @@
 
 ## Unreleased
 
-- **Studio voice (Windows).** Compare a voice before and after processing, choose Standard or Podcast loudness, and save a separate video from a take or clip. Select an individual microphone when you recorded separate tracks.
+- **Studio voice.** Compare a voice before and after processing, choose Standard or Podcast loudness, and save a separate video from a take or clip. Select an individual microphone when you recorded separate tracks.
 
-- **Record (Windows).** Record up to four cameras, windows or displays with your microphones and system audio. Arrange them live in six layouts, landscape or portrait, correct each camera’s light and colour, and save one MP4 or MKV on your computer. Interrupted recordings can be recovered. The Edits tab is hidden on Windows for now; saved edits are kept.
+- **Record on Windows, macOS and Linux.** Record up to four cameras, windows or displays with your microphones and system audio. Arrange them live in six layouts, landscape or portrait, correct each camera’s light and colour, and save one MP4 or MKV on your computer. Interrupted recordings can be recovered. Record takes the place of the Edits tab for now; saved edits are kept.
+  - **macOS.** Cameras and microphones from macOS 11, screen sharing from 12.3 and system audio from 13. Allow each one in Privacy & Security when macOS asks.
+  - **Linux.** Cameras through V4L2, sound through PulseAudio or PipeWire, and screen sharing through your desktop’s own chooser. Record shows which inputs are available on your system.
+  - **Recording check.** Settings → About → Recording check makes and reads back a short test file, and can briefly open each camera and microphone. Nothing it captures is kept, and you review the report before sharing it.
+  - The stop and mark shortcuts that work from any app are Windows-only for now.
   - **Phone camera.** In Record, choose Add → Phone camera and scan the QR code. Send video over the same Wi-Fi with no app to install. Pair as many phones as a layout holds, for a multi-camera shoot with no cameras in it: each one is asked only for the picture its own tile shows, so a grid of phones costs a fraction of a grid of full-size ones, on the phones and on this computer alike. Use a microphone on your computer for sound.
   - **Screen area and camera region.** Record only part of a screen or camera, or expand one camera to fill the whole frame.
   - **Audio mixer.** Every microphone and the system audio have a volume fader on their live meter, with a master level for the mix.

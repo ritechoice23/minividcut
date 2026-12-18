@@ -179,13 +179,40 @@ jobs:
           test -f "$app/Contents/Frameworks/libtranscribe.dylib"
           for tool in ffmpeg ffprobe yt-dlp deno; do test -x "$app/Contents/MacOS/$tool"; done
 
+      # Under the hardened runtime a missing entitlement denies the device without asking anyone.
+      - name: Check the macOS app may ask for the camera, microphone and local network
+        if: runner.os == 'macOS'
+        run: |
+          app=$(ls -d src-tauri/target/*/release/bundle/macos/*.app | head -1)
+          codesign -d --entitlements - --xml "$app" > entitlements.xml
+          for key in com.apple.security.device.camera com.apple.security.device.audio-input; do
+            grep -q "$key" entitlements.xml || { echo "::error::The signed app lacks $key"; exit 1; }
+          done
+          for key in NSCameraUsageDescription NSMicrophoneUsageDescription NSLocalNetworkUsageDescription; do
+            /usr/libexec/PlistBuddy -c "Print :$key" "$app/Contents/Info.plist"
+          done
+
       - name: Check the Linux packages carry their libraries
+
         if: runner.os == 'Linux'
         run: |
           deb=$(ls src-tauri/target/release/bundle/deb/*.deb | head -1)
           dpkg-deb -c "$deb" | tee deb-contents.txt
           grep -q "usr/lib/MiniVidCut/libtranscribe.so" deb-contents.txt
           for tool in ffmpeg ffprobe yt-dlp deno; do grep -q "usr/bin/$tool$" deb-contents.txt; done
+          # Recording reads cameras, sound and the shared screen through these plugins. They are
+          # recommended rather than required: the app names whichever one is missing.
+          recommends=$(dpkg-deb -f "$deb" Recommends)
+          for plugin in gstreamer1.0-pipewire gstreamer1.0-pulseaudio gstreamer1.0-plugins-good; do
+            echo "$recommends" | grep -q "$plugin" || { echo "::error::The deb does not recommend $plugin"; exit 1; }
+          done
+          if command -v rpm >/dev/null; then
+            rpm=$(ls src-tauri/target/release/bundle/rpm/*.rpm | head -1)
+            rpm -qp --recommends "$rpm" | tee rpm-recommends.txt
+            for plugin in pipewire-gstreamer gstreamer1-plugins-good; do
+              grep -q "$plugin" rpm-recommends.txt || { echo "::error::The rpm does not recommend $plugin"; exit 1; }
+            done
+          fi
 
       - name: Collect the files that belong in the release
         shell: bash

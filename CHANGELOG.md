@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.35.1
+
+- **Audio meters.** The live level meters in the Record mixer move with your voice again, with the green, amber and red bands. A style for the load readout had overwritten them.
+
 ## 1.35.0
 
 - **One way in.** The first screen now asks what you are making and gives you the three answers: turn a long video into shorts, record a video, or edit a video. Shorts asks where the video comes from — a file, a link or a folder; Record opens the studio; Edit asks for the file and opens it on a timeline. Underneath, everything you have made is one list, newest first, each tagged Shorts, Folder or Edit, with a filter when there is more than one kind. The catch-all New project button is gone.

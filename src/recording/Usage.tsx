@@ -6,7 +6,7 @@ import type { Output, Usage as Figures } from './types'
 /** A thin bar, filled to `share` of its width, that turns warm as it fills. */
 function Meter({ share }: { share: number }) {
   const full = Math.max(0, Math.min(1, share))
-  return <span className={`rec-meter${full > .9 ? ' hot' : full > .7 ? ' warm' : ''}`} aria-hidden="true"><i style={{ width: `${full * 100}%` }} /></span>
+  return <span className={`rec-load${full > .9 ? ' hot' : full > .7 ? ' warm' : ''}`} aria-hidden="true"><i style={{ width: `${full * 100}%` }} /></span>
 }
 
 /**

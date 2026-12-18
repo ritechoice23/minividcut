@@ -10,6 +10,7 @@ import { isScreen, type Input, type Look, type Session, type Source, type Tile }
 
 /** Everything a right-click can reach. Each menu below picks what fits the thing that was clicked. */
 export type MenuContext = {
+  studioVoice: (track: number) => void
   session: Session; inputs: Input[]; tiles: Tile[]; order: string[]; preset: Preset | null; portrait: boolean; arranging: boolean; canUndo: boolean
   minimize: boolean; copied: Look | null; canStart: boolean
   add: (input: Input) => void; addSystem: () => void; phone: () => void; addCamera: () => void; share: () => void; shareArea: () => void; refresh: () => void
@@ -93,6 +94,7 @@ function tile(picture: Tile, source: Source, c: MenuContext): MenuItem[] {
 }
 
 function microphone(source: Source, c: MenuContext): MenuItem[] {
+  const track = c.session.saved?.trackSources.findIndex(([device]) => device === source.deviceId) ?? -1
   const others = c.session.sources.filter(item => item.kind === 'microphone' || item.kind === 'system').length > 1
   return groups(
     [
@@ -100,6 +102,7 @@ function microphone(source: Source, c: MenuContext): MenuItem[] {
       others && { label: 'Mute everything else', icon: <EarOff size={S} />, run: () => c.alone(source.id) },
       { label: 'Set volume to 0 dB', icon: <RotateCcw size={S} />, disabled: !source.gain, run: () => c.mix(source.id, 0, source.muted) },
       { label: source.clean ? 'Turn off clean voice' : 'Clean voice', icon: <AudioLines size={S} />, run: () => c.clean(source.id, !source.clean) },
+      track >= 0 && c.session.phase === 'setup' && { label: 'Studio voice for saved take…', icon: <WandSparkles size={S} />, run: () => c.studioVoice(track + 1) },
       { label: source.cancel ? 'Keep the room echo' : 'Remove room echo', icon: <Waves size={S} />, run: () => c.cancel(source.id, !source.cancel) },
       { label: source.heard ? 'Leave out of my headphones' : 'Play in my headphones', icon: <Headphones size={S} />, run: () => c.hear([source.id], !source.heard) },
     ],

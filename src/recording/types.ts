@@ -46,7 +46,7 @@ export type Output = {
   separateTracks: boolean
 }
 
-export type Saved = { fps: number; path: string; name: string; duration: number; bytes: number; width: number; height: number; note: string | null; marks: number[] }
+export type Saved = { fps: number; path: string; name: string; duration: number; bytes: number; width: number; height: number; note: string | null; marks: number[]; trackSources: [string, string][] }
 export type Unfinished = { id: string; name: string; started: number; seconds: number; bytes: number }
 
 /** How long one part of a frame takes, in milliseconds, over the last five seconds. */

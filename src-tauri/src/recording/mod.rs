@@ -16,9 +16,11 @@ mod monitor;
 mod phone;
 mod preview;
 mod screen;
+mod studio;
 mod take;
 mod usage;
 #[cfg(test)]
 mod transport;
 mod voice;
 mod writer;
+pub(crate) mod studio_media;

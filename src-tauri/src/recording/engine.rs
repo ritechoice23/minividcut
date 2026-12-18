@@ -404,7 +404,7 @@ impl State {
         }
         for source in &self.sources {
             if let Some(Input::Audio(feed)) = &source.input {
-                self.spares.push(Spare { title: source.label.clone(), ring: feed.tap() });
+                self.spares.push(Spare { id: source.device_id.as_str().into(), title: source.label.as_str().into(), ring: feed.tap() });
             }
         }
         // A track of what was played, so cancellation can be done again, or differently,
@@ -412,7 +412,7 @@ impl State {
         self.reference_track = self.monitor.is_some() || self.sources.iter().any(|source| source.cancel);
         self.tune_reference();
         if let Some(feed) = &self.reference {
-            self.spares.push(Spare { title: "Reference".into(), ring: feed.tap() });
+            self.spares.push(Spare { id: "reference:loopback".into(), title: "Reference".into(), ring: feed.tap() });
         }
     }
 
@@ -543,7 +543,8 @@ pub(crate) struct Engine {
 /// inputs are, and every one is written every frame, silence included.
 #[derive(Clone)]
 struct Spare {
-    title: String,
+    id: Arc<str>,
+    title: Arc<str>,
     ring: Arc<Mutex<Ring>>,
 }
 
@@ -1084,9 +1085,10 @@ impl Engine {
             // FFmpeg's inputs are fixed once it starts, so the tracks are decided here and
             // stay for the whole take. A source added later is still in the mix.
             state.open_tracks();
-            tracks = state.spares.iter().map(|spare| Track { title: spare.title.clone() }).collect();
+            tracks = state.spares.iter().map(|spare| Track { title: spare.title.to_string() }).collect();
             // Joining two recordings needs the same streams in both.
-            if previous.as_ref().is_some_and(|saved| saved.tracks != tracks.len()) {
+            if previous.as_ref().is_some_and(|saved| saved.tracks != tracks.len()
+                || saved.track_sources.iter().zip(&state.spares).any(|((id, _), spare)| id != spare.id.as_ref())) {
                 state.close_tracks();
                 return Err("To continue, record the same sounds on their own tracks as the first part.".into());
             }
@@ -1595,6 +1597,7 @@ impl Engine {
                             None => reason,
                         });
                     }
+                    saved.track_sources = state.spares.iter().map(|spare| (spare.id.to_string(), spare.title.to_string())).collect();
                     state.saved = Some(saved);
                 }
                 Err(error) => state.problem = Some(error),

@@ -76,6 +76,7 @@ import { shotsToClips } from './folder-shots'
 import { ProjectTitle } from './ProjectTitle'
 import { EditsView } from './EditsView'
 import { RecordView } from './recording/RecordView'
+import { StudioVoice, type VoiceSource } from './recording/StudioVoice'
 import { momentClips } from './recording/studio'
 import { TAB_LABELS, workspaceTabs, type AppTab } from './workspace'
 
@@ -318,6 +319,7 @@ export function App() {
   /** Files to stop as soon as the export has started, when asked for before it was ready. */
   const pendingFileCancels = useRef<number[]>([])
   const [source, setSource] = useState<VideoInfo | null>(null)
+  const [voiceSource, setVoiceSource] = useState<VoiceSource | null>(null)
   const [previewPath, setPreviewPath] = useState('')
   const [preview, setPreview] = useState<'direct' | 'preparing' | 'proxy' | 'unavailable'>('direct')
   const [frames, setFrames] = useState<Record<string, string>>({})
@@ -3756,6 +3758,15 @@ export function App() {
       { label: clip.title ? 'Retitle with AI' : 'Title with AI', icon: <Sparkles size={14} />, disabled: locked, run: () => void titleClip(clip) },
       { label: 'Edit captions', icon: <Subtitles size={14} />, disabled: locked, run: () => captionClip(clip) },
       { label: 'Music for this clip', icon: <Music2 size={14} />, disabled: locked, run: () => { selectClip(clip); togglePanel('music') } },
+      ...(TABS.includes('record') && source ? [{
+        label: 'Studio voice…', icon: <AudioLines size={14} />, disabled: locked || busy || recordingNow || sourceHasNoAudio || !!source.partial,
+        run: () => {
+          video.current?.pause()
+          musicPlayer.current?.pause()
+          sequence.player.current?.pause()
+          setVoiceSource({ path: source.path, range: [clip.start, clip.end] })
+        },
+      }] : []),
       'separator',
       { label: 'Update from timeline range', icon: <Check size={14} />, disabled: locked || busy || !validRange(range, duration), run: () => updateClip(clip) },
       { label: 'Duplicate', icon: <Copy size={14} />, disabled: busy || clips.length >= MAX_CLIPS, run: () => duplicateClip(clip) },
@@ -3941,6 +3952,7 @@ export function App() {
 
   return (
     <div className="app" onContextMenu={openContextMenu}>
+      {voiceSource && <StudioVoice source={voiceSource} close={() => setVoiceSource(null)} />}
       <header className={`topbar${appTab === 'record' && !settingsOpen ? ' recording' : ''}`}>
         <div className="brand" data-tauri-drag-region><span className="brand-mark"><Scissors size={17} /></span></div>
         <nav className="app-tabs" aria-label="Workspace">

@@ -44,6 +44,9 @@ pub(crate) struct Saved {
     pub marks: Vec<f64>,
     /// Extra audio tracks beside the mix. Continuing needs the same ones in both files.
     pub tracks: usize,
+    /// Device ID and label at the start of the take, in file order after the mix.
+    /// Recovery has no live source IDs.
+    pub track_sources: Vec<(String, String)>,
 }
 
 /// A take that never became a finished file.
@@ -210,7 +213,7 @@ impl Take {
         let path = claim(&output, folder, &name, container.extension())?;
         let name = path.file_stem().map_or(name, |stem| stem.to_string_lossy().into_owned());
         self.discard();
-        Ok(Saved { path, name, duration, fps: profile.fps, bytes, width: profile.width, height: profile.height, note, marks, tracks })
+        Ok(Saved { path, name, duration, fps: profile.fps, bytes, width: profile.width, height: profile.height, note, marks, tracks, track_sources: Vec::new() })
     }
 }
 

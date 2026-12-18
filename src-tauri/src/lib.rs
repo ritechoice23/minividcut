@@ -64,6 +64,12 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             #[cfg(windows)]
+            recording::studio_media::studio_tracks,
+            #[cfg(windows)]
+            recording::studio_media::studio_compare,
+            #[cfg(windows)]
+            recording::studio_media::studio_render,
+            #[cfg(windows)]
             recording::devices::recording_inputs,
             #[cfg(windows)]
             recording::commands::recording_snapshot,

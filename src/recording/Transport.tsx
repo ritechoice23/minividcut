@@ -8,6 +8,7 @@ import { bytesLabel, clockLabel, folderLabel, type Health } from './studio'
 import type { Session } from './types'
 
 export type TransportActions = {
+  studioVoice: (track: number) => void
   mark: () => void; continueTake: () => void; start: () => void; stop: () => void; pause: (paused: boolean) => void; countdown: (seconds: number) => void
   chooseFolder: () => void; reveal: () => void; openInClips: () => void; dismiss: () => void
   recover: (id: string) => Promise<void>; discard: (id: string) => void
@@ -43,6 +44,7 @@ function Result({ session: { saved, problem, phase }, actions, canStart }: { ses
       <small>{clockLabel(saved.duration)} · {bytesLabel(saved.bytes)} · {saved.width} × {saved.height}{saved.marks.length > 0 && ` · ${saved.marks.length} ${saved.marks.length === 1 ? 'moment' : 'moments'}`}</small>
       {saved.note && <small className="note">{saved.note}</small>}</div>
     <button type="button" className="rec-button primary" title={saved.marks.length ? 'Each moment opens as its own clip' : undefined} onClick={actions.openInClips}><Scissors size={15} /> Open in Clips</button>
+    <button type="button" className="rec-button" onClick={() => actions.studioVoice(0)}>Studio voice…</button>
     <button type="button" className="rec-button" onClick={actions.reveal}>Open folder</button>
     <button type="button" className="rec-button" disabled={!canStart} title="Save a longer copy and keep this file" onClick={actions.continueTake}>Continue recording</button>
     <button type="button" className="rec-button" disabled={!canStart} title="Start a separate file with the current setup" onClick={actions.start}>Start new recording</button>{dismiss}</div>

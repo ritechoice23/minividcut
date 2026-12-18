@@ -21,6 +21,7 @@ import { Sources, type SourceActions } from './Sources'
 import { Stage, type StageActions } from './Stage'
 import { clockLabel, DEFAULTS, health, listening as listeningOn, nextLabel, previewHold, readPreferences, wouldEcho, type Preferences } from './studio'
 import { Transport, type TransportActions } from './Transport'
+import { StudioVoice, type VoiceSource } from './StudioVoice'
 import { isPicture, isScreen, type Input, type Look, type Output, type Rect, type Session, type Source, type Speaker, type Tile } from './types'
 import './recording.css'
 
@@ -69,6 +70,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const [naming, setNaming] = useState<string | null>(null)
   const [copied, setCopied] = useState<Look | null>(null)
   const [menu, setMenu] = useState<MenuState>(null)
+  const [voice, setVoice] = useState<VoiceSource | null>(null)
   const frame = useRef<HTMLDivElement>(null)
   const revision = useRef(0)
   const displayExplained = useRef(false)
@@ -465,6 +467,10 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     privacy: () => void recorder.privacy(true).catch(problem => setError(reason(problem))),
   }
   const transportActions: TransportActions = {
+    studioVoice: track => {
+      const saved = session.saved
+      if (saved) setVoice({ path: saved.path, initialTrack: track, labels: ['Mix', ...saved.trackSources.map(([, label]) => label)] })
+    },
     mark: () => mark(), start: () => start(), continueTake: () => start(true), stop, pause: paused => void run(recorder.pause(paused)), countdown: countdown => remember({ countdown }),
     chooseFolder: () => void chooseFolder(), reveal: () => void recorder.reveal().catch(problem => setError(reason(problem))),
     openInClips: () => { if (session.saved) onOpenInClips(session.saved.path, session.saved.marks, session.saved.duration) },
@@ -478,6 +484,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const { seconds } = session.progress
   const sounds = before.filter(source => !isPicture(source.kind))
   const context: MenuContext = {
+    studioVoice: transportActions.studioVoice,
     session, inputs, tiles, order: scene.order, preset: scene.manual ? null : scene.preset, portrait, arranging, canUndo: past.length > 0,
     minimize: preferences.minimize, copied, canStart,
     phone: sourceActions.phone, add: sourceActions.add, addSystem: sourceActions.addSystem, addCamera: stageActions.addCamera, share: sourceActions.share, shareArea: sourceActions.shareArea, refresh: sourceActions.refresh,
@@ -512,6 +519,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   }
 
   return <>
+    {voice && <StudioVoice source={voice} close={() => setVoice(null)} />}
     {!hidden && (pairing || pairingBusy) && <Phone key={pairing?.room} pairing={pairing} busy={pairingBusy}
       problem={pairingSource?.failure?.message || error} renew={() => void pairPhone(pairingSource?.id)}
       close={() => {

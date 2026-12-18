@@ -388,5 +388,24 @@
 .rec-stages td:first-of-type .rec-meter { width: 100%; }
 .rec-stages td.over { color: #e8955a; }
 
+.studio-voice { --line: #403c35; --soft: #bdb7ab; max-height: calc(100vh - 40px); overflow-y: auto; }
+.studio-voice header > svg { color: var(--lime); }
+.studio-voice header button, .studio-voice footer .primary { margin-left: auto; }
+.studio-voice p { overflow-wrap: anywhere; }
+.studio-voice [role="alert"] { color: #ff9a8f; }
+.voice-tracks { display: flex; flex-wrap: wrap; gap: 6px; max-height: 110px; overflow: auto; margin-bottom: 18px; }
+.voice-tracks button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.voice-tracks button[aria-pressed="true"] { color: var(--lime); border-color: #92af52; }
+.voice-ends { display: flex; justify-content: space-between; margin: 9px 0 18px; font-size: 12px; color: var(--soft); }
+.studio-voice .rec-tabs button { flex: 1; padding-inline: 4px; }
+.studio-voice footer { flex-wrap: wrap; }
+@media (max-width: 1000px) {
+  .rec-result { flex-wrap: wrap; }
+  .rec-result > div { flex-basis: calc(100% - 65px); }
+  .rec-result > .rec-icon:last-child { position: absolute; top: 12px; right: 12px; }
+}
+
 .rec-phone { text-align: center; max-height: 92vh; overflow: auto; }
 .rec-phone-qr { display: block; margin: 12px auto; max-width: 100%; height: auto; }
+.rec-phone strong { display: block; font-size: 24px; letter-spacing: .18em; font-variant-numeric: tabular-nums; }
+.rec-phone footer { justify-content: center; }

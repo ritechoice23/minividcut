@@ -484,3 +484,19 @@ fn virtual_output_round_trip() {
     feed.line.stop();
     assert!(heard, "capture {:?}, output {:?}", feed.line.failure(), output.failure());
 }
+
+#[test]
+#[ignore = "requires the Linux vivid virtual camera"]
+fn virtual_camera_frames() {
+    let path = std::env::var("MVC_VIVID").unwrap();
+    assert!(devices::cameras().unwrap().iter().any(|c| c.key == path));
+    let feed = camera::open(path, 720, 30);
+    let start = std::time::Instant::now();
+    while feed.frame(None).is_none() && feed.line.failure().is_none() && start.elapsed().as_secs() < 8 {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let frame = feed.frame(None);
+    feed.line.stop();
+    assert!(frame.is_some(), "{:?}", feed.line.failure());
+    assert!(feed.line.wait(Duration::from_secs(3)));
+}

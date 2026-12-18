@@ -44,7 +44,18 @@ void mvc_devices(int kind, void *context, Found found) {
             }
             return;
         }
-        for (AVCaptureDevice *device in [AVCaptureDevice devicesWithMediaType:kind ? AVMediaTypeAudio : AVMediaTypeVideo]) {
+        NSArray *types;
+        if (@available(macOS 14.0,*)) {
+            types = kind ? @[AVCaptureDeviceTypeMicrophone, AVCaptureDeviceTypeExternal] :
+                @[AVCaptureDeviceTypeBuiltInWideAngleCamera, AVCaptureDeviceTypeExternal];
+        } else {
+            types = kind ? @[AVCaptureDeviceTypeBuiltInMicrophone, AVCaptureDeviceTypeExternalUnknown] :
+                @[AVCaptureDeviceTypeBuiltInWideAngleCamera, AVCaptureDeviceTypeExternalUnknown];
+        }
+        AVCaptureDeviceDiscoverySession *discovery = [AVCaptureDeviceDiscoverySession
+            discoverySessionWithDeviceTypes:types mediaType:kind ? AVMediaTypeAudio : AVMediaTypeVideo
+            position:AVCaptureDevicePositionUnspecified];
+        for (AVCaptureDevice *device in discovery.devices) {
             found(context, device.uniqueID.UTF8String, device.localizedName.UTF8String, false);
         }
     }
@@ -219,11 +230,11 @@ void *mvc_open(int kind, const char *key, int64_t screen, int resolution, int fp
     }
 }
 
-typedef void (*Picture)(void *, size_t, size_t, const uint8_t *, size_t, const uint8_t *, size_t, int64_t);
-typedef void (*Sound)(void *, const float *, const float *, size_t, int64_t);
+typedef void (*MVCPictureCallback)(void *, size_t, size_t, const uint8_t *, size_t, const uint8_t *, size_t, int64_t);
+typedef void (*MVCSoundCallback)(void *, const float *, const float *, size_t, int64_t);
 
 // No callback outlives this call. Frame planes are only borrowed under the pixel buffer lock.
-bool mvc_next(void *handle, void *context, Picture picture, Sound sound) {
+bool mvc_next(void *handle, void *context, MVCPictureCallback picture, MVCSoundCallback sound) {
     @autoreleasepool {
         MVCInput *input = (__bridge MVCInput *)handle;
         if (input.failed || (input.camera && !input.camera.running)) return false;

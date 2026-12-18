@@ -32,9 +32,7 @@ impl Channel {
                     self.writer = Some(writer);
                     return Ok(());
                 }
-                Err(e) if e.raw_os_error() == Some(libc::ENXIO) => {
-                    tokio::time::sleep(Duration::from_millis(5)).await
-                }
+                Err(e) if e.raw_os_error() == Some(libc::ENXIO) => tokio::time::sleep(Duration::from_millis(5)).await,
                 Err(e) => return Err(e),
             }
         }
@@ -56,11 +54,9 @@ async fn private_fifo_waits_for_reader_and_delivers_eof() {
     for (p, mode) in [(dir.path(), 0o700), (Path::new(&path), 0o600)] {
         assert_eq!(p.metadata().unwrap().permissions().mode() & 0o777, mode);
     }
-    assert!(
-        tokio::time::timeout(Duration::from_millis(30), channel.connect())
-            .await
-            .is_err()
-    );
+    assert!(tokio::time::timeout(Duration::from_millis(30), channel.connect())
+        .await
+        .is_err());
     let reader = tokio::task::spawn_blocking(move || std::fs::read(path).unwrap());
     channel.connect().await.unwrap();
     channel.write_all(&vec![42; 200000]).await.unwrap();
@@ -69,6 +65,35 @@ async fn private_fifo_waits_for_reader_and_delivers_eof() {
 }
 
 /// FFmpeg 9 (bundled on macOS) only accepts thread_queue_size on outputs.
-pub(in crate::recording) fn input_queue(command:&mut tokio::process::Command, packets:&str) {
-    if !cfg!(target_os="macos") {command.args(["-thread_queue_size", packets]);}
+pub(in crate::recording) fn input_queue(command: &mut tokio::process::Command, packets: &str) {
+    if !cfg!(target_os = "macos") {
+        command.args(["-thread_queue_size", packets]);
+    }
+}
+
+#[tokio::test]
+#[ignore = "measures one second of UHD frames without competing encoders"]
+async fn measure_uhd_fifo() {
+    let dir = super::disk::channel_dir(2).unwrap().unwrap();
+    let path = name(Some(dir.path()), 2, "bench");
+    let mut out = create(&path, 0).unwrap();
+    let reader = tokio::task::spawn_blocking(move || {
+        let mut file = std::fs::File::open(path).unwrap();
+        io::copy(&mut file, &mut io::sink()).unwrap()
+    });
+    let frame = vec![128; 3840 * 2160 * 3 / 2];
+    out.connect().await.unwrap();
+    let start = std::time::Instant::now();
+    for _ in 0..60 {
+        out.write_all(&frame).await.unwrap();
+    }
+    drop(out);
+    let bytes = reader.await.unwrap();
+    let elapsed = start.elapsed().as_secs_f64();
+    assert_eq!(bytes, frame.len() as u64 * 60);
+    eprintln!(
+        "UHD FIFO: {:.1} MiB/s, {:.1} fps",
+        bytes as f64 / 1048576. / elapsed,
+        60. / elapsed
+    );
 }

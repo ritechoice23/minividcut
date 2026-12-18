@@ -2,7 +2,7 @@
 //! recorder, which holds every sound back so that late pictures can still catch up.
 use crate::recording::{
     audio::{self, FORMAT},
-    clock::{now, RATE, SECOND},
+    clock::{now, SECOND},
     feed::{lock, AudioFeed, Failure, Line},
     mixer::Sample,
 };

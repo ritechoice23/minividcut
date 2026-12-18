@@ -97,36 +97,18 @@ fn decode(path: &Path, args: &[&str]) -> Vec<u8> {
     output.stdout
 }
 
-/// How many pictures are identical to the one before them, out of how many there are.
-///
-/// The recorder composes only the last tick of a catch-up batch and repeats the previous
-/// picture for the rest, which keeps sound and picture level but costs a one-frame flash
-/// whenever a flash lands on a repeat. A healthy take repeats almost nothing: the fixture
-/// moves a stripe and counts frames in the top rows, so consecutive pictures differ.
-pub(in super::super) fn repeats(path: &Path) -> (usize, usize) {
-    // Large enough that the moving stripe and the frame counter survive the scale.
-    let raw = decode(path, &["-map", "0:v", "-vf", "fps=30,scale=256:144,format=gray", "-f", "rawvideo", "-"]);
-    let frames: Vec<&[u8]> = raw.chunks_exact(256 * 144).collect();
-    (frames.windows(2).filter(|pair| pair[0] == pair[1]).count(), frames.len())
-}
-
-/// What the flash detector actually saw: the brightest frame, and how many frames clear
-/// each threshold. A flash that is present but too dim to count reads nothing like one
-/// that never reached the file, and only this tells the two apart.
-pub(in super::super) fn luma(path: &Path) -> (u32, usize, usize, usize) {
-    let raw = decode(path, &["-map", "0:v", "-vf", "fps=30,scale=64:36,format=gray", "-f", "rawvideo", "-"]);
-    let levels: Vec<u32> = raw.chunks_exact(64 * 36).map(|f| f.iter().map(|&y| u32::from(y)).sum::<u32>() / (64 * 36)).collect();
-    let over = |limit: u32| levels.iter().filter(|&&level| level > limit).count();
-    (levels.iter().copied().max().unwrap_or(0), over(150), over(100), over(80))
-}
-
 /// Seconds at which flashes are seen and tones are heard.
 pub(in super::super) fn markers(path: &Path, fps: f64) -> (Vec<f64>, Vec<f64>) {
     // Frames and samples keep their own timestamps, so gaps cannot hide.
     let frames = decode(path, &["-map", "0:v", "-vf", "fps=30,scale=64:36,format=gray", "-f", "rawvideo", "-"]);
-    let levels: Vec<_> = frames.chunks_exact(64 * 36).map(|f| f.iter().map(|&y| u32::from(y)).sum::<u32>() / (64 * 36)).collect();
-    let flash = |index: usize| levels[index] > 150 && (index == 0 || levels[index - 1] <= 150);
-    let seen = (0..levels.len()).filter(|&index| flash(index)).map(|index| index as f64 / fps).collect();
+    // Each camera lights its own tile, and two of them do not flash on the same frame: they run
+    // on their own threads here as they do on a real machine, so the flashes land a frame apart
+    // as often as not. Mean brightness asks every tile to flash at once, which holds only while
+    // those threads keep step. Ask how much of the picture went bright instead, and one lit tile
+    // is enough. Neighbouring bright frames still fold into one marker on the rising edge.
+    let lit: Vec<_> = frames.chunks_exact(64 * 36).map(|f| f.iter().filter(|&&y| y > 150).count() * 100 / (64 * 36)).collect();
+    let flash = |index: usize| lit[index] >= 15 && (index == 0 || lit[index - 1] < 15);
+    let seen = (0..lit.len()).filter(|&index| flash(index)).map(|index| index as f64 / fps).collect();
     let sound = decode(path, &["-map", "0:a", "-af", "aresample=async=1:first_pts=0", "-f", "s16le", "-ac", "1", "-ar", "48000", "-"]);
     let mut heard: Vec<f64> = Vec::new();
     for (index, sample) in sound.chunks_exact(2).enumerate() {

@@ -25,7 +25,7 @@ struct Studio {
     _alone: std::sync::MutexGuard<'static, ()>,
 }
 
-static ALONE: Mutex<()> = Mutex::new(());
+use super::super::usage::ALONE;
 
 /// Generated devices share one flash and tone per second, each on its own clock.
 impl Studio {
@@ -93,6 +93,24 @@ impl Studio {
     }
 
     /// `separate` keeps each sound on its own track beside the mix.
+    /// The same as `output`, but says so rather than panicking when nothing on this
+    /// computer can encode that size at that rate.
+    fn try_output(&self, resolution: u32, fps: u32) -> Result<(), String> {
+        let folder = self.folder.path().join("out");
+        let output = Output {
+            resolution,
+            portrait: false,
+            fps,
+            quality: "standard".into(),
+            container: Container::Mp4,
+            folder,
+            name: "Take".into(),
+            separate_tracks: false,
+        };
+        choose(&output.profile()?)?;
+        self.engine.set_output(output).map(|_| ())
+    }
+
     fn record_output(&self, resolution: u32, portrait: bool, fps: u32, container: Container, separate: bool) {
         let folder = self.folder.path().join("out");
         let output = Output {
@@ -330,6 +348,7 @@ fn every_sound_can_be_kept_on_its_own_track() {
     let saved = studio.record(Duration::from_millis(1500));
     // One track for each microphone. Nothing is being monitored, so there is no reference.
     assert_eq!(saved.tracks, 2);
+    assert_eq!(saved.track_sources.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), ["mic0", "mic1"]);
     assert!(saved.note.is_none(), "{saved:?}");
     // Continuing needs the same tracks in both files, or the two could not be joined.
     studio.record_output(720, false, 30, Container::Mkv, false);
@@ -343,6 +362,7 @@ fn every_sound_can_be_kept_on_its_own_track() {
     std::thread::sleep(Duration::from_millis(1200));
     let combined = studio.finish();
     assert_eq!(combined.tracks, 2);
+    assert_eq!(combined.track_sources, saved.track_sources);
     assert!(combined.duration > saved.duration + 0.9, "{combined:?}");
 }
 
@@ -559,6 +579,56 @@ fn continuing_after_cancel_keeps_the_original_and_new_takes_are_independent() {
     let fresh = studio.record(Duration::from_millis(600));
     assert!(fresh.duration < combined.duration);
     assert!(original.path.exists() && combined.path.exists() && fresh.path.exists());
+}
+
+/// Where the frame time goes at the sizes that made the GPU question worth asking again.
+///
+/// Today a display frame crosses the bus twice: down from the card so it can be converted
+/// and composed here, and back up into the encoder. Composing in a shader would save both
+/// trips, and it is a large change that fails in ways this path does not. So the numbers
+/// come first: build it only if getting the picture and composing it are what fill the
+/// frame, and not the encoder, which is on the card already.
+///
+/// The cameras are made up, so Capture reads nothing here — that trip is measured on a
+/// real display by `screen_tests`. What this measures is Compose, which is the work a
+/// shader would take over, and Push, which it would not.
+#[test]
+#[ignore = "needs a hardware encoder that keeps up at 4K; prints numbers and checks little"]
+fn where_the_time_goes_at_large_sizes() {
+    for (resolution, fps) in [(1080, 60), (2160, 30), (2160, 60), (4320, 30)] {
+        let mut studio = Studio::new(2, 1, (1920, 1080));
+        if let Err(why) = studio.try_output(resolution, fps) {
+            eprintln!("\n{resolution}p{fps}: {why}");
+            continue;
+        }
+        let inset = |id: &str| Tile { rect: Rect { x: 0.7, y: 0.65, w: 0.28, h: 0.34 }, border: true, ..Tile::new(id) };
+        studio.scene(vec![Tile::new("s1"), inset("s2")]);
+        studio.engine.start(0, false).unwrap();
+        studio.phase(Phase::Recording);
+        std::thread::sleep(Duration::from_secs(10));
+        let progress = studio.engine.snapshot().progress;
+        let saved = studio.finish();
+        let budget = 1000.0 / f64::from(fps);
+        let late = progress.late as f64 / progress.frames.max(1) as f64 * 100.0;
+        eprintln!(
+            "\n{resolution}p{fps} on {} — {:.1} ms a frame to spend, {} frames, {} late ({late:.2}%), {:.0}% of one core, {} MB",
+            progress.encoder, budget, progress.frames, progress.late, progress.usage.cpu, progress.usage.memory / 1_000_000
+        );
+        for stage in &progress.usage.stages {
+            if stage.rate <= 0.0 {
+                continue;
+            }
+            eprintln!(
+                "  {:<8} {:6.2} ms mean  {:6.2} ms worst  {:6.1} a second  = {:5.1}% of the frame",
+                stage.name,
+                stage.mean,
+                stage.worst,
+                stage.rate,
+                stage.mean * stage.rate / 10.0
+            );
+        }
+        eprintln!("  saved {} × {}, {:.1} s, {:.1} Mbps", saved.width, saved.height, saved.duration, saved.bytes as f64 * 8.0 / saved.duration / 1e6);
+    }
 }
 
 #[test]

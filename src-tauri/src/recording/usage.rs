@@ -57,6 +57,11 @@ impl Tally {
     }
 }
 
+/// The timings are one set for the whole process, so anything that reads them has to be
+/// the only thing writing them while it does. Tests that run the engine take this as well.
+#[cfg(test)]
+pub(crate) static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Runs `work` and remembers how long it took.
 pub(crate) fn timed<T>(stage: Stage, work: impl FnOnce() -> T) -> T {
     let started = Instant::now();
@@ -196,6 +201,8 @@ mod tests {
 
     #[test]
     fn stages_report_their_mean_and_their_worst() {
+        // Nothing else may be timing a stage while this reads them.
+        let _alone = ALONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut watcher = Watcher::default();
         watcher.sample(0);
         for round in 0..4 {

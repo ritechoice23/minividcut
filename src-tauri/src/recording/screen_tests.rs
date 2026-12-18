@@ -135,3 +135,35 @@ fn a_display_is_recognised_and_released() {
     feed.line.stop();
     assert!(feed.line.wait(Duration::from_secs(2)));
 }
+
+/// How long it takes to bring one display frame down off the card, which is the first of
+/// the two trips across the bus that a shader would save. Reported per megapixel, because
+/// this computer's display is whatever size it is and the question is about 4K and 8K.
+#[test]
+#[ignore = "captures the display for five seconds, keeps only timing"]
+fn bringing_a_display_frame_down_off_the_card() {
+    // SAFETY: a plain apartment for this test thread.
+    let _ = unsafe { CoInitialize(None) };
+    let item = monitors().into_iter().next().expect("no display");
+    let feed = open(item, 60, true, false);
+    // Sampled the way the app samples, four times a second: the watcher keeps a window of
+    // five seconds and needs more than one reading in it to know how long it covers.
+    let mut watcher = crate::recording::usage::Watcher::default();
+    let mut usage = watcher.sample(0);
+    for _ in 0..16 {
+        std::thread::sleep(Duration::from_millis(250));
+        usage = watcher.sample(0);
+    }
+    let frame = feed.frame(None).expect("no picture");
+    feed.line.stop();
+    assert!(feed.line.wait(Duration::from_secs(2)));
+
+    let megapixels = frame.width as f64 * frame.height as f64 / 1e6;
+    let capture = usage.stages.iter().find(|stage| stage.name == "Capture").expect("nothing was timed");
+    eprintln!(
+        "\n{} × {} ({megapixels:.2} MP) at {:.0} frames a second: {:.2} ms a frame, {:.2} ms at worst",
+        frame.width, frame.height, capture.rate, capture.mean, capture.worst
+    );
+    eprintln!("  {:.2} ms per megapixel, so about {:.1} ms at 4K and {:.1} ms at 8K", capture.mean / megapixels, capture.mean / megapixels * 8.29, capture.mean / megapixels * 33.18);
+    assert!(capture.rate > 0.0, "the display delivered nothing");
+}

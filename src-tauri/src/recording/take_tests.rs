@@ -97,6 +97,19 @@ fn decode(path: &Path, args: &[&str]) -> Vec<u8> {
     output.stdout
 }
 
+/// How many pictures are identical to the one before them, out of how many there are.
+///
+/// The recorder composes only the last tick of a catch-up batch and repeats the previous
+/// picture for the rest, which keeps sound and picture level but costs a one-frame flash
+/// whenever a flash lands on a repeat. A healthy take repeats almost nothing: the fixture
+/// moves a stripe and counts frames in the top rows, so consecutive pictures differ.
+pub(in super::super) fn repeats(path: &Path) -> (usize, usize) {
+    // Large enough that the moving stripe and the frame counter survive the scale.
+    let raw = decode(path, &["-map", "0:v", "-vf", "fps=30,scale=256:144,format=gray", "-f", "rawvideo", "-"]);
+    let frames: Vec<&[u8]> = raw.chunks_exact(256 * 144).collect();
+    (frames.windows(2).filter(|pair| pair[0] == pair[1]).count(), frames.len())
+}
+
 /// Seconds at which flashes are seen and tones are heard.
 pub(in super::super) fn markers(path: &Path, fps: f64) -> (Vec<f64>, Vec<f64>) {
     // Frames and samples keep their own timestamps, so gaps cannot hide.

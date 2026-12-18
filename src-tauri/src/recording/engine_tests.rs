@@ -5,7 +5,7 @@ use super::super::{
     feed::{Failure, Reason},
     fixtures::{render, tone},
     scene::Rect,
-    take::tests::markers,
+    take::tests::{markers, repeats},
 };
 use super::*;
 use std::{
@@ -187,7 +187,8 @@ fn two_cameras_and_two_microphones_stay_in_sync() {
     let studio = Studio::new(2, 2, (640, 360));
     let saved = studio.record(Duration::from_secs(9));
     let (markers, worst) = worst_sync(&saved.path, 30.0);
-    eprintln!("{:.2} s, {markers} markers, worst offset {:.1} ms, {:?}", saved.duration, worst * 1000.0, studio.engine.snapshot().progress);
+    let (repeated, pictures) = repeats(&saved.path);
+    eprintln!("{:.2} s, {markers} markers, worst offset {:.1} ms, {repeated} of {pictures} pictures repeated, {:?}", saved.duration, worst * 1000.0, studio.engine.snapshot().progress);
     // Other tests can starve this debug build, and a repeated frame hides a flash. `sustained_load` counts them all.
     assert!((saved.width, saved.height) == (1280, 720) && markers >= 4, "{markers} markers, {:?}", saved.note);
     assert!(worst < 0.05, "{worst}");

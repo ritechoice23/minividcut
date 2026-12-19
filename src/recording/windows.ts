@@ -6,6 +6,8 @@ export type ShareableWindow = {
   key: string; title: string; app: string; minimized: boolean
   /** A small picture of it as a data URL, or null when the window would not draw itself. */
   picture: string | null
+  /** The app's icon as a data URL, for a window with no picture. */
+  icon?: string | null
   /** Already in this session. */
   added: boolean
 }

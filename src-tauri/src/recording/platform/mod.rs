@@ -55,13 +55,15 @@ pub(super) struct Found {
 }
 
 /// A window the person could share in Windows mode. `key` names it to this computer for as
-/// long as it stays open; `picture` is a small JPEG of what it shows now.
+/// long as it stays open; `picture` is a small JPEG of what it shows now, and `icon` the app's
+/// own icon as a PNG, for a window that is minimized or will not draw itself.
 pub(super) struct WindowFound {
     pub key: String,
     pub title: String,
     pub app: String,
     pub minimized: bool,
     pub picture: Option<Vec<u8>>,
+    pub icon: Option<Vec<u8>>,
 }
 
 /// Watches which window has the keyboard until dropped.

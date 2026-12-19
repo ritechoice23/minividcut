@@ -13,8 +13,8 @@ use windows::{
         Graphics::{
             Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
             Gdi::{
-                CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SelectObject,
-                SetStretchBltMode, StretchBlt, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HALFTONE, SRCCOPY,
+                CreateCompatibleBitmap, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC,
+                SelectObject, SetStretchBltMode, StretchBlt, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HALFTONE, SRCCOPY,
             },
         },
         Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS},
@@ -25,9 +25,10 @@ use windows::{
         UI::{
             Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK},
             WindowsAndMessaging::{
-                EnumWindows, GetAncestor, GetClassNameW, GetMessageW, GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
-                GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostThreadMessageW, EVENT_SYSTEM_FOREGROUND, GA_ROOTOWNER,
-                GWL_EXSTYLE, MSG, WINEVENT_OUTOFCONTEXT, WM_QUIT, WS_EX_TOOLWINDOW,
+                DrawIconEx, EnumWindows, GetAncestor, GetClassLongPtrW, GetClassNameW, GetMessageW, GetWindowLongW, GetWindowRect,
+                GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible,
+                PostThreadMessageW, SendMessageTimeoutW, DI_NORMAL, EVENT_SYSTEM_FOREGROUND, GA_ROOTOWNER, GCLP_HICON, GWL_EXSTYLE, HICON,
+                ICON_BIG, MSG, SMTO_ABORTIFHUNG, WINEVENT_OUTOFCONTEXT, WM_GETICON, WM_QUIT, WS_EX_TOOLWINDOW,
             },
         },
     },
@@ -36,6 +37,8 @@ use windows::{
 const PREFIX: &str = "window:";
 /// Thumbnails are this wide at most, enough for a list row.
 const THUMB: i32 = 240;
+/// App icons are drawn this many pixels square.
+const ICON: i32 = 32;
 
 pub(in crate::recording) fn key(window: HWND) -> String {
     format!("{PREFIX}{}", window.0 as isize)
@@ -154,7 +157,7 @@ fn picture(window: HWND) -> Option<Vec<u8>> {
         let _ = DeleteDC(full);
         let _ = DeleteDC(small);
         ReleaseDC(None, screen);
-        if !printed || rows == 0 {
+        if !printed || rows == 0 || dark(&pixels) {
             return None;
         }
         let mut jpeg = Vec::new();
@@ -162,6 +165,71 @@ fn picture(window: HWND) -> Option<Vec<u8>> {
         encoder.encode(&pixels, small_w as u16, small_h as u16, jpeg_encoder::ColorType::Bgra).ok()?;
         Some(jpeg)
     }
+}
+
+/// True when nearly every pixel is black, which is how apps that draw with the GPU answer
+/// `PrintWindow`. The list then shows the app's icon instead of a black box.
+pub(super) fn dark(bgra: &[u8]) -> bool {
+    let lit = bgra.chunks_exact(4).filter(|pixel| pixel[0] > 16 || pixel[1] > 16 || pixel[2] > 16).count();
+    lit * 200 < bgra.len() / 4
+}
+
+/// The app's own icon as a small PNG. Asking the window can hang on a frozen app, so the
+/// question gives up after a moment and falls back to the icon its class registered.
+fn icon(window: HWND) -> Option<Vec<u8>> {
+    // SAFETY: the bitmap and DC made here are deleted before returning; the icon belongs to the
+    // window and is only drawn, never destroyed.
+    unsafe {
+        let mut answer = 0usize;
+        let asked = SendMessageTimeoutW(window, WM_GETICON, WPARAM(ICON_BIG as usize), LPARAM(0), SMTO_ABORTIFHUNG, 100, Some(&mut answer));
+        let handle = if asked.0 != 0 && answer != 0 { answer } else { GetClassLongPtrW(window, GCLP_HICON) };
+        if handle == 0 {
+            return None;
+        }
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: ICON,
+                biHeight: -ICON,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits = std::ptr::null_mut();
+        let bitmap = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
+        let paper = CreateCompatibleDC(None);
+        let old = SelectObject(paper, bitmap.into());
+        let drawn = DrawIconEx(paper, 0, 0, HICON(handle as _), ICON, ICON, 0, None, DI_NORMAL).is_ok();
+        let mut pixels = if drawn && !bits.is_null() { std::slice::from_raw_parts(bits as *const u8, (ICON * ICON * 4) as usize).to_vec() } else { Vec::new() };
+        SelectObject(paper, old);
+        let _ = DeleteDC(paper);
+        let _ = DeleteObject(bitmap.into());
+        if pixels.is_empty() {
+            return None;
+        }
+        png_from_bgra(&mut pixels)
+    }
+}
+
+/// Encodes a drawn icon. Old icons carry no transparency of their own: there, every pixel
+/// that was drawn counts as solid.
+pub(super) fn png_from_bgra(pixels: &mut [u8]) -> Option<Vec<u8>> {
+    let alpha = pixels.chunks_exact(4).any(|pixel| pixel[3] != 0);
+    for pixel in pixels.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+        if !alpha && (pixel[0] | pixel[1] | pixel[2]) != 0 {
+            pixel[3] = 255;
+        }
+    }
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, ICON as u32, ICON as u32);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.write_header().ok()?.write_image_data(pixels).ok()?;
+    Some(png)
 }
 
 /// The windows that could be shared, front to back as Windows orders them.
@@ -178,9 +246,12 @@ pub(in crate::recording) fn shareable() -> Result<Vec<WindowFound>, String> {
         .into_iter()
         .filter(|window| offered(*window, own))
         .map(|window| {
-            // SAFETY: reads one flag of a live handle.
-            let minimized = unsafe { IsIconic(window) }.as_bool();
-            WindowFound { key: key(window), title: text(window), app: app(process(window)), minimized, picture: if minimized { None } else { picture(window) } }
+            // SAFETY: reads flags of a live handle.
+            let (minimized, frozen) = unsafe { (IsIconic(window).as_bool(), IsHungAppWindow(window).as_bool()) };
+            // A frozen app never answers PrintWindow, which would stall the whole list.
+            let picture = if minimized || frozen { None } else { picture(window) };
+            let icon = if picture.is_some() { None } else { icon(window) };
+            WindowFound { key: key(window), title: text(window), app: app(process(window)), minimized, picture, icon }
         })
         .collect())
 }
@@ -195,12 +266,23 @@ pub(in crate::recording) fn window(key: &str) -> Result<(Target, String), String
     if process(window) == std::process::id() {
         return Err("MiniVidCut cannot share its own window here.".into());
     }
+    // Only what the list offered: a key could otherwise name the desktop, a hidden window or
+    // a tool palette, none of which the person chose.
+    if !offered(window, std::process::id()) {
+        return Err("That window cannot be shared any more. Refresh the list and tick it again.".into());
+    }
     super::super::ready();
     // SAFETY: the handle was checked above; Windows refuses one that has since gone away.
     let item = unsafe { factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>().and_then(|interop| interop.CreateForWindow(window)) }
         .map_err(|_| "Windows would not share that window. Windows running as administrator can only be shared when MiniVidCut runs as administrator too.".to_string())?;
     let title = text(window);
     Ok((item, if title.is_empty() { app(process(window)) } else { title }))
+}
+
+/// Whether a window chosen in Windows mode is minimized now. It then holds its last picture.
+pub(in crate::recording) fn minimized(key: &str) -> bool {
+    // SAFETY: reads flags of the handle; a stale handle answers false.
+    handle(key).is_some_and(|window| unsafe { IsWindow(Some(window)).as_bool() && IsIconic(window).as_bool() })
 }
 
 thread_local! {

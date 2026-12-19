@@ -52,7 +52,7 @@ export function WindowsPicker({ room, busy, problem, share, close }: {
               title={window.added ? 'Already shared' : locked ? `Up to ${room} more ${room === 1 ? 'picture fits' : 'pictures fit'}` : undefined}>
               <input type="checkbox" checked={on} disabled={locked} onChange={() => toggle(window.key)} />
               <span className="rec-window-picture">
-                {window.picture ? <img src={window.picture} alt="" /> : <AppWindow size={26} aria-hidden="true" />}
+                {window.picture ? <img src={window.picture} alt="" /> : window.icon ? <img className="rec-window-icon" src={window.icon} alt="" /> : <AppWindow size={26} aria-hidden="true" />}
               </span>
               <span className="rec-window-text">
                 <b>{window.title}</b>

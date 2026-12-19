@@ -72,6 +72,7 @@ const KIND_LABEL: Record<SourceKind, string> = { camera: 'Camera', phone: 'Phone
 
 export function sourceDetail(source: Source) {
   if (source.failure) return source.failure.message
+  if (source.minimized) return 'Minimized, showing its last picture until you restore it'
   if (source.status === 'lost') return 'No picture from this device'
   if (source.status === 'stalled') return 'Waiting for a picture…'
   if (source.status === 'opening') return 'Starting…'

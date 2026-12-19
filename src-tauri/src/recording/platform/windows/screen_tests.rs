@@ -336,6 +336,48 @@ fn a_minimized_window_holds_its_last_picture() {
     }
 }
 
+/// A shared window that is resized mid-take keeps sending whole pictures at its new size,
+/// never a stretched or torn one of the old size.
+#[test]
+#[ignore = "shows one small test window and resizes it three times"]
+fn a_resized_window_keeps_its_whole_picture() {
+    // SAFETY: the window belongs to this thread, which also pumps its messages.
+    unsafe {
+        let _ = CoInitialize(None);
+        let shared = window(w!("MiniVidCutResized"), 0x0000_80FF, 120, 120);
+        let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>().unwrap();
+        let feed = open(interop.CreateForWindow(shared).unwrap(), 30, false, false);
+        pump(Duration::from_millis(700));
+        let (_, _, low, high) = luma(&feed);
+        assert!(high - low < 8, "one colour before resizing: {low}..{high}");
+        for (width, height) in [(820, 520), (300, 220), (640, 360)] {
+            let _ = SetWindowPos(shared, None, 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            pump(Duration::from_millis(900));
+            let (seen_w, seen_h, after_low, after_high) = luma(&feed);
+            assert_eq!((seen_w, seen_h), (width as usize & !1, height as usize & !1), "the picture follows the new size");
+            assert!(after_high - after_low < 8 && after_low == low, "{width}x{height}: still the whole window, {after_low}..{after_high}");
+            assert!(feed.line.failure().is_none(), "{:?}", feed.line.failure().map(|e| e.message));
+        }
+        DestroyWindow(shared).unwrap();
+        feed.line.stop();
+    }
+}
+
+/// Frozen apps, apps that draw with the GPU and minimized windows still get a recognisable
+/// row: a picture, or else the app's own icon.
+#[test]
+fn an_icon_without_transparency_counts_as_solid() {
+    let mut pixels = vec![0u8; (ICON_SIDE * ICON_SIDE * 4) as usize];
+    pixels[0..4].copy_from_slice(&[10, 20, 30, 0]);
+    let png = chosen::png_from_bgra(&mut pixels).unwrap();
+    assert_eq!(&png[1..4], b"PNG");
+    assert_eq!(&pixels[0..4], &[30, 20, 10, 255], "drawn pixel made solid, colour order RGBA");
+    assert_eq!(&pixels[4..8], &[0, 0, 0, 0], "undrawn pixel stays clear");
+    assert!(chosen::dark(&[0, 0, 0, 255].repeat(400)));
+    assert!(!chosen::dark(&[200, 200, 200, 255].repeat(400)));
+}
+const ICON_SIDE: i32 = 32;
+
 /// The list matches what the taskbar shows: titled, visible, never one of ours.
 #[test]
 #[ignore = "lists the windows open on this desktop and prints their titles"]
@@ -440,7 +482,9 @@ fn following_focus_never_shows_an_unticked_window() {
         }
         let mut main = ids[0].clone();
         let (mut promoted, mut held) = (0, 0);
-        for turn in 0..40 {
+        // MVC_FOLLOW_TURNS=920 makes this a ten-minute take.
+        let turns: usize = std::env::var("MVC_FOLLOW_TURNS").ok().and_then(|value| value.parse().ok()).unwrap_or(40);
+        for turn in 0..turns {
             // Every other turn goes into the notes, so the notes are clicked into twenty times.
             let target = if turn % 2 == 1 { notes.clone() } else { keys[turn / 2 % 3].clone() };
             click_into(handle(&target));
@@ -483,9 +527,10 @@ fn following_focus_never_shows_an_unticked_window() {
         let green = output.stdout.chunks_exact(frame).filter(|picture| picture.chunks_exact(3).any(|p| p[1] > 180 && p[0] < 120 && p[2] < 120)).count();
         eprintln!("{frames} frames over {:.1} s, {promoted} moves to a ticked window, {held} holds on the notes, {red} frames with red, {green} with the editor", saved.duration);
         assert!(frames > 300, "{frames} frames");
+        assert!(frames as f64 > saved.duration * 29.0, "{frames} frames in {:.1} s: frames were dropped", saved.duration);
         assert!(green > frames * 9 / 10, "the shared windows are in the file");
         assert_eq!(red, 0, "a frame showed the unticked notes");
-        assert!(held >= 15, "focus moving into the notes was noticed {held} times");
-        assert!(promoted >= 15, "focus moving into a ticked window was noticed {promoted} times");
+        assert!(held >= turns * 3 / 8, "focus moving into the notes was noticed {held} times");
+        assert!(promoted >= turns * 3 / 8, "focus moving into a ticked window was noticed {promoted} times");
     }
 }

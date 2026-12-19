@@ -249,7 +249,7 @@ unsafe fn copy(
 
 #[path = "screen_windows.rs"]
 mod chosen;
-pub(in crate::recording) use chosen::{follow, shareable, window};
+pub(in crate::recording) use chosen::{follow, minimized, shareable, window};
 
 #[cfg(test)]
 #[path = "screen_tests.rs"]

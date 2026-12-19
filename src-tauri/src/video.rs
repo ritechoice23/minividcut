@@ -4414,7 +4414,7 @@ mod reference_tests {
         assert!(built(
             &[
                 "-f", "lavfi", "-i", "testsrc=size=320x180:rate=60:duration=3",
-                "-vf", "setpts=if(lt(T\\,1.5)\\,PTS\\,PTS*1.5)", "-vsync", "vfr", "-pix_fmt", "yuv420p",
+                "-vf", "setpts=if(lt(T\\,1.5)\\,PTS\\,PTS*1.5)", "-fps_mode", "vfr", "-pix_fmt", "yuv420p",
             ],
             &path,
         ));

@@ -248,6 +248,9 @@ pub(in crate::recording) mod screen {
     pub(in crate::recording) fn window(_: &str) -> Result<(Target, String), String> {
         Err(LATER.into())
     }
+    pub(in crate::recording) fn minimized(_: &str) -> bool {
+        false
+    }
     pub(in crate::recording) fn follow(_: Box<dyn Fn(String, bool) + Send>) -> Result<crate::recording::platform::Following, String> {
         Err(LATER.into())
     }

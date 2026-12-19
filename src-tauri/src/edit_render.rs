@@ -527,4 +527,109 @@ mod tests {
             .collect();
         assert_eq!(names, vec!["taken.mp4".to_string()]);
     }
+
+    /// E12 — the level the preview plays is the level the file holds. The
+    /// preview multiplies by `mixLevel`: unity, then 0.251189 inside a ducking
+    /// region. Here a steady tone is exported with half a second ducked, and the
+    /// decoded loudness of the two halves must keep that ratio.
+    #[test]
+    fn the_exported_level_follows_the_ducking_the_preview_plays() {
+        let dir = tempfile::tempdir().unwrap();
+        let tone = dir.path().join("tone.wav");
+        assert!(video::ffmpeg()
+            .args(["-f", "lavfi", "-i", "sine=frequency=440:duration=2"])
+            .arg(&tone)
+            .status()
+            .unwrap()
+            .success());
+        let frame = video::ffmpeg()
+            .args([
+                "-f", "lavfi", "-i", "color=c=gray:size=64x36",
+                "-frames:v", "1", "-c:v", "mjpeg", "-f", "image2pipe", "-",
+            ])
+            .output()
+            .unwrap()
+            .stdout;
+        let out = dir.path().join("ducked.mp4");
+        let sound = Sound {
+            path: tone,
+            start: 0.,
+            source_start: 0.,
+            length: 2.,
+            gain: 1.,
+            fade_in: 0.,
+            fade_out: 0.,
+            rate: 1.,
+            enhance: false,
+            duck: vec![[1., 2.]],
+        };
+        let mut render = begin(out.clone(), 60, vec![sound]).unwrap();
+        for _ in 0..60 {
+            render.push(&frame).unwrap();
+        }
+        render.finish().unwrap();
+        let pcm = video::ffmpeg()
+            .arg("-i")
+            .arg(&out)
+            .args(["-vn", "-ar", "48000", "-ac", "1", "-f", "s16le", "-"])
+            .output()
+            .unwrap()
+            .stdout;
+        let samples: Vec<f64> = pcm
+            .chunks_exact(2)
+            .map(|s| i16::from_le_bytes([s[0], s[1]]) as f64)
+            .collect();
+        let rms = |from: f64, to: f64| {
+            // Stay clear of the ramp at the boundary and of encoder padding.
+            let slice = &samples[(from * 48000.) as usize..(to * 48000.) as usize];
+            (slice.iter().map(|v| v * v).sum::<f64>() / slice.len() as f64).sqrt()
+        };
+        let open = rms(0.2, 0.9);
+        let ducked = rms(1.2, 1.9);
+        assert!(open > 800., "the open half is too quiet: {open}");
+        let ratio = ducked / open;
+        assert!(
+            (ratio - 0.251189).abs() < 0.03,
+            "ducking changed the level by {ratio}, the preview plays 0.251189"
+        );
+    }
+
+    /// E12 — a half-transparent layer keeps its blend through encoding, so an
+    /// alpha edge that looks right in the preview is not hardened or lost.
+    #[test]
+    fn a_half_transparent_layer_keeps_its_blend_through_encoding() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("blend.mp4");
+        let frame = video::ffmpeg()
+            .args([
+                "-f", "lavfi", "-i", "color=c=red:size=160x90",
+                "-f", "lavfi", "-i", "color=c=blue:size=160x90",
+                "-filter_complex", "[0][1]blend=all_expr=if(lt(X\\,W/2)\\,(A+B)/2\\,A)",
+                "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "2", "-f", "image2pipe", "-",
+            ])
+            .output()
+            .unwrap()
+            .stdout;
+        let mut render = begin(path.clone(), 10, vec![]).unwrap();
+        for _ in 0..10 {
+            render.push(&frame).unwrap();
+        }
+        render.finish().unwrap();
+        let raw = video::ffmpeg()
+            .arg("-i")
+            .arg(&path)
+            .args(["-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
+            .output()
+            .unwrap()
+            .stdout;
+        let at = |x: usize, y: usize| {
+            let i = (y * 160 + x) * 3;
+            (raw[i] as i32, raw[i + 2] as i32)
+        };
+        // Half red, half blue: both channels sit near the middle, neither near an extreme.
+        let (r, b) = at(40, 45);
+        assert!((100..160).contains(&r) && (100..160).contains(&b), "the blend was lost: {r},{b}");
+        let (r, b) = at(120, 45);
+        assert!(r > 200 && b < 60, "the uncovered side changed: {r},{b}");
+    }
 }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.38.0
+
+- **A tidier Live tab.** Each destination is now one compact row with a status dot, its name and its switch, so two, three or four channels fit without the panel growing long. Rename and remove appear when you hover a row, the heading shows how many are on, and Add sits beside it. The quality choices no longer cut off.
+
 ## 1.37.0
 
 - **One set of controls across the app.** Dropdowns, sliders, switches, menus, tabs and number fields now come from a single shared set drawn from Record, so Clips, Edits, captions, design, music and export look and behave the same.

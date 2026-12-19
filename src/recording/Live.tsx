@@ -28,36 +28,41 @@ export function Live({ live, resolution, actions }: { live: LiveState; resolutio
   const count = chosen(live)
   const upload = uploadNeeded(live)
   return <section data-menu="live" className="rec-live">
-    <div className="rec-row"><strong>Live</strong><i />
-      {live.on && <span className="rec-live-badge" role="status">LIVE {clockLabel(live.seconds)}</span>}</div>
-    <button type="button" className="ui-button rec-live-add" onClick={() => setAsking(true)}><Plus size={15} /> Add destination</button>
+    <div className="rec-row"><strong>Destinations</strong>
+      {live.destinations.length > 0 && <span className="rec-count">{count} of {live.destinations.length} on</span>}<i />
+      {live.on && <span className="rec-live-badge" role="status">LIVE {clockLabel(live.seconds)}</span>}
+      <button type="button" className="ui-button rec-live-add" onClick={() => setAsking(true)}><Plus size={14} /> Add</button></div>
     {asking && <AddDestination add={actions.add} close={() => setAsking(false)} />}
-    {!live.destinations.length && <p className="rec-hint">Add a place to stream to: paste the stream URL and key from YouTube, Twitch, Facebook, Kick or any RTMP service.</p>}
-    {live.destinations.map(destination => {
+    {!live.destinations.length && <p className="rec-hint">Add a place to stream to: paste the stream URL and key from YouTube, Twitch, Facebook, Kick or any RTMP service. Add as many as you like and they all go out together.</p>}
+    {live.destinations.length > 0 && <div className="rec-destinations">{live.destinations.map(destination => {
       const warning = behind(destination)
       const sending = live.on && destination.on
-      return <div key={destination.id} className={`rec-destination ${destination.state}`} data-menu={`destination:${destination.id}`}>
+      const long = destination.state === 'failed' || destination.state === 'retrying'
+      const short = destination.state === 'live' ? `Live · ${clockLabel(destination.seconds)}` : linkLabel(destination, live.on)
+      return <div key={destination.id} className={`rec-destination ${destination.state}${destination.on ? ' on' : ''}`} data-menu={`destination:${destination.id}`}>
         <div className="rec-destination-head">
-          <Radio size={17} aria-hidden="true" />
+          <span className="rec-dot" aria-hidden="true" />
           {naming === destination.id
             ? <NameInput value={destination.name} onDone={name => { setNaming(null); if (name && name !== destination.name) actions.rename(destination.id, name) }} />
             : <b title={destination.name}>{destination.name}</b>}
           <i />
-          <button type="button" className="ui-icon" aria-label={`Rename ${destination.name}`} title="Rename" onClick={() => setNaming(destination.id)}><Pencil size={15} /></button>
-          <button type="button" className="ui-icon" aria-label={`Remove ${destination.name}`} disabled={sending}
-            title={sending ? 'Turn it off before removing it' : 'Remove'} onClick={() => actions.remove(destination.id)}><Trash2 size={15} /></button>
+          {!long && <span className="rec-chip" title={destination.state === 'live' && destination.kilobits > 0 ? megabits(destination.kilobits) : undefined}>{short}</span>}
+          <span className="rec-destination-tools">
+            <button type="button" className="ui-icon" aria-label={`Rename ${destination.name}`} title="Rename" onClick={() => setNaming(destination.id)}><Pencil size={14} /></button>
+            <button type="button" className="ui-icon" aria-label={`Remove ${destination.name}`} disabled={sending}
+              title={sending ? 'Turn it off before removing it' : 'Remove'} onClick={() => actions.remove(destination.id)}><Trash2 size={14} /></button>
+          </span>
           <Switch label={`Send to ${destination.name}`} on={destination.on} onChange={on => actions.toggle(destination.id, on)}
             title={live.on ? (destination.on ? 'Stop sending here. The others go on.' : 'Start sending here now') : 'Include in Go live'} />
         </div>
-        <small className="rec-mono" title="The key stays in the system keyring">{destination.masked}</small>
-        <small className="rec-link-state" role={destination.state === 'failed' ? 'alert' : undefined}>{linkLabel(destination, live.on)}
-          {destination.state === 'live' && destination.kilobits > 0 && ` · ${megabits(destination.kilobits)}`}</small>
+        <small className="rec-mono" title={`${destination.masked}. The key stays in the system keyring.`}>{destination.masked}</small>
+        {long && <small className="rec-link-state" role={destination.state === 'failed' ? 'alert' : undefined}>{linkLabel(destination, live.on)}</small>}
         {warning && <small className="rec-link-state warn">{warning}</small>}
       </div>
-    })}
+    })}</div>}
     {live.destinations.length > 0 && <>
-      <Choice label="Stream quality" value={live.quality} disabled={live.on} title={live.on ? 'Change it after the stream ends' : undefined}
-        options={[{ value: 'full', label: '1080p · 30 fps · 6 Mbps' }, { value: 'light', label: '720p · 30 fps · 3 Mbps (weak upload)' }]}
+      <Choice label="Stream quality" value={live.quality} disabled={live.on} title={live.on ? 'Change it after the stream ends' : 'Choose 720p when your upload is weak'}
+        options={[{ value: 'full', label: '1080p 30 fps · 6 Mbps' }, { value: 'light', label: '720p 30 fps · 3 Mbps' }]}
         onChange={actions.quality} />
       {upload && !live.on && <p className="rec-hint">{upload}</p>}
       {resolution > 1080 && <p className="rec-hint warn">Recording at {resolution === 2160 ? '4K' : '8K'} while live is a lot for one computer, and the recording may fall behind. At 1080p both run without strain.</p>}

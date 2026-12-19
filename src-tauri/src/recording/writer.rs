@@ -12,7 +12,7 @@ use std::{
     io::Write,
     path::Path,
     process::Stdio,
-    sync::{mpsc as results, Arc, Mutex},
+    sync::{atomic::{AtomicUsize, Ordering}, mpsc as results, Arc, Mutex},
     time::{Duration, Instant},
 };
 use super::platform::pipes::{self,Channel,create as pipe};
@@ -21,12 +21,14 @@ use tokio::{
     sync::mpsc,
 };
 
-/// Frames that may wait for the encoder: four seconds at 30 fps and at most 375 MB, used only
-/// during a stall. Hardware encoders can take seconds to open on a busy computer, and one that
-/// keeps up stalls now and then without falling behind for good.
-const BACKLOG: usize = 120;
-/// How long a full backlog may last before the take is ended.
-const PATIENCE: Duration = Duration::from_millis(750);
+/// Frames that may wait for the encoder: thirty seconds at 30 fps and at most 1.5 GB, used only
+/// while the encoder is behind. A busy computer makes even a fast encoder stall now and then;
+/// it catches up afterwards, so the recording waits for it instead of ending. Whatever is still
+/// queued when the recording stops is encoded then, with the progress shown.
+const BACKLOG: usize = 900;
+const BACKLOG_BYTES: usize = 1_500_000_000;
+/// How long a completely full backlog may last before the take is ended.
+const PATIENCE: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -195,11 +197,12 @@ fn audio_args(tracks: usize) -> Vec<String> {
     args
 }
 
-async fn drain(mut pipe: Channel, mut queue: mpsc::Receiver<Arc<Vec<u8>>>, ready: Option<results::Sender<()>>) -> std::io::Result<()> {
+async fn drain(mut pipe: Channel, mut queue: mpsc::Receiver<Arc<Vec<u8>>>, ready: Option<results::Sender<()>>, pending: Option<Arc<AtomicUsize>>) -> std::io::Result<()> {
     pipe.connect().await?;
     if let Some(ready) = ready { let _ = ready.send(()); }
     while let Some(block) = queue.recv().await {
         pipe.write_all(&block).await?;
+        if let Some(pending) = &pending { pending.fetch_sub(1, Ordering::Relaxed); }
     }
     Ok(())
 }
@@ -212,6 +215,8 @@ pub(super) struct Writer {
     result: results::Receiver<Result<(), String>>,
     kill: Arc<tokio::sync::Notify>,
     startup_deadline: Instant,
+    /// Video frames queued or being written, which is what is left to encode.
+    pending: Arc<AtomicUsize>,
 }
 
 pub(super) const PART: u32 = 4;
@@ -224,7 +229,7 @@ impl Writer {
         let [video_pipe,audio_pipe]=["video","audio"].map(|kind|pipes::name(dir.as_ref().map(|dir|dir.path()),id,kind));
         let track_pipes:Vec<_>=(0..tracks.len()).map(|index|pipes::name(dir.as_ref().map(|dir|dir.path()),id,&format!("track{index}"))).collect();
         // Keep roughly the same memory ceiling even at 8K (about 48 MiB per NV12 frame).
-        let backlog = (375_000_000 / frame_bytes(profile.width, profile.height)).clamp(2, BACKLOG);
+        let backlog = (BACKLOG_BYTES / frame_bytes(profile.width, profile.height)).clamp(2, BACKLOG);
         let (video, frames) = mpsc::channel(backlog);
         let (audio, sounds) = mpsc::channel(backlog + 2);
         let (sender, result) = results::channel();
@@ -265,6 +270,8 @@ impl Writer {
         let bytes = frame_bytes(profile.width, profile.height);
         let stop = kill.clone();
         let (track_senders, track_queues): (Vec<_>, Vec<_>) = track_pipes.iter().map(|_| mpsc::channel(backlog + 2)).unzip();
+        let pending = Arc::new(AtomicUsize::new(0));
+        let counted = pending.clone();
         tauri::async_runtime::spawn(async move {
             let _directory = dir;
             let work = async {
@@ -285,9 +292,9 @@ impl Writer {
                 };
                 let feeds = async {
                     let others = futures_util::future::join_all(
-                        extra.into_iter().zip(track_queues).map(|(pipe, queue)| drain(pipe, queue, None)),
+                        extra.into_iter().zip(track_queues).map(|(pipe, queue)| drain(pipe, queue, None, None)),
                     );
-                    let _ = tokio::join!(drain(video, frames, Some(connected)), drain(audio, sounds, None), others);
+                    let _ = tokio::join!(drain(video, frames, Some(connected), Some(counted)), drain(audio, sounds, None, None), others);
                     // Whatever made a pipe fail is in the encoder's own message.
                     std::future::pending::<()>().await
                 };
@@ -319,7 +326,13 @@ impl Writer {
         // UHD queues hold fewer frames. Give the hardware driver time to initialize
         // on the first frame without raising the memory limit during a stall.
         let startup_deadline = Instant::now() + Duration::from_secs(3);
-        Ok(Self { video, audio, tracks: track_senders, result, kill, startup_deadline })
+        Ok(Self { video, audio, tracks: track_senders, result, kill, startup_deadline, pending })
+    }
+
+    /// Stops the encoder as if it had died, for a test.
+    #[cfg(test)]
+    pub fn crash(&self) {
+        self.kill.notify_one();
     }
 
     /// How many extra tracks every push has to carry.
@@ -335,7 +348,12 @@ impl Writer {
         debug_assert_eq!(tracks.len(), self.tracks.len(), "every track needs a block");
         let end = (Instant::now() + PATIENCE).max(self.startup_deadline);
         let late = || Instant::now() >= end;
-        send(&self.video, frame, late, || self.failure())?;
+        // Counted before it is sent, so the encoder can never take one that was not counted yet.
+        self.pending.fetch_add(1, Ordering::Relaxed);
+        if let Err(error) = send(&self.video, frame, late, || self.failure()) {
+            self.pending.fetch_sub(1, Ordering::Relaxed);
+            return Err(error);
+        }
         send(&self.audio, Arc::new(sound), late, || self.failure())?;
         for (queue, block) in self.tracks.iter().zip(tracks) {
             send(queue, Arc::new(block), late, || self.failure())?;
@@ -345,7 +363,7 @@ impl Writer {
 
     /// Frames waiting for the encoder.
     pub fn waiting(&self) -> usize {
-        self.video.max_capacity() - self.video.capacity()
+        self.pending.load(Ordering::Relaxed)
     }
 
     fn failure(&self) -> Option<String> {
@@ -354,12 +372,35 @@ impl Writer {
 
     /// Ends both streams and waits for the last part to close.
     pub fn finish(self, limit: Duration) -> Result<(), String> {
-        let Self { video, audio, tracks, result, kill, .. } = self;
+        self.finish_with(limit, |_| {})
+    }
+
+    /// The same, reporting how many frames are still to encode about four times a second.
+    /// `limit` is how long the encoder may go without finishing a single frame, so a long
+    /// backlog is given all the time it needs while one that has stuck is still given up on.
+    pub fn finish_with(self, limit: Duration, mut left: impl FnMut(usize)) -> Result<(), String> {
+        let Self { video, audio, tracks, result, kill, pending, .. } = self;
         drop((video, audio, tracks));
-        result.recv_timeout(limit).unwrap_or_else(|_| {
-            kill.notify_one();
-            Err("The encoder did not finish in time.".into())
-        })
+        let (mut last, mut moved) = (pending.load(Ordering::Relaxed), Instant::now());
+        loop {
+            match result.recv_timeout(Duration::from_millis(250)) {
+                Ok(done) => return done,
+                Err(results::RecvTimeoutError::Timeout) => {
+                    let now = pending.load(Ordering::Relaxed);
+                    left(now);
+                    if now < last {
+                        (last, moved) = (now, Instant::now());
+                    } else if moved.elapsed() >= limit {
+                        kill.notify_one();
+                        return Err("The encoder did not finish in time.".into());
+                    }
+                }
+                Err(results::RecvTimeoutError::Disconnected) => {
+                    kill.notify_one();
+                    return Err("The encoder did not finish in time.".into());
+                }
+            }
+        }
     }
 
     pub fn abort(self) {
@@ -368,7 +409,7 @@ impl Writer {
     }
 }
 
-const SLOW: &str = "This computer couldn’t encode fast enough.";
+pub(super) const SLOW: &str = "This computer couldn’t encode fast enough.";
 
 fn send<T>(queue: &mpsc::Sender<T>, mut item: T, late: impl Fn() -> bool, failure: impl Fn() -> Option<String>) -> Result<(), String> {
     use mpsc::error::TrySendError::{Closed, Full};

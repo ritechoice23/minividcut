@@ -11,6 +11,10 @@ export const LOOKS: { id: string; label: string; look: Look }[] = [
   { id: 'warm', label: 'Warm', look: { ...NEUTRAL, warmth: 14, tint: 3, shadows: 8 } },
   { id: 'cool', label: 'Cool', look: { ...NEUTRAL, warmth: -14, contrast: 4 } },
   { id: 'vivid', label: 'Vivid', look: { ...NEUTRAL, contrast: 12, saturation: 14, highlights: 6 } },
+  // Everyday phone-camera feels, described by what they do rather than by whose they are.
+  { id: 'clear', label: 'Clear & bright', look: { ...NEUTRAL, exposure: .3, brightness: 4, contrast: 6, saturation: 8, warmth: -3, shadows: 16, highlights: -10 } },
+  { id: 'pop', label: 'Vivid pop', look: { ...NEUTRAL, exposure: .2, contrast: 12, saturation: 22, warmth: -6, tint: -2, shadows: 10, highlights: -6 } },
+  { id: 'depth', label: 'Rich depth', look: { ...NEUTRAL, contrast: 14, saturation: 8, warmth: 8, tint: 2, shadows: -6, highlights: -10 } },
   { id: 'soft', label: 'Soft', look: { ...NEUTRAL, contrast: -12, shadows: 18, highlights: -14, saturation: -4 } },
   { id: 'cinema', label: 'Cinema', look: { ...NEUTRAL, contrast: 10, saturation: -4, balance: [[.16, -.2], [0, 0], [-.2, .14]] } },
   { id: 'mono', label: 'Black & white', look: { ...NEUTRAL, contrast: 8, saturation: -50 } },
@@ -89,6 +93,10 @@ export function health(session: Session, shown: string[]): Health {
   if (phase === 'setup' && session.encoderCheck && 'Err' in session.encoderCheck) return { tone: 'bad', text: 'Lower resolution or frame rate' }
   if (phase === 'setup') return { tone: 'good', text: shown.length ? 'Ready to record' : 'Add a camera or share a screen' }
   if (progress.secondsLeft !== null && progress.secondsLeft < 300) return { tone: 'warn', text: `Disk almost full · ${clockLabel(progress.secondsLeft)} left` }
+  if (progress.rolled > 0) return { tone: 'warn', text: 'The encoder restarted · recording continues, joined when you stop' }
+  // The encoder is behind but the recording carries on: what it has not reached is encoded after Stop.
+  const fps = session.output?.fps ?? 30
+  if (progress.waiting > fps * 2) return { tone: 'warn', text: `Encoding is catching up · ${clockLabel(progress.waiting / fps)} queued` }
   // A few late frames right after the start are normal, a steady share is not.
   if (progress.frames > 300 && progress.late / progress.frames > .02) return { tone: 'warn', text: 'This computer is falling behind' }
   return { tone: 'good', text: phase === 'paused' ? 'Paused' : 'Saving locally' }

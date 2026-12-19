@@ -12,7 +12,7 @@ use super::{
     preview::Preview,
     scene::{Look, Scene, Tile},
     screen,
-    take::{free_space, keep_marks, prepare_folder, seconds_left, unfinished, Saved, Take, Unfinished},
+    take::{free_space, keep_marks, prepare_folder, seconds_left, unfinished, Saved, Sealed, Take, Unfinished},
     usage::{timed, Stage, Usage, Watcher},
     voice::{Voice, LATENCY},
     writer::{choose, encoder_name, Container, Profile, Track, Writer},
@@ -195,6 +195,8 @@ pub(crate) struct Progress {
     /// Frames written twice because composing finished late.
     pub late: u64,
     pub waiting: usize,
+    /// How many times the encoder was replaced mid-recording, the recording carrying on into a new part.
+    pub rolled: u32,
     pub encoder: &'static str,
     pub seconds_left: Option<u64>,
     /// Why a take paused by itself.
@@ -205,6 +207,9 @@ pub(crate) struct Progress {
     folder: PathBuf,
     #[serde(skip)]
     reserved_bytes: u64,
+    /// Seconds of the recording that the take being written does not hold, because earlier parts do.
+    #[serde(skip)]
+    offset: f64,
 }
 
 struct State {
@@ -560,6 +565,12 @@ pub(crate) struct Engine {
     index: PathBuf,
     /// Held while marks are changed and written, so the file always has the newest ones.
     marking: Mutex<()>,
+    /// Makes the next push fail as if the encoder had died.
+    #[cfg(test)]
+    crash: std::sync::atomic::AtomicBool,
+    /// Makes the next push fail as if the encoder were full but still alive.
+    #[cfg(test)]
+    slow: std::sync::atomic::AtomicBool,
 }
 
 /// One extra track of a take: a sound kept beside the mix, read from its own tap so the
@@ -630,7 +641,7 @@ impl Engine {
             next: 1,
             sequence: 0,
         };
-        Arc::new(Self { state: Mutex::new(state), preview: Preview::default(), notify, index, marking: Mutex::new(()) })
+        Arc::new(Self { state: Mutex::new(state), preview: Preview::default(), notify, index, marking: Mutex::new(()), #[cfg(test)] crash: Default::default(), #[cfg(test)] slow: Default::default() })
     }
 
     /// Applies one change and reports the result to the window. Nothing is reported on failure.
@@ -937,6 +948,7 @@ impl Engine {
                 return Err("Moments can be marked while recording.".into());
             }
             let at = state.progress.seconds;
+            let offset = state.progress.offset;
             if undo {
                 state.marks.pop();
                 // Undoing frees the next press, which may well be putting it back.
@@ -950,7 +962,7 @@ impl Engine {
                 state.marks.push(at);
                 state.marked = now();
             }
-            changed = Some((state.progress.folder.clone(), state.marks.clone()));
+            changed = Some((state.progress.folder.clone(), state.marks.iter().filter(|at| **at >= offset).map(|at| at - offset).collect::<Vec<_>>()));
             Ok(())
         })?;
         if let Some((folder, marks)) = changed {
@@ -1400,6 +1412,12 @@ impl Engine {
         let painters = Painters::new(std::thread::available_parallelism().map_or(2, |count| count.get() / 2).clamp(1, 6));
         let mut sound = Sound::default();
         let mut active: Option<(Take, Writer)> = None;
+        // Parts of this recording already closed behind it, and how long the open one is.
+        let (mut earlier, mut taken): (Vec<Earlier>, u64) = (Vec::new(), 0);
+        // A new encoder being opened, with the frames that arrived meanwhile, and how long the
+        // current encoder has been going, so one that fails at once is not replaced forever.
+        let mut roll: Option<Roll> = None;
+        let (mut born, mut quick) = (std::time::Instant::now(), 0u32);
         let mut pool = Pool::default();
         let (mut base, mut count, mut total, mut late) = (now(), 0u64, 0u64, 0u64);
         // Change the wait, never the source timestamps. A new delay must not duplicate audio.
@@ -1419,12 +1437,20 @@ impl Engine {
                 before = plan.phase;
             }
             if plan.phase == Phase::Finalizing {
+                // A new encoder still opening is waited for, so what was held goes into it.
+                if let Some(open) = roll.take() {
+                    if let Ok(Ok(next)) = open.opened.recv_timeout(Duration::from_secs(15)) {
+                        let _ = self.swap_part(next, &mut active, &mut taken, &mut earlier, open.held, open.offset);
+                    }
+                }
                 if let Some((take, writer)) = active.take() {
                     last = None;
                     let engine = self.clone();
-                    let frames = std::mem::take(&mut total);
-                    late = 0;
-                    let _ = std::thread::Builder::new().name("recording-save".into()).spawn(move || engine.save(take, writer, frames));
+                    let frames = std::mem::take(&mut taken);
+                    let before = std::mem::take(&mut earlier);
+                    (total, late) = (0, 0);
+                    (born, quick) = (std::time::Instant::now(), 0);
+                    let _ = std::thread::Builder::new().name("recording-save".into()).spawn(move || engine.save(take, writer, frames, before));
                 }
             }
             let adjustment = if recording { plan.delay - interval_delay } else { 0 };
@@ -1466,7 +1492,7 @@ impl Engine {
                 }
                 continue;
             };
-            let Some((_, writer)) = &active else { continue };
+            if active.is_none() { continue }
             let samples = (RATE / fps) as usize;
             let blank = !plan.phone_visible && !plan.layers.is_empty() && plan.layers.iter().all(|(_, feed, _)| feed.line.status(feed.steady) == Status::Lost);
             if blank {
@@ -1493,7 +1519,54 @@ impl Engine {
                     }
                 };
                 let spares = timed(Stage::Sound, || self.spares(&plan, time, samples));
-                result = timed(Stage::Push, || writer.push(frame, pcm, spares));
+                #[cfg(test)]
+                if self.crash.swap(false, Relaxed) {
+                    if let Some((_, writer)) = &active { writer.crash(); }
+                }
+                let moment: Moment = (frame, pcm, spares);
+                if let Some(mut open) = roll.take() {
+                    // The recording goes on while the new encoder opens: frames wait for it, in order.
+                    match open.opened.try_recv() {
+                        Ok(Ok(next)) => {
+                            open.held.push(moment);
+                            result = self.swap_part(next, &mut active, &mut taken, &mut earlier, open.held, open.offset);
+                            (born, quick) = (std::time::Instant::now(), quick);
+                        }
+                        Ok(Err(_)) | Err(std::sync::mpsc::TryRecvError::Disconnected) => result = Err(open.error),
+                        Err(std::sync::mpsc::TryRecvError::Empty) => {
+                            open.bytes += moment.0.len();
+                            if open.bytes > BACKLOG_HELD {
+                                result = Err(open.error.clone());
+                            } else {
+                                open.held.push(moment);
+                                roll = Some(open);
+                            }
+                        }
+                    }
+                } else {
+                    result = match &active {
+                        Some((_, writer)) => timed(Stage::Push, || writer.push(moment.0.clone(), moment.1.clone(), moment.2.clone())),
+                        None => Ok(()),
+                    };
+                    #[cfg(test)]
+                    if self.slow.swap(false, Relaxed) { result = Err(super::writer::SLOW.into()); }
+                    if let Err(error) = &result {
+                        // The encoder gave out. Rather than end the recording, open a new one and carry
+                        // on into it. Only an encoder that fails again at once, or a full disk, ends it.
+                        quick = if born.elapsed() < Duration::from_secs(5) { quick + 1 } else { 0 };
+                        if quick < 3 && taken > 0 && !error.contains("disk is full") {
+                            let offset = total as f64 / f64::from(fps);
+                            let (tx, opened) = std::sync::mpsc::channel();
+                            let engine = self.clone();
+                            if std::thread::Builder::new().name("recording-part".into()).spawn(move || { let _ = tx.send(engine.open_part()); }).is_ok() {
+                                roll = Some(Roll { opened, bytes: moment.0.len(), held: vec![moment], offset, error: error.clone() });
+                                result = Ok(());
+                            }
+                        }
+                    } else {
+                        taken += 1;
+                    }
+                }
                 if result.is_err() {
                     break;
                 }
@@ -1506,7 +1579,8 @@ impl Engine {
                 state.progress.frames = total;
                 state.progress.seconds = total as f64 / f64::from(fps);
                 state.progress.late = late;
-                state.progress.waiting = writer.waiting();
+                state.progress.waiting = active.as_ref().map_or(0, |(_, writer)| writer.waiting())
+                    + roll.as_ref().map_or(0, |open| open.held.len());
                 if let Err(error) = result {
                     state.end(Some(format!("{error} Everything up to that point was kept.")));
                 }
@@ -1595,10 +1669,90 @@ impl Engine {
             .collect()
     }
 
-    fn save(&self, take: Take, writer: Writer, frames: u64) {
-        // Giving up loses the open part, so a busy computer gets plenty of time.
-        let ended = writer.finish(Duration::from_secs(120)).err();
-        let saved = take.publish(Some(frames));
+    /// Opens an encoder and a take for the next part of a recording whose encoder could not go on.
+    fn open_part(&self) -> Result<(Take, Writer), String> {
+        let (output, tracks) = {
+            let state = lock(&self.state);
+            (state.output.clone(), state.spares.iter().map(|spare| Track { title: spare.title.to_string() }).collect::<Vec<_>>())
+        };
+        let (take, writer, _) = self.prepare(&output, None, &tracks)?;
+        Ok((take, writer))
+    }
+
+    /// Makes the new part the one being written, hands the old one to be closed in the
+    /// background, and sends the new one everything that arrived while it opened.
+    /// `offset` is how many seconds of the recording the earlier parts hold.
+    fn swap_part(&self, next: (Take, Writer), active: &mut Option<(Take, Writer)>, taken: &mut u64, earlier: &mut Vec<Earlier>,
+        held: Vec<Moment>, offset: f64) -> Result<(), String> {
+        let (take, writer) = next;
+        let marks = lock(&self.state).marks.clone();
+        let _ = keep_marks(&take.folder, &marks.iter().filter(|at| **at >= offset).map(|at| at - offset).collect::<Vec<_>>());
+        let _ = self.change(|state| {
+            state.progress.folder = take.folder.clone();
+            state.progress.offset = offset;
+            state.progress.rolled += 1;
+            Ok(())
+        });
+        if let Some((old, finished)) = active.replace((take, writer)) {
+            let frames = std::mem::take(taken);
+            let job = std::thread::Builder::new().name("recording-part".into()).spawn(move || close_part(old, finished, frames));
+            if let Ok(job) = job { earlier.push(job); }
+        }
+        let Some((_, writer)) = active else { return Ok(()) };
+        for (frame, pcm, spares) in held {
+            writer.push(frame, pcm, spares)?;
+            *taken += 1;
+        }
+        Ok(())
+    }
+
+    fn save(&self, take: Take, writer: Writer, frames: u64, earlier: Vec<Earlier>) {
+        // Whatever the encoder had not reached when the recording stopped is encoded now, and
+        // the window is told how much is left. It gives up only if it stops making headway.
+        let ended = writer.finish_with(Duration::from_secs(120), |left| {
+            let _ = self.change(|state| {
+                state.progress.waiting = left;
+                Ok(())
+            });
+        }).err();
+        // The parts closed behind this one, in order. The recording is one file again.
+        let (mut sealed, mut layout, mut lost) = (Vec::new(), Vec::new(), false);
+        for job in earlier {
+            match job.join() {
+                Ok(Closed { expected, result }) => match result {
+                    Ok(part) => { layout.push((expected, part.frames)); sealed.push(part); }
+                    Err(_) => { layout.push((expected, 0)); lost = true; }
+                },
+                Err(_) => lost = true,
+            }
+        }
+        let (rolled, state_marks) = { let state = lock(&self.state); (!layout.is_empty() || lost, state.marks.clone()) };
+        let fps = f64::from(lock(&self.state).output.fps);
+        let lead = take.previous.as_ref().map_or(0.0, |saved| saved.duration);
+        let leading_marks = take.previous.as_ref().map_or_else(Vec::new, |saved| saved.marks.clone());
+        layout.push((frames, frames));
+        let mut saved = take.publish_after(Some(frames), sealed);
+        if let Ok(saved) = &mut saved {
+            if rolled {
+                // Moments are kept as the timeline of the recording, so undoing one in a part that
+                // was closed long ago works too. Each is moved back by whatever its part lost.
+                let (mut start, mut kept) = (0.0, 0.0);
+                let mut placed = Vec::new();
+                let count = layout.len();
+                for (index, &(expected, actual)) in layout.iter().enumerate() {
+                    let (span, real) = (expected as f64 / fps, actual as f64 / fps);
+                    let end = if index + 1 == count { f64::INFINITY } else { start + span };
+                    placed.extend(state_marks.iter().filter(|at| **at >= start && **at < end).map(|at| lead + kept + (at - start).min(real)));
+                    start += span;
+                    kept += real;
+                }
+                saved.marks = leading_marks.into_iter().chain(placed).collect();
+            }
+            if lost {
+                let more = saved.note.take().map(|note| format!(" {note}")).unwrap_or_default();
+                saved.note = Some(format!("A part of this recording could not be saved. It is kept for recovery.{more}"));
+            }
+        }
         let failed = saved.is_err();
         let _ = self.change(|state| {
             let reason = state.ending.take().or(ended);
@@ -1623,6 +1777,39 @@ impl Engine {
             let _ = self.refresh_unfinished();
         }
     }
+}
+
+/// One moment of a recording: the picture and the sound of every track for one frame.
+type Moment = (Arc<Vec<u8>>, Vec<u8>, Vec<Vec<u8>>);
+
+/// The most frames that may be held while a new encoder opens. Past it the recording ends,
+/// because holding more would only move the failure somewhere else.
+const BACKLOG_HELD: usize = 1_500_000_000;
+
+/// A new encoder opening in the background while the recording goes on.
+struct Roll {
+    opened: std::sync::mpsc::Receiver<Result<(Take, Writer), String>>,
+    /// Frames that arrived since the old encoder gave out, waiting for the new one.
+    held: Vec<Moment>,
+    bytes: usize,
+    /// Seconds of the recording the earlier parts hold.
+    offset: f64,
+    /// What went wrong with the old encoder, said if the new one cannot be opened.
+    error: String,
+}
+
+/// A part that was closed behind the recording, with the frames it was sent.
+struct Closed {
+    expected: u64,
+    result: Result<Sealed, String>,
+}
+
+type Earlier = std::thread::JoinHandle<Closed>;
+
+/// Lets a part whose encoder gave out finish, as far as it can, and seals what it holds.
+fn close_part(take: Take, writer: Writer, frames: u64) -> Closed {
+    let _ = writer.finish_with(Duration::from_secs(120), |_| {});
+    Closed { expected: frames, result: take.seal(frames) }
 }
 
 #[derive(Default)]

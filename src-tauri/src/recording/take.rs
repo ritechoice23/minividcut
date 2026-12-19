@@ -160,11 +160,11 @@ impl Take {
         let _ = fs::remove_dir(folder);
     }
 
-    /// Joins every usable part, checks the result plays and only then publishes it.
-    /// The parts stay on disk if any step fails.
-    pub fn publish(self, expected: Option<u64>) -> Result<Saved, String> {
-        let Journal { name, container, profile, .. } = self.journal.clone();
-        let tracks = self.tracks;
+    /// Joins every usable part into one file inside the take's folder and checks it plays.
+    /// Returns the file, its frame count, whether any part was damaged, and a note about
+    /// frames that could not be recovered.
+    fn join_parts(&self, expected: Option<u64>) -> Result<(PathBuf, u64, bool, Option<String>), String> {
+        let Journal { container, profile, .. } = self.journal.clone();
         let mut segments = Vec::new();
         let mut damaged = false;
         for path in parts(&self.folder) {
@@ -177,36 +177,113 @@ impl Take {
         if frames == 0 {
             return Err("Nothing in this recording can be played.".into());
         }
-        let mut duration = frames as f64 / f64::from(profile.fps);
+        let duration = frames as f64 / f64::from(profile.fps);
         let finished = self.folder.join(format!("finished.{}", container.extension()));
         join(&self.folder, &segments, &finished, container, &profile)?;
         verify(&finished, &profile, frames, &segments)?;
-        let folder = self.folder.parent().ok_or("This recording has no folder.")?;
-        let mut note = match expected {
+        let note = match expected {
             Some(count) if count > frames => Some(format!("Saved through {:.2} s. {:.2} s of video could not be recovered.", duration, (count - frames) as f64 / f64::from(profile.fps))),
             None if damaged => Some("Recovered the playable portions of this recording.".into()),
             _ => None,
         };
+        Ok((finished, frames, damaged, note))
+    }
+
+    /// Joins and checks what this take holds, but keeps the take, so that it can be joined to
+    /// the parts that follow when the recording ends. Used when a recording moves to a new
+    /// encoder and the old part is closed in the background.
+    pub fn seal(self, expected: u64) -> Result<Sealed, String> {
+        let (file, frames, ..) = self.join_parts(Some(expected))?;
+        Ok(Sealed { take: self, file, frames, expected })
+    }
+
+    /// Joins every usable part, checks the result plays and only then publishes it.
+    /// The parts stay on disk if any step fails.
+    pub fn publish(self, expected: Option<u64>) -> Result<Saved, String> {
+        self.publish_after(expected, Vec::new())
+    }
+
+    /// The same, joining the parts of `earlier` (in order) in front of this one, so a recording
+    /// that moved to a new encoder comes out as one file. Their takes are removed with this one.
+    pub fn publish_after(self, expected: Option<u64>, earlier: Vec<Sealed>) -> Result<Saved, String> {
+        let Journal { name, container, profile, .. } = self.journal.clone();
+        let tracks = self.tracks;
+        let (finished, frames, damaged, own_note) = self.join_parts(expected)?;
+        let fps = f64::from(profile.fps);
+        let mut duration = frames as f64 / fps;
+        let folder = self.folder.parent().ok_or("This recording has no folder.")?.to_path_buf();
+        let mut note = own_note;
+        if !earlier.is_empty() {
+            let lost: u64 = earlier.iter().map(|part| part.expected.saturating_sub(part.frames)).sum::<u64>()
+                + expected.map_or(0, |count| count.saturating_sub(frames));
+            note = (lost > 0).then(|| format!("About {:.1} s of video could not be recovered where the encoder stopped.", lost as f64 / fps))
+                .or_else(|| damaged.then(|| "Recovered the playable portions of this recording.".into()));
+        }
         let mut marks: Vec<_> = marks(&self.folder).into_iter().filter(|&at| at <= duration).collect();
         let mut output = finished.clone();
         let mut name = name;
+        let mut joined = false;
+        // What comes before this part, in order: a recording being continued, then the parts
+        // closed behind this one.
+        let mut before: Vec<(PathBuf, f64)> = Vec::new();
+        let mut leading_marks = Vec::new();
         if let Some(previous) = &self.previous {
-            match append(previous, &finished, &profile, frames) {
+            before.push((previous.path.clone(), previous.duration));
+            leading_marks = previous.marks.clone();
+        }
+        before.extend(earlier.iter().map(|part| (part.file.clone(), part.frames as f64 / fps)));
+        if !before.is_empty() {
+            let checked = self.previous.as_ref().map_or(Ok(()), |previous| {
+                let prior = fs::symlink_metadata(&previous.path).map_err(|_| "The previous file is no longer available.".to_string())?;
+                if !prior.is_file() || prior.len() != previous.bytes || previous.path.extension() != finished.extension()
+                    || (previous.width, previous.height, previous.fps) != (profile.width, profile.height, profile.fps) {
+                    return Err("The previous recording or its format changed.".to_string());
+                }
+                Ok(())
+            });
+            match checked.and_then(|()| append_all(&before, &finished, &profile, frames)) {
                 Ok(combined) => {
-                    marks = previous.marks.iter().copied().chain(marks.iter().map(|at| at + previous.duration)).collect();
-                    duration += previous.duration;
-                    name = format!("{} - continued", name.trim_end_matches(" - continued"));
+                    let lead: f64 = before.iter().map(|(_, length)| length).sum();
+                    marks = leading_marks.into_iter().chain(marks.iter().map(|at| at + lead)).collect();
+                    duration += lead;
+                    if self.previous.is_some() {
+                        name = format!("{} - continued", name.trim_end_matches(" - continued"));
+                    }
                     output = combined;
+                    joined = true;
                 }
                 Err(error) => note = Some(format!("Saved the new part separately. {error} {}", note.unwrap_or_default())),
             }
         }
+        let extension = container.extension();
+        if !joined && !earlier.is_empty() {
+            // Joining failed, so every part is kept as a file of its own rather than lost.
+            let count = earlier.len() + 1;
+            for (index, part) in earlier.iter().enumerate() {
+                claim(&part.file, &folder, &format!("{name} - part {}", index + 1), extension)?;
+            }
+            name = format!("{name} - part {count}");
+        }
         let bytes = fs::metadata(&output).map_err(|error| error.to_string())?.len();
-        let path = claim(&output, folder, &name, container.extension())?;
+        let path = claim(&output, &folder, &name, extension)?;
         let name = path.file_stem().map_or(name, |stem| stem.to_string_lossy().into_owned());
         self.discard();
+        for part in earlier {
+            part.take.discard();
+        }
         Ok(Saved { path, name, duration, fps: profile.fps, bytes, width: profile.width, height: profile.height, note, marks, tracks, track_sources: Vec::new() })
     }
+}
+
+/// One part of a recording that was closed while the recording carried on. Its take stays
+/// until the recording is saved, because its file is still wanted.
+pub(super) struct Sealed {
+    take: Take,
+    file: PathBuf,
+    /// Frames the file holds.
+    pub frames: u64,
+    /// Frames the part was sent. Fewer in the file means the encoder lost some when it stopped.
+    pub expected: u64,
 }
 
 /// Kept beside the parts, so marks survive a crash too.
@@ -390,37 +467,46 @@ fn verify(path: &Path, profile: &Profile, frames: u64, segments: &[Segment]) -> 
     Ok(())
 }
 
-// Stage only native-owned paths under fixed names. The original stays intact even
-// if the writer, validation, or final rename fails.
-fn append(previous: &Saved, next: &Path, profile: &Profile, frames: u64) -> Result<PathBuf, String> {
+// Stage only native-owned paths under fixed names. The originals stay intact even
+// if the writer, validation, or final rename fails. `before` is every file that comes in
+// front of `next`, in order, with how long each lasts.
+fn append_all(before: &[(PathBuf, f64)], next: &Path, profile: &Profile, frames: u64) -> Result<PathBuf, String> {
     let folder = next.parent().ok_or("Missing take directory.")?;
     let stage = tempfile::tempdir_in(folder).map_err(|e| e.to_string())?;
     let ext = next.extension().and_then(|s| s.to_str()).ok_or("Missing extension.")?;
-    let prior = fs::symlink_metadata(&previous.path).map_err(|_| "The previous file is no longer available.")?;
-    if !prior.is_file() || prior.len() != previous.bytes || previous.path.extension() != next.extension()
-        || (previous.width, previous.height, previous.fps) != (profile.width, profile.height, profile.fps) {
-        return Err("The previous recording or its format changed.".into());
-    }
-    for (source, label) in [(previous.path.as_path(), "first"), (next, "second")] {
-        let link = stage.path().join(format!("{label}.{ext}"));
+    let mut list = String::new();
+    let mut joins = Vec::new();
+    let mut start = 0.0;
+    let mut prior_frames = 0;
+    for (index, (source, length)) in before.iter().enumerate() {
+        let meta = fs::symlink_metadata(source).map_err(|_| "A previous part is no longer available.")?;
+        if !meta.is_file() || source.extension() != next.extension() {
+            return Err("A previous part or its format changed.".into());
+        }
+        let link = stage.path().join(format!("part{index}.{ext}"));
         if fs::hard_link(source, &link).is_err() {
             fs::copy(source, &link).map_err(|e| e.to_string())?;
         }
+        list.push_str(&format!("file 'part{index}.{ext}'\nduration {length:.9}\n"));
+        let part_frames = (length * f64::from(profile.fps)).round() as u64;
+        joins.push(Segment { file: String::new(), start, frames: part_frames });
+        start += length;
+        prior_frames += part_frames;
     }
-    let list = format!("file 'first.{ext}'
-duration {:.9}
-file 'second.{ext}'
-", previous.duration);
+    let last = stage.path().join(format!("last.{ext}"));
+    if fs::hard_link(next, &last).is_err() {
+        fs::copy(next, &last).map_err(|e| e.to_string())?;
+    }
+    list.push_str(&format!("file 'last.{ext}'\n"));
+    joins.push(Segment { file: String::new(), start, frames });
     fs::write(stage.path().join("parts.txt"), list).map_err(|e| e.to_string())?;
     let target = folder.join(format!("finished.combined.{ext}"));
+    let _ = fs::remove_file(&target);
     let result = command("ffmpeg").current_dir(stage.path())
         .args(["-nostdin", "-v", "error", "-n", "-protocol_whitelist", "file", "-f", "concat", "-safe", "1", "-i", "parts.txt",
                "-map", "0:v:0", "-map", "0:a", "-c", "copy", "-avoid_negative_ts", "disabled"])
         .arg(&target).output().map_err(|e| e.to_string())?;
     if !result.status.success() { return Err("The recordings could not be joined.".into()); }
-    let prior_frames = (previous.duration * f64::from(profile.fps)).round() as u64;
-    let joins = [Segment { file: String::new(), start: 0.0, frames: prior_frames },
-                 Segment { file: String::new(), start: previous.duration, frames }];
     verify(&target, profile, prior_frames + frames, &joins)?;
     Ok(target)
 }

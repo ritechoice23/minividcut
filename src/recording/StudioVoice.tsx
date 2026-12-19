@@ -79,7 +79,7 @@ export function StudioVoice({ source, close }: { source: VoiceSource; close: () 
   const disabled = Boolean(busy) || !tracks[track]
   return createPortal(<dialog ref={dialog} className="rec-ask studio-voice" aria-labelledby="voice-title"
     onCancel={event => { event.preventDefault(); if (!busy) close() }} onKeyDown={event => event.stopPropagation()}>
-    <header className="rec-row"><AudioLines size={19} /><h2 id="voice-title">Studio voice</h2>
+    <header className="rec-row"><AudioLines size={19} /><h2 id="voice-title">Improve voice</h2>
       <button type="button" className="rec-icon" disabled={!!busy} aria-label="Close" onClick={close}><X size={16} /></button></header>
     <p>The copy includes only the selected sound. {source.range ? 'It uses the original clip range without edits, captions or music.' : 'The original take and all its tracks stay intact.'}</p>
     <div className="voice-tracks" role="group" aria-label="Audio track">{tracks.map((name, index) =>

@@ -164,9 +164,9 @@ open Record again and it offers to recover what was saved.
 The take lands in the folder shown at the bottom left, as one MP4 or MKV. Open it in Clips
 to cut it, or find the marked moments already waiting as clips.
 
-## Studio voice
+## Improve voice
 
-**Studio voice…** on the transport, once a take is saved, puts a recorded voice through the
+**Improve voice…** on the transport, once a take is saved, puts a recorded voice through the
 sort of chain a studio would: the rumble under it taken out, the muddy part eased, presence
 and air added only where they are missing, the "s" sounds held down, the loud and quiet
 parts brought together, and the whole thing set to the loudness everything else here aims
@@ -181,10 +181,10 @@ and a thin one is not thinned further.
 - **Before and after** plays ten seconds each way so you can hear it rather than trust it.
 
 It never touches your recording. It writes a new video beside it called
-*<name> - Studio voice*, with the same picture and the polished sound, and makes a numbered
+*<name> - Improved voice*, with the same picture and the polished sound, and makes a numbered
 copy rather than replacing one that is already there. The sound does not move against the
 picture: a click on a given moment comes out on that same moment.
 
-If you kept each sound on its own track, the menu on a microphone offers **Studio voice for
+If you kept each sound on its own track, the menu on a microphone offers **Improve voice for
 saved take…** for that person alone, which is better than working on the mix — a chain set
 up for a voice has no business deciding what to do about music or a guest's system audio.

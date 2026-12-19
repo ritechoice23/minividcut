@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.35.2
+
+- **Recording keeps going when the encoder falls behind.** A busy computer used to end the recording after under a second of delay. It now holds up to thirty seconds of video and encodes it as soon as it can, and says "Encoding is catching up" while it does. If the encoder gives out altogether, the recording opens a new one without pausing and carries on, then joins the parts into one file when you stop. Moments you marked stay in the right place.
+- **Finishing a recording shows its progress.** When you stop, a bar shows how much video is left to encode instead of a bare "Saving…".
+- **A calmer result bar.** After a recording, its actions sit in a bar that grows up from the transport instead of floating over the picture.
+- **Improve voice.** Studio voice is now called Improve voice, and its copies are saved as "… - Improved voice".
+- **Phone-style looks.** Three new looks in Record: Clear & bright, Vivid pop and Rich depth.
+
 ## 1.35.1
 
 - **Audio meters.** The live level meters in the Record mixer move with your voice again, with the green, amber and red bands. A style for the load readout had overwritten them.

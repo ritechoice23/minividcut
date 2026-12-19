@@ -185,12 +185,12 @@ fn render(req: &VoiceRequest) -> Result<Rendered> {
     }
     cmd.args(["-c:a", "aac", "-b:a", "256k", "-y"]).arg(staged.path());
     if !cmd.status().map_err(|e| e.to_string())?.success() {
-        return Err("Could not save the Studio voice video. Check the source and available disk space.".into());
+        return Err("Could not save the improved-voice video. Check the source and available disk space.".into());
     }
     let mut file = staged;
     for n in 1..=999 {
         let suffix = if n == 1 { String::new() } else { format!(" ({n})") };
-        let path = parent.join(format!("{stem} - Studio voice{suffix}.{ext}"));
+        let path = parent.join(format!("{stem} - Improved voice{suffix}.{ext}"));
         match file.persist_noclobber(&path) {
             Ok(_) => {
                 return Ok(Rendered {

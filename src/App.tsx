@@ -3784,7 +3784,7 @@ export function App() {
       { label: 'Edit captions', icon: <Subtitles size={14} />, disabled: locked, run: () => captionClip(clip) },
       { label: 'Music for this clip', icon: <Music2 size={14} />, disabled: locked, run: () => { selectClip(clip); togglePanel('music') } },
       ...(TABS.includes('record') && source ? [{
-        label: 'Studio voice…', icon: <AudioLines size={14} />, disabled: locked || busy || recordingNow || sourceHasNoAudio || !!source.partial,
+        label: 'Improve voice…', icon: <AudioLines size={14} />, disabled: locked || busy || recordingNow || sourceHasNoAudio || !!source.partial,
         run: () => {
           video.current?.pause()
           musicPlayer.current?.pause()

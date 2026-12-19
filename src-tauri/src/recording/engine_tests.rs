@@ -322,10 +322,20 @@ fn several_phones_are_each_asked_only_for_the_picture_their_tile_shows() {
     studio.scene(vec![close]);
     assert_eq!(phones[2].asked(), (1920, 1080, 30));
     // While a take is running the ask only grows, so a layout being played with cannot
-    // soften what is already being written.
+    // soften what is already being written. The phone keeps sending, because a phone
+    // that has put nothing into the take has nothing to soften.
     studio.engine.start(0, true).unwrap();
     studio.phase(Phase::Recording);
+    let fresh = || {
+        let mut data = phones[2].feed.buffer();
+        data.resize(frame_bytes(320, 180), 0);
+        phones[2].feed.push(Frame { width: 320, height: 180, data, time: now(), bt709: true, full_range: false });
+    };
+    fresh();
     studio.scene(vec![quarter("s3", 0.0, 0.0)]);
+    assert_eq!(phones[2].asked(), (1920, 1080, 30));
+    // A stall does not reopen the guard either.
+    studio.scene(vec![quarter("s3", 0.5, 0.5)]);
     assert_eq!(phones[2].asked(), (1920, 1080, 30));
 }
 
@@ -756,4 +766,77 @@ fn monitoring_never_feeds_the_recorded_speaker() {
     until(|| !engine.snapshot().monitoring);
     assert!(engine.snapshot().problem.unwrap().contains("Monitoring stopped"));
     engine.show(false).unwrap();
+}
+
+/// What the finished recording is made of: files beside it in the folder, and the leftover takes.
+fn only_file(studio: &Studio, saved: &Saved) {
+    let out = studio.folder.path().join("out");
+    let files: Vec<_> = std::fs::read_dir(&out).unwrap().flatten().filter(|entry| entry.path().is_file()).map(|entry| entry.path()).collect();
+    assert_eq!(files, vec![saved.path.clone()], "the recording should be one file");
+    assert_eq!(studio.leftovers(), 0, "parts were left behind");
+    assert!(!saved.name.contains(" - "), "{}", saved.name);
+}
+
+#[test]
+fn a_full_encoder_moves_on_without_a_gap_and_leaves_one_file() {
+    let studio = Studio::new(1, 1, (320, 180));
+    studio.engine.start(0, false).unwrap();
+    studio.phase(Phase::Recording);
+    std::thread::sleep(Duration::from_millis(1500));
+    studio.engine.mark(false).unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    studio.engine.slow.store(true, Relaxed);
+    until(|| studio.engine.snapshot().progress.rolled == 1);
+    std::thread::sleep(Duration::from_millis(1500));
+    studio.engine.mark(false).unwrap();
+    // A moment from the first part can still be undone after the new part has begun.
+    assert_eq!(studio.engine.mark(true).unwrap().marks.len(), 1);
+    std::thread::sleep(Duration::from_millis(1500));
+    studio.engine.mark(false).unwrap();
+    assert_eq!(studio.engine.snapshot().phase, Phase::Recording);
+    let elapsed = studio.engine.snapshot().progress.seconds;
+    let saved = studio.finish();
+    // Every frame sent is in the file: the old encoder finished what it was given and the new one
+    // was given everything that arrived while it opened.
+    assert!((saved.duration - elapsed).abs() < 1.0, "{} s kept of {elapsed} s", saved.duration);
+    assert!(saved.note.is_none(), "{:?}", saved.note);
+    assert_eq!(saved.marks.len(), 2, "{:?}", saved.marks);
+    assert!(saved.marks[0] < 2.0 && saved.marks[1] > 4.0, "{:?}", saved.marks);
+    only_file(&studio, &saved);
+}
+
+#[test]
+fn a_dead_encoder_carries_on_and_says_what_it_lost() {
+    let studio = Studio::new(1, 1, (320, 180));
+    studio.engine.start(0, false).unwrap();
+    studio.phase(Phase::Recording);
+    std::thread::sleep(Duration::from_millis(1500));
+    studio.engine.mark(false).unwrap();
+    // Long enough for the first four-second part to close, as a recording this long would have.
+    std::thread::sleep(Duration::from_millis(4000));
+    studio.engine.crash.store(true, Relaxed);
+    until(|| studio.engine.snapshot().progress.rolled == 1);
+    std::thread::sleep(Duration::from_millis(2500));
+    studio.engine.mark(false).unwrap();
+    assert_eq!(studio.engine.snapshot().phase, Phase::Recording, "the recording ended instead of carrying on");
+    let saved = studio.finish();
+    assert!(saved.duration > 6.5, "only {} s were kept", saved.duration);
+    assert_eq!(saved.marks.len(), 2, "{:?}", saved.marks);
+    assert!(saved.marks[1] > saved.marks[0] + 1.0);
+    only_file(&studio, &saved);
+}
+
+#[test]
+fn an_encoder_that_keeps_failing_ends_the_recording_with_the_reason() {
+    let studio = Studio::new(1, 1, (320, 180));
+    studio.engine.start(0, false).unwrap();
+    studio.phase(Phase::Recording);
+    std::thread::sleep(Duration::from_millis(1500));
+    for _ in 0..4 {
+        studio.engine.crash.store(true, Relaxed);
+        std::thread::sleep(Duration::from_millis(1800));
+    }
+    studio.phase(Phase::Setup);
+    let view = studio.engine.snapshot();
+    assert!(view.saved.is_some(), "what was recorded is kept: {:?}", view.problem);
 }

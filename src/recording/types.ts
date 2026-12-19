@@ -72,7 +72,7 @@ export type Session = {
   countdown: number
   encoderCheck: { Ok: string } | { Err: string } | null
   progress: {
-    frames: number; seconds: number; bytes: number; late: number; waiting: number; encoder: string; secondsLeft: number | null; paused: string | null
+    frames: number; seconds: number; bytes: number; late: number; waiting: number; rolled: number; encoder: string; secondsLeft: number | null; paused: string | null
     usage: Usage
   }
   saved: Saved | null

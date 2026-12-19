@@ -81,6 +81,7 @@ export function Colour({ source, saved, onSave, onDelete, onLook, onAuto, onCont
   const everything = [...LOOKS, ...saved]
   return <section className="rec-looks" data-menu={`colour:${source.id}`}>
     <div className="rec-row"><strong>Lighting & color</strong><i />
+      <button type="button" className="rec-link" title="Removes a color cast and evens out the exposure, judged from what the camera sees now" onClick={onAuto}><WandSparkles size={14} /> Auto</button>
       <button type="button" className="rec-link" disabled={sameLook(look, NEUTRAL) && !fixed} onClick={() => {
         onLook(NEUTRAL)
         if (fixed) onControl('whiteBalance', null)
@@ -91,7 +92,6 @@ export function Colour({ source, saved, onSave, onDelete, onLook, onAuto, onCont
       {mine
         ? <button type="button" className="rec-button" title={`Delete your look “${mine.label}”`} aria-label={`Delete ${mine.label}`} onClick={() => onDelete(mine.id)}><Trash2 size={15} /></button>
         : preset === 'custom' && <button type="button" className="rec-button" title="Keep this look to use again" aria-label="Save this look" onClick={() => setNaming(true)}><Bookmark size={15} /> Save</button>}
-      <button type="button" className="rec-button" title="Removes a color cast and evens out the exposure, judged from what the camera sees now" onClick={onAuto}><WandSparkles size={15} /> Auto</button>
     </div>
     {naming && <div className="rec-row rec-save-look"><NameInput value="My look" onDone={name => { setNaming(false); if (name) onSave(name, look) }} /><small>Enter to save</small></div>}
     <Slider label="Exposure" shown={exposureLabel(look.exposure)} value={look.exposure} min={-2} max={2} step={.1}

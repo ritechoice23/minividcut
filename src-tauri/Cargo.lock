@@ -3134,7 +3134,7 @@ checksum = "22f9645cb765ea72b8111f36c522475d2daa0d22c957a9826437e97534bc4e9e"
 
 [[package]]
 name = "minividcut"
-version = "1.35.3"
+version = "1.35.4"
 dependencies = [
  "aes-gcm 0.10.3",
  "apple-native-keyring-store",

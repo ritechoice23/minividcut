@@ -4,6 +4,10 @@
 
 - **Edits.** Preview editing styles on your footage and apply them to a separate timeline. Adjust layers, titles, audio, captions, transitions, color, keyframes and stickers. Review suggested changes before applying them and export the result to a new MP4.
 
+## 1.35.4
+
+- **A tidier Lighting & color panel.** Auto now sits beside Reset in the header, and the Look picker shares its row with Save, so the picker shows its full name.
+
 ## 1.35.3
 
 - **Every microphone and camera is listed.** The Audio tab and the Sources list show each device the computer can see, off until you turn it on, so there is nothing to add each time. Nothing is captured from one that is off.

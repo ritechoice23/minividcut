@@ -156,6 +156,10 @@ unsafe fn capture(item: &GraphicsCaptureItem, fps: u32, feed: &VideoFeed) -> Res
     let painters = Painters::new(3);
     let mut result = Ok(());
     let mut due = 0;
+    // When the window grew, the frame that said so was cut to the old size. A still window
+    // sends nothing more, so unless a whole frame follows soon the session starts afresh,
+    // which always delivers one.
+    let mut cropped: Option<i64> = None;
     while !feed.line.stopping() {
         let _ = arrivals.recv_timeout(Duration::from_millis(12));
         if closed.load(Relaxed) {
@@ -172,6 +176,14 @@ unsafe fn capture(item: &GraphicsCaptureItem, fps: u32, feed: &VideoFeed) -> Res
             let _ = pool.Close();
             (pool, session) = next;
             cursor = wanted;
+            continue;
+        }
+        if cropped.is_some_and(|since| now() - since > crate::recording::clock::SECOND * 15 / 100) {
+            let next = begin(size, cursor)?;
+            let _ = session.Close();
+            let _ = pool.Close();
+            (pool, session) = next;
+            cropped = None;
             continue;
         }
         let mut newest = None;
@@ -195,8 +207,12 @@ unsafe fn capture(item: &GraphicsCaptureItem, fps: u32, feed: &VideoFeed) -> Res
             break;
         }
         if content != size && content.Width > 1 && content.Height > 1 {
+            let grew = content.Width > size.Width || content.Height > size.Height;
             size = content;
             pool.Recreate(&shared, FORMAT, 2, size)?;
+            cropped = grew.then(now);
+        } else {
+            cropped = None;
         }
     }
     let _ = session.Close();

@@ -155,6 +155,8 @@ pub(crate) struct ShareableWindow {
     minimized: bool,
     /// A small JPEG as a data URL, or `None` when the window would not draw itself.
     picture: Option<String>,
+    /// The app's icon as a PNG data URL, shown when there is no picture.
+    icon: Option<String>,
     /// Already in this session.
     added: bool,
 }
@@ -170,6 +172,7 @@ pub(crate) async fn recording_windows(engine: Shared<'_>) -> Result<Vec<Shareabl
             .map(|found| ShareableWindow {
                 added: present.contains(&found.key),
                 picture: found.picture.map(|jpeg| format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpeg))),
+                icon: found.icon.map(|png| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png))),
                 key: found.key,
                 title: found.title,
                 app: found.app,
@@ -194,9 +197,11 @@ pub(crate) async fn recording_add_windows(engine: Shared<'_>, keys: Vec<String>)
                 _ => format!("Only {room} more picture{} fit{}. Untick {over} window{}, or remove a camera.", if room == 1 { "" } else { "s" }, if room == 1 { "s" } else { "" }, if over == 1 { "" } else { "s" }),
             });
         }
+        // Every window is checked before any is added, so one that has just closed leaves the
+        // session as it was instead of half of what was ticked.
+        let found = fresh.into_iter().map(|key| screen::window(&key).map(|(item, title)| (key, item, title))).collect::<Result<Vec<_>, _>>()?;
         let mut view = engine.snapshot();
-        for key in fresh {
-            let (item, title) = screen::window(&key)?;
+        for (key, item, title) in found {
             view = engine.add(Origin::Screen(item, Kind::Window), title.clone(), key, title)?;
         }
         Ok(view)

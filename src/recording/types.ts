@@ -34,6 +34,8 @@ export type Source = {
   /** A phone that says it is working hard. */
   strained: boolean
   mode: string; controls: Control[]; look: Look; gain: number; muted: boolean; clean: boolean; cancel: boolean; heard: boolean; cursor: boolean
+  /** A window chosen in Windows mode that is minimized, holding its last picture. */
+  minimized?: boolean
   /** Pixels it delivers, or zero before the first picture. */
   width: number; height: number
 }

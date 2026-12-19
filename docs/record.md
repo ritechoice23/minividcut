@@ -62,7 +62,10 @@ moves anything. Quick Alt+Tab trips through several windows move the picture onc
 you land. Turn it off under Sources to arrange the windows by hand.
 
 - Windows count towards the four pictures, cameras included.
-- A minimized window keeps its last picture in the video until you restore it.
+- A minimized window keeps its last picture in the video until you restore it, and its row in the
+  source list says so.
+- A window that is minimized, frozen or draws itself with the graphics card shows its app's icon
+  in the list instead of a picture.
 - Protected video, such as some streaming sites, records as black. That is Windows' rule.
 - A window that runs as administrator can only be shared when MiniVidCut runs as administrator too.
 - macOS and Linux share one window or a display for now.

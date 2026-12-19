@@ -288,6 +288,8 @@ pub(crate) struct SourceView {
     cancel: bool,
     heard: bool,
     cursor: bool,
+    /// A window chosen in Windows mode that is minimized, so it holds its last picture.
+    minimized: bool,
     /// Pixels the source delivers, or zero before the first picture.
     width: usize,
     height: usize,
@@ -357,6 +359,7 @@ impl State {
                 cancel: source.cancel,
                 heard: source.heard,
                 cursor: source.cursor,
+                minimized: Engine::chosen(source) && screen::minimized(&source.device_id),
                 width,
                 height,
             }
@@ -715,6 +718,10 @@ impl Engine {
     /// Starts watching the keyboard when the first chosen window arrives, and stops when the
     /// last one goes.
     fn tend_following(self: &Arc<Self>) {
+        // Adding and removing run on worker threads; one decision at a time, so a window
+        // removed while another is added never leaves a watch running for nothing.
+        static TENDING: Mutex<()> = Mutex::new(());
+        let _tending = lock(&TENDING);
         let wanted = lock(&self.state).sources.iter().any(Self::chosen);
         if wanted == lock(&self.state).following.is_some() {
             return;
@@ -757,10 +764,8 @@ impl Engine {
                 (engine.notify)(Event::Focus(Focused { source }));
             }
         });
-        let mut state = lock(&self.state);
-        // Two windows added at once may both have started one; the second simply stops.
-        if worker.is_ok() && state.following.is_none() {
-            state.following = Some(following);
+        if worker.is_ok() {
+            lock(&self.state).following = Some(following);
         }
     }
 

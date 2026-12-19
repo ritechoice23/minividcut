@@ -38,6 +38,16 @@ unsafe fn pump(time: Duration) {
     }
 }
 
+/// Pumps until the picture is no longer `width` wide, or three seconds pass. A resize takes
+/// longer to show while the machine is busy, so a fixed wait would make the check flaky.
+unsafe fn until_resized(feed: &VideoFeed, width: usize) {
+    let end = std::time::Instant::now() + Duration::from_secs(3);
+    while std::time::Instant::now() < end && feed.frame(None).is_some_and(|frame| frame.width == width) {
+        pump(Duration::from_millis(50));
+    }
+    pump(Duration::from_millis(150));
+}
+
 fn luma(feed: &VideoFeed) -> (usize, usize, u8, u8) {
     let frame = feed.frame(None).unwrap_or_else(|| panic!("no picture: {:?}", feed.line.failure().map(|e| e.message)));
     let plane = &frame.data[..frame.width * frame.height];
@@ -71,7 +81,7 @@ fn a_window_capture_never_shows_another_window() {
             assert_eq!(luma(&feed), size);
         }
         SetWindowPos(shared, None, 100, 100, 502, 340, SWP_NOZORDER | SWP_NOACTIVATE).unwrap();
-        pump(Duration::from_millis(700));
+        until_resized(&feed, size.0);
         let larger = luma(&feed);
         assert!(larger.0 > size.0 && larger.1 > size.1, "{size:?} {larger:?}");
         assert_eq!((larger.2, larger.3), (235, 235));
@@ -348,13 +358,18 @@ fn a_resized_window_keeps_its_whole_picture() {
         let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>().unwrap();
         let feed = open(interop.CreateForWindow(shared).unwrap(), 30, false, false);
         pump(Duration::from_millis(700));
-        let (_, _, low, high) = luma(&feed);
+        let (first_w, _, low, high) = luma(&feed);
         assert!(high - low < 8, "one colour before resizing: {low}..{high}");
+        // The test thread is not DPI aware, so sizes here are scaled by the display setting.
+        let scale = first_w as f64 / 400.0;
+        let mut was = first_w;
         for (width, height) in [(820, 520), (300, 220), (640, 360)] {
             let _ = SetWindowPos(shared, None, 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-            pump(Duration::from_millis(900));
+            until_resized(&feed, was);
             let (seen_w, seen_h, after_low, after_high) = luma(&feed);
-            assert_eq!((seen_w, seen_h), (width as usize & !1, height as usize & !1), "the picture follows the new size");
+            let near = |seen: usize, wanted: i32| (seen as f64 - wanted as f64 * scale).abs() <= 2.0;
+            assert!(near(seen_w, width) && near(seen_h, height), "the picture follows the new size: {seen_w}x{seen_h} for {width}x{height} at {scale}");
+            was = seen_w;
             assert!(after_high - after_low < 8 && after_low == low, "{width}x{height}: still the whole window, {after_low}..{after_high}");
             assert!(feed.line.failure().is_none(), "{:?}", feed.line.failure().map(|e| e.message));
         }

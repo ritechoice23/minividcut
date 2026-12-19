@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
-import { Cloud, Copy, Film, Folder, FolderOpen, Layers, Link2, LoaderCircle, Pencil, Scissors, Trash2, Video } from 'lucide-react'
+import { Copy, Film, Folder, FolderOpen, Layers, Link2, LoaderCircle, Pencil, Scissors, Trash2, Video } from 'lucide-react'
 import { relativeTime } from './projects'
 import type { ProjectMeta } from './projects'
 import { stamp } from './clip'
@@ -157,10 +157,7 @@ export function ProjectsHome({
   return <section className="projects-home" aria-label="Home">
     <div className="projects-inner">
       <header className="projects-head">
-        <div>
-          <h1>What are you making?</h1>
-          <p>Pick a starting point. Everything you make is saved here and keeps working with the rest.</p>
-        </div>
+        <h1>What are you making?</h1>
       </header>
 
       <ul className="start-actions">
@@ -171,7 +168,6 @@ export function ProjectsHome({
             <button type="button" role="menuitem" onClick={() => choose(onNew)}><FolderOpen size={17} /><span><strong>Video file</strong><small>Open one video from this computer</small></span></button>
             <button type="button" role="menuitem" onClick={() => choose(() => setLinking(true))}><Link2 size={17} /><span><strong>Video link</strong><small>Paste a link to a video</small></span></button>
             <button type="button" role="menuitem" onClick={() => choose(onNewFolder)}><Folder size={17} /><span><strong>Folder of videos</strong><small>Edit recordings and find clips across the folder</small></span></button>
-            <button type="button" role="menuitem" aria-disabled="true" className="soon"><Cloud size={17} /><span><strong>Google Drive <em>Coming next</em></strong><small>Sign in and pick a Drive folder</small></span></button>
           </div>}
         </StartAction>
         <StartAction icon={<Video size={20} />} title="Record a video"
@@ -195,7 +191,7 @@ export function ProjectsHome({
         ? <div className="projects-empty">
           <div className="import-graphic" aria-hidden="true"><div /><div /><span><Film size={31} strokeWidth={1.5} /></span></div>
           <h2>Nothing here yet</h2>
-          <p>Whatever you start above shows up here, and saves itself as you work.</p>
+          <p>What you start above shows up here.</p>
         </div>
         : <>
           <div className="projects-list-head">
@@ -214,7 +210,6 @@ export function ProjectsHome({
                 ? <WorkCard key={`folder-${item.id}`} item={item} disabled={busy} onOpen={() => onOpenFolder(item.id)} />
                 : <WorkCard key={`edit-${item.id}`} item={item} disabled={busy} onOpen={() => onOpenEdit(item.id)} onDelete={() => onDeleteEdit(item.id)} />)}
           </ul>
-          <p className="projects-foot">Everything saves automatically. Deleting never touches your video files or exported clips.</p>
         </>}
     </div>
   </section>

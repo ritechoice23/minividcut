@@ -1193,7 +1193,7 @@ export function App() {
       }
       const episodeUrl = episodeLink(importedUrl ?? draft?.source.episodeUrl)
       setSource(episodeUrl ? { ...info, episodeUrl, episodeProjectId: draft?.source.episodeProjectId ?? crypto.randomUUID() } : info)
-      // A project opened from the Projects tab opens in Clips; one opened from anywhere else stays where it is.
+      // A project opened from Home opens in Clips; one opened from anywhere else stays where it is.
       setAppTab(tab => tab === 'projects' && folderPlayback === undefined ? 'clips' : tab)
       setSourceHasNoAudio(false)
       setPreviewPath(info.path)
@@ -1497,7 +1497,7 @@ export function App() {
     setTranscriptRevision(value => value + 1)
   }, [source])
 
-  /** Saves the project and shows the projects list. The open video stays loaded in Clips, so coming back to it is instant. */
+  /** Saves the project and goes back to Home. The open video stays loaded in Clips, so coming back to it is instant. */
   const goHome = useCallback(async () => {
     if (exportLock.current || importLock.current || linkImportActive.current) return
     importLock.current = true
@@ -3862,7 +3862,7 @@ export function App() {
     }
     setContextMenu({ ...at, items: [
       { label: 'New project…', icon: <FolderPlus size={14} />, shortcut: 'Ctrl O', disabled: busy || loading, run: () => void chooseVideo() },
-      { label: 'All projects', icon: <Film size={14} />, disabled: !hasSource || projectBusy, run: () => void goHome() },
+      { label: 'Go home', icon: <Film size={14} />, disabled: !hasSource || projectBusy, run: () => void goHome() },
       { label: 'Find clips with AI…', icon: <Sparkles size={14} />, shortcut: '/', disabled: !hasSource, run: () => { setMomentsOpen(true); askInput.current?.focus() } },
       { label: 'All actions…', icon: <Search size={14} />, shortcut: 'Ctrl K', run: () => setPaletteOpen(true) },
       'separator',
@@ -3917,7 +3917,7 @@ export function App() {
     { id: 'open', group: 'Video', label: 'Open video…', icon: <FolderOpen size={16} />, shortcut: 'Ctrl O', keywords: 'import file new project', run: () => void chooseVideo() },
     { id: 'new-project', group: 'Project', label: 'Turn a long video into shorts…', icon: <FolderPlus size={16} />, keywords: 'start create another video new project clips', disabled: projectBusy, run: () => void chooseVideo() },
     { id: 'new-edit', group: 'Project', label: 'Edit a video…', icon: <Layers size={16} />, keywords: 'timeline tracks new edit start', run: () => askEdits({ kind: 'new' }) },
-    { id: 'switch-project', group: 'Project', label: 'All projects', icon: <Film size={16} />, keywords: 'switch projects open recent home back', disabled: noVideo || projectBusy, run: () => void goHome() },
+    { id: 'switch-project', group: 'Project', label: 'Go home', icon: <Film size={16} />, keywords: 'all projects switch open recent home back', disabled: noVideo || projectBusy, run: () => void goHome() },
     { id: 'rename-project', group: 'Project', label: 'Rename project…', icon: <Pencil size={16} />, keywords: 'projects name', disabled: noVideo, run: () => setRenameSignal(count => count + 1) },
     { id: 'play', group: 'Video', label: playerPlaying ? 'Pause' : 'Play', icon: <Play size={16} />, shortcut: 'Space', disabled: noVideo, run: togglePlay },
     { id: 'mute', group: 'Video', label: muted ? 'Unmute preview' : 'Mute preview', icon: <Volume2 size={16} />, disabled: noVideo, run: () => setMuted(value => !value) },
@@ -3979,22 +3979,26 @@ export function App() {
     { id: 'updates', group: 'App', label: 'Check for updates', icon: <RotateCcw size={16} />, run: () => void updates.checkForUpdates(true) },
   ]
 
+  // Home includes Settings opened from Home: the bar stays plain until a workspace is open.
+  const onHome = appTab === 'projects'
+  const homeStats = [
+    projects.length && `${projects.length} ${projects.length === 1 ? 'project' : 'projects'}`,
+    folders.length && `${folders.length} ${folders.length === 1 ? 'folder' : 'folders'}`,
+    edits.length && `${edits.length} ${edits.length === 1 ? 'edit' : 'edits'}`,
+  ].filter(Boolean).join(' · ')
+
   return (
     <div className="app" onContextMenu={openContextMenu}>
       {voiceSource && <StudioVoice source={voiceSource} close={() => setVoiceSource(null)} />}
       <header className={`topbar${appTab === 'record' && !settingsOpen ? ' recording' : ''}`}>
         <div className="brand" data-tauri-drag-region><span className="brand-mark"><Scissors size={17} /></span><b className="brand-name">MiniVidCut</b></div>
-        <span className="brand-bar" aria-hidden="true" />
-        <nav className="app-tabs" aria-label="Workspace">
+        {(!onHome || homeStats) && <span className="brand-bar" aria-hidden="true" />}
+        {/* Home stays plain: the workspace tabs and the search box appear once something is open. */}
+        {!onHome && <nav className="app-tabs" aria-label="Workspace">
           {TABS.map(tab => <button key={tab} type="button" aria-pressed={appTab === tab}
             onClick={() => { setAppTab(tab); setSettingsOpen(false) }}>{TAB_LABELS[tab]}</button>)}
-        </nav>
-        {appTab === 'projects' && <small className="project-stats" data-tauri-drag-region>
-          {[
-            projects.length && `${projects.length} ${projects.length === 1 ? 'project' : 'projects'}`,
-            folders.length && `${folders.length} ${folders.length === 1 ? 'folder' : 'folders'}`,
-            edits.length && `${edits.length} ${edits.length === 1 ? 'edit' : 'edits'}`,
-          ].filter(Boolean).join(' · ') || 'Nothing yet'}</small>}
+        </nav>}
+        {onHome && homeStats && <small className="project-stats" data-tauri-drag-region>{homeStats}</small>}
         {appTab === 'clips' && source && <ProjectTitle name={projectName || baseName} disabled={projectBusy} renameSignal={renameSignal}
           onRename={name => { if (activeProjectId.current) renameProject(activeProjectId.current, name) }} />}
         {appTab === 'clips' && source && <small className="project-stats" data-tauri-drag-region title={source.name}>{stamp(duration)} · {clips.length} {clips.length === 1 ? 'clip' : 'clips'}</small>}
@@ -4009,12 +4013,12 @@ export function App() {
           </span>
         </button>}
         <div className="titlebar-space" data-tauri-drag-region />
-        <button type="button" className="ask" onClick={() => setPaletteOpen(true)} aria-haspopup="dialog" title="Search every action (Ctrl K)">
+        {!onHome && <button type="button" className="ask" onClick={() => setPaletteOpen(true)} aria-haspopup="dialog" title="Search every action (Ctrl K)">
           <Search size={16} aria-hidden="true" />
           <span>{appTab === 'record' && !settingsOpen ? 'Search actions' : 'Search actions, tools and settings…'}</span>
           <kbd aria-hidden="true">Ctrl K</kbd>
-        </button>
-        <div className="titlebar-space" data-tauri-drag-region />
+        </button>}
+        {!onHome && <div className="titlebar-space" data-tauri-drag-region />}
         <div className="top-actions">
           <UpdatePrompt update={updates} />
           {appTab === 'clips' && hasSource && folderTarget && !multipleVideos && <button className="button outline small" onClick={() => togglePanel('videos')}>Folder</button>}
@@ -4094,7 +4098,7 @@ export function App() {
         <p>Open a video to cut it into clips, or pick a project you worked on before.</p>
         <div className="tab-empty-actions">
           <button type="button" className="button primary" disabled={projectBusy} onClick={() => { setVisibleHint(null); void chooseVideo() }}>Open a video</button>
-          <button type="button" className="button outline" onClick={() => setAppTab('projects')}>Go to Projects</button>
+          <button type="button" className="button outline" onClick={() => setAppTab('projects')}>Go home</button>
         </div>
       </section>}
       {recordOpened && <RecordView hidden={settingsOpen || appTab !== 'record'} titleHost={titleHost} exporting={busy} renameSignal={recordRename}

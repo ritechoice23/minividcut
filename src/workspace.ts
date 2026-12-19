@@ -1,6 +1,6 @@
 export type AppTab = 'projects' | 'clips' | 'edits' | 'record'
 
-export const TAB_LABELS: Record<AppTab, string> = { projects: 'Projects', clips: 'Clips', edits: 'Edits', record: 'Record' }
+export const TAB_LABELS: Record<AppTab, string> = { projects: 'Home', clips: 'Clips', edits: 'Edits', record: 'Record' }
 
 export type Capture = {
   camera: boolean; microphone: boolean; screen: boolean; systemAudio: boolean

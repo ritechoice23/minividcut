@@ -65,6 +65,20 @@ pub fn project_delete(app: AppHandle, id: String) -> Result<()> {
     }
 }
 
+/// List only edit files. A backup has a separate suffix and is never an active project.
+#[tauri::command]
+pub fn edit_ids(app:AppHandle)->Result<Vec<String>>{
+    let dir=folder(&app)?;
+    if !dir.exists(){return Ok(vec![])}
+    let entries=std::fs::read_dir(dir).map_err(|e| e.to_string())?;
+    Ok(entries.flatten().filter_map(|entry|{
+        let name=entry.file_name().into_string().ok()?;
+        let id=name.strip_prefix("edit-")?.strip_suffix(".json")?;
+        if id.ends_with("-v2")||valid_id(id).is_err(){return None}
+        Some(id.to_owned())
+    }).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::valid_id;

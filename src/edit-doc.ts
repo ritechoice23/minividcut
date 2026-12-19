@@ -67,13 +67,19 @@ export type Media = {
   height: number
   /** What was said, in the media's own time. Captions and the words lane are drawn from it. */
   transcript: CaptionCue[]
+  translations?: {language:string; cues:CaptionCue[]}[]
+  language?:string
   /** A copy the app can play smoothly, when one was made. */
   previewPath?: string
+  /** Size and last-changed time of the file as it was read. Derived analysis is
+   * keyed on these, so a source replaced in place is measured again. */
+  bytes?: number
+  modified?: number
 }
 export type Track = { id: string; name: string; locked?:boolean; muted?:boolean; hidden?:boolean }
 export type Transition = { kind: TransitionKind; length: number }
 
-type Placed = { props?:Props; id: string; track: string; start: number; length: number }
+type Placed = { link?:string; props?:Props; id: string; track: string; start: number; length: number }
 /** Footage. `sourceStart` is where in the media this stretch begins. */
 export type ClipItem = Placed & { kind: 'clip'; media: string; sourceStart: number; effects: EffectKind[]; transition?: Transition }
 export type ImageItem = Placed & { kind: 'image'; media: string; effects: EffectKind[]; transition?: Transition }
@@ -149,9 +155,26 @@ export function addMedia(doc: EditDocument, media: Omit<Media, 'id' | 'transcrip
 }
 
 export const setMediaTranscript = (doc: EditDocument, id: string, transcript: readonly CaptionCue[]) =>
-  touch(doc, { media: doc.media.map(item => item.id === id ? { ...item, transcript: [...transcript] } : item) })
+  touch(doc, { media: doc.media.map(item => item.id === id ? { ...item, transcript: [...transcript], ...(item.translations?{translations:undefined,language:undefined}:{}) } : item) })
 export const setMediaPreview = (doc: EditDocument, id: string, previewPath: string) =>
   touch(doc, { media: doc.media.map(item => item.id === id ? { ...item, previewPath } : item) })
+
+/**
+ * Points a source at a file that moved. The replacement must be the same kind
+ * and long enough for every occurrence already on the timeline, so nothing
+ * shifts. The words heard in the old file are kept; the stale proxy is dropped.
+ */
+export function relinkMedia(doc: EditDocument, id: string, found: Pick<Media, 'kind' | 'path' | 'name' | 'duration' | 'width' | 'height' | 'bytes' | 'modified'>): EditDocument {
+  const media = mediaById(doc, id)
+  if (!media) throw Error('That file is no longer in this edit.')
+  if (found.kind !== media.kind) throw Error('Choose the same type of media with enough footage for every occurrence.')
+  const needed = doc.items.reduce(
+    (most, item) => 'sourceStart' in item && item.media === id ? Math.max(most, item.sourceStart + item.length * (item.props?.rate ?? 1)) : most,
+    0,
+  )
+  if (needed > found.duration + 0.01) throw Error('Choose the same type of media with enough footage for every occurrence.')
+  return touch(doc, { media: doc.media.map(item => item.id === id ? { ...item, ...found, previewPath: undefined } : item) })
+}
 
 /** Media that nothing on the timeline uses can be taken out of the pool. */
 export function removeMedia(doc: EditDocument, id: string): EditDocument {
@@ -215,12 +238,13 @@ export function sourceToTimeline(doc: EditDocument, mediaId: string, range: Rang
 /** The words of a track's footage as they sit on the edited timeline. */
 export function trackWords(doc: EditDocument, track: string): CaptionWord[] {
   const words: CaptionWord[] = []
-  for (const clip of doc.items.filter(isClip)) {
+  for (const clip of doc.items.filter(isTimed)) {
     if (clip.track !== track) continue
     const media = mediaById(doc, clip.media)
     if (!media) continue
     const range = { start: clip.sourceStart, end: clip.sourceStart + clip.length * (clip.props?.rate ?? 1) }
-    for (const word of wordsIn(media.transcript, range)) {
+    const cues=media.translations?.find(t=>t.language===media.language)?.cues??media.transcript
+    for (const word of wordsIn(cues, range)) {
       const start = clip.start + (Math.max(word.start, range.start) - range.start) / (clip.props?.rate ?? 1)
       const finish = clip.start + (Math.min(word.end, range.end) - range.start) / (clip.props?.rate ?? 1)
       if (finish - start >= 0.02) words.push({ text: word.text, start, end: finish })
@@ -242,7 +266,7 @@ export function trackCaptions(doc: EditDocument, track: string, perLine = 6): Ca
 
 /** Does any footage on this track have words to show? */
 export const trackHasWords = (doc: EditDocument, track: string) =>
-  doc.items.some(item => isClip(item) && item.track === track && Boolean(mediaById(doc, item.media)?.transcript.length))
+  doc.items.some(item => isTimed(item) && item.track === track && Boolean(mediaById(doc, item.media)?.transcript.length))
 
 // ----------------------------------------------------------------- placing
 
@@ -455,7 +479,7 @@ export function fixCue(doc: EditDocument, mediaId: string, line: Range, text: st
     start: cue.start, end: cue.end, text: words.join(' '),
     words: words.map((word, position) => ({ text: word, start: round(cue.start + step * position), end: round(cue.start + step * (position + 1)) })),
   }
-  return setMediaTranscript(doc, mediaId, media.transcript.map((entry, position) => position === index ? fixed : entry))
+  return touch(doc,{media:doc.media.map(m=>m.id===mediaId?{...m,transcript:m.transcript.map((entry, position) => position === index ? fixed : entry)}:m)})
 }
 
 export const setEditName = (doc: EditDocument, name: string) => touch(doc, { name: cleanEditName(name) || doc.name })
@@ -472,10 +496,22 @@ function parseMedia(value: unknown): Media | null {
   if (typeof item.id !== 'string' || !/^m\d{1,9}$/.test(item.id) || typeof item.path !== 'string' || !item.path) return null
   if (typeof item.kind !== 'string' || !MEDIA_KINDS.has(item.kind) || !finite(item.duration) || item.duration <= 0) return null
   const cues = Array.isArray(item.transcript) ? item.transcript.flatMap(cue => { const parsed = parseCue(cue); return parsed ? [parsed] : [] }) : []
+  const translations=Array.isArray(item.translations)?item.translations.map(entry=>{
+    if(typeof entry.language!=='string'||entry.language.length>48||!Array.isArray(entry.cues)||entry.cues.length!==cues.length)throw Error('Invalid caption track')
+    const translated=entry.cues.map((value:unknown,index:number)=>{
+      const cue=parseCue(value)
+      if(!cue||cue.start!==cues[index].start||cue.end!==cues[index].end)throw Error('Invalid translated timestamps')
+      return cue
+    })
+    return {language:entry.language,cues:translated}
+  }):undefined
   return {
+    ...(translations?{translations}:{}),...(typeof item.language==='string'?{language:item.language}:{}),
     id: item.id, kind: item.kind as MediaKind, path: item.path, name: text(item.name, 260), duration: item.duration,
     width: finite(item.width) ? item.width : 0, height: finite(item.height) ? item.height : 0, transcript: cues,
     ...(typeof item.previewPath === 'string' && item.previewPath ? { previewPath: item.previewPath } : {}),
+    ...(finite(item.bytes) && item.bytes >= 0 ? { bytes: item.bytes } : {}),
+    ...(finite(item.modified) && item.modified >= 0 ? { modified: item.modified } : {}),
   }
 }
 
@@ -507,7 +543,7 @@ function parseItem(value: unknown, media: ReadonlyMap<string, Media>, tracks: Re
   const item = value as Record<string, unknown>
   if (typeof item.id !== 'string' || !/^i\d{1,9}$/.test(item.id) || typeof item.track !== 'string' || !tracks.has(item.track)) return null
   if (!finite(item.start) || !finite(item.length) || item.start < 0 || item.length < MIN_ITEM || item.start > 86_400 * 2 || item.length > 86_400 * 2) return null
-  const base = { id: item.id, track: item.track, start: item.start, length: item.length, ...(item.props == null ? {} : {props: properties(item.props)}) }
+  const base = { id: item.id, track: item.track, start: item.start, length: item.length, ...(typeof item.link==="string"&&/^[a-zA-Z0-9-]{1,64}$/.test(item.link)?{link:item.link}:{}), ...(item.props == null ? {} : {props: properties(item.props)}) }
   if (item.kind === 'text') return { ...base, kind: 'text', text: text(item.text, MAX_TEXT) }
   const source = typeof item.media === 'string' ? media.get(item.media) : undefined
   if (!source) return null

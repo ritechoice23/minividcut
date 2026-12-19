@@ -55,7 +55,12 @@ function drawTitle(ctx: Context, item: Extract<Item, { kind: 'text' }>, time: nu
     : style === 'Typewriter'
       ? item.text.slice(0, Math.ceil(t * 14))
       : item.text
-  if (p.sticker === 'Alpine stamp') {
+  if(p.sticker==='Badge'){
+    const width=Math.min(ctx.measureText(item.text).width,ctx.canvas.width*.55)+size
+    ctx.fillStyle=p.color??'#28422d'
+    ctx.beginPath();ctx.roundRect(-width/2,-size*.8,width,size*1.6,size*.62);ctx.fill()
+    ctx.shadowBlur=0;ctx.fillStyle='#ffffff';ctx.fillText(item.text,0,0,width-size)
+  } else if (p.sticker === 'Alpine stamp') {
     ctx.fillStyle = '#fff4d3'
     ctx.beginPath()
     ctx.arc(0, 0, size, 0, Math.PI * 2)
@@ -193,7 +198,8 @@ export function paint(
     if (active(item, time) && !doc.tracks.find((t) => t.id === item.track)?.hidden) drawTitle(ctx, item, time)
   const top = layers.at(-1)?.item
   const mode = top?.props?.caption ?? 'Highlight'
-  const cue = top && cues.get(top.track)?.find((c) => time >= c.start && time < c.end)
+  const cue = (top && cues.get(top.track)?.find((c) => time >= c.start && time < c.end)) ??
+    doc.tracks.filter(t=>!t.hidden).map(t=>cues.get(t.id)?.find(c=>time>=c.start&&time<c.end)).find(Boolean)
   if (!cue?.words || mode === 'Off') return
   ctx.save()
   const words = cue.words.filter((word) => mode !== 'Word by word' || (time >= word.start && time < word.end))

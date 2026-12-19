@@ -16,6 +16,8 @@ MiniVidCut is a free desktop app for turning long videos into short clips. It ru
 
 ## What is stored on your computer
 
+Edits stores media references, timeline changes, caption text, accepted microphone takes and saved style settings locally. Reference analysis samples frames locally. A saved reference style keeps its settings without the sampled frames. Keep the original media available to reopen and export an edit.
+
 - **Your project and settings**, such as clips, titles, captions and preferences. These stay in the app's own data folder on your PC.
 - **Sign-in tokens** for the YouTube channels, TikTok accounts, Facebook Pages and Instagram accounts you connect. They are kept in your system’s secure credential store (Windows Credential Manager, the macOS Keychain, or the Linux Secret Service keyring), not in a plain file. MiniVidCut never sees your Google, TikTok or Facebook password, because you sign in on the official Google, TikTok or Facebook page in your browser.
 - **Your account's public details** (channel or profile name, picture and ID), so the app can show which account is connected.
@@ -38,7 +40,7 @@ The phone downloads the camera page from our website and can cache the page for 
 | You connect an account | A standard sign-in request, and your account's name and picture are read back | Google, TikTok or Meta (Facebook) |
 | First use of a speech or clip-finding model | A one-time download of the model file to your PC. No personal data is sent | The model's download host |
 | Checking for app updates | A request for the latest release | GitHub |
-| You choose an AI assistant (Claude Code, Codex or OpenCode) in Settings | The **transcript text only**, never your video or audio, and only after you agree in Settings | The assistant you chose, under your own plan or key |
+| You choose an AI assistant (Claude Code, Codex or OpenCode) in Settings | Your request and relevant text such as transcript lines, timing, selection context, translation language or sticker description. The editor does not send video frames or audio to these assistants. | The assistant you chose, under your own plan or key |
 
 Nothing else is sent anywhere.
 

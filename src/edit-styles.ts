@@ -1,5 +1,6 @@
 import {
   addText,
+  mediaById,
   editDuration,
   isClip,
   isVisual,
@@ -11,6 +12,7 @@ import {
 import { lockedChange } from './edit-render.ts'
 
 export type Recipe = {
+  version:1
   name: string
   category: string
   shot: number
@@ -35,6 +37,7 @@ export const recipes: Recipe[] = [
   ['Gaming highlights', 'Social', 3, 'quick-zoom', 'Vivid', 'Motion', 'Bold yellow'],
   ['Motivational shorts', 'Social', 5, 'blur', 'Amber', 'Bold', 'Highlight', true],
 ].map(([name, category, shot, transition, filter, title, caption, portrait]) => ({
+  version:1,
   name: String(name),
   category: String(category),
   shot: Number(shot),
@@ -73,27 +76,41 @@ export function styleGroups(doc: EditDocument, r: Recipe): Group[] {
 // Cut only at safe gaps when there is speech and keep the other lanes in sync.
 export function styleDraft(doc: EditDocument, recipe: Recipe, picks: readonly Group[], target?: number) {
   const has = (key: Group) => picks.includes(key)
+  if(recipe.version!==1||!Number.isFinite(recipe.shot)||recipe.shot<.5||recipe.shot>30)throw Error('Unsupported style')
   let next = doc
+  const primary=doc.tracks.find(t=>doc.items.some(i=>i.track===t.id&&isVisual(i)))
   const shots = doc.items
     .filter(isVisual)
-    .filter((i) => i.track === doc.tracks[0].id)
+    .filter((i) => i.track === primary?.id)
     .sort((a, b) => b.start - a.start)
+  const music=doc.items.filter(i=>i.kind==='audio'&&!mediaById(doc,i.media)?.transcript.length)
   if (has('Pacing') && shots.length) {
     const words = doc.tracks.flatMap((t) => trackWords(doc, t.id))
-    const length = target ? Math.max(0.5, target / shots.length) : recipe.shot
-    for (const shot of shots) {
+    const desired=target??(recipe.name==='Travel film'?30:recipe.shot*shots.length)
+    const length=Math.max(.5,desired/shots.length)
+    for(const shot of shots) {
       const end = shot.start + shot.length
       if (shot.length - length <= 0.04) continue
       if (words.some((w) => w.start < end && w.end > shot.start + length)) continue
       next = rippleDelete(next, { start: shot.start + length, end })
     }
   }
+  if(has('Pacing')&&music.length){
+    // Keep the soundtrack continuous when removing time from several shots.
+    const content=next.items.filter(i=>i.kind!=='audio'||mediaById(doc,i.media)?.transcript.length)
+    const finish=Math.max(0,...content.map(i=>i.start+i.length))
+    next={...next,items:[...content,...music.filter(i=>i.start+.04<=finish).map(i=>({...i,length:Math.min(i.length,finish-i.start)}))]}
+  }
   if (has('Titles') && !next.items.some((i) => i.kind === 'text' && !i.props?.sticker) && editDuration(next) >= 0.2) {
     next = addText(next, { track: next.tracks.at(-1)!.id, start: 0 }, doc.name, Math.min(3, editDuration(next)))?.doc ?? next
   }
+  if(has('Titles')&&recipe.name==='Travel film'&&editDuration(next)>=12&&next.items.filter(i=>i.kind==='text'&&!i.props?.sticker).length===1){
+    const second=addText(next,{track:next.tracks.at(-1)!.id,start:editDuration(next)-2.5},doc.name,2.5)
+    if(second&&editDuration(second.doc)<=editDuration(next)+.001)next=second.doc
+  }
   const items = next.items.map((i) => {
     const props = { ...i.props }
-    if (i.kind === 'audio' && has('Mix'))
+    if (i.kind === 'audio' && has('Mix')&&!mediaById(doc,i.media)?.transcript.length)
       Object.assign(props, { duck: true, fadeIn: 0.4, fadeOut: Math.min(2, i.length / 2), gain: -6 })
     if (i.kind === 'text' && !props.sticker && has('Titles'))
       Object.assign(props, { title: recipe.title, animation: 'Fade' })

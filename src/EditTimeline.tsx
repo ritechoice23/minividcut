@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { Plus, X, Eye, EyeOff, Lock, LockOpen, Volume2, VolumeX } from 'lucide-react'
+import { Captions, Eye, EyeOff, Film, Lock, LockOpen, Music2, Plus, Type, Volume2, VolumeX, X } from 'lucide-react'
 import { SoundLane } from './SoundLane'
 import { WordsLane } from './WordsLane'
 import { MEDIA_DRAG, mediaUrl } from './edit-url.ts'
@@ -40,7 +40,9 @@ type Props = {
   transcribing: Readonly<Record<string, number>>
   onView: (view: TimelineView) => void
   onSeek: (time: number) => void
-  onSelect: (id: string | null) => void
+  multi:string[]
+  onTrack:(id:string)=>void
+  onSelect: (id: string | null, more?:boolean) => void
   onMove: (id: string, start: number, track: string, done: boolean) => void
   onDropMedia: (media: string, track: string, start: number) => void
   onToggle:(id:string,key:'locked'|'hidden'|'muted')=>void
@@ -184,7 +186,7 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     event.stopPropagation()
     event.currentTarget.setPointerCapture(event.pointerId)
     drag.current = { id: item.id, lane: laneOf(item), startX: event.clientX, origin: item.start, moved: false }
-    onSelect(item.id)
+    onSelect(item.id,event.shiftKey||event.ctrlKey||event.metaKey)
   }
   const moveDrag = (event: ReactPointerEvent<HTMLElement>, item: Item) => {
     const state = drag.current
@@ -232,8 +234,8 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     const count = Math.max(1, Math.min(40, Math.round(slice / span * width / TILE_WIDTH)))
     return <div key={`${item.id}:${lane}`} role="button" tabIndex={0}
       aria-label={isText(item) ? `Text ${item.text}` : `${media?.name ?? 'Item'}, ${clock(item.start)} to ${clock(item.start + item.length)}`}
-      aria-pressed={selected === item.id}
-      className={`et-block ${item.kind}${selected === item.id ? ' on' : ''}${from > item.start ? ' cut-left' : ''}${to < item.start + item.length ? ' cut-right' : ''}`}
+      aria-pressed={(selected === item.id||props.multi.includes(item.id))}
+      className={`et-block ${item.kind}${(selected === item.id||props.multi.includes(item.id)) ? ' on' : ''}${from > item.start ? ' cut-left' : ''}${to < item.start + item.length ? ' cut-right' : ''}`}
       style={{ left: `${pct(from)}%`, width: `${100 * slice / span}%` }}
       onPointerDown={event => startDrag(event, item)} onPointerMove={event => moveDrag(event, item)}
       onPointerUp={event => endDrag(event, item)} onPointerCancel={() => { drag.current = null }}
@@ -261,7 +263,7 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     const visuals = items.filter(isVisual)
     const sounds = items.filter(item => item.kind === 'clip' || item.kind === 'audio')
     const texts = items.filter(isText)
-    const hasClips = items.some(isClip)
+    const hasClips = items.some(isClip)||trackHasWords(doc,track.id)
     const lane = (kind: Lane, content: ReactNode, label: ReactNode, className = '') => [
       <div key={`${track.id}:${kind}:h`} className={`et-head ${kind}`} data-track={track.id}>{label}</div>,
       <div key={`${track.id}:${kind}`} className={`et-lane ${kind} ${className}`} data-track={track.id}
@@ -271,16 +273,22 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     ]
     const emptyDrop = doc.items.length === 0 && track.id === doc.tracks[0].id
     return [
+      ...(texts.length ? lane('text', texts.map(item => block(item, 'text', undefined)),
+        <><Type size={15} aria-hidden="true" /><span className="et-lane-name">Titles</span><div className="titlebar-space" />
+          <button className="et-x" title="hidden" aria-label={track.name+' hidden'} aria-pressed={!!track.hidden} onClick={()=>props.onToggle(track.id,'hidden')}>{track.hidden?<EyeOff size={13}/>:<Eye size={13}/>}</button></>) : []),
       ...lane('video', <>
         {visuals.map(item => block(item, 'video', mediaById(doc, 'media' in item ? item.media : '')))}
         {!visuals.length && <span className="et-hint">{emptyDrop ? 'Drop a video or picture here, or press + on a file' : 'Drop a video or picture here'}</span>}
-      </>, <><b title={track.name}>{track.name}</b>
+      </>, <><Film size={15} aria-hidden="true" /><button className="studio-track" title="Track settings" onClick={()=>props.onTrack(track.id)}>{track.name}</button>
         {(['locked','hidden','muted'] as const).map(key=>{
           const Icon=key==='locked'?(track.locked?Lock:LockOpen):key==='hidden'?(track.hidden?EyeOff:Eye):track.muted?VolumeX:Volume2
           return <button key={key} className="et-x" title={key} aria-label={track.name+' '+key} aria-pressed={!!track[key]} onClick={()=>props.onToggle(track.id,key)}><Icon size={13}/></button>
         })}
         {doc.tracks.length > 1 && <button type="button" className="et-x" aria-label={`Remove ${track.name}`} title="Remove this track and what is on it" onClick={() => onRemoveTrack(track.id)}><X size={11} aria-hidden="true" /></button>}</>),
-      ...lane('audio', sounds.map(item => block(item, 'audio', mediaById(doc, 'media' in item ? item.media : ''))), 'Audio'),
+      ...lane('audio', sounds.map(item => block(item, 'audio', mediaById(doc, 'media' in item ? item.media : ''))),
+        <><Music2 size={15} aria-hidden="true" /><span className="et-lane-name">Music</span><div className="titlebar-space" />
+          <button className="et-x" title="locked" aria-label={track.name+' locked'} aria-pressed={!!track.locked} onClick={()=>props.onToggle(track.id,'locked')}>{track.locked?<Lock size={13}/>:<LockOpen size={13}/>}</button>
+          <button className="et-x" title="muted" aria-label={track.name+' muted'} aria-pressed={!!track.muted} onClick={()=>props.onToggle(track.id,'muted')}>{track.muted?<VolumeX size={13}/>:<Volume2 size={13}/>}</button></>),
       ...(hasClips ? lane('captions', <WordsLane cues={words[track.id] ?? []} viewStart={win.start} viewEnd={win.end} rangeStart={0} rangeEnd={0}
         highlight={false} hasSource disabled={false} listening={(() => {
           const pending = items.filter(isClip).map(item => transcribing[item.media]).find(value => value !== undefined)
@@ -288,8 +296,7 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
         })()} onSeek={onSeek} onListen={() => {
           const first = items.filter(isClip).map(item => mediaById(doc, item.media)).find(media => media && !media.transcript.length)
           if (first) onTranscribe(first.id)
-        }} />, 'Captions', trackHasWords(doc, track.id) ? '' : 'quiet') : []),
-      ...(texts.length ? lane('text', texts.map(item => block(item, 'text', undefined)), 'Text') : []),
+        }} />, <><Captions size={15} aria-hidden="true" /><span className="et-lane-name">Captions</span></>, trackHasWords(doc, track.id) ? '' : 'quiet') : []),
     ]
   })
 

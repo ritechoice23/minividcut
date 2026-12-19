@@ -39,6 +39,7 @@ export type Props = Partial<Record<Numeric, number>> & {
   title?: string
   caption?: string
   sticker?: string
+  badgeOrigin?:string
   color?: string
   font?: string
   muted?: boolean
@@ -54,7 +55,8 @@ const choices = {
   filter: Object.keys(filters),
   title: titles,
   caption: captions,
-  sticker: stickers,
+  sticker: [...stickers,'Badge'],
+  badgeOrigin:['assistant','manual'],
   font: ['Arial', 'Georgia', 'Open Sans', 'Consolas'],
   easing: ['Linear', 'Smooth', 'Hold'],
   direction: ['Left', 'Right', 'Up', 'Down'],

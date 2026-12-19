@@ -728,6 +728,24 @@ pub struct MediaInfo {
     duration: f64,
     width: u64,
     height: u64,
+    /// Size and last-changed time, so derived analysis can tell a file that was
+    /// replaced in place from the one it was measured on.
+    bytes: u64,
+    modified: u64,
+}
+
+/// Seconds since the epoch, or 0 where the filesystem does not say.
+fn changed_at(path: &Path) -> (u64, u64) {
+    let Ok(data) = std::fs::metadata(path) else {
+        return (0, 0);
+    };
+    let modified = data
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|since| since.as_secs())
+        .unwrap_or_default();
+    (data.len(), modified)
 }
 
 fn extension_of(path: &Path) -> String {
@@ -791,7 +809,8 @@ pub async fn probe_media(app: AppHandle, path: PathBuf) -> Result<MediaInfo> {
         app.asset_protocol_scope()
             .allow_file(&path)
             .map_err(|error| error.to_string())?;
-        Ok(MediaInfo { kind, path, name, duration, width, height })
+        let (bytes, modified) = changed_at(&path);
+        Ok(MediaInfo { kind, path, name, duration, width, height, bytes, modified })
     })
     .await
 }
@@ -1155,7 +1174,7 @@ pub(crate) fn caption_audio(
     duration: f64,
     pcm: &Path,
 ) -> Result<f64> {
-    source(path)?;
+    peak_source(path)?;
     validate_clips(std::slice::from_mut(&mut range), duration)?;
     let duration = range.end - range.start;
     let mut cmd = ffmpeg();
@@ -4349,5 +4368,84 @@ mod tests {
             hash(&source, &filter),
             hash(&folder.path().join("auto-lossless.mp4"), "null")
         );
+    }
+}
+
+#[cfg(test)]
+mod reference_tests {
+    use super::*;
+
+    /// E02 — the awkward sources a phone actually produces. Each fixture is
+    /// built here so the expected numbers sit beside the file that carries them.
+    fn built(args: &[&str], path: &Path) -> bool {
+        ffmpeg().args(args).arg(path).status().map(|s| s.success()).unwrap_or(false)
+    }
+
+    #[test]
+    fn a_rotated_phone_video_is_measured_the_way_it_is_watched() {
+        let dir = tempfile::tempdir().unwrap();
+        let upright = dir.path().join("upright.mp4");
+        assert!(built(
+            &["-f", "lavfi", "-i", "testsrc=size=640x360:rate=30:duration=2", "-pix_fmt", "yuv420p"],
+            &upright,
+        ));
+        let measured = probe(upright.clone()).unwrap();
+        assert_eq!((measured.width, measured.height), (640, 360));
+
+        // The same picture, tagged the way a phone held upright tags it: a
+        // display matrix, not a container tag. The stored frame is still
+        // 640x360; what the viewer sees is 360x640.
+        let turned = dir.path().join("turned.mp4");
+        assert!(built(&["-display_rotation", "90", "-i", upright.to_str().unwrap(), "-c", "copy"], &turned));
+        let turned = probe(turned).unwrap();
+        assert_eq!(
+            (turned.width, turned.height),
+            (360, 640),
+            "a quarter turn must swap the measured size, or every tile is the wrong shape"
+        );
+        assert!((turned.duration - 2.0).abs() < 0.1, "duration changed with rotation: {}", turned.duration);
+    }
+
+    #[test]
+    fn a_variable_frame_rate_source_still_reports_a_usable_length_and_rate() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vfr.mp4");
+        // Frames arrive unevenly, as a screen recording's do.
+        assert!(built(
+            &[
+                "-f", "lavfi", "-i", "testsrc=size=320x180:rate=60:duration=3",
+                "-vf", "setpts=if(lt(T\\,1.5)\\,PTS\\,PTS*1.5)", "-vsync", "vfr", "-pix_fmt", "yuv420p",
+            ],
+            &path,
+        ));
+        let measured = probe(path).unwrap();
+        assert_eq!((measured.width, measured.height), (320, 180));
+        assert!(measured.duration > 1.0, "a variable rate source reported no length");
+        assert!(
+            measured.frame_rate.is_finite() && measured.frame_rate > 0.0,
+            "frame rate was {} — the timeline divides by this",
+            measured.frame_rate,
+        );
+    }
+
+    #[test]
+    fn a_file_with_no_sound_is_read_rather_than_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("silent.mp4");
+        assert!(built(
+            &["-f", "lavfi", "-i", "testsrc=size=320x180:rate=30:duration=1", "-an", "-pix_fmt", "yuv420p"],
+            &path,
+        ));
+        let measured = probe(path).unwrap();
+        assert_eq!((measured.width, measured.height), (320, 180));
+        assert!(measured.duration >= 0.9);
+    }
+
+    #[test]
+    fn a_file_that_is_not_video_is_refused_by_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.txt");
+        std::fs::write(&path, b"not a video").unwrap();
+        assert!(probe(path).is_err());
     }
 }

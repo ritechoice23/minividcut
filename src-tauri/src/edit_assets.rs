@@ -1,0 +1,175 @@
+//! Bounded local inputs for the Edits workspace.
+use crate::video;
+use std::{io::Write, path::PathBuf, process::Stdio};
+use tauri::{
+    ipc::{InvokeBody, Request, Response},
+    AppHandle, Manager,
+};
+
+#[tauri::command]
+pub async fn edit_samples(
+    app: AppHandle,
+    path: PathBuf,
+    start: f64,
+    seconds: f64,
+    count: u32,
+) -> Result<Response, String> {
+    if !app.asset_protocol_scope().is_allowed(&path)
+        || !(0.0..=172800.).contains(&start)
+        || !(0.05..=180.).contains(&seconds)
+        || !(2..=180).contains(&count)
+    {
+        return Err("Select up to three minutes of available video.".into());
+    }
+    video::background(move || {
+        let mut cmd = video::ffmpeg();
+        cmd.args([
+            "-threads",
+            "2",
+            "-ss",
+            &start.to_string(),
+            "-t",
+            &seconds.to_string(),
+        ]);
+        video::input(&mut cmd, &video::source(&path)?);
+        let output = cmd
+            .args([
+                "-an",
+                "-vf",
+                &format!("fps={},scale=96:54", count as f64 / seconds),
+                "-frames:v",
+                &count.to_string(),
+                "-pix_fmt",
+                "rgb24",
+                "-f",
+                "rawvideo",
+                "pipe:1",
+            ])
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !output.status.success() || output.stdout.len() < 96 * 54 * 3 * 2 {
+            return Err("Not enough frames to analyze.".into());
+        }
+        Ok(Response::new(output.stdout))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn edit_voice(app: AppHandle, request: Request<'_>) -> Result<PathBuf, String> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected microphone audio".into());
+    };
+    if bytes.is_empty() || bytes.len() > 64 * 1024 * 1024 {
+        return Err("Choose a shorter take.".into());
+    }
+    let data = bytes.clone();
+    video::background(move || {
+        let dir = app
+            .path()
+            .app_local_data_dir()
+            .map_err(|e| e.to_string())?
+            .join("voiceovers");
+        write_voice(dir, &data)
+    })
+    .await
+}
+
+fn write_voice(dir: PathBuf, data: &[u8]) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let file = tempfile::Builder::new()
+        .prefix("Voice-")
+        .suffix(".wav")
+        .tempfile_in(dir)
+        .map_err(|e| e.to_string())?;
+    let mut child = video::ffmpeg()
+        .args([
+            "-protocol_whitelist",
+            "pipe",
+            "-format_whitelist",
+            "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,ogg",
+            "-i",
+            "pipe:0",
+            "-vn",
+            "-ac",
+            "1",
+            "-ar",
+            "48000",
+            "-t",
+            "600",
+            "-c:a",
+            "pcm_s16le",
+        ])
+        .arg(file.path())
+        .stdin(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let sent = child
+        .stdin
+        .take()
+        .ok_or("Microphone encoder unavailable")?
+        .write_all(data);
+    if !child.wait().map_err(|e| e.to_string())?.success() || sent.is_err() {
+        return Err("Cannot decode this microphone recording.".into());
+    }
+    let (_, path) = file.keep().map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+#[tauri::command]
+pub fn edit_subtitles(path: PathBuf, text: String) -> Result<(), String> {
+    if text.len() > 8 * 1024 * 1024
+        || !path.is_absolute()
+        || !path
+            .extension()
+            .is_some_and(|v| v.eq_ignore_ascii_case("srt"))
+    {
+        return Err("Choose a new SRT file.".into());
+    }
+    let mut file = tempfile::NamedTempFile::new_in(path.parent().ok_or("Missing destination")?)
+        .map_err(|e| e.to_string())?;
+    file.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+    file.persist_noclobber(path)
+        .map_err(|e| format!("Could not save subtitles: {e}"))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn subtitles_never_overwrite_an_existing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("subtitles.srt");
+        let text = "1\n00:00:00,000 --> 00:00:01,000\nLake\n";
+        edit_subtitles(path.clone(), text.into()).unwrap();
+        assert!(edit_subtitles(path.clone(), "replacement".into()).is_err());
+        assert_eq!(std::fs::read_to_string(path).unwrap(), text);
+        assert!(edit_subtitles(dir.path().join("wrong.mp4"), text.into()).is_err());
+    }
+    #[test]
+    fn voice_input_becomes_local_pcm_and_bad_input_leaves_no_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let take = video::ffmpeg()
+            .args([
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=350:duration=0.5",
+                "-c:a",
+                "libopus",
+                "-f",
+                "webm",
+                "pipe:1",
+            ])
+            .output()
+            .unwrap();
+        assert!(take.status.success());
+        let file = write_voice(dir.path().to_owned(), &take.stdout).unwrap();
+        assert!(std::fs::metadata(file).unwrap().len() > 45000);
+        assert!(write_voice(dir.path().to_owned(), b"invalid").is_err());
+        assert_eq!(dir.path().read_dir().unwrap().count(), 1);
+    }
+}

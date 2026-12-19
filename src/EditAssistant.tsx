@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { Film, LoaderCircle, Scissors, Send, Sparkles, Square, Wand2, X } from 'lucide-react'
+import { ArrowUp, ChevronDown, Film, LoaderCircle, Plus, ScanLine, Scissors, Send, Sparkles, Square, Wand2, X } from 'lucide-react'
 import { AGENT_CANCELED, AGENT_CHUNK_SECONDS, AGENT_SIGNED_OUT, AgentFormatError, agentMessage, agentMeta, AGENTS, windowCues } from './agents.ts'
 import {
-  applyChanges, buildAssistPrompt, buildEditPrompt, changeEffect, mergePlans, MAX_REQUEST, parseAssist, parseEditPlan, planToChanges,
+  applyChanges, buildAssistPrompt, buildEditPrompt, changeEffect, mayDispatch, mergePlans, MAX_REQUEST, parseAssist, parseEditPlan, planToChanges,
   targetMedia, tightenChanges, type AssistContext, type Change, type EditFocus, type EditPlan,
 } from './edit-ai.ts'
+import {buildAgentPrompt,parseAgentClips,pickBest} from './agents.ts'
+import {assembleShort,localHighlights,shortRequest,bRoll,type Selection} from './edit-sequence'
+import {badgeReply,badgeDraft,badgePrompt,type Badge} from './edit-sticker'
+import {translatedCues,translationPrompt,withTranslation} from './edit-translation'
 import {recipes,type Recipe} from './edit-styles'
 import {tools,toolDraft,type Tool} from './edit-tools'
 import {lockedChange} from './edit-render'
@@ -24,9 +28,12 @@ const BUSY_RETRIES = 80
 export type AssistSelection = { media: string; range: Range; text: string }
 
 type Payload =
+  | {kind:'sticker';agent:AgentId;request:string;at:number}
+  | {kind:'sequence';agent:AgentId;media:string;cues:CaptionCue[];request:string}
+  | {kind:'translate';agent:AgentId;media:string;cues:CaptionCue[];language:string}
   | { kind: 'cleanup' | 'hook'; agent: AgentId; media: string; cues: CaptionCue[] }
   | { kind: 'ask'; agent: AgentId; media: string; cues: CaptionCue[]; request: string; context: AssistContext }
-type Result = { reply: string; changes: Change[]; note?: string }
+type Result = {badge?:Badge;highlights?:Selection[];translation?:{media:string;language:string;cues:CaptionCue[]}; reply: string; changes: Change[]; note?: string }
 type Entry = { id: number; who: 'me' | 'ai'; text: string } | { id: number; job: number }
 
 const clock = (seconds: number) => {
@@ -35,7 +42,9 @@ const clock = (seconds: number) => {
 }
 const wait = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms))
 
-export function EditAssistant({ onPreview,onStyle,doc, selected, time, selection, focusSignal, preferences, onPreferences, onOpenAiSettings, onClearSelection, onApply }: {
+export function EditAssistant({ seed,onPreview,onStyle,onSequence,doc, selected, time, selection, focusSignal, preferences, onPreferences, onOpenAiSettings, onClearSelection, onApply }: {
+  onSequence:(draft:EditDocument,name:string,note:string)=>void
+  seed:string
   onPreview:(draft:EditDocument,label:string)=>void
   onStyle:(recipe:Recipe)=>void
   doc: EditDocument | null
@@ -52,6 +61,7 @@ export function EditAssistant({ onPreview,onStyle,doc, selected, time, selection
   onClearSelection: () => void
   onApply: (next: EditDocument) => void
 }) {
+  const [language,setLanguage]=useState('French')
   const [query,setQuery]=useState('')
   const [category,setCategory]=useState('Popular')
   const bases=useRef(new Map<number, EditDocument|null>())
@@ -63,6 +73,7 @@ export function EditAssistant({ onPreview,onStyle,doc, selected, time, selection
   const input = useRef<HTMLTextAreaElement>(null)
   const chatEnd = useRef<HTMLDivElement>(null)
   const entryId = useRef(1)
+  const [owner]=useState(()=>crypto.randomUUID())
 
   const provider = preferences.aiProvider
   const agentId: AgentId | null = provider !== 'local' && preferences.aiConsent[provider] ? provider : null
@@ -77,12 +88,12 @@ export function EditAssistant({ onPreview,onStyle,doc, selected, time, selection
     queue.current = new JobQueue<Result, Payload>(async (job, signal) => {
       const payload = job.payload
       const { preferences: current } = latest.current
-      const ask = async (prompt: string, task: 'edit' | 'assist') => {
+      const ask = async (prompt: string, task: 'edit' | 'assist' | 'clips') => {
         for (let attempt = 0; ; attempt++) {
           try {
-            if(signal.stopped||latest.current.preferences.aiProvider!==payload.agent||!latest.current.preferences.aiConsent[payload.agent])throw Error('Assistant permission changed.')
+            if(signal.stopped||!mayDispatch(latest.current.preferences,payload.agent))throw Error('Assistant permission changed.')
             return await invoke<string>('run_agent_search', {
-              provider: payload.agent, quality: current.aiQuality, model: payload.agent === 'opencode' ? current.aiModel || null : null, prompt, task,
+              owner:owner+job.id, provider: payload.agent, quality: current.aiQuality, model: payload.agent === 'opencode' ? current.aiModel || null : null, prompt, task,
             })
           } catch (error) {
             // The assistant answers one request at a time, and Clips may be using it: wait for it instead of failing.
@@ -91,13 +102,36 @@ export function EditAssistant({ onPreview,onStyle,doc, selected, time, selection
           }
         }
       }
-      const attempts = async <T,>(prompt: string, task: 'edit' | 'assist', read: (raw: string) => T): Promise<T> => {
+      const attempts = async <T,>(prompt: string, task: 'edit' | 'assist' | 'clips', read: (raw: string) => T): Promise<T> => {
         // An assistant that answers in the wrong shape gets one more try.
         for (let attempt = 0; ; attempt++) {
           const raw = await ask(prompt, task)
           if (signal.stopped) throw new Error(AGENT_CANCELED)
           try { return read(raw) } catch (error) { if (!(error instanceof AgentFormatError) || attempt) throw error }
         }
+      }
+      if(payload.kind==='sticker'){
+        const badge=await attempts(badgePrompt(payload.request),'assist',badgeReply)
+        return {changes:[],reply:'Sticker ready',badge}
+      }
+      if(payload.kind==='sequence'){
+        const limit=shortRequest(payload.request).limit
+        const moments:ReturnType<typeof parseAgentClips>=[]
+        const windows=windowCues(payload.cues,AGENT_CHUNK_SECONDS)
+        for(const cues of windows.slice(0,MAX_WINDOWS)){
+          const prompt=buildAgentPrompt({request:payload.request,cues,limit,count:5})
+          moments.push(...await attempts(prompt,'clips',raw=>parseAgentClips(raw,cues,limit,5)))
+        }
+        return {changes:[],reply:'Review highlights from your transcript.',highlights:pickBest(moments,30),note:windows.length>MAX_WINDOWS?'Only the first 80 minutes were analyzed.':undefined}
+      }
+      if(payload.kind==='translate'){
+        const cues:CaptionCue[]=[]
+        for(let j=0;j<payload.cues.length;j+=24){
+          if(signal.stopped)throw Error('Cancelled')
+          const batch=payload.cues.slice(j,j+24)
+          cues.push(...await attempts(translationPrompt(batch,payload.language),'assist',raw=>translatedCues(batch,raw)))
+        }
+        return {changes:[],reply:'Translation ready. Word times are estimated.',translation:{media:payload.media,language:payload.language,cues}}
       }
       if (payload.kind === 'ask') {
         const windows = windowCues(payload.cues, AGENT_CHUNK_SECONDS)
@@ -125,11 +159,15 @@ export function EditAssistant({ onPreview,onStyle,doc, selected, time, selection
         for (const job of list) if (job.status === 'done' && job.result && !(job.id in next)) next = { ...next, [job.id]: new Set(job.result.changes.map(change => change.id)) }
         return next
       })
-    }, () => { void invoke('cancel_agent_job').catch(() => {}) })
+    }, job => { void invoke('cancel_edit_agent',{owner:owner+job.id}).catch(() => {}) })
   }
 
+  useEffect(()=>()=>{for(const job of queue.current?.list??[])queue.current?.stop(job.id)},[])
+  useEffect(()=>{
+    for(const job of queue.current?.list??[])if(job.payload&&job.payload.agent!==agentId)queue.current?.stop(job.id)
+  },[agentId])
   useEffect(() => { if(feed.length)chatEnd.current?.scrollIntoView({ block: 'end' }) }, [feed, jobs])
-  useEffect(() => { if (focusSignal) input.current?.focus() }, [focusSignal])
+  useEffect(() => { if(focusSignal){if(seed)setText(seed);input.current?.focus()} }, [focusSignal])
 
   const say = (who: 'me' | 'ai', line: string) => setFeed(entries => [...entries.slice(-60), { id: entryId.current++, who, text: line }])
   const track = (job: number) => {
@@ -177,11 +215,38 @@ export function EditAssistant({ onPreview,onStyle,doc, selected, time, selection
       { kind: focus, agent: agentId!, media: media.id, cues: media.transcript }))
   }
 
+  const translate=()=>{
+    if(!doc||!language.trim()||!needAgent())return
+    const selectedItem=doc.items.find(i=>i.id===selected)
+    const media=selectedItem&&'media' in selectedItem?doc.media.find(m=>m.id===selectedItem.media):aim()
+    if(!media?.transcript.length){say('ai','Transcribe the selected media first.');return}
+    track(queue.current!.add(doc.id,'Translate to '+language,{kind:'translate',agent:agentId!,media:media.id,cues:media.transcript,language:language.trim()}))
+  }
+  const sequence=(request:string)=>{
+    const media=aim()
+    if(!media||!doc)return
+    if(!agentId){
+      try{
+        const picks=localHighlights(media.transcript,shortRequest(request).limit)
+        const {draft,note}=assembleShort(doc,media,picks,request,recipes.find(r=>request.toLowerCase().includes(r.name.toLowerCase())))
+        onSequence(draft,'Highlights',note+' · Local transcript ranking')
+      }catch(e){say('ai',String(e))}
+      return
+    }
+    track(queue.current!.add(doc.id,'Build highlights',{kind:'sequence',agent:agentId,media:media.id,cues:media.transcript,request}))
+  }
   const send = () => {
     const request = text.trim().slice(0, MAX_REQUEST)
     if (!request) return
-    const style=recipes.find(r=>request.toLowerCase()===r.name.toLowerCase())
-    if(style){onStyle(style);setText('');return}
+    const exactStyle=recipes.find(r=>request.toLowerCase()===r.name.toLowerCase())
+    if(exactStyle){onStyle(exactStyle);setText('');return}
+    if(/^sticker\s*[:\-]/i.test(request)){
+      if(doc&&needAgent()&&agentId){track(queue.current!.add(doc.id,'Design a sticker',{kind:'sticker',agent:agentId,request,at:time}));setText('')}
+      return
+    }
+    if(/\b(highlights?|shorts?|reel|teaser|summary)\b/i.test(request)&&!request.toLowerCase().startsWith('highlight captions')){
+      setText('');sequence(request);return
+    }
     const tool=tools.find(t=>request.toLowerCase()===t.name.toLowerCase())
     if(tool){quick(tool.name);setText('');return}
     say('me', request)
@@ -229,6 +294,24 @@ export function EditAssistant({ onPreview,onStyle,doc, selected, time, selection
     </header>
     {job.status === 'failed' && <p className="edit-job-error">{job.error === AGENT_SIGNED_OUT ? `Sign in to ${agentName || 'the assistant'} again in Settings, AI.` : agentMessage(job.error, agentName || 'The assistant') || job.error}</p>}
     {job.status === 'done' && job.result && <>
+      {job.result.badge&&doc&&<button type="button" className="button small outline" disabled={bases.current.get(job.id)!==doc} onClick={()=>{
+        if(job.payload.kind!=='sticker'||bases.current.get(job.id)!==doc)return
+        try{onPreview(badgeDraft(doc,job.result!.badge!,job.payload.at),job.label)}catch(e){say('ai',String(e))}
+      }}><span style={{background:job.result.badge.color,color:'white',padding:6,borderRadius:10}}>{job.result.badge.symbol} {job.result.badge.label}</span> Preview</button>}
+      {job.result.highlights&&doc&&<button className="button small primary" disabled={bases.current.get(job.id)!==doc} onClick={()=>{
+        if(job.payload.kind!=='sequence'||bases.current.get(job.id)!==doc)return
+        const {media:id,request}=job.payload
+        const media=doc.media.find(m=>m.id===id)
+        if(!media)return
+        try{
+          const {draft,note}=assembleShort(doc,media,job.result!.highlights!,request,recipes.find(r=>request.toLowerCase().includes(r.name.toLowerCase())))
+          onSequence(draft,'Highlights',note)
+        }catch(e){say('ai',String(e))}
+      }}>Preview highlights</button>}
+      {job.result.translation&&doc&&<button type="button" className="button outline small" disabled={bases.current.get(job.id)!==doc} onClick={()=>{
+        const t=job.result!.translation!
+        if(bases.current.get(job.id)===doc)onPreview(withTranslation(doc,t.media,t.language,t.cues),job.label)
+      }}>Preview translation</button>}
       {job.result.reply && <p className="edit-job-reply">{job.result.reply}</p>}
       {job.result.note && <p className="edit-hint">{job.result.note}</p>}
       {!job.result.changes.length && !job.result.reply && <p className="edit-job-reply">Nothing to change.</p>}
@@ -254,20 +337,16 @@ export function EditAssistant({ onPreview,onStyle,doc, selected, time, selection
   const working = here.filter(job => job.status === 'queued' || job.status === 'running').length
 
   return <aside className="edit-assistant" aria-label="AI">
-    <header className="edit-panel-head">
-      <b><Sparkles size={14} aria-hidden="true" /> AI{working > 0 && <span className="edit-badge" title="Jobs waiting or running">{working}</span>}</b>
-      <select className="edit-provider" aria-label="AI assistant" value={provider} onChange={event => chooseProvider(event.target.value)} title="The same choice as Settings, AI">
-        <option value="local">On-device model</option>
-        {AGENTS.filter(agent => preferences.aiConsent[agent.id]).map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
-        <option value={SETUP}>Set up an assistant…</option>
-      </select>
-    </header>
 
     <div className="edit-chat" role="log" aria-live="polite">
       <details open={!visible.length} className="studio-tools"><summary>AI tools</summary>
         <input type="search" placeholder="Search AI tools" value={query} onChange={e=>setQuery(e.target.value)}/>
         <div className="studio-pills">{['Popular','Video','Audio','Text'].map(c=><button key={c} aria-pressed={category===c} onClick={()=>setCategory(c)}>{c}</button>)}</div>
         {tools.filter(t=>(category==='Popular'||category===t.group)&&t.name.toLowerCase().includes(query.toLowerCase())).map(t=><button key={t.name} onClick={()=>quick(t.name)}><Sparkles size={16}/><span>{t.name}<small>{t.hint}</small></span></button>)}
+        <button onClick={()=>sequence('Make a 60-second vertical short with captions, cleanup, music and B-roll')}><Film size={16}/><span>Make a 60-second short<small>Pick highlights, add captions and mix music</small></span></button>
+        <button onClick={()=>{if(!doc)return;const next=bRoll(doc);if(doc===next)say('ai','No unused footage matched the transcript.');else onPreview(next,'B-roll')}}><Film size={16}/><span>Find B-roll<small>Match unused media to the transcript</small></span></button>
+        <label>Translate captions<input maxLength={48} aria-label="Translation language" value={language} onChange={e=>setLanguage(e.target.value)}/></label>
+        <button type="button" onClick={translate}>Translate with assistant</button>
       </details>
       {visible.map(entry => 'job' in entry
         ? (() => { const job = here.find(item => item.id === entry.job); return job ? card(job) : null })()
@@ -282,16 +361,32 @@ export function EditAssistant({ onPreview,onStyle,doc, selected, time, selection
     </div>
 
     <form className="edit-ask" onSubmit={event => { event.preventDefault(); send() }}>
-      {selection && <div className="edit-context" title={selection.text}>
-        <span>Selected: “{selection.text.length > 60 ? `${selection.text.slice(0, 57)}…` : selection.text}”</span>
-        <button type="button" className="icon-button compact" aria-label="Clear the selection" onClick={onClearSelection}><X size={11} aria-hidden="true" /></button>
-      </div>}
-      <div className="edit-ask-row">
+      <div className="compose">
+        <div className="compose-scope">
+          <ScanLine size={15} aria-hidden="true" />
+          {selection
+            ? <><span title={selection.text}>“{selection.text.length > 34 ? `${selection.text.slice(0, 31)}…` : selection.text}”</span>
+              <button type="button" className="icon-button compact" aria-label="Clear the selection" onClick={onClearSelection}><X size={11} aria-hidden="true" /></button></>
+            : <><span>Entire timeline</span><ChevronDown size={14} aria-hidden="true" /></>}
+        </div>
         <textarea ref={input} rows={2} value={text} maxLength={MAX_REQUEST} aria-label="Ask the AI"
-          placeholder={selection ? 'What should I do with the selected words?' : 'Ask the AI to edit… for example “cut the part where I stumble”'}
+          placeholder={selection ? 'What should I do with the selected words?' : 'Describe your next edit…'}
           onChange={event => setText(event.target.value)}
           onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send() } }} />
-        <button type="submit" className="button primary small" disabled={!text.trim()} aria-label="Send" title="Send (Enter)"><Send size={14} aria-hidden="true" /></button>
+        <div className="compose-row">
+          <label className="compose-pick" title="Which assistant answers">
+            <Plus size={17} aria-hidden="true" />
+            <select className="edit-provider" aria-label="AI assistant" value={provider} onChange={event => chooseProvider(event.target.value)}>
+              <option value="local">On-device model</option>
+              {AGENTS.filter(agent => preferences.aiConsent[agent.id]).map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+              <option value={SETUP}>Set up an assistant…</option>
+            </select>
+          </label>
+          <span className="compose-who">{provider === 'local' ? 'On-device model' : AGENTS.find(a => a.id === provider)?.name ?? provider}
+            {working > 0 && <span className="edit-badge" title="Jobs waiting or running">{working}</span>}</span>
+          <div className="titlebar-space" />
+          <button type="submit" className="compose-send" disabled={!text.trim()} aria-label="Send" title="Send (Enter)"><ArrowUp size={16} aria-hidden="true" /></button>
+        </div>
       </div>
     </form>
   </aside>

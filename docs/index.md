@@ -10,6 +10,7 @@ Use Design to add text, images, or shapes to a clip. Share a logo across every c
 
 - [Download MiniVidCut](https://github.com/ritechoice23/minividcut/releases/latest)
 - [Recording](record)
+- [Editing](edits)
 - [Privacy Policy](privacy)
 - [Terms of Service](terms)
 - [Source code and issues](https://github.com/ritechoice23/minividcut)

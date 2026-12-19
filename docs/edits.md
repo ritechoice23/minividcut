@@ -1,0 +1,53 @@
+---
+title: Editing in MiniVidCut
+---
+
+# Editing in MiniVidCut
+
+Choose **Edit a video** from Projects or open **Edits** and start an empty timeline. Import local footage or use **From Clips** to bring in the current source and its transcript. The first imported picture goes on the timeline. Drag other items onto tracks or use **+** to place them at the playhead.
+
+## Make a cut
+
+Select a clip and press **S** to split it. **Trim start** keeps everything after the playhead in that item and **Trim end** keeps everything before it. Deleting a single picture closes its gap on that track. Selecting words in **Media → Transcript** and choosing **Cut** removes the time range across tracks. Check other tracks before making a ripple edit.
+
+| Action | Control |
+| --- | --- |
+| Play or pause | Space |
+| Jump one second | Left or right arrow |
+| Jump five seconds | Shift plus an arrow |
+| Step by one output frame | Arrow buttons beside Play |
+| Select several items | Shift-click, then Link to move them together |
+| Zoom the timeline | Ctrl or Command plus mouse wheel |
+| Undo or redo | Ctrl or Command plus Z or Shift+Z |
+
+Select a track name to rename or reorder it. The eye controls visibility. The speaker controls sound. Lock a track to prevent edits to its items. Unlock it before applying an operation that would move those items.
+
+## Preview a style
+
+Open **Styles** and choose a tile. The player and timeline show the proposed sequence. Disable any groups you want to leave alone. **Compare original** switches between the two versions. **Apply style** creates a separate edit. You can change every title, transition and layer afterwards.
+
+A preset supplies pacing, titles, transitions, color and mix settings. Target duration is a guide. Short footage and protected speech can change the result. **Create from reference** samples up to the first 90 seconds of a local video to estimate cut spacing and color. Review the estimate and name it before saving. Only the recipe is saved in the style library.
+
+## Work with speech and AI
+
+Transcribe the source in **Media** before asking for speech edits. The first transcription may need a model download. Click a word to seek and Shift-click another word to select a range.
+
+Open **AI editor** for quick actions. To create a separate highlights edit, ask for a short and include a duration. For example, try “Make a 60-second vertical short with captions, music and B-roll.” Local ranking uses transcript wording. A configured assistant can choose excerpts from transcript lines. The editor looks for matching unused footage by name and transcript and can mix an imported audio track. Review the chosen shots and soundtrack before saving.
+
+General chat, translation and assistant-designed sticker labels require a supported assistant enabled in Settings. These requests can send text to that provider. Review individual suggestions and select **Preview** or **Apply**. If the underlying edit changes, run the request again.
+
+## Adjust the result
+
+- **Audio** lets you audition local tracks and record a voiceover on supported devices. Choose the microphone, record, stop and select **Use take** or **Discard**. Takes are limited to ten minutes. Ducking lowers music during transcribed speech. Noise reduction runs during export.
+- **Text** adds titles, lower thirds or callouts. Use the Inspector to change font, size, placement and animation. Add keyframes at different times to animate position, scale, opacity or rotation.
+- **Captions** changes the caption treatment. Edit line text or switch languages. Translated word times are estimates. **Save subtitles** writes a separate SRT for the selected track.
+- **Effects** applies a treatment to the selected focus. **Transitions** applies to the incoming picture at an adjacent cut. **Filters** changes color. Use **Compare effects** to drag a divider across the preview.
+- **Stickers** offers symbols and editable badges. To track a point, place an overlay over a distinct feature at its start. Tracking samples up to 30 seconds of the underlying shot. Check the keyframes where the target disappears or crosses a cut.
+
+## Save and export
+
+Edits save locally. Keep source files accessible. Use **Relink media** when a source moves. Choose the matching file with enough duration for all its occurrences. If saving fails, keep the app open and choose **Retry save**. Newer edits may require the newer version of MiniVidCut.
+
+Finish or dismiss the draft preview, then choose **Export** and a new MP4 filename. The desktop renderer creates 1920 × 1080 or 1080 × 1920 video at 30 fps. Captions shown in the composition are burned in. The source must decode in the desktop player. Export renders each frame and can take longer than playback. Cancel from the export button. Existing destinations are protected.
+
+[↗](https://github.com/ritechoice23/minividcut/blob/main/docs/privacy.md) **Privacy** · [↗](https://github.com/ritechoice23/minividcut/blob/main/docs/record.md) **Recording**

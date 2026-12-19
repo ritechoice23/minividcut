@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Edits.** Preview editing styles on your footage and apply them to a separate timeline. Adjust layers, titles, audio, captions, transitions, color, keyframes and stickers. Review suggested changes before applying them and export the result to a new MP4.
+
 ## 1.35.2
 
 - **Recording keeps going when the encoder falls behind.** A busy computer used to end the recording after under a second of delay. It now holds up to thirty seconds of video and encodes it as soon as it can, and says "Encoding is catching up" while it does. If the encoder gives out altogether, the recording opens a new one without pausing and carries on, then joins the parts into one file when you stop. Moments you marked stay in the right place.

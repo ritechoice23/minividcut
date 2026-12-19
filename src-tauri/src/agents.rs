@@ -303,10 +303,54 @@ fn run(
     })
 }
 
-/// Stops whichever sign-in or search is running.
+// Editing and clip search share one assistant process. A queued or old job
+// must never stop a different owner's process.
+static EDIT_OWNER: Mutex<Option<String>> = Mutex::new(None);
+
+/// Reads the owner through a poisoned lock too: a panic elsewhere must not
+/// leave cancellation permanently disabled.
+fn edit_owner() -> Option<String> {
+    EDIT_OWNER
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+}
+
+/// Names the running edit job for as long as it lasts. Clearing it on drop
+/// means an early return or a panic inside the job still hands cancellation
+/// back to clip search.
+struct EditJob;
+
+impl EditJob {
+    fn claim(owner: String) -> Self {
+        *EDIT_OWNER
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(owner);
+        CANCEL.store(false, Ordering::SeqCst);
+        EditJob
+    }
+}
+
+impl Drop for EditJob {
+    fn drop(&mut self) {
+        *EDIT_OWNER
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+    }
+}
+
+#[tauri::command]
+pub fn cancel_edit_agent(owner: String) {
+    if edit_owner().as_deref() == Some(&owner) {
+        CANCEL.store(true, Ordering::SeqCst);
+    }
+}
+
 #[tauri::command]
 pub fn cancel_agent_job() {
-    CANCEL.store(true, Ordering::SeqCst);
+    if edit_owner().is_none() {
+        CANCEL.store(true, Ordering::SeqCst);
+    }
 }
 
 async fn exclusive<T: Send + 'static>(
@@ -1034,11 +1078,24 @@ pub async fn run_agent_search(
     model: Option<String>,
     prompt: String,
     task: Task,
+    owner: Option<String>,
 ) -> Result<String> {
     if prompt.trim().is_empty() || prompt.len() > MAX_PROMPT {
         return Err("The transcript is empty or too long to send.".into());
     }
     let model = clean_model(model)?;
+    if let Some(owner) = owner {
+        if owner.is_empty() || owner.len() > 96 {
+            return Err("Invalid edit request.".into());
+        }
+        return background(move || {
+            let engine = app.state::<AgentEngine>();
+            let _guard = engine.0.try_lock().map_err(|_| "Another assistant task is still running.")?;
+            let _job = EditJob::claim(owner);
+            ask(provider, quality, model.as_deref(), &prompt, task.schema(), SEARCH_TIMEOUT)
+                .map_err(Failure::message)
+        }).await;
+    }
     exclusive(app, move || {
         ask(
             provider,
@@ -1440,23 +1497,72 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(10));
     }
 
+    /// `CANCEL` and `EDIT_OWNER` are one per process, so the tests that move
+    /// them take turns rather than reading each other's state.
+    static CANCEL_TESTS: Mutex<()> = Mutex::new(());
+    fn cancellation_turn() -> std::sync::MutexGuard<'static, ()> {
+        CANCEL_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     #[test]
     fn stopping_a_job_kills_the_whole_process_tree_promptly() {
+        let _turn = cancellation_turn();
         let mut slow = waiting_command(60);
         CANCEL.store(false, Ordering::SeqCst);
         let stopper = thread::spawn(|| {
             thread::sleep(Duration::from_millis(400));
             cancel_agent_job();
+            // Time the kill from the moment it was asked for. Measuring from the
+            // start would also be timing the spawn, which a busy machine drags out
+            // and which says nothing about how fast cancelling works.
+            Instant::now()
         });
-        let started = Instant::now();
         let out = run(&mut slow, None, Duration::from_secs(60), None, true).unwrap();
-        stopper.join().unwrap();
+        let asked = stopper.join().unwrap();
         CANCEL.store(false, Ordering::SeqCst);
         assert_eq!(out.stopped, Stop::Canceled);
         assert!(!out.success);
-        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(asked.elapsed() < Duration::from_secs(10), "the kill took {:?}", asked.elapsed());
         assert_eq!(ACTIVE_PID.load(Ordering::SeqCst), 0);
         assert_eq!(claude_outcome(&out), Err(Failure::Canceled));
+    }
+
+    #[test]
+    fn only_the_owner_of_a_running_edit_job_can_stop_it() {
+        let _turn = cancellation_turn();
+        CANCEL.store(false, Ordering::SeqCst);
+        {
+            let _job = EditJob::claim("edit-a".into());
+            // Clip search must not reach for an edit job's process.
+            cancel_agent_job();
+            assert!(!CANCEL.load(Ordering::SeqCst));
+            // Neither may an older edit job that has already been dropped.
+            cancel_edit_agent("edit-b".into());
+            assert!(!CANCEL.load(Ordering::SeqCst));
+            cancel_edit_agent("edit-a".into());
+            assert!(CANCEL.load(Ordering::SeqCst));
+        }
+        // The job is over, so clip search owns cancellation again.
+        CANCEL.store(false, Ordering::SeqCst);
+        cancel_agent_job();
+        assert!(CANCEL.load(Ordering::SeqCst));
+        CANCEL.store(false, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn a_job_that_panics_hands_cancellation_back() {
+        let _turn = cancellation_turn();
+        CANCEL.store(false, Ordering::SeqCst);
+        let panicked = thread::spawn(|| {
+            let _job = EditJob::claim("edit-c".into());
+            panic!("the assistant fell over");
+        })
+        .join();
+        assert!(panicked.is_err());
+        assert_eq!(edit_owner(), None);
+        cancel_agent_job();
+        assert!(CANCEL.load(Ordering::SeqCst));
+        CANCEL.store(false, Ordering::SeqCst);
     }
 
     #[cfg(unix)]

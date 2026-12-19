@@ -1,3 +1,5 @@
+import { DEFAULT_SWITCHES, parseSwitches, type EditSwitches } from './edit-capabilities.ts'
+
 // App-wide preferences set on the Settings page. They are defaults for new
 // work, never per-project data, so they live apart from the editing draft.
 export type Format = 'landscape' | 'portrait'
@@ -47,6 +49,9 @@ export type Preferences = {
   aiConsent: Record<AgentId, boolean>
   /** Optional model for OpenCode, as provider/model. Empty uses its default. */
   aiModel: string
+  /** Parts of the Edits workspace a build can withdraw one at a time. None of
+   * them gates opening, editing or saving an edit. */
+  editSwitches: EditSwitches
   /** The connected YouTube channel exports are published to. Empty until one is chosen. */
   youtubeChannelId: string
   /** The accounts exports are published to, as "<destination>:<account id>", e.g. "youtube:<channel id>". Empty until chosen. */
@@ -101,6 +106,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   aiUseGpu: true,
   aiConsent: { claude: false, codex: false, opencode: false },
   aiModel: '',
+  editSwitches: DEFAULT_SWITCHES,
   youtubeChannelId: '',
   publishTargets: [],
   youtubePrivacy: 'private',
@@ -175,6 +181,7 @@ export function parsePreferences(raw: string | null): Preferences {
     aiUseGpu: flag(saved.aiUseGpu, base.aiUseGpu),
     aiConsent,
     aiModel: typeof saved.aiModel === 'string' && MODEL_NAME.test(saved.aiModel.trim()) ? saved.aiModel.trim() : base.aiModel,
+    editSwitches: parseSwitches(saved.editSwitches),
     defaultFormat: pick(saved.defaultFormat, FORMATS, base.defaultFormat),
     defaultQuality: pick(saved.defaultQuality, QUALITIES, base.defaultQuality),
     fileNameParts: parseFileNameParts(saved),

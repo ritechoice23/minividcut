@@ -1,0 +1,128 @@
+import {useEffect,useRef,useState} from 'react'
+import {Channel,invoke,isTauri} from '@tauri-apps/api/core'
+import {open,save} from '@tauri-apps/plugin-dialog'
+import {alignCuts,analyzeShots,centerFace,detectBeats,referenceRecipe,trackOverlay} from './edit-analysis'
+import {isClip,mediaById,topVisualAt,trackCaptions,type Item,type EditDocument} from './edit-doc'
+import {recipes,type Recipe} from './edit-styles'
+import {setProps} from './edit-render'
+import {filters} from './edit-properties'
+import {Sparkles} from 'lucide-react'
+import {cacheKey,cached} from './edit-cache'
+
+const storage='minividcut.reference-styles.v1'
+function saved(){
+ try{
+  const list=JSON.parse(localStorage.getItem(storage)??'[]')
+  return Array.isArray(list)?list.filter((r:Recipe)=>r&&r.version===1&&typeof r.name==='string'&&r.name.length<=60&&r.shot>=.5&&r.shot<=30&&typeof r.shot==='number'&&Object.hasOwn(filters,r.filter)&&recipes.some(b=>r.transition===b.transition&&r.caption===b.caption&&r.title===b.title)).slice(0,30) as Recipe[]:[]
+ }catch{return []}
+}
+export function ReferenceStyle({preview}:{preview:(r:Recipe)=>void}){
+ const [list,setList]=useState(saved)
+ const [draft,setDraft]=useState<Recipe>()
+ const [status,note]=useState('')
+ const [busy,setBusy]=useState(false)
+ const read=async()=>{
+   if(!isTauri()){note('Choose a local reference in the desktop app.');return}
+   setBusy(true)
+   try{
+    const path=await open({multiple:false,title:'Choose a reference video',filters:[{name:'Video',extensions:['mp4','webm','mov','mkv']}]})
+    if(!path)return
+    note('Analyzing cuts and color locally…')
+    const info=await invoke<{duration:number;bytes:number;modified:number}>('probe_media',{path})
+    const seconds=Math.min(90,info.duration)
+    const stats=await cached(localStorage,cacheKey('shots',{...info,path:String(path)},{start:0,seconds}),async()=>{
+      const bytes=await invoke<ArrayBuffer>('edit_samples',{path,start:0,seconds,count:Math.min(180,Math.ceil(seconds*4))})
+      return analyzeShots(new Uint8Array(bytes),seconds)
+    })
+    setDraft(referenceRecipe(stats,'My style '+(list.length+1)))
+    note(stats.cuts.length+' likely cuts in '+seconds.toFixed(1)+' seconds. Timing and color are estimates. Typography and transitions use preset defaults.')
+   }catch(e){note(String(e))}finally{setBusy(false)}
+ }
+ return <div className="reference-editor">
+  <button disabled={busy} className="button small outline" onClick={()=>void read()}><Sparkles size={14}/>Create from reference</button>
+  {status&&<p className="edit-hint">{status}</p>}
+  {draft&&<>
+    <input aria-label="Style name" maxLength={60} value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/>
+    <label>Shot length · {draft.shot}s<input type="range" min={.5} max={30} step={.1} value={draft.shot} onChange={e=>setDraft({...draft,shot:+e.target.value})}/></label>
+    <select aria-label="Reference grade" value={draft.filter} onChange={e=>setDraft({...draft,filter:e.target.value})}>{Object.keys(filters).map(f=><option key={f}>{f}</option>)}</select>
+    <button className="button small outline" onClick={()=>preview(draft)}>Preview</button>
+    <button className="button small primary" disabled={!draft.name.trim()} onClick={()=>{
+       const next=[draft,...list.filter(r=>r.name!==draft.name)].slice(0,30)
+       try{localStorage.setItem(storage,JSON.stringify(next));setList(next);setDraft(undefined);note('Style saved locally.')}catch{note('Unable to save the style.')}
+    }}>Save style</button>
+  </>}
+  {list.map(r=><button className="text-button" key={r.name} onClick={()=>preview(r)}>▶ {r.name}</button>)}
+ </div>
+}
+
+export function AnalyzeItem({doc,item,preview}:{doc:EditDocument;item:Item;preview:(d:EditDocument,name:string)=>void}){
+ const [status,note]=useState('')
+ const [busy,setBusy]=useState(false)
+ const active=useRef(true)
+ useEffect(()=>{active.current=true;return ()=>{active.current=false}},[doc,item])
+ const run=async(action:string)=>{
+   if(!isTauri()){note('Available in the desktop app.');return}
+   setBusy(true);note('Analyzing locally…')
+   try{
+    let next=doc
+    if(action==='Sync cuts to music'&&item.kind==='audio'){
+      const m=mediaById(doc,item.media)!
+      const found=await cached(localStorage,cacheKey('beats',m),async()=>{
+        const peaks=await invoke<number[]>('audio_peaks',{path:m.path,duration:m.duration,count:4000})
+        return detectBeats(peaks,m.duration)
+      })
+      const beats=found.filter(t=>t>=item.sourceStart&&t<item.sourceStart+item.length*(item.props?.rate??1)).map(t=>item.start+(t-item.sourceStart)/(item.props?.rate??1))
+      if(!beats.length)throw Error('No confident beat pattern. Try another track.')
+      next=alignCuts(doc,beats)
+    }else if(action==='Fit music to video'&&item.kind==='audio'){
+      const end=Math.max(0,...doc.items.filter(i=>i.kind==='clip'||i.kind==='image').map(i=>i.start+i.length))
+      if(end-item.start<.1)throw Error('Place music before the end of the video.')
+      const length=Math.min(end-item.start,(mediaById(doc,item.media)!.duration-item.sourceStart)/(item.props?.rate??1))
+      if(doc.items.some(i=>i.kind==='audio'&&i.track===item.track&&i.start>item.start&&i.start<item.start+length))throw Error('Move the following audio to another track first.')
+      next={...doc,items:doc.items.map(i=>i===item?{...i,length,props:{...i.props,fadeOut:Math.min(2,length/2)}}:i)}
+    }else if(isClip(item)){
+      const path=mediaById(doc,item.media)!.path
+      const start=item.sourceStart,seconds=Math.min(90,item.length*(item.props?.rate??1))
+      if(action==='Auto balance'){
+        const stats=await cached(localStorage,cacheKey('shots',mediaById(doc,item.media)!,{start,seconds}),async()=>{
+          const bytes=await invoke<ArrayBuffer>('edit_samples',{path,start,seconds,count:12})
+          return analyzeShots(new Uint8Array(bytes),seconds)
+        })
+        next=setProps(doc,item.id,{brightness:Math.max(-30,Math.min(30,Math.round((125-stats.brightness)/2))),saturation:Math.max(-20,Math.min(25,Math.round(55-stats.saturation)))})
+      }else{
+        const face=await invoke<{x:number;y:number;seen:number;looked:number}|null>('find_speaker',{path,span:{start,end:start+seconds},jobId:crypto.randomUUID(),progress:new Channel<number>()})
+        if(!face||face.seen<face.looked*.25)throw Error('No consistent face found. Position the picture manually.')
+        next=setProps(doc,item.id,{...centerFace(doc,item,face),motion:[]})
+      }
+    }else if(item.kind==='text'){
+      const clip=topVisualAt(doc,item.start)
+      if(!clip||!isClip(clip))throw Error('Place this overlay over a video first.')
+      const rate=clip.props?.rate??1
+      const seconds=Math.min(30,item.length,clip.start+clip.length-item.start)
+      const bytes=await invoke<ArrayBuffer>('edit_samples',{path:mediaById(doc,clip.media)!.path,start:clip.sourceStart+(item.start-clip.start)*rate,seconds:seconds*rate,count:Math.min(180,Math.ceil(seconds*6))})
+      const motion=trackOverlay(doc,clip,item.id,new Uint8Array(bytes),seconds)
+      next=setProps(doc,item.id,{motion})
+    }
+    if(JSON.stringify(next.items)===JSON.stringify(doc.items))throw Error('No eligible changes found.')
+    if(active.current){note('');preview(next,action)}
+   }catch(e){if(active.current)note(String(e))}finally{if(active.current)setBusy(false)}
+ }
+ const actions=item.kind==='audio'?['Sync cuts to music','Fit music to video']:isClip(item)?['Center speaker','Auto balance']:item.kind==='text'?['Track object']:[]
+ return actions.length?<div className="reference-editor"><b>Quick actions</b>
+  {item.kind==='text'&&<small>Place the overlay on a distinct point at its start. Tracking stops at a cut or uncertain match.</small>}
+  {actions.map(a=><button className="button outline small" key={a} disabled={busy} onClick={()=>void run(a)}><Sparkles size={14}/>{a}</button>)}
+  {status&&<p className="edit-hint">{status}</p>}
+ </div>:null
+}
+
+function stamp(t:number){
+ const ms=Math.round(t*1000)
+ return [Math.floor(ms/3600000),Math.floor(ms/60000)%60,Math.floor(ms/1000)%60].map(n=>String(n).padStart(2,'0')).join(':')+','+String(ms%1000).padStart(3,'0')
+}
+export async function exportSrt(doc:EditDocument,track:string){
+ const lines=trackCaptions(doc,track)
+ if(!lines.length)throw Error('Transcribe the selected track first.')
+ if(!isTauri())throw Error('Use the desktop app to save subtitles.')
+ const path=await save({title:'Save subtitles',defaultPath:'captions.srt',filters:[{name:'SubRip',extensions:['srt']}]})
+ if(path)await invoke('edit_subtitles',{path,text:lines.map((cue,j)=>[j+1,stamp(cue.start)+' --> '+stamp(cue.end),cue.text,''].join('\n')).join('\n')})
+}

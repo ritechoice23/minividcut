@@ -1,20 +1,11 @@
-import { useState } from 'react'
-import {
-  Captions,
-  FolderOpen,
-  Music2,
-  Type,
-  WandSparkles,
-  Blend,
-  SlidersHorizontal,
-  Sticker,
-  PanelsTopLeft,
-  Heart,
-  Search,
-} from 'lucide-react'
+import { useRef, useState } from 'react'
+import { AudioLines, Blend, Captions, Check, FolderOpen, Heart, ListFilter, Music2, PanelLeftClose, PanelsTopLeft, Pause, Play, Plus, Search, SlidersHorizontal, Sparkles, Sticker, Type, WandSparkles } from 'lucide-react'
 import { captions, filters, stickers, symbols, titles } from './edit-properties'
-import { recipes } from './edit-styles'
-import { EFFECTS, TRANSITIONS, type EditDocument, type Item, isVisual } from './edit-doc'
+import {EditCaptions} from './EditCaptions'
+import {EditVoice} from './EditVoice'
+import {ReferenceStyle} from './EditAnalysis'
+import { recipes,type Recipe } from './edit-styles'
+import { EFFECTS, TRANSITIONS, type EditDocument, type Item, isVisual, type Media } from './edit-doc'
 import { mediaUrl } from './edit-url'
 
 const tabs = {
@@ -30,10 +21,10 @@ const tabs = {
 }
 export type Shelf = keyof typeof tabs
 export type PickAsset = (tab: Shelf, label: string) => void
-export function EditRail({ tab, choose }: { tab: Shelf; choose: (name: Shelf) => void }) {
+export function EditRail({ tab, choose, hide = [] }: { tab: Shelf; choose: (name: Shelf) => void; hide?: readonly Shelf[] }) {
   return (
     <nav className="studio-rail" aria-label="Edit library">
-      {(Object.keys(tabs) as Shelf[]).map((name) => {
+      {(Object.keys(tabs) as Shelf[]).filter((name) => !hide.includes(name)).map((name) => {
         const Icon = tabs[name]
         return (
           <button type="button" key={name} aria-pressed={name === tab} onClick={() => choose(name)}>
@@ -51,8 +42,11 @@ export function EditShelf({
   item,
   pick,
   add,
-  transcribe,
+  transcribe, onStyle, onTake, commit,
 }: {
+  onStyle:(recipe:Recipe)=>void
+  onTake:(path:string)=>void
+  commit:(doc:EditDocument)=>void
   tab: Shelf
   doc: EditDocument
   item?: Item
@@ -60,6 +54,7 @@ export function EditShelf({
   add: () => void
   transcribe: (id: string) => void
 }) {
+  const [badge,describe]=useState('')
   const [query, search] = useState('')
   const [category, filter] = useState('All')
   const [saved, setSaved] = useState<string[]>(() => {
@@ -72,8 +67,7 @@ export function EditShelf({
   })
   const visual = item && isVisual(item) ? item : doc.items.find(isVisual)
   const source = doc.media.find((m) => m.id === visual?.media)
-  const video =
-    doc.media.find((m) => m.id === visual?.media && m.kind === 'video') ?? doc.media.find((m) => m.kind === 'video')
+  const video = doc.media.find(m=>item&&'media' in item&&m.id===item.media&&m.kind!=='image')??doc.media.find(m=>m.transcript.length)??doc.media.find(m=>m.kind!=='image')
   const list =
     tab === 'Styles'
       ? recipes.map((s) => s.name)
@@ -91,69 +85,54 @@ export function EditShelf({
   const match = (name: string) => name.toLowerCase().includes(query.toLowerCase())
   const sound = doc.media.filter((m) => m.kind === 'audio' && match(m.name))
   return (
+    <>
+    <div className="edit-tabs" role="tablist" aria-label={tab}>
+      <button type="button" role="tab" aria-selected>{tab}</button>
+      <div className="titlebar-space" />
+      <button type="button" className="icon-button" title="Saved" aria-label="Show what you saved"
+        aria-pressed={category === 'Saved'} onClick={() => filter(category === 'Saved' ? 'All' : 'Saved')}><Heart size={17} /></button>
+      <button type="button" className="icon-button" aria-label="Collapse the library" title="Collapse the library"
+        onClick={e => e.currentTarget.closest('.edits-view')?.classList.toggle('library-closed')}><PanelLeftClose size={17} /></button>
+    </div>
     <div className="edit-panel-body studio-shelf">
-      <header>
-        <b>{tab}</b>
-        <button
-          className="icon-button compact"
-          title="Favorites"
-          aria-pressed={category === 'Saved'}
-          onClick={() => filter(category === 'Saved' ? 'All' : 'Saved')}
-        >
-          <Heart size={16} />
-        </button>
-      </header>
-      {tab === 'Text' && (
-        <button className="button primary" onClick={() => pick(tab, 'Bold')}>
-          + Add text
-        </button>
-      )}
-      {tab === 'Captions' && video && (
-        <button
-          className="button primary"
-          onClick={() => (video.transcript.length ? pick(tab, 'Highlight') : transcribe(video.id))}
-        >
-          {video.transcript.length ? 'Highlight speech' : 'Generate captions'}
-        </button>
-      )}
-      <label className="studio-search">
-        <Search size={15} />
-        <input
-          type="search"
-          placeholder={'Search ' + tab.toLowerCase()}
-          value={query}
-          onChange={(e) => search(e.target.value)}
-        />
+      {tab==='Stickers'&&<div className="reference-editor">
+        <input value={badge} onChange={e=>describe(e.target.value)} placeholder="Sticker label" maxLength={25}/>
+        <button className="button outline small" disabled={!badge.trim()} onClick={()=>pick(tab,'badge:'+badge)}>Preview custom badge</button>
+        <button className="text-button" onClick={()=>pick(tab,'assistant:'+badge)}>Design with AI</button>
+      </div>}
+      {tab==='Styles'&&<ReferenceStyle preview={onStyle}/>}
+      {tab==='Captions'&&video&&<EditCaptions key={video.id} media={video} doc={doc} commit={commit}/>}
+
+
+
+      <label className="shelf-find">
+        <Search size={16} />
+        <input type="search" placeholder={'Search ' + tab.toLowerCase()} value={query} onChange={(e) => search(e.target.value)} />
+        <ListFilter size={16} aria-hidden="true" />
       </label>
       {tab === 'Audio' ? (
         <>
-          <button className="button outline" onClick={add}>
-            + Import audio
-          </button>
+          <div className="shelf-rail" role="group" aria-label="Filter">
+            {['All', 'Saved'].map((s) => (
+              <button key={s} aria-pressed={category === s} onClick={() => filter(s)}>{s}</button>
+            ))}
+          </div>
+          <div className="shelf-split">
+            <button type="button" className="shelf-chip" onClick={add}><Plus size={16} aria-hidden="true" /> Import</button>
+            <EditVoice onTake={onTake}/>
+          </div>
           {!sound.length && (
             <p className="edit-hint">Import music, sound effects or a voiceover. Preview a track here before adding it.</p>
           )}
-          {sound.map((m) => (
-            <div className="studio-sound" key={m.id}>
-              <button className="text-button" onClick={() => pick(tab, m.id)}>
-                + {m.name}
-              </button>
-              <audio controls preload="metadata" src={mediaUrl(m.path)} />
-            </div>
-          ))}
+          {sound.map((m) => <SoundRow key={m.id} media={m} onAdd={() => pick(tab, m.id)} />)}
         </>
       ) : (
         <>
-          {tab === 'Styles' && (
-            <div className="studio-pills">
-              {['All', 'Travel', 'Social', 'Story'].map((s) => (
-                <button key={s} aria-pressed={category === s} onClick={() => filter(s)}>
-                  {s}
-                </button>
-              ))}
-            </div>
-          )}
-          {category === 'Saved' && <small>Favorites</small>}
+          <div className="shelf-rail" role="group" aria-label="Filter">
+            {(tab === 'Styles' ? ['All', 'Travel', 'Social', 'Story', 'Saved'] : ['All', 'Saved']).map((s) => (
+              <button key={s} aria-pressed={category === s} onClick={() => filter(s)}>{s}</button>
+            ))}
+          </div>
           <div className="studio-tiles">
             {list.map((label, j) => {
               if (
@@ -214,9 +193,9 @@ export function EditShelf({
                       ) : !usePhoto ? (
                         <Blend size={24} />
                       ) : null}
-                      {tab === 'Styles' && <small>▶ Preview</small>}
+                      <small className="tlabel"><Play size={9} aria-hidden="true" /> Preview</small>
                     </span>
-                    {label}
+                    <span className="studio-tile-name">{label}{selected && <b className="accent"><Check size={14} aria-hidden="true" /></b>}</span>
                   </button>
                   <button
                     className="studio-heart"
@@ -240,6 +219,37 @@ export function EditShelf({
           </div>
         </>
       )}
+      <div className="shelf-foot">
+        {tab === 'Text' && <button type="button" className="shelf-action" onClick={() => pick(tab, 'Bold')}><Sparkles size={16} aria-hidden="true" /> Add text at the playhead</button>}
+        {tab === 'Captions' && video && <button type="button" className="shelf-action"
+          onClick={() => (video.transcript.length ? pick(tab, 'Highlight') : transcribe(video.id))}>
+          <Sparkles size={16} aria-hidden="true" /> {video.transcript.length ? 'Highlight speech' : 'Generate captions'}</button>}
+        {tab === 'Captions' && <button type="button" className="text-button" onClick={() => pick('Captions', 'SRT')}>Save subtitles (.srt)</button>}
+      </div>
     </div>
+    </>
   )
+}
+
+/** One track in the Audio shelf: the cover art is the play button, as the
+    design has it, so the row stays 66px whether or not it is playing. */
+function SoundRow({ media, onAdd }: { media: Media; onAdd: () => void }) {
+  const player = useRef<HTMLAudioElement>(null)
+  const [playing, setPlaying] = useState(false)
+  const toggle = () => {
+    const audio = player.current
+    if (!audio) return
+    if (audio.paused) void audio.play().catch(() => setPlaying(false))
+    else audio.pause()
+  }
+  const length = `${Math.floor(media.duration / 60)}:${String(Math.round(media.duration % 60)).padStart(2, '0')}`
+  return <div className="shelf-track">
+    <button type="button" className="shelf-album" aria-label={(playing ? 'Pause ' : 'Play ') + media.name}
+      title={playing ? 'Pause' : 'Play'} onClick={toggle}>{playing ? <Pause size={17} /> : <Play size={17} />}</button>
+    <span className="shelf-track-text"><b title={media.path}>{media.name}</b><small>{length}</small></span>
+    <button type="button" className="icon-button" aria-label={'Put ' + media.name + ' on the timeline'}
+      title="Put at the playhead" onClick={onAdd}><Plus size={16} aria-hidden="true" /></button>
+    <audio ref={player} preload="metadata" src={mediaUrl(media.path)}
+      onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />
+  </div>
 }

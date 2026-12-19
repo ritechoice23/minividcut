@@ -3,6 +3,7 @@ mod bookends;
 mod caption_overlay;
 mod caption_render;
 mod captions;
+mod edit_assets;
 mod edit_render;
 mod export_batch;
 mod import_link;
@@ -120,6 +121,7 @@ pub fn run() {
             agents::test_agent,
             agents::run_agent_search,
             agents::cancel_agent_job,
+            agents::cancel_edit_agent,
             agents::open_agent_link,
             agents::opencode_models,
             models::local_models,
@@ -136,6 +138,10 @@ pub fn run() {
             import_link::download_link_video,
             import_link::cancel_link_video,
             import_link::prune_link_videos,
+            projects::edit_ids,
+            edit_assets::edit_samples,
+            edit_assets::edit_voice,
+            edit_assets::edit_subtitles,
             edit_render::edit_export_start,
             edit_render::edit_export_frame,
             edit_render::edit_export_end,

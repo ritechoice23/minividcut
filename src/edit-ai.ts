@@ -336,3 +336,15 @@ export function targetMedia(doc: EditDocument, hint: { media?: string; time: num
     ...doc.media.filter(entry => entry.kind === 'video')]
   return candidates.find(entry => entry && entry.kind === 'video' && entry.transcript.length) ?? candidates.find(entry => entry?.kind === 'video')
 }
+
+/**
+ * Whether a queued request may still be sent. Consent is read again here, at
+ * dispatch, not when the job was added: turning an assistant off, or picking a
+ * different one, stops work that is already waiting in the queue.
+ */
+export function mayDispatch(
+  preferences: { aiProvider: string; aiConsent: Record<string, boolean> },
+  agent: string,
+): boolean {
+  return preferences.aiProvider === agent && !!preferences.aiConsent[agent]
+}

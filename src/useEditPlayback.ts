@@ -2,9 +2,9 @@ import { useMemo, useCallback, useEffect, useRef, useState } from 'react'
 import { editDuration, timelineToSource, isTimed, type EditDocument } from './edit-doc.ts'
 
 /** How far a player may drift from the clock before it is moved, while playing and while still. */
-import { compileMix, mixLevel } from './edit-render.ts'
+import { compileMix, mixLevel, frameLayers } from './edit-render.ts'
 const DRIFT_PLAYING = 0.08
-const DRIFT_STILL = 0.04
+const DRIFT_STILL = 0.001
 const TICK = 1000 / 30
 
 /**
@@ -37,6 +37,15 @@ export function useEditPlayback(doc: EditDocument | null) {
     const current = docRef.current
     const wanted = new Map<string, number>()
     if (current) {
+      if(!running){
+        for(const {item} of frameLayers(current,at)){
+          if(item.kind==='clip'&&at>=item.start+item.length){
+            const player=players.current.get(item.id)
+            const last=timelineToSource(item,item.start+item.length-.001)
+            if(player&&Math.abs(player.currentTime-last)>.001)player.currentTime=last
+          }
+        }
+      }
       for (const item of current.items) {
         if (isTimed(item) && at >= item.start && at < item.start + item.length) {
           wanted.set(item.id, timelineToSource(item, at))
@@ -120,7 +129,12 @@ export function useEditPlayback(doc: EditDocument | null) {
 
   // Starting a different edit starts from the beginning.
   const id = doc?.id
-  useEffect(() => { pause(); moveTo(0) }, [id, pause, moveTo])
+  const previous=useRef(id)
+  useEffect(() => {
+    if(previous.current===id)return
+    previous.current=id
+    pause(); moveTo(0)
+  }, [id, pause, moveTo])
 
   return { players, volume, setVolume, speed, setSpeed, time, playing, seek, play, pause, register, align, toggle: () => (playing ? pause() : play()) }
 }

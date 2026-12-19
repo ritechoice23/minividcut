@@ -1,6 +1,8 @@
 import { useMemo, useRef, useLayoutEffect, useState } from 'react'
 import { captionMap, paint } from './edit-canvas'
 import { isText, mediaById, type EditDocument, type Item } from './edit-doc'
+import {position} from './edit-properties'
+import {active} from './edit-render'
 import { mediaUrl } from './edit-url'
 import type { useEditPlayback } from './useEditPlayback'
 
@@ -10,7 +12,7 @@ export function EditCanvas({
   selected,
   onChange,
   onError,
-  original,
+  original, safe, resize,
 }: {
   doc: EditDocument
   playback: ReturnType<typeof useEditPlayback>
@@ -18,13 +20,19 @@ export function EditCanvas({
   onChange: (x: number, y: number, done: boolean) => void
   onError: (s: string) => void
   original: boolean
+  safe:boolean
+  resize:(value:number,done:boolean)=>void
 }) {
+  const [division,divide]=useState(50)
+  const handle=useRef<{x:number;scale:number}|null>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const images = useRef(new Map<string, HTMLImageElement>())
   const cues = useMemo(() => captionMap(doc), [doc])
   const [loaded, refresh] = useState(0)
   const { time, playing, align, players, register } = playback
   const drag = useRef<{ x: number; y: number } | null>(null)
+  const props=selected?.props??{}
+  const pos=position(props,time-(selected?.start??0))
   const portrait = doc.format === 'portrait'
   useLayoutEffect(() => {
     const ctx = canvas.current?.getContext('2d')
@@ -35,9 +43,13 @@ export function EditCanvas({
       time,
       (id) => images.current.get(id) ?? (players.current.get(id) as HTMLVideoElement | undefined),
       cues,
-      original,
     )
-  }, [time, doc, loaded, cues, players, original])
+    if(original){
+      ctx.save();ctx.beginPath();ctx.rect(0,0,ctx.canvas.width*division/100,ctx.canvas.height);ctx.clip()
+      paint(ctx,doc,time,id=>images.current.get(id)??players.current.get(id) as HTMLVideoElement|undefined,cues,true)
+      ctx.restore()
+    }
+  }, [time, doc, loaded, cues, players, original,division])
   return (
     <>
       {doc.items.map((i) => {
@@ -87,8 +99,8 @@ export function EditCanvas({
           if (!selected || selected.kind === 'audio') return
           const rect = e.currentTarget.getBoundingClientRect()
           drag.current = {
-            x: e.clientX - ((selected.props?.x ?? 0) * rect.width) / 100,
-            y: e.clientY - ((selected.props?.y ?? 0) * rect.height) / 100,
+            x: e.clientX - (pos.x * rect.width) / 100,
+            y: e.clientY - (pos.y * rect.height) / 100,
           }
           e.currentTarget.setPointerCapture(e.pointerId)
         }}
@@ -107,6 +119,21 @@ export function EditCanvas({
           onChange(0, 0, true)
         }}
       />
+      {safe&&<div className="studio-safe"/>}
+      {selected&&isText(selected)&&active(selected,time)&&!original&&<div className="studio-bounds" style={{
+        left:50+pos.x+'%',top:50+pos.y+(props.title==='Lower third'?30:0)+'%',
+        width:Math.min(92,(props.sticker?2.2:selected.text.length*.7)*(props.size??56)/480*(portrait?16/9:9/16)*100)+'%',
+        height:(props.size??56)*(props.sticker?2.3:1.25)/4.8+'%',transform:'translate(-50%,-50%) rotate('+pos.rotation+'deg) scale('+pos.scale/100+')'}}>
+        <button title="Scale overlay" aria-label="Scale overlay" onPointerDown={e=>{handle.current={x:e.clientX,scale:pos.scale};e.currentTarget.setPointerCapture(e.pointerId)}}
+          onPointerMove={e=>{if(handle.current)resize(Math.max(5,Math.min(400,handle.current.scale+e.clientX-handle.current.x)),false)}}
+          onLostPointerCapture={()=>{handle.current=null;resize(0,true)}}
+          onKeyDown={e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.stopPropagation();resize(Math.min(400,Math.max(5,pos.scale+(e.key==='ArrowRight'?2:-2))),false)}}}/>
+      </div>}
+      {original&&<>
+        <div className="compare-guide" style={{left:division+'%'}}/>
+        <input className="compare-slider" aria-label="Before and after divider" min={0} max={100} type="range" value={division} onChange={e=>divide(+e.target.value)}/>
+        <span className="compare-label">Before</span><span className="compare-label after">After</span>
+      </>}
       {!doc.items.length && <div className="edit-stage-empty">Add a video to get started</div>}
     </>
   )

@@ -324,7 +324,12 @@ mod tests {
             enhance: false,
             duck: vec![[0.25, 0.4]],
         };
-        let mut encoder = begin(path.clone(), 30, vec![sound]).unwrap();
+        let mut second = sound.clone();
+        second.start = 0.75;
+        second.length = 0.25;
+        second.enhance = true;
+        second.rate = 1.5;
+        let mut encoder = begin(path.clone(), 30, vec![sound, second]).unwrap();
         for n in 0..30 {
             encoder.push(if n == 15 { &white } else { &black }).unwrap();
         }
@@ -361,5 +366,118 @@ mod tests {
         session.push(&black).unwrap();
         drop(session);
         assert!(!other.exists());
+        let mut silent = begin(other.clone(), 3, vec![]).unwrap();
+        for _ in 0..3 {
+            silent.push(&white).unwrap()
+        }
+        silent.finish().unwrap();
+        assert!(!video::audio_stream(&other, None).unwrap());
+        let invalid = dir.path().join("invalid.mp4");
+        let mut bad = begin(invalid.clone(), 2, vec![]).unwrap();
+        assert!(bad.push(b"unknown").is_err());
+        assert!(bad.finish().is_err());
+        assert!(!invalid.exists());
+    }
+
+    /// E12 — what the person saw in the preview is what the file holds. The
+    /// preview and the export paint with the same code, so what is checked here
+    /// is that encoding does not move the picture: a known inset comes back
+    /// where it was put, at the size it was put.
+    #[test]
+    fn the_encoded_picture_keeps_its_geometry() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("inset.mp4");
+        let frame = video::ffmpeg()
+            .args([
+                "-f", "lavfi", "-i", "color=c=red:size=160x90",
+                "-vf", "drawbox=x=20:y=10:w=40:h=20:color=blue@1:t=fill",
+                "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "2", "-f", "image2pipe", "-",
+            ])
+            .output()
+            .unwrap()
+            .stdout;
+        let mut render = begin(path.clone(), 10, vec![]).unwrap();
+        for _ in 0..10 {
+            render.push(&frame).unwrap();
+        }
+        render.finish().unwrap();
+
+        let raw = video::ffmpeg()
+            .arg("-i")
+            .arg(&path)
+            .args(["-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
+            .output()
+            .unwrap()
+            .stdout;
+        assert_eq!(raw.len(), 160 * 90 * 3, "the encoded frame changed size");
+        let at = |x: usize, y: usize| {
+            let i = (y * 160 + x) * 3;
+            (raw[i] as i32, raw[i + 1] as i32, raw[i + 2] as i32)
+        };
+        // Inside the box, and well outside it. Lossy encoding moves the numbers
+        // a little, so the check is which channel dominates, not an exact value.
+        let (r, _, b) = at(40, 20);
+        assert!(b > 150 && r < 90, "the inset was not blue: {:?}", at(40, 20));
+        let (r, _, b) = at(140, 75);
+        assert!(r > 150 && b < 90, "the background was not red: {:?}", at(140, 75));
+        // And the edge is where it was drawn, not a few pixels adrift.
+        assert!(at(18, 20).0 > 150, "the box leaked to the left: {:?}", at(18, 20));
+        assert!(at(62, 20).0 > 150, "the box leaked to the right: {:?}", at(62, 20));
+    }
+
+    /// E09 — a stopped or broken export must leave the folder as it found it.
+    /// The half-written file lives beside the destination, so a leftover would
+    /// sit in the person's own folder.
+    #[test]
+    fn a_stopped_export_leaves_no_file_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let frame = video::ffmpeg()
+            .args([
+                "-f", "lavfi", "-i", "color=c=green:size=64x36",
+                "-frames:v", "1", "-c:v", "mjpeg", "-f", "image2pipe", "-",
+            ])
+            .output()
+            .unwrap()
+            .stdout;
+        let leftovers = || {
+            std::fs::read_dir(dir.path())
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
+
+        // Cancelled part way through.
+        let stopped = dir.path().join("stopped.mp4");
+        let mut render = begin(stopped.clone(), 30, vec![]).unwrap();
+        for _ in 0..5 {
+            render.push(&frame).unwrap();
+        }
+        drop(render);
+        assert!(!stopped.exists());
+        assert_eq!(leftovers(), Vec::<String>::new(), "a temporary file was left in the folder");
+
+        // Promised more frames than were sent.
+        let short = dir.path().join("short.mp4");
+        let mut render = begin(short.clone(), 30, vec![]).unwrap();
+        render.push(&frame).unwrap();
+        assert!(render.finish().is_err());
+        assert!(!short.exists());
+        assert_eq!(leftovers(), Vec::<String>::new());
+
+        // More frames than were promised: refused rather than silently dropped.
+        let over = dir.path().join("over.mp4");
+        let mut render = begin(over.clone(), 2, vec![]).unwrap();
+        render.push(&frame).unwrap();
+        render.push(&frame).unwrap();
+        assert!(render.push(&frame).is_err());
+        drop(render);
+        assert!(!over.exists());
+        assert_eq!(leftovers(), Vec::<String>::new());
+
+        // Nowhere to write: said plainly, before any work starts.
+        let missing = dir.path().join("no such folder").join("out.mp4");
+        assert!(begin(missing, 10, vec![]).is_err());
+        assert_eq!(leftovers(), Vec::<String>::new());
     }
 }

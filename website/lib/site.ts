@@ -30,7 +30,7 @@ export type Faq = { q: string; a: string };
 export const FAQS: Faq[] = [
   {
     q: "Is MiniVidCut really 100% free?",
-    a: "Yes. Every feature is free, with no trial, no subscription, no credits, no account and no watermark on your clips. The source code is published under the MIT license, and every released version stays free to use.",
+    a: "Yes. Every feature is free, with no trial, no subscription, no credits, no account and no watermark on your clips. The source code is published under the FSL-1.1-MIT license, and every released version stays free to use.",
   },
   {
     q: "Is there a catch, a watermark or a paid version?",

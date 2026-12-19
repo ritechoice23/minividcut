@@ -1,4 +1,4 @@
-MiniVidCut source is distributed under the MIT license.
+MiniVidCut source is distributed under the Functional Source License, Version 1.1, MIT Future License (FSL-1.1-MIT).
 The bundled FFmpeg and FFprobe executables are distributed under
 GPL-3.0-or-later. See ffmpeg-COPYING.txt for the license. The exact files each
 platform bundles are pinned by SHA-256 in scripts/binaries.lock.json.

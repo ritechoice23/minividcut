@@ -59,7 +59,7 @@ export function Footer() {
       </div>
       <div className="wrap footer-base muted small">
         <span>
-          © 2026 <a href={AUTHOR_URL} rel="noopener">{AUTHOR}</a>. Released under the MIT license.
+          © 2026 <a href={AUTHOR_URL} rel="noopener">{AUTHOR}</a>. Released under the FSL-1.1-MIT license.
         </span>
         <span>MiniVidCut is not affiliated with YouTube or TikTok.</span>
       </div>

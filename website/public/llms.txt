@@ -1,6 +1,6 @@
 # MiniVidCut
 
-> MiniVidCut is a 100% free desktop app for Windows, macOS and Linux that turns long videos into short clips. It finds the best moments from the transcript, adds automatic captions and titles, and exports vertical (9:16) or landscape (16:9) clips. It runs on your own PC with local AI that works offline, has no watermark, no account and no usage limits, and can publish to YouTube. Open source under the MIT license.
+> MiniVidCut is a 100% free desktop app for Windows, macOS and Linux that turns long videos into short clips. It finds the best moments from the transcript, adds automatic captions and titles, and exports vertical (9:16) or landscape (16:9) clips. It runs on your own PC with local AI that works offline, has no watermark, no account and no usage limits, and can publish to YouTube. Source available under the FSL-1.1-MIT license (becomes MIT after two years).
 
 Facts:
 - Price: free. No trial, no subscription, no credits, no Pro plan.

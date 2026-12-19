@@ -50,4 +50,4 @@ Your videos never leave your PC. Speech recognition and the default clip finder 
 
 ---
 
-Built by [↗](https://github.com/ritechoice23) **Daramola Babatunde**. [↗](LICENSE) **MIT license**
+Built by [↗](https://github.com/ritechoice23) **Daramola Babatunde**. [↗](LICENSE) **FSL-1.1-MIT license**

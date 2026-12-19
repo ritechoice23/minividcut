@@ -383,6 +383,126 @@ export const LANDING: ContentPage[] = [
     ],
     related: ["free-auto-captions", "free-video-clipper", "podcast-clip-maker"],
   },
+  {
+    slug: "free-screen-recorder",
+    kind: "landing",
+    h1: "Free screen and camera recorder, with no watermark",
+    title: "Free Screen and Webcam Recorder for Windows, macOS and Linux | MiniVidCut",
+    description:
+      "Record your screen, up to four cameras and your microphones for free, then edit the take on a timeline. Phone camera, live streaming and no watermark. Windows, macOS and Linux.",
+    keywords: ["free screen recorder", "screen and webcam recorder", "multi camera recorder", "record screen no watermark", "free screen recorder Windows", "record specific windows"],
+    intro:
+      "Record your screen, your cameras and your microphones together and get one MP4 or MKV on your own computer. There is no watermark, no time limit and no account, and the finished take opens on a timeline in the same app.",
+    sections: [
+      {
+        h: "What you can record",
+        bullets: [
+          "Up to four pictures at once: cameras, single windows or whole displays.",
+          "Any number of microphones, plus the sound your computer is playing, each with its own volume fader and level meter.",
+          "Part of a screen or part of a camera instead of the whole thing.",
+          "Landscape or portrait, up to 4K or 8K where your encoder and your sources allow it.",
+          "Six live layouts, with light and colour corrected for each camera.",
+        ],
+      },
+      {
+        h: "Share only the windows you choose",
+        p: [
+          "On Windows, Add → Windows… lists your open windows with a small picture of each. Tick an editor, a browser and a terminal, and each becomes its own picture. Each window is recorded from its own pixels, so notifications, chat and anything covering it stay out of the video.",
+          "Follow my focus moves the window you click into to the main place. Click into your speaker notes and the video stays on the last shared window. On macOS and Linux you share one window or a display for now.",
+        ],
+      },
+      {
+        h: "A phone as a camera",
+        p: [
+          "Put your phone and computer on the same Wi-Fi, choose Add → Phone camera and scan the code. There is nothing to install on the phone. The picture travels encrypted from the phone to your computer over your own network, and the pairing service never sees it. Pair as many phones as a layout holds for a multi-camera shoot with no cameras in it.",
+        ],
+      },
+      {
+        h: "Go live as you record",
+        p: [
+          "Paste RTMP or RTMPS links from YouTube, Twitch, Facebook, Kick or any other service in the Live tab, switch each destination on or off, and go live on all of them at once, with or without recording. The stream is encoded once and copied to every destination, a dropped connection reconnects by itself, and stream keys stay in your system keyring.",
+        ],
+      },
+      {
+        h: "Edit what you recorded",
+        p: [
+          "Press M while recording to mark a good moment. Each mark opens as a ready-made clip. When you stop, Open in Clips takes the recording to the timeline, where you can cut it, add captions and export vertical or landscape files. Improve voice cleans up a microphone and evens out its level.",
+        ],
+      },
+      {
+        h: "Recording stays on your computer",
+        p: [
+          "Recording and editing happen locally. Phone pairing uses a connection service for connection details only, and a live stream goes only to the links you paste. An interrupted recording can be recovered. On Windows and macOS you can hide MiniVidCut from display recordings. Read the [privacy policy](/privacy/) for the details.",
+        ],
+      },
+    ],
+    faqs: [
+      { q: "Is the recorder really free with no watermark?", a: "Yes. Recording, editing and export are all free, with no watermark, time limit or account. See [what free means](/free/)." },
+      { q: "How many cameras can I record at once?", a: "Up to four pictures at once. Cameras, windows and displays all count towards the four." },
+      { q: "Does it record system audio?", a: "Yes. Each microphone and the system audio get their own fader. System audio needs macOS 13 or later on a Mac, and on Linux it goes through PulseAudio or PipeWire." },
+      { q: "Can I test my setup first?", a: "Yes. In Settings → About, run Recording check. It encodes and decodes a short test file, then deletes it. Nothing from your camera or microphone is kept." },
+    ],
+    related: ["use-phone-as-camera", "free-video-clipper", "long-video-to-shorts"],
+  },
+  {
+    slug: "use-phone-as-camera",
+    kind: "landing",
+    h1: "Use your phone as a camera for your computer, free",
+    title: "Use Your Phone as a Webcam, Free, No App Needed | MiniVidCut",
+    description:
+      "Turn one or more phones into cameras for your recordings. Scan a code, tap Start camera, and the encrypted picture travels over your own Wi-Fi. No app to install, no watermark.",
+    keywords: ["use phone as webcam", "phone as camera for recording", "phone camera over wifi", "multi phone camera recording", "iPhone as webcam free", "android as webcam free"],
+    intro:
+      "A phone camera is usually sharper than a laptop webcam. In MiniVidCut it joins your recording as one more picture over Wi-Fi, with nothing to install on the phone.",
+    sections: [
+      {
+        h: "Pair in four steps",
+        steps: [
+          { t: "Join the same Wi-Fi", d: "Put the phone and the computer on one private network. Guest Wi-Fi and VPNs can block the connection." },
+          { t: "Choose Add → Phone camera", d: "In Record, a code appears on your computer. Only scan a code shown on your own screen." },
+          { t: "Scan it with the phone", d: "Use Safari on an iPhone or Chrome on Android if the browser inside another app will not open the page." },
+          { t: "Tap Start camera", d: "Allow camera access, keep the page open and the phone unlocked, and the picture appears in your layout." },
+        ],
+      },
+      {
+        h: "It behaves like any other camera",
+        bullets: [
+          "Crop it, position it, mirror it and give it a look.",
+          "Flip swaps the front and back cameras on the phone.",
+          "A phone held upright sends its full picture and holds at least 720p while it is in the frame.",
+          "Choose a microphone on your computer for sound.",
+        ],
+      },
+      {
+        h: "More than one phone",
+        p: [
+          "Pair as many phones as a layout holds, up to four pictures. Each phone is asked only for the picture its own tile shows, so four phones in a grid each send a quarter-size picture rather than four full ones. That is less work for every phone, for the Wi-Fi and for your computer.",
+        ],
+      },
+      {
+        h: "How the video travels",
+        p: [
+          "The picture goes straight from the phone to your computer, encrypted, across your own network. The pairing service only passes the two devices' connection details and never sees the video. There is no relay to fall back on, so both devices need to share a private network.",
+          "If you ask for the six-digit code instead of scanning, the pairing key stays with the pairing service for up to two minutes. Never share those digits. See the [privacy policy](/privacy/).",
+        ],
+      },
+      {
+        h: "If no picture arrives",
+        bullets: [
+          "Leave guest Wi-Fi, turn off any VPN, or use the phone's own hotspot.",
+          "Allow MiniVidCut through Windows Firewall for private networks only.",
+          "A phone that locks or takes a call stops sending. Open the page again or choose Reconnect for a fresh code.",
+          "Lower the size or the frame rate if the phone gets hot.",
+        ],
+      },
+    ],
+    faqs: [
+      { q: "Do I need to install an app on the phone?", a: "No. The phone opens a web page and sends its camera from the browser." },
+      { q: "Does the video go through a server?", a: "No. It travels directly from the phone to your computer over your own network, encrypted. The pairing service sees connection details only." },
+      { q: "Will it work on mobile data?", a: "No. Both devices need to share a private Wi-Fi network. Using the phone's own hotspot also works." },
+    ],
+    related: ["free-screen-recorder", "free-video-clipper", "free"],
+  },
 ];
 
 export const GUIDES: ContentPage[] = [

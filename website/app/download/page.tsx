@@ -5,7 +5,7 @@ import { SOURCE_URL, ISSUES_URL, RELEASED, VERSION, abs } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Download MiniVidCut Free for Windows, macOS and Linux",
-  description: `Download MiniVidCut ${VERSION} for Windows, macOS and Linux, 100% free with no watermark, no account and no limits. Includes FFmpeg and updates itself.`,
+  description: `Download MiniVidCut ${VERSION} for Windows, macOS and Linux. Free screen recorder, video editor and shorts maker with no watermark and no account. Includes FFmpeg and updates itself.`,
   alternates: { canonical: abs("/download/") },
   openGraph: { url: abs("/download/"), title: "Download MiniVidCut for Windows, macOS and Linux" },
 };
@@ -52,8 +52,8 @@ export default function DownloadPage() {
         </div>
         <section className="section prose">
           <h2 style={{ marginTop: 0 }}>Your first project</h2>
-          <p>Open a video or choose a folder to transcribe several recordings. FFmpeg is included. Download the speech model once to generate captions offline.</p>
-          <p>Publish directly to YouTube or export files for other platforms. New TikTok, Facebook and Instagram connections are temporarily unavailable.</p>
+          <p>Choose Record to capture your screen and cameras, or open a video or a folder of recordings to edit and transcribe them. FFmpeg is included. Download the speech model once to generate captions offline.</p>
+          <p>Go live to YouTube, Twitch and others from the Live tab, publish clips directly to YouTube, or export files for other platforms. New TikTok, Facebook and Instagram connections are temporarily unavailable.</p>
         </section>
 
         <section className="section prose" aria-labelledby="updates">

@@ -13,15 +13,15 @@ export const metadata: Metadata = {
 };
 
 const MORE = [
+  ["Recording check", "Settings → About encodes and reads back a short test file, and can briefly open each camera and microphone. Nothing it captures is kept."],
+  ["Moments", "Press M while recording to mark a good part. Each mark opens as a ready-made clip."],
+  ["Improve voice", "Remove background noise from a microphone and even out its level, then save a separate video."],
   ["Folder projects", "Transcribe a batch of recordings, then ask your AI assistant to find shots across the folder."],
-  ["Automatic titles", "Each clip is named from what is said in it. Edit any title, or press Auto-title to fill them all in."],
   ["Design layers", "Add text, images and shapes to one clip or to all of them. Lower the opacity to make a logo or text watermark."],
   ["Music", "Import your own tracks, or search a library of free CC0 music and sound effects. Set volume, start point and fades."],
-  ["Intro and outro", "Add a short opening or closing card to every clip, and preview the finished cut right in the player."],
-  ["Bulk export", "Save every clip in one go, vertical or landscape. It uses your graphics card when it can and the processor otherwise."],
+  ["Bulk export", "Save every clip in one go, vertical or landscape, using your graphics card when it can and the processor otherwise."],
   ["Command palette", "Press Ctrl K to search every action, tool and setting."],
   ["Self-updating", "New versions download in the background and install when you close the app."],
-  ["Saved drafts", "Close the app and pick up where you left off. If you move the source video, point the app at it again."],
 ] as const;
 
 export default function Home() {
@@ -34,12 +34,12 @@ export default function Home() {
             "@type": "SoftwareApplication",
             name: SITE_NAME,
             applicationCategory: "MultimediaApplication",
-            applicationSubCategory: "Video editor",
+            applicationSubCategory: "Screen recorder and video editor",
             operatingSystem: "Windows 10, Windows 11, macOS, Linux",
             softwareVersion: VERSION,
             datePublished: "2026-11-12",
-            alternateName: ["Mini Vid Cut", "MiniVidCut free video clipper"],
-            keywords: "free video clipper, long video to shorts, free auto captions, free AI clip maker, podcast clip maker",
+            alternateName: ["Mini Vid Cut", "MiniVidCut free video app"],
+            keywords: "free screen recorder, multi camera recorder, phone as webcam, video editor no watermark, long video to shorts, free auto captions, live streaming",
             dateModified: RELEASED,
             description: DESCRIPTION,
             url: abs("/"),
@@ -52,20 +52,23 @@ export default function Home() {
             offers: { "@type": "Offer", price: "0", priceCurrency: "USD", availability: "https://schema.org/InStock" },
             author: { "@type": "Person", name: AUTHOR },
             featureList: [
+              "Record up to four cameras, windows or displays with microphones and system audio",
+              "Use a phone as a camera over Wi-Fi with no app to install",
+              "Go live to YouTube, Twitch, Facebook and Kick at once over RTMP",
+              "Timeline editor for cutting and trimming",
               "Find clips by describing them",
               "Automatic captions in six looks",
-              "Automatic clip titles and descriptions",
-              "Text, image, and shape layers for one clip or all clips",
+              "Automatic clip titles",
+              "Text, image, shape and music layers",
               "Vertical 9:16 and landscape 16:9 export",
               "Publish to YouTube",
-              "Local AI that works 100% offline after a one-time download",
-              "Runs on your own PC",
+              "Local AI that works offline after a one-time download",
             ],
           },
           {
             "@context": "https://schema.org",
             "@type": "FAQPage",
-            mainEntity: FAQS.slice(0, 8).map((f) => ({
+            mainEntity: FAQS.slice(0, 10).map((f) => ({
               "@type": "Question",
               name: f.q,
               acceptedAnswer: { "@type": "Answer", text: f.a },
@@ -76,12 +79,13 @@ export default function Home() {
 
       <section className="hero wrap">
         <h1>
-          Long videos in.
+          The smart way to work
           <br />
-          Shorts out.
+          on video.
         </h1>
         <p className="lede">
-          Turn recordings into captioned clips, free, with no watermark.
+          Record your screen, cameras and phone. Edit on a timeline. Turn long videos into captioned shorts. All free,
+          on your own computer.
         </p>
 
         <div className="hero-cta">
@@ -112,32 +116,71 @@ export default function Home() {
       <div className="free-band">
         <div className="wrap">
           <span><strong>Free</strong> with no trial, Pro plan or credits.</span>
-          <span>Clips export with <strong>no watermark</strong>.</span>
+          <span>Recordings and clips have <strong>no watermark</strong>.</span>
           <span><Link href="/free/">See exactly what is free</Link></span>
         </div>
       </div>
 
       <section className="section wrap" aria-labelledby="how">
         <div className="section-head">
-          <h2 id="how">From one long recording to a batch of shorts</h2>
+          <h2 id="how">Start with what you are making</h2>
+          <p>Home shows your work and three ways to begin. The workspace opens once you pick one.</p>
         </div>
         <div className="steps">
           <div className="step">
             <span className="num">1</span>
-            <h3>Describe the clips</h3>
-            <p>Open a video and say what you want, like “key takeaways” or “funny moments under 30 seconds.”</p>
+            <h3>Record a video</h3>
+            <p>Screen, up to four cameras, a phone and your microphones in one take. Stream it live at the same time if you like.</p>
           </div>
           <div className="step">
             <span className="num">2</span>
-            <h3>Review what it found</h3>
-            <p>Each suggestion shows a reason and sits on the timeline. Preview it, trim it, keep the ones you like.</p>
+            <h3>Edit a video</h3>
+            <p>Open any file, or a recording straight from the studio, and cut, trim and caption it on a timeline.</p>
           </div>
           <div className="step">
             <span className="num">3</span>
-            <h3>Export or publish</h3>
-            <p>Save every clip in one go, or send them straight to YouTube from the Export window.</p>
+            <h3>Make shorts</h3>
+            <p>Bring a long video from a file, a link or a folder. Describe the clips you want and export them all at once.</p>
           </div>
         </div>
+      </section>
+
+      <section className="section wrap" aria-labelledby="record">
+        <div className="section-head">
+          <h2 id="record">A recording studio that fits on your desk</h2>
+          <p>
+            One take, one file. No second app to mix the camera and the screen, and no watermark on the result.
+          </p>
+        </div>
+        <div className="grid">
+          <div className="cell">
+            <h3>Up to four pictures</h3>
+            <p>Cameras, single windows or whole displays, in six live layouts. Landscape or portrait, up to 4K or 8K where your encoder allows.</p>
+          </div>
+          <div className="cell">
+            <h3>Only the windows you choose</h3>
+            <p>On Windows, tick an editor, a browser and a terminal. Each becomes its own picture and notifications and chat stay out.</p>
+          </div>
+          <div className="cell">
+            <h3>A phone as a camera</h3>
+            <p>Scan a code and tap Start camera. Nothing to install, and the encrypted picture stays on your Wi-Fi. <Link href="/use-phone-as-camera/">How pairing works</Link></p>
+          </div>
+          <div className="cell">
+            <h3>Go live</h3>
+            <p>Paste RTMP links from YouTube, Twitch, Facebook or Kick and stream to all of them at once, with or without recording.</p>
+          </div>
+          <div className="cell">
+            <h3>A mixer for every microphone</h3>
+            <p>Each microphone and your system audio get a fader and a level meter. Monitor on headphones with little delay.</p>
+          </div>
+          <div className="cell">
+            <h3>Light and colour</h3>
+            <p>Looks, automatic correction and colour wheels for each camera. Save your own looks by name.</p>
+          </div>
+        </div>
+        <p className="muted" style={{ marginTop: 20 }}>
+          Read more on the <Link href="/free-screen-recorder/">free screen and camera recorder</Link> page.
+        </p>
       </section>
 
       <section className="section wrap" aria-labelledby="tools">
@@ -203,7 +246,7 @@ export default function Home() {
 
       <section className="section wrap" aria-labelledby="more">
         <div className="section-head">
-          <h2 id="more">More in the editor</h2>
+          <h2 id="more">More in the app</h2>
         </div>
         <div className="grid">
           {MORE.map(([t, d]) => (
@@ -250,7 +293,7 @@ export default function Home() {
             </h2>
             <p>
               The AI runs on your computer. After a one-time model download of about 1 GB, speech recognition,
-              captions, clip finding and titles all run with the internet switched off. Your videos never leave your PC.
+              captions, clip finding and titles all run with the internet switched off. Your videos leave your PC only when you publish a clip or stream live.
             </p>
             <p className="link-row">
               <Link href="/free-ai-clip-maker/">How the local AI works</Link>
@@ -287,16 +330,16 @@ export default function Home() {
         <div className="section-head">
           <h2 id="faq">Common questions</h2>
         </div>
-        <FaqList items={FAQS.slice(0, 8)} />
+        <FaqList items={FAQS.slice(0, 10)} />
         <p className="muted" style={{ marginTop: 20 }}>
           More answers on the <Link href="/faq/">FAQ page</Link>.
         </p>
       </section>
 
       <section className="cta wrap">
-        <h2>Cut your next video</h2>
+        <h2>Record or cut your next video</h2>
         <p>
-          Free for Windows, macOS and Linux. No watermark, no account, no limits. Version {VERSION}.
+          Free for Windows, macOS and Linux. No watermark, no account. Version {VERSION}.
         </p>
         <DownloadButton size="lg" label="Download free" />
         <p className="small muted" style={{ marginTop: 18 }}>

@@ -6,22 +6,48 @@ import { PageHead } from "@/components/PageHead";
 import { abs } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "Features: Free Clip Finder, Captions & Export",
+  title: "Features: Screen Recorder, Editor, Clip Finder and Captions",
   description:
-    "MiniVidCut features include Find Clips, automatic captions, text, image and shape layers, music, intro and outro, bulk export, and publishing to YouTube.",
+    "MiniVidCut records your screen, up to four cameras and phones, streams live, edits on a timeline, finds clips, adds captions and exports vertical or landscape video. All free.",
   alternates: { canonical: abs("/features/") },
   openGraph: { url: abs("/features/"), title: "MiniVidCut features" },
 };
 
 const GROUPS: { id: string; title: string; intro: string; items: [string, string][] }[] = [
   {
+    id: "record",
+    title: "Record your screen and cameras",
+    intro: "Record up to four pictures with your microphones and system audio, and save one MP4 or MKV on your computer.",
+    items: [
+      ["Four pictures at once", "Cameras, single windows or whole displays, in six live layouts, landscape or portrait. Record part of a screen or part of a camera, up to 4K or 8K where your encoder and sources allow."],
+      ["Only the windows you choose", "On Windows, Add → Windows… lets you tick several windows. Each is recorded from its own pixels, so notifications and anything on top of it stay out. Follow my focus moves the window you click into to the main place."],
+      ["Audio mixer", "Every microphone and the system audio have a fader on a live level meter, with a master level. Clean voice removes background noise and evens out the level."],
+      ["Monitoring", "Choose the headphones or speakers to listen on and hear yourself with little delay. With Bluetooth headphones the preview waits to match the sound."],
+      ["Light and colour", "Looks, automatic correction and colour wheels for shadows, midtones and highlights on each camera. Save your own looks by name."],
+      ["Moments", "Press M while recording to mark a good part. Each mark opens as a ready-made clip."],
+      ["Safe recordings", "If the encoder falls behind, recording holds up to thirty seconds of video and catches up. Interrupted recordings can be recovered."],
+      ["Recording check", "Settings → About encodes and reads back a short test file, and can briefly open each camera and microphone. Nothing it captures is kept."],
+    ],
+  },
+  {
     id: "phone-camera",
     title: "Use your phone as a camera",
-    intro: "Coming to Record on Windows. Put your phone and computer on the same Wi-Fi. No mobile app is required.",
+    intro: "Put your phone and computer on the same Wi-Fi. No mobile app is required.",
     items: [
       ["Pair", "In Record, choose Add → Phone camera. Scan the QR code on your computer, tap Start camera and allow camera access."],
-      ["Frame your shot", "Switch lenses on the phone. Keep the page open and arrange the picture in MiniVidCut. Choose a microphone on your computer for sound."],
-      ["Keep video local", "Pairing uses the internet. Encrypted video travels directly over your network. The optional six-digit code shares the key with the pairing service for up to two minutes."],
+      ["Sharp picture", "A phone held upright sends its full picture and never drops below 720p while it is in the frame. Flip swaps the front and back cameras."],
+      ["More than one phone", "Pair as many phones as a layout holds. Each is asked only for the picture its own tile shows, so a grid of phones costs a fraction of a grid of full-size ones."],
+      ["Keep video local", "Encrypted video travels directly over your network. The pairing service passes connection details only. The optional six-digit code shares the key with the pairing service for up to two minutes."],
+    ],
+  },
+  {
+    id: "live",
+    title: "Go live",
+    intro: "Stream while you record, or without recording.",
+    items: [
+      ["Many destinations", "Paste RTMP or RTMPS links from YouTube, Twitch, Facebook, Kick or any other service in the Live tab, and switch each one on or off."],
+      ["Encoded once", "The stream is encoded once and copied to every destination, so more destinations do not cost more of your computer."],
+      ["Reconnects by itself", "A dropped connection reconnects on its own. Stream keys stay in your system keyring."],
     ],
   },
   {
@@ -104,7 +130,7 @@ export default function FeaturesPage() {
     <>
       <PageHead title="Everything MiniVidCut does" path="/features/" crumb="Features">
         <p className="lede">
-          One app takes a long recording to shorts ready to post.
+          Record, edit and turn long videos into shorts in one free app.
         </p>
       </PageHead>
 

@@ -20,10 +20,10 @@ export function abs(path = "/"): string {
 }
 
 export const SITE_NAME = "MiniVidCut";
-export const TAGLINE = "Long videos in. Shorts out.";
+export const TAGLINE = "The smart way to work on video, on any computer.";
 export const FREE_LINE = "100% free. No watermark, no account, no limits.";
 export const DESCRIPTION =
-  "Turn long videos into captioned shorts on Windows, macOS and Linux. Free desktop editor with offline transcription, folder projects and no watermark.";
+  "Free video app for Windows, macOS and Linux. Record your screen, cameras and phone, edit on a timeline, and turn long videos into captioned shorts. Runs on your computer, no watermark.";
 
 export type Faq = { q: string; a: string };
 
@@ -43,6 +43,18 @@ export const FAQS: Faq[] = [
   {
     q: "Can I use it for commercial or client work?",
     a: "Yes. You keep all rights to your videos and clips. You are responsible for having the right to use the footage and music you edit.",
+  },
+  {
+    q: "Can it record my screen and cameras?",
+    a: "Yes. Record up to four cameras, windows or displays at once, with any number of microphones and your system audio, in six live layouts. On Windows you can tick only the windows to share, such as an editor, a browser and a terminal, and nothing else is recorded. Recordings save as one MP4 or MKV on your computer, and Open in Clips takes a finished recording straight to the timeline.",
+  },
+  {
+    q: "Can I use my phone as a camera?",
+    a: "Yes, with nothing to install on the phone. Put the phone and the computer on the same Wi-Fi, choose Add → Phone camera, scan the code and tap Start camera. The picture travels encrypted from the phone to your computer over your own network. The pairing service passes connection details only and never sees the video. You can pair as many phones as a layout holds.",
+  },
+  {
+    q: "Can I stream live with it?",
+    a: "Yes. In the Live tab, paste RTMP or RTMPS links from YouTube, Twitch, Facebook, Kick or any other service, switch each one on, and go live to all of them at once, with or without recording. The stream is encoded once and copied to every destination. Stream keys stay in your system keyring.",
   },
   {
     q: "Which computers does it run on?",
@@ -84,6 +96,7 @@ export const FAQS: Faq[] = [
 
 export const NAV = [
   { href: "/features/", label: "Features" },
+  { href: "/free-screen-recorder/", label: "Record" },
   { href: "/free/", label: "100% free" },
   { href: "/guides/", label: "Guides" },
   { href: "/blog/", label: "Blog" },

@@ -1,10 +1,11 @@
 # MiniVidCut
 
-> MiniVidCut is a 100% free desktop app for Windows, macOS and Linux that turns long videos into short clips. It finds the best moments from the transcript, adds automatic captions and titles, and exports vertical (9:16) or landscape (16:9) clips. It runs on your own PC with local AI that works offline, has no watermark, no account and no usage limits, and can publish to YouTube. Open source under the MIT license.
+> MiniVidCut is a free desktop app for Windows, macOS and Linux for working on video. Record your screen, up to four cameras or windows, phones and microphones, go live to several services at once, edit on a timeline, and turn long videos into captioned shorts. It finds the best moments from the transcript, adds captions and titles, and exports vertical (9:16) or landscape (16:9) clips. It runs on your own computer, has no watermark, no account and no usage limits, and is open source under the MIT license.
 
 Facts:
 - Price: free. No trial, no subscription, no credits, no Pro plan.
 - Platform: Windows 10 and 11 (x64), macOS (Apple silicon and Intel), Linux x64. FFmpeg is included.
+- Recording: up to four cameras, windows or displays with any number of microphones and system audio, six live layouts, saved as one MP4 or MKV. A phone can be a camera over Wi-Fi with no app to install. The Live tab streams to YouTube, Twitch, Facebook, Kick or any RTMP service.
 - Local AI: speech recognition, captions, Find Clips and titles run on the PC and work 100% offline after a one-time model download (about 1 GB). Internet is only needed to publish, check for updates, use the online music library, or use an optional external assistant.
 - Privacy: local editing stays on your computer. Optional external AI assistants receive transcript text. No account, ads or analytics.
 - Author: Daramola Babatunde (https://github.com/ritechoice23)
@@ -12,6 +13,8 @@ Facts:
 ## Key pages
 - [Home](https://minividcut.zionstack.com/): overview and download
 - [100% free, explained](https://minividcut.zionstack.com/free/): what is free and what is not
+- [Free screen and camera recorder](https://minividcut.zionstack.com/free-screen-recorder/): recording, windows mode, live streaming
+- [Use a phone as a camera](https://minividcut.zionstack.com/use-phone-as-camera/)
 - [Features](https://minividcut.zionstack.com/features/): everything the app does
 - [Download](https://minividcut.zionstack.com/download/): installer and install steps
 - [FAQ](https://minividcut.zionstack.com/faq/)

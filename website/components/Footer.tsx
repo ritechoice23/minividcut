@@ -13,7 +13,7 @@ export function Footer() {
             <span>{SITE_NAME}</span>
           </Link>
           <p className="muted small footer-note">
-            100% free desktop app for Windows, macOS and Linux that turns long videos into shorts. No watermark, no account. Version {VERSION}.
+            Free desktop app for Windows, macOS and Linux. Record, edit and turn long videos into shorts. No watermark, no account. Version {VERSION}.
           </p>
         </div>
         <nav aria-label="Product">

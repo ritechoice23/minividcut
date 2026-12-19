@@ -480,4 +480,51 @@ mod tests {
         assert!(begin(missing, 10, vec![]).is_err());
         assert_eq!(leftovers(), Vec::<String>::new());
     }
+
+    /// E09 — an export never replaces a file that is already there, and an
+    /// encoder that dies part way (a full disk ends it the same way) is reported
+    /// and leaves nothing in the person's folder. A real full disk is not made
+    /// here; killing the encoder is the same failure seen from this side.
+    #[test]
+    fn an_existing_file_survives_and_a_dead_encoder_is_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let frame = video::ffmpeg()
+            .args([
+                "-f", "lavfi", "-i", "color=c=green:size=64x36",
+                "-frames:v", "1", "-c:v", "mjpeg", "-f", "image2pipe", "-",
+            ])
+            .output()
+            .unwrap()
+            .stdout;
+
+        let taken = dir.path().join("taken.mp4");
+        std::fs::write(&taken, b"the person's own file").unwrap();
+        assert!(begin(taken.clone(), 3, vec![]).is_err(), "an existing destination was accepted");
+        assert_eq!(std::fs::read(&taken).unwrap(), b"the person's own file");
+
+        let dead = dir.path().join("dead.mp4");
+        let mut render = begin(dead.clone(), 60, vec![]).unwrap();
+        render.push(&frame).unwrap();
+        render.child.kill().unwrap();
+        render.child.wait().unwrap();
+        let mut failed = false;
+        for _ in 0..59 {
+            if render.push(&frame).is_err() {
+                failed = true;
+                break;
+            }
+        }
+        if failed {
+            drop(render);
+        } else {
+            assert!(render.finish().is_err(), "a dead encoder went unreported");
+        }
+        assert!(!dead.exists());
+        let names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["taken.mp4".to_string()]);
+    }
 }

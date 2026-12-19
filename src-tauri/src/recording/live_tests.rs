@@ -216,24 +216,34 @@ pub(crate) struct Listener {
 
 impl Listener {
     pub fn open(folder: &std::path::Path, name: &str) -> Self {
-        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        let link = format!("rtmp://127.0.0.1:{port}/live/{name}-{KEY}");
-        let file = folder.join(format!("{name}.flv"));
-        let child = crate::video::command("ffmpeg")
-            .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-listen", "1", "-f", "flv", "-i", &link, "-c", "copy", "-y"])
-            .arg(&file)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        // Wait until it holds the port. Connecting to find out would use up its one connection.
-        let end = Instant::now() + Duration::from_secs(10);
-        while std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
-            assert!(Instant::now() < end, "the test server did not start");
-            std::thread::sleep(Duration::from_millis(50));
+        // A busy test machine can be slow to start FFmpeg, and a port picked here can be taken by
+        // something else before FFmpeg binds it, so a server that exits is tried on a new port.
+        for _ in 0..3 {
+            let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+            let link = format!("rtmp://127.0.0.1:{port}/live/{name}-{KEY}");
+            let file = folder.join(format!("{name}.flv"));
+            let mut child = crate::video::command("ffmpeg")
+                .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-listen", "1", "-f", "flv", "-i", &link, "-c", "copy", "-y"])
+                .arg(&file)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            // Wait until it holds the port. Connecting to find out would use up its one connection.
+            let end = Instant::now() + Duration::from_secs(30);
+            loop {
+                if std::net::TcpListener::bind(("127.0.0.1", port)).is_err() {
+                    return Self { child, link, file };
+                }
+                if child.try_wait().unwrap().is_some() || Instant::now() > end {
+                    let _ = child.kill();
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
         }
-        Self { child, link, file }
+        panic!("the test server did not start");
     }
 
     pub fn wait(mut self) -> std::path::PathBuf {

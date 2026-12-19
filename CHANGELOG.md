@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.36.0
+
 - **A sharper phone camera.** A phone held upright now sends its full picture instead of a narrow strip the computer had to stretch. It keeps its size when the Wi-Fi is busy, never drops below 720p while it is in the picture, uses High profile H.264 at a higher bitrate, and the computer decodes beside the network so the phone is never told to soften its picture.
 - **A preview that keeps up.** The preview shows each camera the moment its picture arrives, while recording too, at 30 frames a second. The saved recording keeps sound and picture in line as before. Webcams that would slow down in a dim room hold their frame rate, and Match preview to headphones can be turned off when monitoring.
 - **A plain Home.** The Projects tab is now Home. Home shows just your work and the ways to start. The workspace tabs and the search box appear once you open Clips, Edits or Record, with a Home tab to come back. Ctrl K still opens search on Home.

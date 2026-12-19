@@ -218,20 +218,31 @@ const SETTINGS: [Setting; 3] = [
     ("focus", true, CameraControl_Focus.0),
 ];
 
+/// KSPROPERTY_CAMERACONTROL_AUTO_EXPOSURE_PRIORITY. At 1 a camera in a dim room may expose each
+/// frame longer and drop its frame rate to do it, which shows as lag and smeared movement. At 0
+/// it keeps its rate and raises gain instead. Not offered as a control: it is simply held at 0.
+const EXPOSURE_PRIORITY: Setting = ("exposurePriority", true, 19);
+
 /// The camera's own adjustments. Whatever it was set to before comes back on release.
 struct Controls {
     lens: Option<IAMCameraControl>,
     picture: Option<IAMVideoProcAmp>,
     original: Vec<(Setting, i32, i32)>,
+    priority: Option<(i32, i32)>,
 }
 
 impl Controls {
     fn new(source: &IMFMediaSource) -> Self {
-        let mut controls = Self { lens: source.cast().ok(), picture: source.cast().ok(), original: Vec::new() };
+        let mut controls = Self { lens: source.cast().ok(), picture: source.cast().ok(), original: Vec::new(), priority: None };
         controls.original = SETTINGS
             .into_iter()
             .filter_map(|setting| controls.get(setting).map(|(value, flags)| (setting, value, flags)))
             .collect();
+        // Many drivers do not have it, and then nothing is changed or restored.
+        controls.priority = controls.get(EXPOSURE_PRIORITY);
+        if controls.priority.is_some_and(|(value, _)| value != 0) {
+            controls.put(EXPOSURE_PRIORITY, 0, MANUAL);
+        }
         controls
     }
 
@@ -306,6 +317,9 @@ impl Controls {
             if self.get(setting) != Some((value, flags)) {
                 self.put(setting, value, flags);
             }
+        }
+        if let Some((value, flags)) = self.priority.filter(|&(value, _)| value != 0) {
+            self.put(EXPOSURE_PRIORITY, value, flags);
         }
     }
 }

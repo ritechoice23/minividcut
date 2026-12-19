@@ -9,7 +9,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use reqwest::blocking::Client;
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::{net::{Ipv4Addr, SocketAddr, UdpSocket}, sync::{Mutex, atomic::{AtomicBool, AtomicI64, Ordering::Relaxed}}, time::{Instant, Duration, UNIX_EPOCH}};
+use std::{net::{Ipv4Addr, SocketAddr, UdpSocket}, sync::{Mutex, mpsc::{sync_channel, Receiver, SyncSender, TrySendError}, atomic::{AtomicBool, AtomicI64, Ordering::Relaxed}}, time::{Instant, Duration, UNIX_EPOCH}};
 use str0m::{Rtc, Candidate, Input, Output, Event, change::{SdpAnswer, SdpPendingOffer}, media::{Direction,MediaKind}, net::{Protocol,Receive}, rtp::Extension, channel::ChannelId};
 
 const HOST: &str = "https://minividcut-pair.zionstack.com";
@@ -23,6 +23,10 @@ type Result<T> = std::result::Result<T, &'static str>;
 /// The only sizes a phone is ever asked for. A tile nudged a few pixels wider must not make
 /// the sender change size, which costs a keyframe, so the ask climbs in steps.
 const STEPS: [u32; 6] = [360, 540, 720, 1080, 1440, 2160];
+const RECEIVE_BUFFER: usize = 4 * 1024 * 1024;
+/// Frames waiting for the decoder. More than this and it has fallen behind: the backlog is
+/// dropped and the phone asked for a fresh keyframe, so the picture catches up.
+const QUEUE: usize = 8;
 
 #[derive(Clone, Copy, PartialEq, Serialize)]
 struct Profile { width:u32, height:u32, fps:u32, bitrate:u32 }
@@ -40,7 +44,8 @@ impl Profile {
         let long = short*16/9;
         let (width,height) = if output.portrait {(short,long)} else {(long,short)};
         let fps=output.fps;
-        let bitrate = (6_000_000u64 * u64::from(short).pow(2) * u64::from(fps) / (1080*1080*30)).min(24_000_000) as u32;
+        // 10 Mb/s at 1080p30: a phone's hardware encoder at 6 smeared fine detail and motion.
+        let bitrate = (10_000_000u64 * u64::from(short).pow(2) * u64::from(fps) / (1080*1080*30)).min(24_000_000) as u32;
         Self {width,height,fps,bitrate}
     }
 }
@@ -181,10 +186,15 @@ struct Peer {
 impl Peer {
     fn new()->Result<Self>{
         let socket=UdpSocket::bind((Ipv4Addr::UNSPECIFIED,0)).map_err(|_|NETWORK)?;
+        // A 1080p keyframe is larger than the 64 KB Windows gives a socket. What overflows is
+        // lost, the phone is asked for another keyframe, and it lowers its rate for the loss.
+        let _=socket2::SockRef::from(&socket).set_recv_buffer_size(RECEIVE_BUFFER);
         let port=socket.local_addr().map_err(|_|NETWORK)?.port();
         let mut config=Rtc::builder().clear_codecs().set_extension(7,Extension::AbsoluteCaptureTime);
-        config.codec_config().add_h264(108.into(),Some(109.into()),true,0x42e033);
+        // High profile first: the phone takes the first it can send, and High holds more
+        // detail than Constrained Baseline at the same rate.
         config.codec_config().add_h264(114.into(),Some(115.into()),true,0x640033);
+        config.codec_config().add_h264(108.into(),Some(109.into()),true,0x42e033);
         let mut rtc=config.build(Instant::now());
         let mut addresses=Vec::new();
         for interface in if_addrs::get_if_addrs().map_err(|_|NETWORK)? {
@@ -217,9 +227,22 @@ impl Peer {
         if !answer.contains("H264/90000") || !answer.contains("a=sendonly"){return Err(VIDEO)}
         let answer=SdpAnswer::from_sdp_string(answer).map_err(|_|VIDEO)?;
         self.rtc.sdp_api().accept_answer(self.pending.take().ok_or(EXPIRED)?,answer).map_err(|_|VIDEO)?;
-        let _session=super::platform::decode::Session::start().map_err(|_|VIDEO)?;
-        let mut decoder=Decoder::open(&link.feed).map_err(|_|VIDEO)?;
-        self.run(link,&mut decoder)
+        // Decoding runs beside the network loop, never inside it. A packet read late looks to
+        // the phone like a crowded network, and it answers by sending a softer picture.
+        let (frames,queue)=sync_channel(QUEUE);
+        let (opened,open)=sync_channel(1);
+        std::thread::scope(|scope|{
+            std::thread::Builder::new().name("phone-decode".into()).spawn_scoped(scope,move||decode(link,queue,opened)).map_err(|_|VIDEO)?;
+            open.recv().map_err(|_|VIDEO)??;
+            // Dropping the queue ends the decoder, and the scope waits for it.
+            self.run(link,frames)
+        })
+    }
+
+    fn keyframe(&mut self,mid:str0m::media::Mid){
+        if let Some(mut writer)=self.rtc.writer(mid){
+            let _=writer.request_keyframe(None,str0m::media::KeyframeRequestKind::Pli);
+        }
     }
 
     fn send(&mut self, msg:Value) {
@@ -228,7 +251,9 @@ impl Peer {
         }
     }
 
-    fn run(&mut self,link:&Link,decoder:&mut Decoder)->Result<()>{
+    fn run(&mut self,link:&Link,frames:SyncSender<(Arc<[u8]>,i64)>)->Result<()>{
+        // The decoder fell behind and dropped its backlog: nothing but a keyframe decodes now.
+        let mut skipping=false;
         let mut clock=SyncClock::default();
         let mut buf=[0u8;65536];
         let mut ping=Instant::now();
@@ -277,17 +302,19 @@ impl Peer {
                         }
                     }
                     Output::Event(Event::MediaData(frame))=>{
-                        if !frame.contiguous || (!started && !frame.is_keyframe()) {
-                            if let Some(mut writer)=self.rtc.writer(frame.mid){
-                                let _=writer.request_keyframe(None,str0m::media::KeyframeRequestKind::Pli);
-                            }
-                            if !frame.is_keyframe(){continue}
+                        let keyframe=frame.is_keyframe();
+                        if !frame.contiguous || (!started && !keyframe) {
+                            self.keyframe(frame.mid);
+                            if !keyframe{continue}
                         }
+                        if skipping && !keyframe{continue}
                         let capture=clock.capture(&frame);
-                        timed(Stage::Decode,||decoder.give(&frame.data,capture,&link.feed)).map_err(|_|VIDEO)?;
-                        let latency=(now()-capture).clamp(0,SECOND/2);
-                        let old=link.latency.load(Relaxed);
-                        link.latency.store(latency.max(old-old/100),Relaxed);
+                        let mid=frame.mid;
+                        match frames.try_send((frame.data,capture)) {
+                            Ok(())=>skipping=false,
+                            Err(TrySendError::Full(_))=>{ skipping=true; self.keyframe(mid); }
+                            Err(TrySendError::Disconnected(_))=>return Err(VIDEO),
+                        }
                         started=true;
                         last=Instant::now();
                     }
@@ -309,6 +336,24 @@ impl Peer {
             self.rtc.handle_input(input).map_err(|_|LOST)?;
         }
         Err(LOST)
+    }
+}
+
+/// The phone's decoder thread. It owns every decoder object, so none crosses a thread.
+fn decode(link:&Link,queue:Receiver<(Arc<[u8]>,i64)>,opened:SyncSender<Result<()>>){
+    let started=super::platform::decode::Session::start().map_err(|_|VIDEO)
+        .and_then(|session|Ok((session,Decoder::open(&link.feed).map_err(|_|VIDEO)?)));
+    let (_session,mut decoder)=match started {
+        Ok(it)=>{ let _=opened.send(Ok(())); it }
+        Err(error)=>{ let _=opened.send(Err(error)); return }
+    };
+    for (data,capture) in queue {
+        // Returning drops the queue, and the network loop sees the decoder has gone.
+        if timed(Stage::Decode,||decoder.give(&data,capture,&link.feed)).is_err(){return}
+        // Measured once decoded, because the frame is only ready to compose from then.
+        let latency=(now()-capture).clamp(0,SECOND/2);
+        let old=link.latency.load(Relaxed);
+        link.latency.store(latency.max(old-old/100),Relaxed);
     }
 }
 

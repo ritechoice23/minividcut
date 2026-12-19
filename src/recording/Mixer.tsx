@@ -12,7 +12,7 @@ export type MixerActions = {
   mix: (id: string, gain: number, muted: boolean) => void; master: (gain: number) => void; clean: (id: string, on: boolean) => void
   cancel: (id: string, on: boolean) => void
   monitorLevel: (gain: number) => void
-  monitor: (on: boolean) => void; listenOn: (device: string) => void; delay: (milliseconds: number | null) => void; hear: (ids: string[], on: boolean) => void
+  monitor: (on: boolean) => void; listenOn: (device: string) => void; delay: (milliseconds: number | null) => void; matchPreview: (on: boolean) => void; hear: (ids: string[], on: boolean) => void
   addSystem: () => void; add: (input: Input) => void; remove: (id: string) => void; refresh: () => void
   reconnect: (id: string) => void; rename: (id: string, label: string) => void; menu: (event: MouseEvent) => void
 }
@@ -136,7 +136,7 @@ function Channel({ source, input, label, naming, setNaming, actions }: {
 function Listen({ session, outputs, listening, microphones, actions }: {
   session: Session; outputs: Speaker[]; listening: Listening; microphones: Source[]; actions: MixerActions
 }) {
-  const { device, output, wireless, automatic, delay } = listening
+  const { device, output, wireless, automatic, delay, match } = listening
   const echoes = wouldEcho(session.sources, listening)
   const on = session.monitoring
   const usual = outputs.find(item => item.default)
@@ -153,14 +153,17 @@ function Listen({ session, outputs, listening, microphones, actions }: {
     {on && <Slider label="Headphone delay" shown={`${delay} ms`} note={automatic ? 'Auto' : undefined} value={delay} min={0}
       max={sliderReach(USUAL_DELAY, delay, 10)} step={10}
       edit={{ value: delay, unit: 'ms', min: 0, step: 10, onChange: actions.delay }}
-      title="Holds the preview back until it matches what you hear. Your recording is never changed. Type any delay your headphones need. Double-click for automatic."
+      title="How late your headphones play. Type any delay your headphones need. Double-click for automatic."
       onChange={actions.delay} onReset={() => actions.delay(null)} />}
+    {on && delay > 0 && <div className="rec-row rec-muted">Match preview to headphones <i />
+      <Switch label="Match preview to headphones" on={match} onChange={actions.matchPreview}
+        title={match ? `The preview waits ${delay} ms so the picture matches what you hear. Your recording is never changed.` : 'The preview shows every picture the moment it arrives, ahead of what you hear. Your recording is never changed.'} /></div>}
     {on && <Slider label="Headphone level" shown={gainLabel(session.monitorLevel)} value={session.monitorLevel} min={-40} max={12} step={.5}
       title="How loud your headphones are. The recording keeps the levels the faders show."
       edit={{ value: session.monitorLevel, unit: 'dB', decimals: 1, min: -40, max: 12, step: 1, onChange: actions.monitorLevel }}
       onChange={actions.monitorLevel} onReset={() => actions.monitorLevel(0)} />}
-    {on && delay >= LONG_DELAY && <p className="rec-hint">The preview is held {(delay / 1000).toFixed(1)} s behind to match your headphones. The recording keeps its own timing.</p>}
-    {on && wireless && <p className="rec-hint">Wireless headphones play a little late, so the preview waits for them. Your recording stays in sync.
+    {on && match && delay >= LONG_DELAY && <p className="rec-hint">The preview is held {(delay / 1000).toFixed(1)} s behind to match your headphones. The recording keeps its own timing.</p>}
+    {on && wireless && <p className="rec-hint">Wireless headphones play a little late{match ? ', so the preview waits for them' : ''}. Your recording stays in sync.
       {microphones.length > 0 && <> {heard ? 'If hearing yourself late is distracting, ' : 'Your microphones are left out. '}
         <button type="button" className="rec-link" onClick={() => actions.hear(ids, !heard)}>{heard ? 'leave your voice out' : 'Hear them again'}</button></>}</p>}
     {on && !wireless && !heard && microphones.length > 0 && <p className="rec-hint">Your microphones are left out of the headphones. <button type="button" className="rec-link" onClick={() => actions.hear(ids, true)}>Hear them again</button></p>}

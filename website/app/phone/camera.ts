@@ -92,19 +92,30 @@ export function camera(video: HTMLVideoElement, update: (patch: Partial<View>) =
     wanted = profile(p);
     await track?.applyConstraints(limits(wanted));
     if (!sender || signal.aborted) return;
-    const params = sender.getParameters();
-    if (params.encodings?.length) {
+    const send = async (sharp: boolean) => {
+      const params = sender!.getParameters();
+      if (!params.encodings?.length) return;
       // A camera may keep its own size whatever we ask for, and then the computer would
       // decode a picture it is only going to shrink. Scaling at the sender makes the ask
       // binding: fewer pixels over the Wi-Fi, and fewer to decode at the other end.
-      const live = track?.getSettings().height;
-      const down = live && live > wanted.height ? live / wanted.height : 1;
+      // Short side against short side: a phone held upright reports a tall picture, and
+      // comparing heights would shrink a landscape ask to a narrow strip the computer
+      // then has to stretch.
+      const { width, height } = track?.getSettings() ?? {};
+      const live = width && height ? Math.min(width, height) : 0;
+      const want = Math.min(wanted.width, wanted.height);
+      const down = live > want ? live / want : 1;
       for (const encoding of params.encodings) {
         encoding.maxBitrate = wanted.bitrate;
         encoding.scaleResolutionDownBy = down;
       }
-      await sender.setParameters(params);
-    }
+      // A recording needs a sharp picture more than every frame: under strain the phone
+      // drops frames rather than size, and the recorder repeats a frame it is missing.
+      if (sharp) params.degradationPreference = "maintain-resolution";
+      await sender!.setParameters(params);
+    };
+    // A browser that does not know the preference refuses the whole change, so ask once more without it.
+    await send(true).catch(() => send(false));
     report();
   }
 

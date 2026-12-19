@@ -130,20 +130,20 @@ export const USUAL_DELAY = 600
 export const LONG_DELAY = 1000
 /** What Bluetooth headphones usually add. Windows does not report the real figure. */
 const WIRELESS_DELAY = 200
-/** A recording is previewed this long after it happened, because late pictures are waited for. */
-const RECORDER_DELAY = 150
-
 /** Where monitoring plays and how late that output is. An unplugged choice falls back to the default. */
-export function listening(outputs: Speaker[], { monitorDevice, monitorDelays }: Pick<Preferences, 'monitorDevice' | 'monitorDelays'>) {
+export function listening(outputs: Speaker[], { monitorDevice, monitorDelays, matchPreview }: Pick<Preferences, 'monitorDevice' | 'monitorDelays'> & Partial<Pick<Preferences, 'matchPreview'>>) {
   const chosen = outputs.find(output => output.id === monitorDevice)
   const output = chosen ?? outputs.find(output => output.default)
   const own = output && monitorDelays[output.id]
-  return { device: chosen?.id ?? '', output, wireless: Boolean(output?.wireless), automatic: own === undefined, delay: own ?? (output?.wireless ? WIRELESS_DELAY : 0) }
+  return { device: chosen?.id ?? '', output, wireless: Boolean(output?.wireless), automatic: own === undefined, delay: own ?? (output?.wireless ? WIRELESS_DELAY : 0), match: matchPreview !== false }
 }
 export type Listening = ReturnType<typeof listening>
 
-/** How long the preview waits so that picture and headphones match. */
-export const previewHold = (delay: number, recording: boolean) => Math.max(0, delay - (recording ? RECORDER_DELAY : 0))
+/**
+ * How long the preview waits so that picture and headphones match. The preview is drawn from
+ * the newest pictures, recording or not, so the whole of the headphones' delay is waited.
+ */
+export const previewHold = ({ delay, match }: Pick<Listening, 'delay' | 'match'>) => match ? Math.max(0, delay) : 0
 
 /** System audio is recorded from the default output, so listening there would record it twice. */
 export const wouldEcho = (sources: Pick<Source, 'kind' | 'muted'>[], { device, output }: Pick<Listening, 'device' | 'output'>) =>
@@ -171,6 +171,8 @@ export type Preferences = {
   /** Headphone level in decibels, kept apart from the recording's own master. */
   monitorLevel: number
   monitorDelays: Record<string, number>
+  /** Hold the preview back to match the headphones. Off shows every picture the moment it arrives. */
+  matchPreview: boolean
   master: number
   /** Keep this window out of screen recordings, and out of the way while a display is recorded. */
   shield: boolean
@@ -179,7 +181,7 @@ export type Preferences = {
 
 export const DEFAULTS: Preferences = {
   version: 1, name: 'Recording', folder: '', portrait: false, resolution: 1080, fps: 30, quality: 'high', container: 'mp4', separateTracks: false, countdown: 3,
-  presets: { landscape: 'side', portrait: 'stacked' }, looks: {}, saved: [], gains: {}, clean: [], cancel: [], unheard: [], monitorDevice: '', monitorDelays: {}, monitorLevel: 0, master: 0, shield: true, minimize: true,
+  presets: { landscape: 'side', portrait: 'stacked' }, looks: {}, saved: [], gains: {}, clean: [], cancel: [], unheard: [], monitorDevice: '', monitorDelays: {}, monitorLevel: 0, matchPreview: true, master: 0, shield: true, minimize: true,
 }
 
 const pick = <T>(value: unknown, allowed: readonly T[], fallback: T) => allowed.includes(value as T) ? value as T : fallback
@@ -235,6 +237,7 @@ export function readPreferences(text: string | null): Preferences {
     // correction someone made by ear for headphones we have never seen.
     monitorDelays: Object.fromEntries(Object.entries(record(data.monitorDelays))
       .filter(([, value]) => typeof value === 'number' && Number.isFinite(value) && value >= 0).slice(-30)) as Record<string, number>,
+    matchPreview: data.matchPreview !== false,
     master: within(data.master, -60, 12) ? data.master as number : 0,
     shield: data.shield !== false,
     minimize: data.minimize !== false,

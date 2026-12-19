@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A sharper phone camera.** A phone held upright now sends its full picture instead of a narrow strip the computer had to stretch. It keeps its size when the Wi-Fi is busy, uses High profile H.264 at a higher bitrate, and the computer decodes beside the network so the phone is never told to soften its picture.
+- **A preview that keeps up.** The preview shows each camera the moment its picture arrives, while recording too, at 30 frames a second. The saved recording keeps sound and picture in line as before. Webcams that would slow down in a dim room hold their frame rate, and Match preview to headphones can be turned off when monitoring.
 - **A plain Home.** The Projects tab is now Home. Home shows just your work and the ways to start. The workspace tabs and the search box appear once you open Clips, Edits or Record, with a Home tab to come back. Ctrl K still opens search on Home.
 - **Go live.** Paste RTMP or RTMPS links from YouTube, Twitch, Facebook, Kick or any other service in the new Live tab, switch each one on or off, and go live on all of them at once, with or without recording. The stream is encoded once and copied to every destination, a dropped connection reconnects by itself, and stream keys stay in the system keyring.
 - **Video, Audio and Live.** The left panel of Record has new tabs. Sources is now Video, and the devices list lives in Video and Audio.

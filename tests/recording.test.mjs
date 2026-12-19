@@ -219,7 +219,8 @@ test('monitoring picks the output and its delay by itself', () => {
   // Unplugged headphones leave the Windows default, with the delay of that one.
   assert.deepEqual([on('gone', { gone: 300 }).device, on('gone', { gone: 300 }).delay], ['', 0])
   assert.equal(studio.listening([], studio.DEFAULTS).output, undefined)
-  assert.deepEqual([studio.previewHold(200, false), studio.previewHold(200, true), studio.previewHold(0, true)], [200, 50, 0])
+  // The preview waits the whole delay, recording or not, unless it is told not to match.
+  assert.deepEqual([studio.previewHold(on('buds')), studio.previewHold(on('desk')), studio.previewHold(studio.listening(outputs, { monitorDevice: 'buds', monitorDelays: {}, matchPreview: false }))], [200, 0, 0])
   const system = [{ kind: 'system', muted: false }]
   assert.deepEqual([studio.wouldEcho(system, on('')), studio.wouldEcho(system, on('desk')), studio.wouldEcho(system, on('buds'))], [true, true, false])
   assert.equal(studio.wouldEcho([{ kind: 'system', muted: true }], on('')), false)
@@ -227,7 +228,9 @@ test('monitoring picks the output and its delay by itself', () => {
   const read = studio.readPreferences(JSON.stringify({ version: 1, monitorDevice: 4, monitorDelays: { a: 120, b: -1, c: 9000, d: 'x' }, unheard: ['mic', 3] }))
   assert.deepEqual([read.monitorDevice, read.monitorDelays, read.unheard], ['', { a: 120, c: 9000 }, ['mic']])
   assert.equal(on('buds', { buds: 2400 }).delay, 2400)
-  assert.equal(studio.previewHold(2400, true), 2250)
+  assert.equal(studio.previewHold(on('buds', { buds: 2400 })), 2400)
+  assert.equal(studio.readPreferences(JSON.stringify({ version: 1 })).matchPreview, true)
+  assert.equal(studio.readPreferences(JSON.stringify({ version: 1, matchPreview: false })).matchPreview, false)
   // Microphones that take the room's echo off themselves are remembered by device.
   assert.deepEqual(studio.readPreferences(JSON.stringify({ version: 1 })).cancel, [])
   assert.deepEqual(studio.readPreferences(JSON.stringify({ version: 1, cancel: ['mic-a', 7, 'mic-b'] })).cancel, ['mic-a', 'mic-b'])

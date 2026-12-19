@@ -1,5 +1,5 @@
-import { Choice } from './ui/controls'
-import { memo, useId, useState } from 'react'
+import { Choice, Figure } from './ui/controls'
+import { memo, useState } from 'react'
 import { Clock3, Copy, Plus, Subtitles, Trash2, X } from 'lucide-react'
 import { parseTime, stamp } from './clip'
 import type { Range } from './clip'
@@ -44,22 +44,10 @@ function StyleNumber({ label, unit, value, min, max, presets, onChange }: {
   label: string; unit: string; value: number; min: number; max: number
   presets: number[]; onChange: (value: number) => void
 }) {
-  const id = useId()
-  const [draft, setDraft] = useState<string | null>(null)
   return <label>{label}
-    <span className="caption-number">
-      <input type="number" list={id} min={min} max={max} step="1" value={draft ?? value}
-        aria-label={`${label} (${unit})`}
-        onChange={event => {
-          const input = event.currentTarget
-          setDraft(input.value)
-          if (input.value && input.validity.valid) onChange(input.valueAsNumber)
-        }}
-        onBlur={() => setDraft(null)}
-        onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />
-      <span aria-hidden="true">{unit}</span>
+    <span className="percent-input">
+      <Figure label={`${label} (${unit})`} value={value} unit={unit} min={min} max={max} step={1} onChange={onChange} />
     </span>
-    <datalist id={id}>{presets.map(preset => <option key={preset} value={preset} />)}</datalist>
   </label>
 }
 

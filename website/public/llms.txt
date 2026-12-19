@@ -37,6 +37,7 @@ Facts:
 - [How to pick the best moments from a long video](https://minividcut.zionstack.com/guides/how-to-pick-the-best-moments-from-a-long-video/)
 
 ## Blog
+- [A CapCut alternative with no watermark, no Pro plan and a Linux version](https://minividcut.zionstack.com/blog/capcut-alternative-no-watermark-no-pro-plan/)
 - [How to stream to YouTube, Twitch and Facebook at the same time, for free](https://minividcut.zionstack.com/blog/stream-to-youtube-twitch-facebook-at-once/)
 - [How to remove echo and speaker bleed from a recording](https://minividcut.zionstack.com/blog/remove-echo-from-a-recording/)
 - [How to record only the windows you choose, not your whole screen](https://minividcut.zionstack.com/blog/record-only-the-windows-you-choose/)

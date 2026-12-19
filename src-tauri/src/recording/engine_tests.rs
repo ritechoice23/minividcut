@@ -289,7 +289,7 @@ fn a_lost_phone_blanks_without_pausing_the_take() {
 }
 
 #[test]
-fn several_phones_are_each_asked_only_for_the_picture_their_tile_shows() {
+fn several_phones_are_asked_for_their_tile_and_never_less_than_720p() {
     let mut studio = Studio::new(0, 0, (320, 180));
     studio.output(1080, false, 30, Container::Mkv);
     let output = studio.engine.snapshot().output;
@@ -305,17 +305,17 @@ fn several_phones_are_each_asked_only_for_the_picture_their_tile_shows() {
         })
         .collect();
     let quarter = |id: &str, x: f64, y: f64| Tile { rect: Rect { x, y, w: 0.5, h: 0.5 }, ..Tile::new(id) };
-    // Four phones in a grid. Each fills a quarter of the frame, so each is asked for a
-    // half-height picture: a quarter of the pixels to carry, and a quarter to decode.
+    // Four phones in a grid. Each fills a quarter of the frame, which needs only a
+    // half-height picture, but no phone in the picture is asked for less than 720p.
     studio.scene(vec![quarter("s1", 0.0, 0.0), quarter("s2", 0.5, 0.0), quarter("s3", 0.0, 0.5), quarter("s4", 0.5, 0.5)]);
     for link in &phones {
-        assert_eq!(link.asked(), (960, 540, 30));
+        assert_eq!(link.asked(), (1280, 720, 30));
     }
     // One of them across the whole frame is asked for the whole frame, and a phone in no
     // tile at all drops to a thumbnail until it is put back.
     studio.scene(vec![Tile::new("s1"), quarter("s2", 0.5, 0.5)]);
     assert_eq!(phones[0].asked(), (1920, 1080, 30));
-    assert_eq!(phones[1].asked(), (960, 540, 30));
+    assert_eq!(phones[1].asked(), (1280, 720, 30));
     assert_eq!(phones[2].asked(), (640, 360, 30));
     // A quarter of the frame showing a quarter of the picture needs all of the picture.
     let close = Tile { crop: Rect { x: 0.0, y: 0.0, w: 0.5, h: 0.5 }, ..quarter("s3", 0.0, 0.0) };

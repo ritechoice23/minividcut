@@ -23,6 +23,10 @@ type Result<T> = std::result::Result<T, &'static str>;
 /// The only sizes a phone is ever asked for. A tile nudged a few pixels wider must not make
 /// the sender change size, which costs a keyframe, so the ask climbs in steps.
 const STEPS: [u32; 6] = [360, 540, 720, 1080, 1440, 2160];
+/// The least a phone in the picture is asked for. A tile drawn exactly to size loses nothing
+/// below this, but a crop, a zoom or a layout change shows it at once, and a phone scales its
+/// own picture down far better than the computer can bring one back up.
+const LEAST: u32 = 720;
 const RECEIVE_BUFFER: usize = 4 * 1024 * 1024;
 /// Frames waiting for the decoder. More than this and it has fallen behind: the backlog is
 /// dropped and the phone asked for a fresh keyframe, so the picture catches up.
@@ -40,6 +44,8 @@ impl Profile {
     fn new(output: &Settings, share: f64) -> Self {
         let full = output.resolution.min(2160);
         let wanted = (f64::from(full) * share.clamp(0.0, 1.0)).ceil() as u32;
+        // A phone in no tile is only a thumbnail in the list, so it keeps the smallest size.
+        let wanted = if share > 0.0 { wanted.max(LEAST) } else { wanted };
         let short = STEPS.into_iter().find(|step| *step >= wanted).unwrap_or(2160).min(full);
         let long = short*16/9;
         let (width,height) = if output.portrait {(short,long)} else {(long,short)};

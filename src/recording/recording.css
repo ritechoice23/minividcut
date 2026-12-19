@@ -359,9 +359,10 @@
 .rec-tab-dot { width: 7px; height: 7px; margin-left: -4px; border-radius: 50%; background: #ff4d4d; box-shadow: 0 0 0 2px #ff4d4d33; }
 .rec-live-badge { flex: none; padding: 2px 7px; border-radius: 5px; background: #e5383b; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .06em; font-variant-numeric: tabular-nums; }
 .rec-live { display: flex; flex-direction: column; gap: 12px; }
-.rec-live-paste { display: flex; gap: 8px; }
-.rec-live-paste input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: #100f0d; color: var(--ink); font-size: 13px; }
-.rec-live-paste input:focus-visible { outline: 2px solid var(--lime); outline-offset: 1px; }
+.rec-live-add { align-self: flex-start; }
+.rec-field { display: grid; gap: 6px; margin-top: 14px; color: var(--mute); font-size: 12px; }
+.rec-field input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: #100f0d; color: var(--ink); font-size: 13px; }
+.rec-field input:focus-visible { outline: 2px solid var(--lime); outline-offset: 1px; }
 .rec-destination { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px 10px; border: 1px solid var(--line); border-radius: 9px; }
 .rec-destination-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .rec-destination-head > svg { flex: none; color: var(--soft); }

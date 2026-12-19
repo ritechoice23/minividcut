@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { behind, chosen, linkLabel, megabits, uploadNeeded } from '../src/recording/streaming.ts'
+import { behind, chosen, joinLink, linkLabel, megabits, splitLink, uploadNeeded } from '../src/recording/streaming.ts'
 
 const destination = (change = {}) => ({ id: 'a', name: 'YouTube', masked: 'a.rtmp.youtube.com · key ••••', on: false, state: 'off', seconds: 0, retryIn: 0, message: null, kilobits: 0, dropped: 0, ...change })
 const live = (destinations, needed = 0) => ({ on: false, quality: 'full', destinations, seconds: 0, needed, sending: 0, dropped: 0, encoder: null, problem: null })
@@ -35,4 +35,13 @@ test('the left panel of Record reads Video, Audio and Live', () => {
     const text = readFileSync(new URL(`../src/recording/${file}`, import.meta.url), 'utf8')
     assert.doesNotMatch(text, /setPanel\('(Sources|Devices)'\)|panel === '(Sources|Devices)'|in Sources\b/, file)
   }
+})
+
+test('a link with its key at the end is split, and a URL and key are joined back', () => {
+  assert.deepEqual(splitLink(' rtmp://a.rtmp.youtube.com/live2/abcd-1234 '), { url: 'rtmp://a.rtmp.youtube.com/live2', key: 'abcd-1234' })
+  assert.deepEqual(splitLink('rtmps://live-api-s.facebook.com:443/rtmp/FB-1?s_bl=1'), { url: 'rtmps://live-api-s.facebook.com:443/rtmp', key: 'FB-1?s_bl=1' })
+  assert.equal(splitLink('rtmp://a.rtmp.youtube.com/live2'), null)
+  assert.equal(splitLink('rtmp://a.rtmp.youtube.com/live2/'), null)
+  assert.equal(splitLink('https://example.com/a/b'), null)
+  assert.equal(joinLink('rtmp://live.twitch.tv/app/', ' live_123 '), 'rtmp://live.twitch.tv/app/live_123')
 })

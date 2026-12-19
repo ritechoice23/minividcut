@@ -1,6 +1,7 @@
-import { useState } from 'react'
-import { Pencil, Radio, Trash2 } from 'lucide-react'
-import { behind, chosen, linkLabel, megabits, uploadNeeded } from './streaming'
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Pencil, Plus, Radio, Trash2 } from 'lucide-react'
+import { behind, chosen, joinLink, linkLabel, megabits, splitLink, uploadNeeded } from './streaming'
 import { Choice, NameInput, Switch } from './parts'
 import { clockLabel } from './studio'
 import type { LiveQuality, LiveState } from './types'
@@ -20,36 +21,18 @@ export type LiveActions = {
 
 /** The Live tab: paste links, choose which go out, go live. Recording is separate and unaffected. */
 export function Live({ live, resolution, actions }: { live: LiveState; resolution: number; actions: LiveActions }) {
-  const [text, setText] = useState('')
-  const [adding, setAdding] = useState(false)
+  const [asking, setAsking] = useState(false)
   const [naming, setNaming] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
   const start = () => { setStarting(true); void actions.start().finally(() => setStarting(false)) }
-  const [wrong, setWrong] = useState<string | null>(null)
-  const add = async (link: string) => {
-    if (!link.trim() || adding) return
-    setAdding(true)
-    const problem = await actions.add(link)
-    setWrong(problem)
-    if (!problem) setText('')
-    setAdding(false)
-  }
   const count = chosen(live)
   const upload = uploadNeeded(live)
   return <section data-menu="live" className="rec-live">
     <div className="rec-row"><strong>Live</strong><i />
       {live.on && <span className="rec-live-badge" role="status">LIVE {clockLabel(live.seconds)}</span>}</div>
-    <form className="rec-live-paste" onSubmit={event => { event.preventDefault(); void add(text) }}>
-      {/* Masked like a password, so a key pasted here never shows on screen or in a screenshot. */}
-      <input type="password" autoComplete="off" spellCheck={false} data-1p-ignore data-lpignore="true" aria-label="Paste a streaming link"
-        placeholder="Paste an rtmp:// link" value={text} disabled={adding}
-        aria-invalid={Boolean(wrong)} aria-describedby={wrong ? 'rec-live-wrong' : undefined}
-        onChange={event => { setText(event.target.value); setWrong(null) }}
-        onPaste={event => { const pasted = event.clipboardData.getData('text'); if (pasted) { event.preventDefault(); setText(pasted); void add(pasted) } }} />
-      <button type="submit" className="ui-button" disabled={!text.trim() || adding}>Add</button>
-    </form>
-    {wrong && <p id="rec-live-wrong" className="rec-hint bad" role="alert">{wrong}</p>}
-    {!live.destinations.length && <p className="rec-hint">Copy the stream URL and key from YouTube, Twitch, Facebook, Kick or any RTMP service as one link, with the key at the end, and paste it here.</p>}
+    <button type="button" className="ui-button rec-live-add" onClick={() => setAsking(true)}><Plus size={15} /> Add destination</button>
+    {asking && <AddDestination add={actions.add} close={() => setAsking(false)} />}
+    {!live.destinations.length && <p className="rec-hint">Add a place to stream to: paste the stream URL and key from YouTube, Twitch, Facebook, Kick or any RTMP service.</p>}
     {live.destinations.map(destination => {
       const warning = behind(destination)
       const sending = live.on && destination.on
@@ -88,4 +71,53 @@ export function Live({ live, resolution, actions }: { live: LiveState; resolutio
       <p className="rec-hint">Recording is separate: start and stop it whenever you like while live.</p>
     </>}
   </section>
+}
+
+/** Asks for the server URL and the stream key. A link with the key already at its end is split for you. */
+function AddDestination({ add, close }: { add: LiveActions['add']; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [url, setUrl] = useState('')
+  const [key, setKey] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [wrong, setWrong] = useState<string | null>(null)
+  useEffect(() => { dialog.current?.showModal() }, [])
+  /** Moves the key out of a combined link into its own field. */
+  const split = (text: string) => {
+    const parts = splitLink(text)
+    if (!parts) { setUrl(text); return }
+    setUrl(parts.url); setKey(parts.key)
+  }
+  const submit = async () => {
+    const parts = key.trim() ? { url, key } : splitLink(url)
+    if (!url.trim()) return setWrong('Enter the stream URL.')
+    if (!parts) return setWrong('Enter the stream key.')
+    setBusy(true)
+    const problem = await add(joinLink(parts.url, parts.key))
+    setBusy(false)
+    if (problem) setWrong(problem); else close()
+  }
+  const field = (label: string, value: string, change: (value: string) => void, placeholder: string, extra?: object) =>
+    <label className="rec-field"><span>{label}</span>
+      <input type="text" autoComplete="off" spellCheck={false} data-1p-ignore data-lpignore="true" placeholder={placeholder}
+        value={value} disabled={busy} aria-invalid={Boolean(wrong)} {...extra}
+        onChange={event => { change(event.target.value); setWrong(null) }} /></label>
+  return createPortal(<dialog ref={dialog} className="rec-ask rec-add-live" aria-labelledby="add-live-title"
+    onCancel={event => { event.preventDefault(); if (!busy) close() }} onKeyDown={event => event.stopPropagation()}>
+    <form onSubmit={event => { event.preventDefault(); void submit() }}>
+      <h2 id="add-live-title">Add destination</h2>
+      {field('Stream URL', url, setUrl, 'rtmp://a.rtmp.youtube.com/live2', {
+        autoFocus: true, onBlur: () => split(url),
+        onPaste: (event: React.ClipboardEvent<HTMLInputElement>) => {
+          const pasted = event.clipboardData.getData('text')
+          if (splitLink(pasted)) { event.preventDefault(); split(pasted); setWrong(null) }
+        } })}
+      {field('Stream key', key, setKey, 'Paste the key, or leave empty if the URL already has it')}
+      {wrong && <p className="rec-hint bad" role="alert">{wrong}</p>}
+      <p className="rec-hint">YouTube and Twitch give the URL and the key separately. If a service gives one link with the key at the end, paste it in the URL box and it is split for you.</p>
+      <footer>
+        <button type="button" className="ui-button" disabled={busy} onClick={close}>Cancel</button>
+        <button type="submit" className="ui-button primary" disabled={busy || !url.trim()}>Add</button>
+      </footer>
+    </form>
+  </dialog>, document.body)
 }

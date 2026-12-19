@@ -35,3 +35,12 @@ export function behind(destination: Destination) {
 
 /** How many destinations Go live will start. */
 export const chosen = (live: LiveState) => live.destinations.filter(destination => destination.on).length
+
+/** A link that carries its key (`rtmp://host/app/key`) taken apart, or null when it has none. */
+export function splitLink(text: string) {
+  const match = /^(rtmps?:\/\/[^/\s]+\/[^/\s]+)\/(\S+)$/i.exec(text.trim())
+  return match ? { url: match[1], key: match[2] } : null
+}
+
+/** The one link the engine takes, from a server URL and a key kept apart. */
+export const joinLink = (url: string, key: string) => `${url.trim().replace(/\/+$/, '')}/${key.trim()}`

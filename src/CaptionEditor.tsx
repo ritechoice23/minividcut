@@ -1,3 +1,4 @@
+import { Choice } from './ui/controls'
 import { memo, useId, useState } from 'react'
 import { Clock3, Copy, Plus, Subtitles, Trash2, X } from 'lucide-react'
 import { parseTime, stamp } from './clip'
@@ -167,29 +168,24 @@ export function CaptionStylePanel({ style, format, editing, canApplyStyle, onSty
           <button className="icon-button compact" aria-label="Close caption style" onClick={() => onClose()}><X size={17} /></button>
         </header>
         <fieldset className="caption-style" disabled={editing} aria-label="Caption appearance">
-        <label>Show words<select aria-label="How words appear" value={style.mode ?? 'phrase'}
-          onChange={event => restyle({ mode: event.target.value as CaptionStyle['mode'] })}>
-          {Object.entries(STYLE_OPTIONS.mode).map(([value, title]) => <option key={value} value={value}>{title}</option>)}
-        </select></label>
-        <label>Font<select aria-label="Font" value={style.font ?? (style.preset === 'serif' ? 'Georgia' : 'Arial')}
-          onChange={event => restyle({ font: event.target.value as CaptionStyle['font'] })}>
-          {CAPTION_FONTS.map(font => <option key={font}>{font}</option>)}
-        </select></label>
-        <label>Background<select aria-label="Caption background" value={style.preset} onChange={event => {
-          const preset = event.target.value as CaptionStyle['preset']
-          restyle({ preset, font: preset === 'serif' ? 'Georgia' : style.font })
-        }}>
-          {Object.entries(STYLE_OPTIONS.preset).map(([value, title]) => <option key={value} value={value}>{title}</option>)}
-        </select></label>
-        <label>Letter case<select aria-label="Capitalization" value={style.case ?? 'original'}
-          onChange={event => restyle({ case: event.target.value as CaptionStyle['case'] })}>
-          {Object.entries(STYLE_OPTIONS.case).map(([value, title]) => <option key={value} value={value}>{title}</option>)}
-        </select></label>
-        {!embedded && <label>Position<select aria-label="Position" value={style.points?.[format] ? 'custom' : style.position}
-          onChange={event => restyle({ position: event.target.value as CaptionStyle['position'], points: { ...style.points, [format]: undefined } })}>
-          {style.points?.[format] && <option value="custom" disabled>Custom</option>}
-          <option value="top">Top</option><option value="middle">Middle</option><option value="bottom">Bottom</option>
-        </select></label>}
+        <Choice label="Show words" value={(style.mode ?? 'phrase') as string}
+          options={Object.entries(STYLE_OPTIONS.mode).map(([value, label]) => ({ value, label }))}
+          onChange={value => restyle({ mode: value as CaptionStyle['mode'] })} />
+        <Choice label="Font" value={(style.font ?? (style.preset === 'serif' ? 'Georgia' : 'Arial')) as string}
+          options={CAPTION_FONTS.map(font => ({ value: font as string, label: font }))}
+          onChange={value => restyle({ font: value as CaptionStyle['font'] })} />
+        <Choice label="Background" value={style.preset as string}
+          options={Object.entries(STYLE_OPTIONS.preset).map(([value, label]) => ({ value, label }))}
+          onChange={value => {
+            const preset = value as CaptionStyle['preset']
+            restyle({ preset, font: preset === 'serif' ? 'Georgia' : style.font })
+          }} />
+        <Choice label="Letter case" value={(style.case ?? 'original') as string}
+          options={Object.entries(STYLE_OPTIONS.case).map(([value, label]) => ({ value, label }))}
+          onChange={value => restyle({ case: value as CaptionStyle['case'] })} />
+        {!embedded && <Choice label="Position" value={(style.points?.[format] ? 'custom' : style.position) as string}
+          options={[...(style.points?.[format] ? [{ value: 'custom', label: 'Custom' }] : []), { value: 'top', label: 'Top' }, { value: 'middle', label: 'Middle' }, { value: 'bottom', label: 'Bottom' }]}
+          onChange={value => restyle({ position: value as CaptionStyle['position'], points: { ...style.points, [format]: undefined } })} />}
         {!embedded && <StyleNumber label="Text size" unit="%" min={55} max={200}
           value={Math.round((style.scale ?? (style.size === 'small' ? 0.81 : style.size === 'large' ? 1.25 : 1)) * 100)}
           presets={[75, 90, 100, 110, 125, 150, 175, 200]} onChange={scale => restyle({ scale: scale / 100 })} />}

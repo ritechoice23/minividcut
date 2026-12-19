@@ -1,3 +1,4 @@
+import { Choice } from './ui/controls'
 import { useMemo, useRef, useState } from 'react'
 import { AudioLines, ChevronLeft, ChevronRight, Play, Scissors, X } from 'lucide-react'
 import type { CaptionCue } from './captions'
@@ -90,11 +91,9 @@ export function TranscriptEditor({ cues, segments, clipName, listening, disabled
       <small role="status">{choice ? `${stamp(choice.start, true)} to ${stamp(choice.end, true)}` : 'Select words to make an edit.'}
         {!keeping && edit && !edit.remove.length ? ' A cut must leave some footage.' : ''}</small>
       <div>
-        {clipName && <select aria-label="Transcript edit" value={action} disabled={locked}
-          onChange={event => setAction(event.target.value === 'keep' ? 'keep' : 'remove')}>
-          <option value="remove">Remove words</option>
-          <option value="keep">Keep only these words</option>
-        </select>}
+        {clipName && <Choice inline label="Transcript edit" value={action} disabled={locked}
+          options={[{ value: 'remove', label: 'Remove words' }, { value: 'keep', label: 'Keep only these words' }]}
+          onChange={value => setAction(value === 'keep' ? 'keep' : 'remove')} />}
         <button type="button" className="button outline small" aria-label={keeping ? 'Preview keeping only selected words' : 'Preview cut'}
           disabled={locked || !canPreview || !canApply || !preview?.length}
           onClick={() => preview && onPreview(preview)}><Play size={13} /> Preview</button>

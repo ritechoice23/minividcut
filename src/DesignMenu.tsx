@@ -1,3 +1,4 @@
+import { Choice } from './ui/controls'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronDown, Copy, Image as ImageIcon, Layers, Square, Trash2, Type, X } from 'lucide-react'
 import { DESIGN_IMAGE_ACCEPT } from './design-assets'
@@ -192,18 +193,12 @@ function LayerProperties({ layer, disabled, onChange, onReplace, missing }: {
         <PercentInput label="Layer opacity" min={0} max={100} value={Math.round(layer.opacity * 100)}
           onCommit={opacity => onChange({ ...layer, opacity: opacity / 100 })} disabled={disabled} />
       </label>
-      <label>Position
-        <select value={position} disabled={disabled} onChange={event => {
-          const next = event.target.value
-          onChange(next === 'custom'
-            ? moveDesignLayer(layer, position.endsWith('left') ? 0.1 : position.endsWith('right') ? 0.9 : 0.5,
-              position.startsWith('top') ? 0.1 : position.startsWith('bottom') ? 0.9 : 0.5)
-            : setDesignPosition(layer, next as DesignPosition))
-        }}>
-          {DESIGN_POSITIONS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-          <option value="custom">Custom</option>
-        </select>
-      </label>
+      <Choice label="Position" value={position as string} disabled={disabled}
+        options={[...DESIGN_POSITIONS.map(([key, label]) => ({ value: key as string, label })), { value: 'custom', label: 'Custom' }]}
+        onChange={next => onChange(next === 'custom'
+          ? moveDesignLayer(layer, position.endsWith('left') ? 0.1 : position.endsWith('right') ? 0.9 : 0.5,
+            position.startsWith('top') ? 0.1 : position.startsWith('bottom') ? 0.9 : 0.5)
+          : setDesignPosition(layer, next as DesignPosition))} />
     </div>
     {position === 'custom' && <div className="design-properties-extra">
       <label>Horizontal
@@ -216,11 +211,9 @@ function LayerProperties({ layer, disabled, onChange, onReplace, missing }: {
       </label>
     </div>}
     {text && <div className="design-properties-extra">
-      <label>Font
-        <select value={text.font} disabled={disabled} onChange={event => onChange({ ...text, font: event.target.value as TextFont })}>
-          {TEXT_FONTS.map(font => <option key={font}>{font}</option>)}
-        </select>
-      </label>
+      <Choice label="Font" value={text.font as string} disabled={disabled}
+        options={TEXT_FONTS.map(font => ({ value: font as string, label: font }))}
+        onChange={font => onChange({ ...text, font: font as TextFont })} />
       <label>Color
         <input type="color" value={text.color} disabled={disabled} onChange={event => onChange({ ...text, color: event.target.value })} />
       </label>
@@ -229,14 +222,12 @@ function LayerProperties({ layer, disabled, onChange, onReplace, missing }: {
       <label>Fill
         <input type="color" value={layer.color} disabled={disabled} onChange={event => onChange({ ...layer, color: event.target.value })} />
       </label>
-      <label>Shape
-        <select value={layer.shape} disabled={disabled} onChange={event => {
-          const ellipse = event.target.value === 'ellipse'
+      <Choice label="Shape" value={layer.shape as string} disabled={disabled}
+        options={[{ value: 'rectangle', label: 'Rectangle' }, { value: 'ellipse', label: 'Ellipse' }]}
+        onChange={value => {
+          const ellipse = value === 'ellipse'
           onChange({ ...layer, shape: ellipse ? 'ellipse' : 'rectangle', ratio: ellipse ? 1 : 4 })
-        }}>
-          <option value="rectangle">Rectangle</option><option value="ellipse">Ellipse</option>
-        </select>
-      </label>
+        }} />
       <label>Height
         <PercentInput label="Shape height relative to width" value={Math.round(100 / layer.ratio)} min={9} max={500}
           onCommit={value => onChange({ ...layer, ratio: 100 / value })} disabled={disabled} />

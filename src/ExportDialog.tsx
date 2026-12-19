@@ -1,3 +1,4 @@
+import { Choice } from './ui/controls'
 import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useState } from 'react'
 import { ArrowDownToLine, CalendarClock, Check, ChevronDown, ChevronRight, Copy, ExternalLink, FolderOpen, Link, LoaderCircle, Monitor, Smartphone, Subtitles, TriangleAlert, Upload, X } from 'lucide-react'
@@ -504,11 +505,9 @@ export function ExportDialog({
                       onChange={event => publish.schedule.onFirstDate(event.target.value)} />
                   </label>
                   <label className="xd-field"><span className="xd-label">How many a day</span>
-                    <select className="publish-select" value={String(settings.perDay)} disabled={running || uploading}
-                      onChange={event => publish.schedule.onPerDay(event.target.value === 'all' ? 'all' : Number(event.target.value))}>
-                      <option value="all">All at once</option>
-                      {Array.from({ length: MAX_PER_DAY }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1} per day</option>)}
-                    </select>
+                    <Choice bare label="How many a day" value={String(settings.perDay)} disabled={running || uploading}
+                      options={[{ value: 'all', label: 'All at once' }, ...Array.from({ length: MAX_PER_DAY }, (_, index) => ({ value: String(index + 1), label: `${index + 1} per day` }))]}
+                      onChange={value => publish.schedule.onPerDay(value === 'all' ? 'all' : Number(value))} />
                   </label>
                   <div className="xd-field"><span className="xd-label">{slots > 1 ? 'At these times' : 'At'}</span>
                     <div className="xd-times">{Array.from({ length: slots }, (_, index) => <input key={index} type="time" className="publish-select"

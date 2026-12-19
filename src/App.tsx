@@ -1,3 +1,4 @@
+import { Choice } from './ui/controls'
 import { Fragment, memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { Channel, convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core'
@@ -4139,13 +4140,9 @@ export function App() {
             <button type="button" role="tab" aria-selected={findTab === 'time'} aria-pressed={findTab === 'time'} onClick={() => setFindTab('time')}><Split size={13} /> Split by Time</button>
           </div>
           {findTab === 'find' && <>
-            {multipleVideos && <label className="find-scope">Search
-              <select value={wholeFolder ? 'folder' : 'current'} disabled={Boolean(folderSearch) || momentRunning}
-                onChange={event => setWholeFolder(event.target.value === 'folder')}>
-                <option value="folder">All {folderCount} videos</option>
-                <option value="current">Current video</option>
-              </select>
-            </label>}
+            {multipleVideos && <Choice label="Search" value={wholeFolder ? 'folder' : 'current'} disabled={Boolean(folderSearch) || momentRunning}
+              options={[{ value: 'folder', label: `All ${folderCount} videos` }, { value: 'current', label: 'Current video' }]}
+              onChange={value => setWholeFolder(value === 'folder')} />}
             <div className="find-ask-wrap">
               <form className="find-ask" role="search" onSubmit={event => {
                 event.preventDefault()
@@ -4764,10 +4761,10 @@ export function App() {
             }}><div style={{ width: `${timelineZoom * 100}%` }} /></div>}
           {sections.length > 0 && <div className="section-review" role="group" aria-label="Review marked sections">
             <button className="button outline small" disabled={disabled || reviewIndex === 0} onClick={() => reviewSection(sections, reviewIndex === null ? sections.length - 1 : reviewIndex - 1)}>Previous</button>
-            <label><span className="sr-only">Marked section</span><select value={reviewIndex ?? ''} disabled={disabled} onChange={event => reviewSection(sections, Number(event.target.value))}>
-              <option value="" disabled>Review {sections.length} sections</option>
-              {sections.map((section, index) => <option key={section.start} value={index}>Section {index + 1} of {sections.length} · {stamp(section.start)}</option>)}
-            </select></label>
+            <Choice inline label="Marked section" value={reviewIndex === null ? -1 : reviewIndex} disabled={disabled}
+              options={[...(reviewIndex === null ? [{ value: -1, label: `Review ${sections.length} sections` }] : []),
+                ...sections.map((section, index) => ({ value: index, label: `Section ${index + 1} of ${sections.length} · ${stamp(section.start)}` }))]}
+              onChange={index => reviewSection(sections, index)} />
             <button className="button outline small" disabled={disabled || reviewIndex === sections.length - 1} onClick={() => reviewSection(sections, reviewIndex === null ? 0 : reviewIndex + 1)}>Next</button>
             <button className="text-button" disabled={disabled} onClick={() => { setSections([]); setReviewIndex(null) }}>Clear marks</button>
           </div>}

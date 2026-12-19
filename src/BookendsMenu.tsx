@@ -1,3 +1,4 @@
+import { Choice } from './ui/controls'
 import { memo, useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
@@ -64,36 +65,26 @@ export const BookendsMenu = memo(function BookendsMenu({ project, clip, disabled
         <button type="button" className="icon-button compact" aria-label="Close intro and outro" onClick={onClose}><X size={16} /></button>
       </header>
       {visible && <div className="editor-media-fields">
-      {clip && <label>Apply to
-        <select aria-label="Apply to" value={target} disabled={disabled || pending}
-          onChange={event => setScope(event.target.value === 'clip' ? 'clip' : 'project')}>
-          <option value="project">All clips</option>
-          <option value="clip">{clip.title}</option>
-        </select>
-      </label>}
+      {clip && <Choice label="Apply to" value={target} disabled={disabled || pending}
+        options={[{ value: 'project', label: 'All clips' }, { value: 'clip', label: clip.title }]}
+        onChange={value => setScope(value === 'clip' ? 'clip' : 'project')} />}
       {(['intro', 'outro'] as const).map(end => {
         const selected = current?.[end]
         const label = end === 'intro' ? 'Intro' : 'Outro'
         const transitionVideo = target === 'project' ? project[end] : active[end]
         const value = selected ? 'file' : selected === undefined && target === 'clip' ? 'inherit' : 'off'
         return <div className="bookend-fields" key={end}>
-          <label>{label}
-            <select aria-label={label} value={value} disabled={disabled || pending} onChange={event => void select(end, event.target.value)}>
-              {target === 'clip' && <option value="inherit">Use project {end}</option>}
-              <option value="off">No {end}</option>
-              {selected && <option value="file" disabled>{selected.name}</option>}
-              <option value="browse">Choose an image or video…</option>
-            </select>
-          </label>
-          <label>Transition
-            <select aria-label={`${label} transition`} value={transitionVideo?.transition ?? 'cut'}
-              disabled={disabled || pending || !transitionVideo} onChange={event => {
-                const transition = TRANSITIONS.find(item => item.value === event.target.value)?.value
-                if (transition && transitionVideo) onChange(target, end, { ...transitionVideo, transition })
-              }}>
-              {TRANSITIONS.map(item => <option key={item.value} value={item.value}>{item.name}</option>)}
-            </select>
-          </label>
+          <Choice label={label} value={value} disabled={disabled || pending} onChange={choice => void select(end, choice)}
+            options={[...(target === 'clip' ? [{ value: 'inherit', label: `Use project ${end}` }] : []),
+              { value: 'off', label: `No ${end}` },
+              ...(selected ? [{ value: 'file', label: selected.name }] : []),
+              { value: 'browse', label: 'Choose an image or video…' }]} />
+          <Choice label={`${label} transition`} value={transitionVideo?.transition ?? 'cut'} disabled={disabled || pending || !transitionVideo}
+            options={TRANSITIONS.map(item => ({ value: item.value as string, label: item.name }))}
+            onChange={value => {
+              const transition = TRANSITIONS.find(item => item.value === value)?.value
+              if (transition && transitionVideo) onChange(target, end, { ...transitionVideo, transition })
+            }} />
           {transitionVideo?.image && <ImagePlacement key={transitionVideo.path} image={transitionVideo}
             label={label} aspect={aspect} disabled={disabled || pending}
             onChange={image => onChange(target, end, image)} />}
@@ -152,12 +143,9 @@ function ImagePlacement({ image, label, aspect, disabled, onChange }: {
         }} onError={() => setError('Could not display the image preview.')} />}
     </div>
     <div className="bookend-adjustments">
-    <label>Image duration
-      <select aria-label={`${label} image duration`} value={image.duration ?? 2} disabled={disabled}
-        onChange={event => onChange({ ...image, duration: Number(event.target.value) })}>
-        {[0.5, 1, 2, 3, 5, 8, 10].map(seconds => <option key={seconds} value={seconds}>{seconds} s</option>)}
-      </select>
-    </label>
+    <Choice label="Image duration" value={image.duration ?? 2} disabled={disabled}
+      options={[0.5, 1, 2, 3, 5, 8, 10].map(seconds => ({ value: seconds, label: `${seconds} s` }))}
+      onChange={duration => onChange({ ...image, duration })} />
     {axis && <label>{axis === 'x' ? 'Horizontal position' : 'Vertical position'}
       <PercentInput label={`${label} position`} min={0} max={100} value={Math.round(position[axis])} disabled={disabled}
         onCommit={value => onChange({ ...image, position: { ...position, [axis]: value } })} />

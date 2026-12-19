@@ -1,3 +1,4 @@
+import { Choice } from './ui/controls'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { Ellipsis, Film, LoaderCircle, Maximize2, Minimize2, Search, Square, X } from 'lucide-react'
@@ -78,14 +79,13 @@ export function LibraryGallery({ library, busy, notice, job, onTranscribe, onSto
             onKeyDown={event => { if (event.key === 'Escape') setEditing(false) }} />
           <button className="link-button">Save</button>
         </form> : expanded || !onExpand ? <strong title={library.root}>{library.name}</strong> :
-          <select aria-label={`Current video in ${library.name}`} title={library.name} value={activeId ?? ''} disabled={busy}
-            onChange={event => {
-              const selected = library.videos.find(video => video.uuid === event.target.value)
+          <Choice inline label={`Current video in ${library.name}`} title={library.name} value={activeId ?? ''} disabled={busy}
+            options={[...(library.videos.some(video => video.uuid === activeId) ? [] : [{ value: '', label: 'Choose video' }]),
+              ...library.videos.map(video => ({ value: video.uuid, label: `${video.originalName} · ${video.uuid.slice(0, 8)}` }))]}
+            onChange={value => {
+              const selected = library.videos.find(video => video.uuid === value)
               if (selected) onOpenVideo(selected)
-            }}>
-            {!library.videos.some(video => video.uuid === activeId) && <option value="">Choose video</option>}
-            {library.videos.map(video => <option value={video.uuid} key={video.uuid}>{video.originalName} · {video.uuid.slice(0, 8)}</option>)}
-          </select>}
+            }} />}
         <details onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false }}>
           <summary aria-label="Folder actions"><Ellipsis size={18} /></summary>
           <div onClick={event => { if (event.target instanceof HTMLButtonElement) event.currentTarget.closest('details')!.open = false }}>

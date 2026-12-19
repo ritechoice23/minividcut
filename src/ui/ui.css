@@ -99,3 +99,10 @@
 .ui-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; color: var(--ink); font-size: 13px; line-height: 17.7px; }
 .ui-toggle-name { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font-size: inherit; text-align: left; cursor: pointer; }
 .ui-toggle-name small { display: block; margin-top: 3px; color: var(--ui-soft); font-size: 12px; line-height: 1.4; }
+
+/* Inside a grid or a stack that already spaces its fields, a field adds no margin of its own. */
+:is(.editor-media-fields, .caption-style, .bookend-fields, .bookend-adjustments, [class^="design-properties"], .find-panel, .xd-field) .ui-field { margin-top: 0; min-width: 0; }
+:is(.editor-media-fields, .caption-style, .bookend-fields, .bookend-adjustments, [class^="design-properties"], .find-panel, .xd-field) .ui-select { margin-top: 6px; }
+:is(.xd-field) .ui-select.bare { margin-top: 0; }
+.section-review .ui-select.inline { min-width: 0; flex: 1; }
+.section-review .ui-select.inline > button { color: var(--ink); }

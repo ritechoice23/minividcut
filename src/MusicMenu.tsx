@@ -1,3 +1,4 @@
+import { Choice } from './ui/controls'
 import { memo, useEffect, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
@@ -153,15 +154,9 @@ export const MusicMenu = memo(function MusicMenu({ project, clip, disabled, canP
         <button type="button" className="icon-button compact" aria-label="Close background music" onClick={onClose}><X size={16} /></button>
       </header>
       <div className="editor-media-fields">
-      {clip && <label>Apply to
-        <select aria-label="Apply to" value={target} disabled={pending} onChange={event => {
-          setScope(event.target.value === 'clip' ? 'clip' : 'project')
-          setError('')
-        }}>
-          <option value="project">All clips</option>
-          <option value="clip">{clip.title}</option>
-        </select>
-      </label>}
+      {clip && <Choice label="Apply to" value={target} disabled={pending}
+        options={[{ value: 'project', label: 'All clips' }, { value: 'clip', label: clip.title }]}
+        onChange={value => { setScope(value === 'clip' ? 'clip' : 'project'); setError('') }} />}
       <div className={`music-track-card${track ? '' : ' empty'}`}>
         <div className="music-track-card-head">
           <span className="music-track-name">{trackName || 'No background music'}</span>

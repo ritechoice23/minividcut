@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 1.37.0
+
+- **One set of controls across the app.** Dropdowns, sliders, switches, menus, tabs and number fields now come from a single shared set drawn from Record, so Clips, Edits, captions, design, music and export look and behave the same.
+- **Dropdown lists line up.** A list opened near the edge of the window no longer slides to the left of its button.
+- **A tidier Edits top bar.** Export sits just before Settings, the search is in the middle, and the edit's name can grow before the search gives way.
+- **Edits follows Record.** Panels are flush with thin dividers, headings and icons are smaller, and the colours match Record's.
+- **Typed numbers are easier.** Percentages and the caption text size use Record's number field: arrows step, Shift steps by ten, Enter keeps and Escape undoes.
+- **Add live destinations in a dialog** with a link and a key field.
+
 ## 1.36.0
 
 - **A sharper phone camera.** A phone held upright now sends its full picture instead of a narrow strip the computer had to stretch. It keeps its size when the Wi-Fi is busy, never drops below 720p while it is in the picture, uses High profile H.264 at a higher bitrate, and the computer decodes beside the network so the phone is never told to soften its picture.

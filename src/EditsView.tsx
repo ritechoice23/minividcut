@@ -83,10 +83,14 @@ const preciseClock = (seconds: number) => {
 }
 const message = (error: unknown) => typeof error === 'string' ? error : error instanceof Error ? error.message : 'Something went wrong.'
 
-export function EditsView({ hidden, titleHost, fromClips, preferences, request, onList, onPreferences, onOpenAiSettings, onTranscribe, onCancelTranscribe, onOpenProjects }: {
+export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips, preferences, request, onList, onPreferences, onOpenAiSettings, onTranscribe, onCancelTranscribe, onOpenProjects }: {
   hidden: boolean
   /** Where the top bar shows the title of the open edit. */
   titleHost: HTMLElement | null
+  /** The middle of the title bar, where the design hangs the edit's name. */
+  crumbHost: HTMLElement | null
+  /** After the settings gear, where the design puts Export. */
+  actionHost: HTMLElement | null
   fromClips: FromClips | null
   preferences: Preferences
   /** What the home screen asked for: start an edit, open one, or delete one. */
@@ -720,7 +724,7 @@ export function EditsView({ hidden, titleHost, fromClips, preferences, request, 
   const stage = screen?.format === 'landscape' ? 'landscape' : 'portrait'
   const fromClipsInfo = fromClips ? { name: fromClips.name } : null
 
-  const heading = titleHost && !hidden ? createPortal(<>
+  const crumbs = crumbHost && !hidden ? createPortal(
     <div className="edit-crumbs">
       {doc && <>
         <ProjectTitle name={doc.name} disabled={false} renameSignal={0} onRename={name => commit(setEditName(doc, name), 'rename')} />
@@ -740,23 +744,29 @@ export function EditsView({ hidden, titleHost, fromClips, preferences, request, 
         <button type="button" className="edit-switcher-new" onClick={() => { setSwitcher(false); startEdit() }}>
           <Plus size={13} aria-hidden="true" /> New edit</button>
       </div>}
-    </div>
-    <div className="titlebar-space" data-tauri-drag-region />
+    </div>, crumbHost) : null
+
+  const heading = titleHost && !hidden ? createPortal(<>
     {doc && saveState && (saveState === 'Retry save'
       ? <button className="text-button" onClick={flushPending}>Retry save</button>
       : <small className="edit-saved"><CheckCheck size={16} aria-hidden="true" /> {saveState}</small>)}
     {notice && <span className="edit-notice" role="status">{notice}
       <button type="button" className="icon-button compact" aria-label="Dismiss" onClick={() => setNotice('')}><X size={11} aria-hidden="true" /></button></span>}
-    {doc && <><span className="edit-head-bar" aria-hidden="true" />
-      <button type="button" className={'button primary small edit-export' + (exporting === null ? '' : ' running')}
+    {doc && <span className="edit-head-bar" aria-hidden="true" />}
+  </>, titleHost) : null
+
+  const exportKey = actionHost && !hidden ? createPortal(<>
+    {doc && <button type="button" className={'button primary small edit-export' + (exporting === null ? '' : ' running')}
         title={able.renderer.why || undefined} disabled={((!total || !!review) && exporting === null) || !able.renderer.on}
         onClick={() => void render()}><ArrowUpFromLine size={16} aria-hidden="true" /> {exporting === null ? 'Export' : 'Cancel · ' + exporting + '%'}
         {exporting !== null && <i className="edit-export-fill" role="progressbar" aria-label="Export progress"
-          aria-valuemin={0} aria-valuemax={100} aria-valuenow={exporting} style={{ width: exporting + '%' }} />}</button></>}
-  </>, titleHost) : null
+          aria-valuemin={0} aria-valuemax={100} aria-valuenow={exporting} style={{ width: exporting + '%' }} />}</button>}
+  </>, actionHost) : null
 
   return <section className="edits-view" hidden={hidden} aria-label="Edits">
+    {crumbs}
     {heading}
+    {exportKey}
 
     {!doc
       ? <div className="edit-empty">

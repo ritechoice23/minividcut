@@ -288,6 +288,9 @@ export function App() {
   }, [])
   // Where the Edits tab puts its title in the top bar, so the title sits in the same place on every tab.
   const [titleHost, setTitleHost] = useState<HTMLElement | null>(null)
+  /** Where the Edits view hangs the edit's name, in the middle of the bar, and its Export, after the gear. */
+  const [crumbHost, setCrumbHost] = useState<HTMLElement | null>(null)
+  const [actionHost, setActionHost] = useState<HTMLElement | null>(null)
   const [settingsSection, setSettingsSection] = useState<Section | undefined>()
   /** The assistant whose sign-in stopped working during the last search. */
   const [agentIssue, setAgentIssue] = useState<AgentId | null>(null)
@@ -3980,7 +3983,8 @@ export function App() {
     <div className="app" onContextMenu={openContextMenu}>
       {voiceSource && <StudioVoice source={voiceSource} close={() => setVoiceSource(null)} />}
       <header className={`topbar${appTab === 'record' && !settingsOpen ? ' recording' : ''}`}>
-        <div className="brand" data-tauri-drag-region><span className="brand-mark"><Scissors size={17} /></span></div>
+        <div className="brand" data-tauri-drag-region><span className="brand-mark"><Scissors size={17} /></span><b className="brand-name">MiniVidCut</b></div>
+        <span className="brand-bar" aria-hidden="true" />
         <nav className="app-tabs" aria-label="Workspace">
           {TABS.map(tab => <button key={tab} type="button" aria-pressed={appTab === tab}
             onClick={() => { setAppTab(tab); setSettingsOpen(false) }}>{TAB_LABELS[tab]}</button>)}
@@ -3994,7 +3998,8 @@ export function App() {
         {appTab === 'clips' && source && <ProjectTitle name={projectName || baseName} disabled={projectBusy} renameSignal={renameSignal}
           onRename={name => { if (activeProjectId.current) renameProject(activeProjectId.current, name) }} />}
         {appTab === 'clips' && source && <small className="project-stats" data-tauri-drag-region title={source.name}>{stamp(duration)} · {clips.length} {clips.length === 1 ? 'clip' : 'clips'}</small>}
-        <div className="title-slot" ref={setTitleHost} hidden={appTab !== 'edits' && appTab !== 'record' && !recordingNow} />
+        <div className="title-centre" ref={setCrumbHost} hidden={appTab !== 'edits'} />
+        <div className="title-slot" data-tab={appTab} ref={setTitleHost} hidden={appTab !== 'edits' && appTab !== 'record' && !recordingNow} />
         {linkProgress && <button type="button" className="icon-button link-import-progress"
           aria-label={linkPercent === undefined ? 'Video import in progress. Show Activity' : `Video import ${linkPercent}%. Show Activity`}
           title="Show import progress" popoverTarget={EDITOR_ACTIVITY_ID}>
@@ -4016,6 +4021,7 @@ export function App() {
           {appTab === 'clips' && hasSource && folderTarget && !multipleVideos && <button className="button outline small" onClick={() => togglePanel('videos')}>Folder</button>}
           <button className="icon-button pill-icon settings-trigger" aria-label="Settings" title="Settings"
             aria-pressed={settingsOpen} onClick={() => { setMomentsOpen(false); setSettingsOpen(open => !open) }}><SettingsIcon size={16} /></button>
+          <div className="title-action" ref={setActionHost} hidden={appTab !== 'edits'} />
           {appTab === 'clips' && hasSource && <button type="button" className={`button ${nextStep === 'export' ? 'primary' : 'outline'} export-trigger`} aria-haspopup="dialog"
             aria-describedby={showHint && nextStep === 'export' ? 'editor-guidance' : undefined}
             disabled={!canExport} onClick={() => { setVisibleHint(null); openExport() }}>
@@ -4094,7 +4100,7 @@ export function App() {
       </section>}
       {recordOpened && <RecordView hidden={settingsOpen || appTab !== 'record'} titleHost={titleHost} exporting={busy} renameSignal={recordRename}
         onActive={setRecordingNow} onShow={showRecord} onOpenInClips={(path, marks, length) => void loadVideo(path, undefined, false, undefined, marks.length ? { projectId: newProjectId(), clips: momentClips(marks, length) } : undefined).then(opened => { if (opened) setAppTab('clips') })} />}
-      <EditsView hidden={settingsOpen || appTab !== 'edits'} titleHost={titleHost} fromClips={source ? { path: source.path, name: source.name, duration: source.duration, width: source.width, height: source.height, previewPath, transcript } : null}
+      <EditsView hidden={settingsOpen || appTab !== 'edits'} titleHost={titleHost} crumbHost={crumbHost} actionHost={actionHost} fromClips={source ? { path: source.path, name: source.name, duration: source.duration, width: source.width, height: source.height, previewPath, transcript } : null}
         preferences={preferences} request={editRequest} onList={setEdits} onPreferences={setPreferences} onOpenAiSettings={openAiSettings}
         onTranscribe={transcribeMedia} onCancelTranscribe={() => cancelSpeech('edits')} onOpenProjects={() => setAppTab('projects')} />
       <main hidden={settingsOpen || !hasSource || appTab !== 'clips'} className={`workspace${timelineZoom > 1 ? ' timeline-zoomed' : ''}${sections.length ? ' reviewing' : ''}${hasSource ? ' docked' : ''}${momentsOpen && hasSource ? ' finding' : ''}`}>

@@ -1959,3 +1959,38 @@ button.ask kbd { color: var(--mute); }
   .workspace.docked .seg.wide button { gap: 4px; padding-inline: 4px; }
   .workspace.docked .seg.wide button svg { display: none; }
 }
+
+/* ------------------------------------------------- the title bar, as designed */
+/* The product's name beside its mark, then a rule, as every Edits mockup draws
+   the bar. Both step aside on a narrow window so the tabs keep their room. */
+.brand-name { font-size: 19px; font-weight: 700; letter-spacing: -.6px; margin-left: 9px; }
+.brand-bar { width: 1px; height: 20px; flex: none; background: var(--edge); margin: 0 6px; }
+@media (max-width: 1100px) {
+  .brand-name, .brand-bar { display: none; }
+}
+/* The edit's name hangs in the middle of the bar, clear of what flows around it. */
+.title-centre {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  max-width: 38vw;
+  pointer-events: none;
+}
+.title-centre > * { pointer-events: auto; }
+.title-centre[hidden] { display: none; }
+.title-action { display: flex; align-items: center; }
+.title-action[hidden] { display: none; }
+/* The design leaves this space empty, so the search collapses to its icon and
+   keeps the palette a click or Ctrl K away. */
+.topbar .ask { flex: none; min-width: 0; width: 32px; padding: 0; justify-content: center; }
+.topbar .ask:has(+ * + .top-actions), .topbar > .ask { order: 6; }
+.topbar .ask > span, .topbar .ask > kbd { display: none; }
+/* In Edits the bar's right cluster reads Saved, rule, gear, Export, so the slot
+   travels past the spacers without moving where Record puts its own title. */
+.title-slot[data-tab='edits'] { display: flex; align-items: center; gap: 8px; order: 5; }
+.topbar > .top-actions { order: 6; }
+.topbar > .window-controls { order: 7; }
+/* A long notice must never run under the name hanging in the middle. */
+.title-slot .edit-notice { max-width: 22vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
-import { ArrowDownToLine, ArrowUpFromLine, CheckCheck, ChevronDown, CopyPlus, Crop, DiamondPlus, Film, FoldHorizontal, Gauge, History as HistoryIcon, Link2, Magnet, Minus, MoreHorizontal, MousePointer2, Pause, Play, Plus, RectangleHorizontal, Redo2, Scan, Scissors, Settings2, SkipBack, SkipForward, Sparkles, SquarePen, StepBack, StepForward, Trash2, Type, Undo2, Volume2, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, CheckCheck, ChevronDown, CopyPlus, Crop, DiamondPlus, Film, FoldHorizontal, Gauge, Link2, Magnet, Minus, MoreHorizontal, MousePointer2, Pause, Play, Plus, RectangleHorizontal, Redo2, Scan, Scissors, Settings2, SkipBack, SkipForward, Sparkles, SquarePen, StepBack, StepForward, Trash2, Type, Undo2, Volume2, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { EditAssistant, type AssistSelection } from './EditAssistant'
 import { EditLibrary, type WordSelection } from './EditLibrary'
 import { EditTimeline, timelineTotal, type TimelineView } from './EditTimeline'
@@ -26,12 +26,13 @@ import {recipes,styleDraft,styleGroups,draftCopy,type Recipe,type Group} from '.
 import {alignCuts,detectBeats} from './edit-analysis'
 import {position,type Props} from './edit-properties'
 import {linkItems,shiftItems,trimAt,duplicateItems,selectionIds} from './edit-precision'
-import {renameTrack} from './edit-doc'
+import {renameTrack,overhang} from './edit-doc'
 import { EditCanvas } from './EditCanvas'
 import { setProps } from './edit-render'
 import { exportEdit } from './edit-export'
+import { exportButton, type ExportStage } from './export-state'
 import { useEditPlayback } from './useEditPlayback'
-import { Choice, Menu, Range, Slider, Toggle } from './ui/controls'
+import { Choice, Figure, Menu, Range, Slider, Toggle } from './ui/controls'
 import { isTextEditing } from './playback-shortcut.ts'
 import { nameFromVideo, uniqueName } from './projects.ts'
 import { selectionRange } from './transcript-edit.ts'
@@ -110,6 +111,9 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const [saveState,saved]=useState('')
   const unsaved=useRef(new Map<string,EditDocument>())
   const [notice, setNotice] = useState('')
+  // A hint about a refused or impossible step. It goes away when a later change goes through.
+  const hintRef = useRef('')
+  const hint = useCallback((text: string) => { hintRef.current = text; setNotice(text) }, [])
   const [selected, setSelected] = useState<string | null>(null)
   const [multi,setMulti]=useState<string[]>([])
   const [trackId,settings]=useState('')
@@ -137,21 +141,21 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const [showInspector,inspect]=useState(false)
   const [safe,guides]=useState(false)
   const [original,compare]=useState(false)
-  const [exporting,setExporting]=useState<number|null>(null)
+  const [exporting,setExporting]=useState<ExportStage|null>(null)
   const able = useMemo(() => editCapabilities(preferences, { desktop: isTauri() }), [preferences])
   // With no AI editor to switch to, the Inspector is the whole right pane.
   const inspecting = showInspector || !able.assistant.on
   const controller=useRef<AbortController|null>(null)
   const render=async()=>{
-    if(controller.current){controller.current.abort();return}
+    if(controller.current){if(exporting?.stage!=='canceling'){controller.current.abort();setExporting({stage:'canceling'})}return}
     if(!doc)return
     if(!able.renderer.on){setNotice(able.renderer.why);return}
     pause()
     const job=new AbortController()
     controller.current=job
-    setExporting(0)
+    setExporting({stage:'rendering',percent:0})
     try{
-      const path=await exportEdit(doc,job.signal,setExporting)
+      const path=await exportEdit(doc,job.signal,stage=>{if(!job.signal.aborted)setExporting(stage)})
       if(path)setNotice('Exported to '+path)
     }catch(error){setNotice(job.signal.aborted?'Export cancelled.':message(error))}
     finally{controller.current=null;setExporting(null)}
@@ -177,15 +181,16 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     if (!step) return
     if ('refused' in step) {
       // A stale result belongs to an edit the person has left; say nothing.
-      if (step.refused === 'overlap') setNotice('This edit creates overlapping or invalid items. Move them apart first.')
-      else if (step.refused === 'locked') setNotice('Unlock the affected track first.')
+      if (step.refused === 'overlap') hint('This edit creates overlapping or invalid items. Move them apart first.')
+      else if (step.refused === 'locked') hint('Unlock the affected track first.')
       return
     }
     history.current = step.history
     dirty.current = true
     show(step.doc)
     bump(value => value + 1)
-  }, [show])
+    setNotice(shown => shown && shown === hintRef.current ? '' : shown)
+  }, [show, hint])
   const endRun = useCallback(() => { history.current = closeRun(history.current) }, [])
 
   const travel = useCallback((move: typeof stepBack) => {
@@ -530,14 +535,18 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     if (!placed) { setNotice('That could not be placed on the timeline.'); return }
     commit(placed.doc)
     setSelected(placed.id)
+    // Say where it went: the playhead inside footage pushes it after that footage.
+    const at = placed.doc.items.find(entry => entry.id === placed.id)
+    const name = placed.doc.media.find(entry => entry.id === mediaId)?.name ?? 'File'
+    if (at) hint(`Added ${name} at ${at.start.toFixed(2)} s. The edit is now ${editDuration(placed.doc).toFixed(2)} s.`)
   }
   const dropMedia = useCallback((mediaId: string, track: string, start: number) => {
     const current = docRef.current
     const placed = current && placeMedia(current, mediaId, { track, start })
-    if (!placed) return
+    if (!placed) { hint('That could not be placed there. Try the + on the file instead.'); return }
     commit(placed.doc)
     setSelected(placed.id)
-  }, [commit])
+  }, [commit, hint])
   const moveItem_ = useCallback((id: string, start: number, track: string, done: boolean) => {
     if (done) { history.current = closeRun(history.current); return }
     const current = docRef.current
@@ -654,12 +663,12 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
       return
     }
     const visual=item&&isVisual(item)?item:top
-    if(!visual){setNotice('Select a picture on the timeline first.');return}
+    if(!visual){hint('Select a picture on the timeline first.');return}
     select(visual.id)
     if(tab==='Transitions'){
       const entry=TRANSITIONS.find(x=>x.label===label)
       if(!doc.items.some(i=>i.track===visual.track&&isVisual(i)&&Math.abs(i.start+i.length-visual.start)<.001)){
-        setNotice('Select the incoming shot at a cut between two pictures.');return
+        hint('Select the incoming shot at a cut between two pictures.');return
       }
       if(entry)commit(setTransition(doc,visual.id,visual.transition?.kind===entry.kind?null:{kind:entry.kind,length:DEFAULT_TRANSITION}))
       seek(visual.start)
@@ -668,7 +677,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
       if(entry)commit(toggleEffect(doc,visual.id,entry.kind))
     }else if(tab==='Captions'){
       commit({...doc,items:doc.items.map(i=>isClip(i)?{...i,props:{...i.props,caption:label}}:i)})
-      if(label!=='Off'&&!trackHasWords(doc,visual.track))setNotice('Generate a transcript for this video to see captions.')
+      if(label!=='Off'&&!trackHasWords(doc,visual.track))hint('Generate a transcript for this video to see captions.')
     }else commit(setProps(doc,visual.id,{filter:label}))
   }
   const adjustCanvas=(patch:Props,done:boolean)=>{
@@ -757,11 +766,12 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   </>, titleHost) : null
 
   const exportKey = actionHost && !hidden ? createPortal(<>
-    {doc && <button type="button" className={'button primary small edit-export' + (exporting === null ? '' : ' running')}
-        title={able.renderer.why || undefined} disabled={((!total || !!review) && exporting === null) || !able.renderer.on}
-        onClick={() => void render()}><ArrowUpFromLine size={16} aria-hidden="true" /> {exporting === null ? 'Export' : 'Cancel · ' + exporting + '%'}
-        {exporting !== null && <i className="edit-export-fill" role="progressbar" aria-label="Export progress"
-          aria-valuemin={0} aria-valuemax={100} aria-valuenow={exporting} style={{ width: exporting + '%' }} />}</button>}
+    {doc && (() => { const state = exportButton(exporting); return <button type="button" className={'button primary small edit-export' + (exporting === null ? '' : ' running')}
+        title={able.renderer.why || undefined} disabled={((!total || !!review) && exporting === null) || !able.renderer.on || state.disabled}
+        onClick={() => void render()}><ArrowUpFromLine size={16} aria-hidden="true" /> {state.label}
+        {state.fill !== null && <i className="edit-export-fill" role="progressbar" aria-label="Export progress"
+          aria-valuemin={0} aria-valuemax={100} aria-valuenow={state.fill} style={{ width: state.fill + '%' }} />}
+        {state.fill === null && exporting !== null && <i className="edit-export-fill indeterminate" role="progressbar" aria-label="Export progress" style={{ width: '100%' }} />}</button> })()}
   </>, actionHost) : null
 
   return <section className="edits-view" hidden={hidden} aria-label="Edits">
@@ -837,7 +847,8 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             {able.assistant.on&&<button type="button" role="tab" aria-selected={!inspecting} onClick={()=>inspect(false)}><Sparkles size={16} aria-hidden="true" /> AI editor</button>}
             <button type="button" role="tab" aria-selected={inspecting} onClick={()=>inspect(true)}>Inspector</button>
             <div className="titlebar-space" />
-            <button type="button" className="icon-button" aria-label="Undo" title="Undo (Ctrl Z)" disabled={history.current.past.length===0} onClick={undo}><HistoryIcon size={16} aria-hidden="true" /></button>
+            <button type="button" className="icon-button" aria-label="Undo" title="Undo (Ctrl Z)" disabled={history.current.past.length===0} onClick={undo}><Undo2 size={16} aria-hidden="true" /></button>
+            <button type="button" className="icon-button" aria-label="Redo" title="Redo (Ctrl Shift Z)" disabled={history.current.future.length===0} onClick={redo}><Redo2 size={16} aria-hidden="true" /></button>
             <button type="button" className="icon-button" aria-label="Rename this edit" title="Rename this edit"
               onClick={()=>{const name=prompt('Name this edit',doc.name);if(name!==null&&name.trim())commit(setEditName(doc,name.trim()),'rename')}}><SquarePen size={16} aria-hidden="true" /></button>
           </div>
@@ -894,10 +905,13 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
               </>}
               {isText(item) && <>
                 <label>Text<textarea rows={3} maxLength={200} value={item.text} onChange={event => commit(updateText(doc, item.id, { text: event.target.value }), `text-${item.id}`)} onBlur={endRun} /></label>
-                <label>Starts at (s)<input type="number" min={0} step={0.1} value={Number(item.start.toFixed(2))}
-                  onChange={event => commit(updateText(doc, item.id, { start: Number(event.target.value) || 0 }), `start-${item.id}`)} onBlur={endRun} /></label>
-                <label>Shown for (s)<input type="number" min={0.2} step={0.1} value={Number(item.length.toFixed(2))}
-                  onChange={event => commit(updateText(doc, item.id, { length: Number(event.target.value) || 0.2 }), `length-${item.id}`)} onBlur={endRun} /></label>
+                <div className="ui-field"><span>Starts at (s)</span>
+                  <Figure label="Starts at, in seconds" value={item.start} min={0} decimals={1} step={0.1}
+                    onChange={start => commit(updateText(doc, item.id, { start }), `start-${item.id}`)} /></div>
+                <div className="ui-field"><span>Shown for (s)</span>
+                  <Figure label="Shown for, in seconds" value={item.length} min={0.2} max={3600} decimals={1} step={0.1}
+                    onChange={length => commit(updateText(doc, item.id, { length }), `length-${item.id}`)} />
+                  {overhang(doc, item) > 0.05 && <p className="edit-hint" role="status">This ends {overhang(doc, item).toFixed(1)} s after the last picture, so the edit runs {overhang(doc, item).toFixed(1)} s longer.</p>}</div>
               </>}
               {item.kind === 'audio' && <p className="edit-hint">{mediaById(doc, item.media)?.name}. Drag it on the timeline to place it; Delete removes it.</p>}
               <div className="edit-actions">

@@ -5,7 +5,7 @@ import {
 } from 'lucide-react'
 import { Choice, Menu } from './parts'
 import { UsageReadout } from './Usage'
-import { bytesLabel, clockLabel, folderLabel, type Health } from './studio'
+import { bytesLabel, clockLabel, finishingEstimate, folderLabel, type Health } from './studio'
 import type { Session } from './types'
 
 export type TransportActions = {
@@ -64,12 +64,13 @@ function Saving({ session: { phase, progress, output } }: { session: Session }) 
   const peak = useRef(0)
   if (phase !== 'finalizing') { peak.current = 0; return null }
   peak.current = Math.max(peak.current, progress.waiting)
-  const known = peak.current > 0
-  const percent = known ? Math.min(99, Math.floor((1 - progress.waiting / peak.current) * 100)) : 0
+  const estimate = finishingEstimate(peak.current, progress.waiting, output.fps)
+  const known = estimate.known
+  const percent = estimate.known ? estimate.percent : 0
   return <div className="rec-card rec-dock saving" role="status">
     <LoaderCircle size={19} className="spin" aria-hidden="true" />
     <div><b>{known ? `Finishing your recording · ${percent}%` : 'Finishing your recording…'}</b>
-      <small>{known ? `${clockLabel(progress.waiting / output.fps)} of video still to encode. Keep the app open.` : 'Closing the file. Keep the app open.'}</small>
+      <small>{known ? `${clockLabel(estimate.known ? estimate.left : 0)} of video still to encode. Keep the app open.` : 'Closing the file. Keep the app open.'}</small>
       <span className={`rec-dock-bar${known ? '' : ' unknown'}`} role="progressbar" aria-label="Finishing the recording" aria-valuemin={0} aria-valuemax={100} aria-valuenow={known ? percent : undefined}>
         <i style={known ? { width: `${percent}%` } : undefined} /></span></div>
   </div>

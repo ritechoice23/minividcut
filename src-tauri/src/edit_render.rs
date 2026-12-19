@@ -76,7 +76,11 @@ fn begin(destination: PathBuf, expected: u32, sounds: Vec<Sound>) -> Result<Rend
         "-i",
         "pipe:0",
     ]);
-    let mut inputs = HashMap::new();
+    // Whether a file has sound is asked once per file. Each sound still gets its own
+    // input: two sounds read from one input (a clip split in two) make ffmpeg wait on
+    // each other and the encode never finishes.
+    let mut has_audio: HashMap<PathBuf, bool> = HashMap::new();
+    let mut opened = 0usize;
     let mut graph = String::new();
     let mut labels = String::new();
     for (k, s) in sounds.iter().enumerate() {
@@ -90,25 +94,17 @@ fn begin(destination: PathBuf, expected: u32, sounds: Vec<Sound>) -> Result<Rend
         {
             return Err("Invalid audio envelope.".into());
         }
-        if !inputs.contains_key(&s.path) {
+        if !has_audio.contains_key(&s.path) {
             video::peak_source(&s.path)?;
-            let index = if video::audio_stream(&s.path, None)? {
-                video::input(&mut cmd, &s.path);
-                Some(
-                    inputs
-                        .values()
-                        .filter(|v: &&Option<usize>| v.is_some())
-                        .count()
-                        + 1,
-                )
-            } else {
-                None
-            };
-            inputs.insert(s.path.clone(), index);
+            let found = video::audio_stream(&s.path, None)?;
+            has_audio.insert(s.path.clone(), found);
         }
-        let Some(input) = inputs[&s.path] else {
+        if !has_audio[&s.path] {
             continue;
-        };
+        }
+        video::input(&mut cmd, &s.path);
+        opened += 1;
+        let input = opened;
         let duration = s.length * s.rate;
         graph += &format!(
             "[{input}:a:0]atrim=start={}:duration={duration},asetpts=PTS-STARTPTS,aresample=48000",
@@ -207,10 +203,13 @@ impl Render {
         self.frames += 1;
         Ok(())
     }
-    fn finish(mut self) -> Result<(), String> {
+    /// Tells the encoder no more frames are coming, so it can write the end of the file.
+    fn close_input(&mut self) {
         drop(self.child.stdin.take());
-        if self.frames != self.expected || !self.child.wait().map_err(|e| e.to_string())?.success()
-        {
+    }
+    /// Checks a finished encode and puts the file where the person asked for it.
+    fn conclude(self, status: std::process::ExitStatus) -> Result<(), String> {
+        if self.frames != self.expected || !status.success() {
             return Err("Could not finish encoding the edit.".into());
         }
         let info = video::probe(self.file.path().to_owned())?;
@@ -219,6 +218,12 @@ impl Render {
         }
         std::fs::hard_link(self.file.path(), &self.destination)
             .map_err(|e| format!("Could not finalize MP4: {e}"))
+    }
+    #[cfg(test)]
+    fn finish(mut self) -> Result<(), String> {
+        self.close_input();
+        let status = self.child.wait().map_err(|e| e.to_string())?;
+        self.conclude(status)
     }
 }
 
@@ -263,16 +268,34 @@ pub async fn edit_export_frame(app: tauri::AppHandle, request: Request<'_>) -> R
 #[tauri::command]
 pub async fn edit_export_end(app: tauri::AppHandle, cancel: bool) -> Result<(), String> {
     video::background(move || {
-        let render = app
-            .state::<EditRender>()
+        let state = app.state::<EditRender>();
+        if cancel {
+            // Dropping the render stops the encoder and removes its temporary file.
+            drop(state.0.lock().map_err(|_| "Encoder unavailable")?.take());
+            return Ok(());
+        }
+        state
             .0
             .lock()
             .map_err(|_| "Encoder unavailable")?
-            .take();
-        if cancel {
-            return Ok(());
+            .as_mut()
+            .ok_or("Export stopped")?
+            .close_input();
+        // The render stays in its slot while the encoder finishes, so a cancel can still
+        // find it. The lock is held only for a moment each time round.
+        loop {
+            let mut slot = state.0.lock().map_err(|_| "Encoder unavailable")?;
+            let Some(render) = slot.as_mut() else {
+                return Err("Export canceled.".into());
+            };
+            if let Some(status) = render.child.try_wait().map_err(|e| e.to_string())? {
+                let render = slot.take().ok_or("Export stopped")?;
+                drop(slot);
+                return render.conclude(status);
+            }
+            drop(slot);
+            std::thread::sleep(std::time::Duration::from_millis(50));
         }
-        render.ok_or("Export stopped")?.finish()
     })
     .await
 }
@@ -377,6 +400,54 @@ mod tests {
         assert!(bad.push(b"unknown").is_err());
         assert!(bad.finish().is_err());
         assert!(!invalid.exists());
+    }
+
+    /// A clip split in two gives two sounds from one file. They once shared a single
+    /// ffmpeg input, which made the encode crawl for minutes after the last frame.
+    #[test]
+    fn two_sounds_from_one_file_finish_quickly() {
+        let dir = tempfile::tempdir().unwrap();
+        let tone = dir.path().join("tone.wav");
+        assert!(video::ffmpeg()
+            .args(["-f", "lavfi", "-i", "sine=frequency=440:duration=10"])
+            .arg(&tone)
+            .status()
+            .unwrap()
+            .success());
+        let frame = video::ffmpeg()
+            .args([
+                "-f", "lavfi", "-i", "color=c=black:size=1920x1080",
+                "-frames:v", "1", "-c:v", "mjpeg", "-f", "image2pipe", "-",
+            ])
+            .output()
+            .unwrap()
+            .stdout;
+        let part = |start: f64, source: f64, length: f64| Sound {
+            path: tone.clone(),
+            start,
+            source_start: source,
+            length,
+            gain: 1.,
+            fade_in: 0.,
+            fade_out: 0.,
+            rate: 1.,
+            enhance: false,
+            duck: vec![],
+        };
+        let path = dir.path().join("split.mp4");
+        let mut render = begin(path.clone(), 202, vec![part(0., 0., 1.8), part(1.8, 1.8, 4.93)]).unwrap();
+        for _ in 0..202 {
+            render.push(&frame).unwrap();
+        }
+        let (done, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(render.finish());
+        });
+        let result = wait
+            .recv_timeout(std::time::Duration::from_secs(60))
+            .expect("the encode did not finish in a minute");
+        result.unwrap();
+        assert!(path.exists());
     }
 
     /// E12 — what the person saw in the preview is what the file holds. The

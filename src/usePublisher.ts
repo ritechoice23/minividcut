@@ -113,6 +113,18 @@ export function usePublisher({ active, preferences, onPreferences }: {
   }, [onPreferences, preferences, savedKeys.join(',')])
   const selectPrivacy = useCallback((value: Privacy) => onPreferences({ ...preferences, youtubePrivacy: value }), [onPreferences, preferences])
 
+  // Every time the export window opens, publishing starts off, private and with a copy kept,
+  // unless uploads from an earlier export are still running.
+  const wasActive = useRef(false)
+  useEffect(() => {
+    const opened = active && !wasActive.current
+    wasActive.current = active
+    if (!opened || running.current.size > 0) return
+    const { youtubeEnabled, youtubePrivacy, youtubeKeepCopy } = preferences
+    if (youtubeEnabled || youtubePrivacy !== 'private' || !youtubeKeepCopy) {
+      onPreferences({ ...preferences, youtubeEnabled: false, youtubePrivacy: 'private', youtubeKeepCopy: true })
+    }
+  }, [active, preferences, onPreferences])
   const setEnabled = useCallback((value: boolean) => onPreferences({ ...preferences, youtubeEnabled: value }), [onPreferences, preferences])
   const setKeepCopy = useCallback((value: boolean) => onPreferences({ ...preferences, youtubeKeepCopy: value }), [onPreferences, preferences])
   /** How many go public each day. Their times are resized to match and remembered. */

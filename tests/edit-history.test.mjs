@@ -81,3 +81,12 @@ test('undoing then making a change drops the redo branch', () => {
   assert.equal(other.history.future.length, 0)
   assert.equal(stepForward(other.history, other.doc), null)
 })
+
+test('a change that changes nothing makes no undo step', async () => {
+  const { sameContent } = await import('../src/edit-history.ts')
+  const doc = { id: 'e1', name: 'x', updatedAt: 1, items: [{ id: 'i1', start: 0 }], tracks: [] }
+  const same = { ...doc, updatedAt: 2, items: [{ id: 'i1', start: 0 }] }
+  assert.equal(sameContent(doc, same), true)
+  assert.equal(commitStep(emptyHistory(), doc, same), null)
+  assert.equal(sameContent(doc, { ...doc, items: [{ id: 'i1', start: 1 }] }), false)
+})

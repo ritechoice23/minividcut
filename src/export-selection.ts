@@ -11,3 +11,14 @@ export function exportChoice(input: { clipIds: readonly number[]; checked: Reado
     clipIds: input.clipIds.filter(id => input.checked.has(id)),
   }
 }
+
+/**
+ * Whether the result of the last export still describes what the window would export now. Each clip
+ * is identified by a fingerprint of its range, so trimming a clip or ticking another one makes the
+ * old "Export complete" stale and it should not be shown as the state of the new selection.
+ */
+export function resultIsCurrent(exported: ReadonlyMap<number, string>, current: ReadonlyMap<number, string>, checked: ReadonlySet<number>): boolean {
+  const ticked = [...checked].filter(id => current.has(id))
+  if (ticked.length !== exported.size) return false
+  return ticked.every(id => exported.has(id) && exported.get(id) === current.get(id))
+}

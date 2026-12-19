@@ -245,6 +245,9 @@ export function trackWords(doc: EditDocument, track: string): CaptionWord[] {
     const range = { start: clip.sourceStart, end: clip.sourceStart + clip.length * (clip.props?.rate ?? 1) }
     const cues=media.translations?.find(t=>t.language===media.language)?.cues??media.transcript
     for (const word of wordsIn(cues, range)) {
+      // A word that a cut runs through belongs to the half holding most of it, so it shows once.
+      const middle = (word.start + word.end) / 2
+      if (middle < range.start || middle >= range.end) continue
       const start = clip.start + (Math.max(word.start, range.start) - range.start) / (clip.props?.rate ?? 1)
       const finish = clip.start + (Math.min(word.end, range.end) - range.start) / (clip.props?.rate ?? 1)
       if (finish - start >= 0.02) words.push({ text: word.text, start, end: finish })
@@ -429,7 +432,7 @@ export function setTransition(doc: EditDocument, id: string, transition: Transit
   if (!item || !isVisual(item) || item.start <= 1e-6) return doc
   const next: Visual = { ...item }
   if (!transition || !TRANSITION_KINDS.has(transition.kind)) delete next.transition
-  else next.transition = { kind: transition.kind, length: round(Math.min(MAX_TRANSITION, Math.max(MIN_TRANSITION, Math.min(transition.length, item.length / 2)))) }
+  else next.transition = { kind: transition.kind, length: round(Math.min(MAX_TRANSITION, item.length / 2, Math.max(MIN_TRANSITION, transition.length))) }
   return touch(doc, { items: doc.items.map(other => other.id === id ? next : other) })
 }
 
@@ -629,3 +632,11 @@ export function parseEditList(raw: string | null): EditMeta[] {
 export const upsertEditMeta = (list: readonly EditMeta[], meta: EditMeta) =>
   [...list.filter(item => item.id !== meta.id), meta].sort((a, b) => b.updatedAt - a.updatedAt)
 export const removeEditMeta = (list: readonly EditMeta[], id: string) => list.filter(item => item.id !== id)
+
+/** How many seconds an item runs past the last picture, which makes the whole edit that much longer. */
+export function overhang(doc: EditDocument, item: { start: number; length: number }): number {
+  const pictures = doc.items.filter(isVisual)
+  if (!pictures.length) return 0
+  const last = pictures.reduce((top, picture) => Math.max(top, end(picture)), 0)
+  return Math.max(0, end(item) - last)
+}

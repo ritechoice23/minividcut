@@ -224,3 +224,28 @@ test('the edit list drops invalid entries and keeps the newest first', () => {
   assert.deepEqual(upsertEditMeta(list, { ...metaOf(base()), updatedAt: 9 }).map(item => item.id), ['e1', 'c', 'a'])
   assert.deepEqual([metaOf(base()).media, metaOf(base()).tracks, metaOf(base()).duration], [1, 1, 100])
 })
+
+test('an item that ends past the last picture reports how far', async () => {
+  const { overhang } = await import('../src/edit-doc.ts')
+  const picture = { kind: 'clip', start: 0, length: 6.73 }
+  const doc = { items: [picture] }
+  assert.ok(Math.abs(overhang(doc, { start: 1.8, length: 100 }) - 95.07) < 1e-9)
+  assert.equal(overhang(doc, { start: 1, length: 2 }), 0)
+  assert.equal(overhang({ items: [] }, { start: 0, length: 5 }), 0)
+})
+
+test('a transition never lasts longer than half of the shot it opens, even for a very short shot', () => {
+  let doc = splitAt(base(), 'i1', 40)
+  doc = splitAt(doc, 'i2', 40.1)
+  const short = setTransition(doc, 'i2', { kind: 'crossfade', length: 1 }).items.find(item => item.id === 'i2')
+  assert.ok(short.length < 0.11)
+  assert.ok(short.transition.length <= short.length / 2 + 1e-9)
+})
+
+test('splitting through a word leaves that word once, so its caption is not doubled', () => {
+  const doc = splitAt(base(), 'i1', 1.8)
+  const words = trackWords(doc, 't1')
+  assert.equal(words.filter(item => item.text === 'there').length, 1)
+  assert.deepEqual(words.map(item => item.text), ['hello', 'there', 'friend'])
+  assert.equal(trackCaptions(doc, 't1')[0].text, 'hello there friend')
+})

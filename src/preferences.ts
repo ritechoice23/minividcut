@@ -58,7 +58,7 @@ export type Preferences = {
   publishTargets: string[]
   /** Starts private so nothing goes public by accident. */
   youtubePrivacy: Privacy
-  /** Publishing to YouTube was switched on last time, so people who always publish do not tick it again. */
+  /** Whether this export publishes. Never restored from a past session: it starts off every time. */
   youtubeEnabled: boolean
   /** Keep a copy of published clips on this PC. Off means they are made only to be uploaded. */
   youtubeKeepCopy: boolean
@@ -192,9 +192,11 @@ export function parsePreferences(raw: string | null): Preferences {
     autoTranscribe: flag(saved.autoTranscribe, base.autoTranscribe),
     youtubeChannelId: typeof saved.youtubeChannelId === 'string' && CHANNEL_ID.test(saved.youtubeChannelId) ? saved.youtubeChannelId : base.youtubeChannelId,
     publishTargets: parseTargets(saved.publishTargets, saved.youtubeChannelId),
-    youtubePrivacy: pick(saved.youtubePrivacy, PRIVACIES, base.youtubePrivacy),
-    youtubeEnabled: flag(saved.youtubeEnabled, base.youtubeEnabled),
-    youtubeKeepCopy: flag(saved.youtubeKeepCopy, base.youtubeKeepCopy),
+    // Publishing is a decision made each time. A saved "on", "public" or "no copy" is not restored,
+    // so an old choice can never publish something the person did not just choose.
+    youtubePrivacy: saved.youtubePrivacy === 'public' ? base.youtubePrivacy : pick(saved.youtubePrivacy, PRIVACIES, base.youtubePrivacy),
+    youtubeEnabled: base.youtubeEnabled,
+    youtubeKeepCopy: base.youtubeKeepCopy,
     youtubeTimes: parseTimes(saved.youtubeTimes, base.youtubeTimes),
   }
 }

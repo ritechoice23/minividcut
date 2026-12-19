@@ -403,3 +403,12 @@ test('looks someone saved come back, and damaged ones are dropped', () => {
   assert.deepEqual(read.map(item => [item.id, item.label]), [['a', 'Studio']])
   assert.deepEqual(studio.readPreferences(null).saved, [])
 })
+
+test('finishing shows no estimate until there is a second of video to encode', async () => {
+  const { finishingEstimate } = await import('../src/recording/studio.ts')
+  assert.deepEqual(finishingEstimate(0, 0, 30), { known: false })
+  assert.deepEqual(finishingEstimate(12, 10, 30), { known: false })
+  assert.deepEqual(finishingEstimate(90, 45, 30), { known: true, percent: 50, left: 1.5 })
+  assert.deepEqual(finishingEstimate(90, 0, 30), { known: true, percent: 99, left: 0 })
+  assert.deepEqual(finishingEstimate(90, 5, 0), { known: false })
+})

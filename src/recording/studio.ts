@@ -249,3 +249,17 @@ export type SavedLook = { id: string; label: string; look: Look }
 export const MAX_SAVED_LOOKS = 24
 
 export const sameLook = (a: Look, b: Look) => (Object.keys(NEUTRAL) as (keyof Look)[]).every(key => String(a[key]) === String(b[key]))
+
+/** Less than this much video waiting is too little to base a percentage on. */
+const MEANINGFUL_SECONDS = 1
+
+/**
+ * What the "Finishing your recording" card can honestly say. Until the encoder has had at least a
+ * second of video to work through, a percentage and a time left would only be noise (a short
+ * recording would read 0% and 00:00 still to encode), so the estimate stays unknown.
+ */
+export function finishingEstimate(peak: number, waiting: number, fps: number): { known: false } | { known: true; percent: number; left: number } {
+  if (!(fps > 0) || peak < fps * MEANINGFUL_SECONDS) return { known: false }
+  const done = Math.max(0, Math.min(1, 1 - waiting / peak))
+  return { known: true, percent: Math.min(99, Math.floor(done * 100)), left: waiting / fps }
+}

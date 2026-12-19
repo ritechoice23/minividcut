@@ -70,8 +70,10 @@ test('publishing choices are remembered, safely: copies kept and nothing public 
   assert.equal(DEFAULT_PREFERENCES.youtubeKeepCopy, true)
   assert.deepEqual(DEFAULT_PREFERENCES.youtubeTimes, ['18:00'])
   const saved = parsePreferences(JSON.stringify({ youtubeEnabled: true, youtubeKeepCopy: false, youtubeTimes: ['09:00', '18:30'] }))
-  assert.equal(saved.youtubeEnabled, true)
-  assert.equal(saved.youtubeKeepCopy, false)
+  // Old choices to publish, to go public or to drop the copy are never brought back.
+  assert.equal(saved.youtubeEnabled, false)
+  assert.equal(saved.youtubeKeepCopy, true)
+  assert.equal(parsePreferences(JSON.stringify({ youtubePrivacy: 'public' })).youtubePrivacy, 'private')
   assert.deepEqual(saved.youtubeTimes, ['09:00', '18:30'])
   const bad = parsePreferences(JSON.stringify({ youtubeEnabled: 'yes', youtubeKeepCopy: 0, youtubeTimes: ['25:00', 'noon', 7] }))
   assert.equal(bad.youtubeEnabled, false)

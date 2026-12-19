@@ -4,11 +4,13 @@ import { Captions, Eye, EyeOff, Film, Layers, Lock, LockOpen, Music2, Plus, Type
 import { SoundLane } from './SoundLane'
 import { WordsLane } from './WordsLane'
 import { MEDIA_DRAG, mediaUrl } from './edit-url.ts'
+import { MEDIA_DROP, type MediaDrop } from './media-drag.ts'
 import {
   editDuration, EFFECTS, isClip, isText, isVisual, laneOf, mediaById, trackHasWords, trackWords, TRANSITIONS,
   type EditDocument, type Item, type Lane, type Media,
 } from './edit-doc.ts'
 import { MAX_TIMELINE_ZOOM, panTimeline, snapTime, timelineWindow, zoomAround } from './timeline.ts'
+import { rulerLabel } from './timeline-axis.ts'
 
 export type TimelineView = { zoom: number; start: number }
 
@@ -213,6 +215,22 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     else onSeek(timeAt(event.clientX))
   }
 
+  // A file dragged in from the library by pointer lands here as an event on the lane it was dropped on.
+  const root = useRef<HTMLDivElement>(null)
+  const landing = useRef({ timeAt, onDropMedia })
+  landing.current = { timeAt, onDropMedia }
+  useEffect(() => {
+    const element = root.current
+    if (!element) return
+    const land = (event: Event) => {
+      const { media, clientX } = (event as CustomEvent<MediaDrop>).detail
+      const track = (event.target as HTMLElement).closest<HTMLElement>('.et-lane[data-track]')?.dataset.track
+      if (track) landing.current.onDropMedia(media, track, landing.current.timeAt(clientX))
+    }
+    element.addEventListener(MEDIA_DROP, land)
+    return () => element.removeEventListener(MEDIA_DROP, land)
+  }, [])
+
   const dropOver = (event: ReactDragEvent) => { if (event.dataTransfer.types.includes(MEDIA_DRAG)) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy' } }
   const dropOn = (event: ReactDragEvent, track: string) => {
     const media = event.dataTransfer.getData(MEDIA_DRAG)
@@ -303,7 +321,7 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     ]
   })
 
-  return <div className="edit-timeline" data-zoom={view.zoom}>
+  return <div className="edit-timeline" data-zoom={view.zoom} ref={root}>
     <div className="et-grid">
       <div className="et-corner">
         <Layers size={15} aria-hidden="true" />
@@ -313,7 +331,7 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
       </div>
       <div className="ruler seekable et-ruler" ref={body} onPointerDown={startScrub} onPointerMove={moveScrub} onPointerUp={endScrub} onPointerCancel={endScrub}
         aria-label="Timeline ruler. Click or drag to move the playhead.">
-        {marks.map(at => <span key={at} className="et-mark" style={{ left: `${pct(at)}%` }}>{clock(at)}</span>)}
+        {marks.map(at => <span key={at} className="et-mark" style={{ left: `${pct(at)}%` }}>{rulerLabel(at, step)}</span>)}
       </div>
       {rows}
       <div className="et-playhead-layer" aria-hidden="true">

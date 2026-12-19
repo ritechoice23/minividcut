@@ -24,7 +24,7 @@ import { CENTER, frameTravel, panPosition, positionOnFace } from './framing'
 import type { FramePosition, Framing } from './framing'
 import { cutTotal, findCuts, removeCuts, wordsIn } from './tighten'
 import { groupExportStates, summarizeExport } from './export-progress'
-import { exportChoice } from './export-selection'
+import { exportChoice, resultIsCurrent } from './export-selection'
 import type { ExportProgress, ExportState } from './export-progress'
 import { ClipRow, clipColor } from './ClipRow'
 import type { ClipRowActions } from './ClipRow'
@@ -3484,6 +3484,12 @@ export function App() {
     return clipRows
   })()
   const checkedExports = exportChecked ?? new Set(exportItems.map(item => item.id))
+  // The last result only describes the selection it was made for.
+  const fingerprint = (clip: Clip) => `${clip.start}-${clip.end}:${JSON.stringify(clipSegments(clip))}`
+  const exportedRanges = new Map((exportBatch?.ranges ?? []).map(clip => [clip.id, fingerprint(clip)]))
+  // The whole-video row (id 0) has no clip to compare with, so it counts as unchanged.
+  const currentRanges = new Map([...clips.map(clip => [clip.id, fingerprint(clip)] as const), ...[...exportedRanges].filter(([id]) => id === 0)])
+  const exportIsCurrent = exportBatch !== null && resultIsCurrent(exportedRanges, currentRanges, checkedExports)
   const openExport = () => {
     if (!busy) setExportChecked(null)
     setPanel(null)
@@ -4796,7 +4802,7 @@ export function App() {
       <ExportDialog open={exportOpen} items={exportItems} checked={checkedExports} aspect={activeFormat.aspect}
         episodeUrl={source?.episodeUrl} episodeProjectId={source?.episodeProjectId}
         selectedId={selectedClip?.id ?? null} format={draftFormat} quality={draftQuality} folder={exportFolder}
-        fileNameParts={preferences.fileNameParts} running={busy} canceling={cancelingExport} summary={summary ?? null}
+        fileNameParts={preferences.fileNameParts} running={busy} canceling={cancelingExport} summary={summary && (busy || exportIsCurrent) ? summary : null}
         publish={{
           configured: publisher.configured, accounts: publisher.accounts, selected: publisher.selectedKeys, onToggleTarget: publisher.toggleTarget,
           hasYouTube: publisher.hasYouTube, hasTikTok: publisher.hasTikTok, destinations: publisher.destinations,

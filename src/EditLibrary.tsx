@@ -2,7 +2,8 @@ import { Choice } from './ui/controls'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDownAZ, AudioLines, ChevronDown, FileVideo, Film, Image as ImageIcon, Link2, ListFilter, LayoutGrid, LoaderCircle, Mic, Music, PanelLeftClose, Plus, Scissors, Search, Sparkles, Trash2, X } from 'lucide-react'
 import {EditRail,EditShelf,type Shelf,type PickAsset} from './EditShelf'
-import { MEDIA_DRAG,mediaUrl } from './edit-url.ts'
+import { mediaUrl } from './edit-url.ts'
+import { beginMediaDrag } from './media-drag.ts'
 import { EFFECTS, isVisual, TRANSITIONS, type EditDocument, type EffectKind, type Item, type Media, type TransitionKind } from './edit-doc.ts'
 import type { CaptionWord } from './captions'
 
@@ -174,7 +175,8 @@ function MediaRow({ onRelink,media, progress, inUse, onPlace, onRemove, onTransc
   const Icon = KIND_ICON[media.kind]
   const working = progress !== undefined
   const heard = media.transcript.length > 0
-  return <li className="edit-media-row" draggable onDragStart={event => { event.dataTransfer.setData(MEDIA_DRAG, media.id); event.dataTransfer.effectAllowed = 'copy' }}>
+  return <li className="edit-media-row" title="Drag onto the timeline, or press +"
+    onPointerDown={event => { if (event.button === 0 && !(event.target as HTMLElement).closest('button')) beginMediaDrag(event.nativeEvent, media.id, media.name) }}>
     {media.kind==='video'?<video className="studio-thumb" muted preload="metadata" src={mediaUrl(media.previewPath||media.path)+'#t=0.1'}/>:media.kind==='image'?<img className="studio-thumb" alt="" src={mediaUrl(media.path)}/>:null}
     <span className="studio-stamp" aria-hidden="true">{media.kind === 'image' ? `${media.width}×${media.height}` : clock(media.duration)}</span>
     <span className="edit-media-icon"><Icon size={16} aria-hidden="true" /></span>

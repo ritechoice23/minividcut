@@ -4,6 +4,7 @@ import { captionMap, paint } from './edit-canvas.ts'
 import { mediaById, timelineToSource, type EditDocument } from './edit-doc.ts'
 import { frameLayers, renderSpec } from './edit-render.ts'
 import { mediaUrl } from './edit-url.ts'
+import { renderingPercent, type ExportStage } from './export-state.ts'
 
 function waitFor(el: HTMLVideoElement, event: string, signal: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
@@ -28,7 +29,7 @@ function waitFor(el: HTMLVideoElement, event: string, signal: AbortSignal) {
   })
 }
 
-export async function exportEdit(doc: EditDocument, signal: AbortSignal, progress: (percent: number) => void) {
+export async function exportEdit(doc: EditDocument, signal: AbortSignal, report: (stage: ExportStage) => void) {
   const spec = renderSpec(doc)
   const destination = await save({
     title: 'Export a new MP4',
@@ -91,10 +92,19 @@ export async function exportEdit(doc: EditDocument, signal: AbortSignal, progres
         canvas.toBlob((b) => (b ? resolve(b) : reject(Error('Frame encoding failed'))), 'image/jpeg', 0.95),
       )
       await invoke('edit_export_frame', new Uint8Array(await jpeg.arrayBuffer()))
-      progress(Math.floor(((n + 1) * 100) / spec.frames))
+      report(renderingPercent(n + 1, spec.frames))
     }
     signal.throwIfAborted()
-    await invoke('edit_export_end', { cancel: false })
+    report({ stage: 'finishing' })
+    // The encoder is still closing the file, so Cancel has to reach it from here too.
+    const stop = () => void invoke('edit_export_end', { cancel: true }).catch(() => {})
+    signal.addEventListener('abort', stop, { once: true })
+    try {
+      await invoke('edit_export_end', { cancel: false })
+    } finally {
+      signal.removeEventListener('abort', stop)
+    }
+    signal.throwIfAborted()
     return destination
   } catch (error) {
     await invoke('edit_export_end', { cancel: true }).catch(() => {})

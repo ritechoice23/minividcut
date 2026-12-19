@@ -45,3 +45,23 @@ test('a link with its key at the end is split, and a URL and key are joined back
   assert.equal(splitLink('https://example.com/a/b'), null)
   assert.equal(joinLink('rtmp://live.twitch.tv/app/', ' live_123 '), 'rtmp://live.twitch.tv/app/live_123')
 })
+
+test('an unfinished destination survives leaving the Live tab and is forgotten on Add or Cancel', async () => {
+  const { liveDraft } = await import('../src/recording/live-draft.ts')
+  liveDraft.clear()
+  liveDraft.set({ open: true, url: 'not-a-url', wrong: 'Enter an rtmp:// link.' })
+  liveDraft.set({ key: 'secret' })
+  // Leaving the tab unmounts the form; the store is untouched.
+  assert.deepEqual(liveDraft.get(), { open: true, url: 'not-a-url', key: 'secret', wrong: 'Enter an rtmp:// link.' })
+  let heard = 0
+  const stop = liveDraft.subscribe(() => heard++)
+  liveDraft.clear()
+  stop()
+  assert.equal(heard, 1)
+  assert.deepEqual(liveDraft.get(), { open: false, url: '', key: '', wrong: null })
+})
+
+test('the draft is never written to storage', () => {
+  const source = readFileSync(new URL('../src/recording/live-draft.ts', import.meta.url), 'utf8')
+  assert.doesNotMatch(source, /localStorage|sessionStorage|indexedDB/)
+})

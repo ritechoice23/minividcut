@@ -103,3 +103,7 @@ export function removeCuts(ranges: readonly Range[], cuts: readonly Range[]): Ra
 export function cutTotal(cuts: readonly Range[]) {
   return cuts.reduce((total, cut) => total + cut.end - cut.start, 0)
 }
+
+/** "Tighten this edit" (the Tighten button's text) and the short ways of saying the same: handled without an assistant. */
+export const isTightenRequest = (request: string) =>
+  /^tighten(?:\s+(?:up\s+)?(?:this|the)\s+(?:edit|video|clip|timeline))?(?:\s+(?:please|now))?[.!]?$/i.test(request.trim())

@@ -19,6 +19,7 @@ import { editDuration, type EditDocument } from './edit-doc.ts'
 import type { CaptionCue } from './captions'
 import type { Range } from './clip'
 import type { AgentId, Preferences } from './preferences'
+import { isTightenRequest } from './tighten'
 
 /** At most this many stretches of ten minutes are read, so a very long talk cannot run for ever. */
 const MAX_WINDOWS = 8
@@ -260,6 +261,8 @@ export function EditAssistant({ seed,onPreview,onStyle,onSequence,doc, selected,
     if(/\b(highlights?|shorts?|reel|teaser|summary)\b/i.test(request)&&!request.toLowerCase().startsWith('highlight captions')){
       setText('');sequence(request);return
     }
+    // Tightening is built in and needs no assistant, so it never takes the assistant route.
+    if(isTightenRequest(request)){setText('');tighten();return}
     const tool=tools.find(t=>request.toLowerCase()===t.name.toLowerCase())
     if(tool){quick(tool.name);setText('');return}
     say('me', request)

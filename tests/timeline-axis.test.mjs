@@ -35,3 +35,11 @@ test('project deletions apply with or without saved clips', () => {
   assert.equal(timelineAxis(joinedRanges([], kept, 30), 30).toSource(4), 12)
   assert.equal(timelineAxis([], 0).duration, 0)
 })
+
+test('half-second ruler ticks never repeat a label', async () => {
+  const { rulerLabel } = await import('../src/timeline-axis.ts')
+  assert.deepEqual([0.5, 1, 1.5, 2, 2.5].map(at => rulerLabel(at, 0.5)), ['00:00.5', '00:01.0', '00:01.5', '00:02.0', '00:02.5'])
+  assert.equal(rulerLabel(125, 5), '02:05')
+  assert.equal(rulerLabel(59.96, 1), '01:00')
+  assert.equal(rulerLabel(-1, 1), '00:00')
+})

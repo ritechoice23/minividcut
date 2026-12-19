@@ -97,3 +97,9 @@ test('ten tightened clips with 55 retained pieces export as ten joined timelines
     assert.deepEqual(output.clip.segments, clips[index].segments)
   }
 })
+
+test('the Tighten button text is recognised and never needs an assistant', async () => {
+  const { isTightenRequest } = await import('../src/tighten.ts')
+  for (const text of ['Tighten this edit', 'tighten', 'Tighten the video please', ' tighten up this edit. ']) assert.equal(isTightenRequest(text), true, text)
+  for (const text of ['Tighten the intro only', 'make it tighter', 'tighten and add captions']) assert.equal(isTightenRequest(text), false, text)
+})

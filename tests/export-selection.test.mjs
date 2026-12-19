@@ -42,3 +42,14 @@ test('each segment of a clip made of several pieces is trimmed on its own', () =
   const pieces = clip(10, 90, [{ start: 10, end: 30 }, { start: 60, end: 90 }])
   assert.deepEqual(keptParts(pieces, [{ start: 0, end: 20 }, { start: 70, end: 1000 }], 1000), [{ start: 10, end: 20 }, { start: 70, end: 90 }])
 })
+
+test('an old export result is stale once the selection or a range changes', async () => {
+  const { resultIsCurrent } = await import('../src/export-selection.ts')
+  const exported = new Map([[1, '0-5']])
+  const now = new Map([[1, '0-5'], [2, '7-9']])
+  assert.equal(resultIsCurrent(exported, now, new Set([1])), true)
+  assert.equal(resultIsCurrent(exported, now, new Set([1, 2])), false)
+  assert.equal(resultIsCurrent(exported, now, new Set([2])), false)
+  assert.equal(resultIsCurrent(exported, new Map([[1, '0-4']]), new Set([1])), false)
+  assert.equal(resultIsCurrent(exported, new Map([[2, '7-9']]), new Set([1])), false)
+})

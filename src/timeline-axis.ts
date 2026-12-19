@@ -58,3 +58,11 @@ export function visiblePieces(clip: Clip, toView: (time: number) => number) {
   }
   return parts
 }
+
+/** A ruler label. Under one second per tick, tenths are shown so neighbouring ticks never read the same. */
+export function rulerLabel(seconds: number, step: number): string {
+  const tenths = Math.max(0, Math.round(seconds * 10))
+  const whole = Math.floor(tenths / 10)
+  const text = `${String(Math.floor(whole / 60)).padStart(2, '0')}:${String(whole % 60).padStart(2, '0')}`
+  return step < 1 ? `${text}.${tenths % 10}` : text
+}

@@ -1743,3 +1743,12 @@
 .bin-meta small { margin: 0; color: var(--ui-soft); font-size: 12px; }
 .title-slot[data-tab='edits'] { min-width: 0; }
 .bin-meta .ui-select.inline { flex: none; }
+
+/* The encoder is closing the file: no honest percentage, so the bar sweeps instead. */
+.edit-export-fill.indeterminate { width: 40% !important; animation: edit-export-sweep 1.1s ease-in-out infinite alternate; }
+@keyframes edit-export-sweep { from { transform: translateX(0); } to { transform: translateX(150%); } }
+
+/* A library file being dragged to the timeline by pointer. */
+.media-drag-ghost { position: fixed; left: 0; top: 0; z-index: 9999; pointer-events: none; padding: 4px 10px; border-radius: 6px; background: var(--ui-pop, #1b1916); border: 1px solid var(--lime-ink, #92af52); color: #eee; font-size: 12px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.media-dragging { cursor: grabbing; user-select: none; }
+.et-lane.drop-target { outline: 2px dashed var(--lime-ink, #92af52); outline-offset: -2px; }

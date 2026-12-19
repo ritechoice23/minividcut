@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { liveDraft } from './live-draft'
 import { createPortal } from 'react-dom'
 import { Pencil, Plus, Radio, Trash2 } from 'lucide-react'
 import { behind, chosen, joinLink, linkLabel, megabits, splitLink, uploadNeeded } from './streaming'
@@ -21,7 +22,7 @@ export type LiveActions = {
 
 /** The Live tab: paste links, choose which go out, go live. Recording is separate and unaffected. */
 export function Live({ live, resolution, actions }: { live: LiveState; resolution: number; actions: LiveActions }) {
-  const [asking, setAsking] = useState(false)
+  const { open: asking } = useSyncExternalStore(liveDraft.subscribe, liveDraft.get)
   const [naming, setNaming] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
   const start = () => { setStarting(true); void actions.start().finally(() => setStarting(false)) }
@@ -31,8 +32,8 @@ export function Live({ live, resolution, actions }: { live: LiveState; resolutio
     <div className="rec-row"><strong>Destinations</strong>
       {live.destinations.length > 0 && <span className="rec-count">{count} of {live.destinations.length} on</span>}<i />
       {live.on && <span className="rec-live-badge" role="status">LIVE {clockLabel(live.seconds)}</span>}
-      <button type="button" className="ui-button rec-live-add" onClick={() => setAsking(true)}><Plus size={14} /> Add</button></div>
-    {asking && <AddDestination add={actions.add} close={() => setAsking(false)} />}
+      <button type="button" className="ui-button rec-live-add" onClick={() => liveDraft.set({ open: true })}><Plus size={14} /> Add</button></div>
+    {asking && <AddDestination add={actions.add} close={liveDraft.clear} />}
     {!live.destinations.length && <p className="rec-hint">Add a place to stream to: paste the stream URL and key from YouTube, Twitch, Facebook, Kick or any RTMP service. Add as many as you like and they all go out together.</p>}
     {live.destinations.length > 0 && <div className="rec-destinations">{live.destinations.map(destination => {
       const warning = behind(destination)
@@ -81,10 +82,11 @@ export function Live({ live, resolution, actions }: { live: LiveState; resolutio
 /** Asks for the server URL and the stream key. A link with the key already at its end is split for you. */
 function AddDestination({ add, close }: { add: LiveActions['add']; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [url, setUrl] = useState('')
-  const [key, setKey] = useState('')
+  const { url, key, wrong } = useSyncExternalStore(liveDraft.subscribe, liveDraft.get)
+  const setUrl = (value: string) => liveDraft.set({ url: value })
+  const setKey = (value: string) => liveDraft.set({ key: value })
+  const setWrong = (value: string | null) => liveDraft.set({ wrong: value })
   const [busy, setBusy] = useState(false)
-  const [wrong, setWrong] = useState<string | null>(null)
   useEffect(() => { dialog.current?.showModal() }, [])
   /** Moves the key out of a combined link into its own field. */
   const split = (text: string) => {

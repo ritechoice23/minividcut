@@ -32,8 +32,18 @@ export type Step = { history: History; doc: EditDocument } | { refused: Refusal 
  * Returns null when there is nothing to do, so an unchanged document never
  * fills the history with steps that undo to themselves.
  */
+/** Two documents that differ only by their save time: a change that changed nothing. */
+export function sameContent(a: EditDocument, b: EditDocument): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof EditDocument)[])
+  keys.delete('updatedAt')
+  for (const key of keys) {
+    if (a[key] !== b[key] && JSON.stringify(a[key]) !== JSON.stringify(b[key])) return false
+  }
+  return true
+}
+
 export function commitStep(history: History, current: EditDocument, next: EditDocument, run?: string): Step {
-  if (next === current) return null
+  if (next === current || (next.id === current.id && sameContent(current, next))) return null
   // A result computed against a different edit is stale: the person has moved
   // on, and applying it would write one edit's work into another.
   if (next.id !== current.id) return { refused: 'stale' }

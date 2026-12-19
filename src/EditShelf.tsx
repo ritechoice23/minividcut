@@ -7,6 +7,7 @@ import {ReferenceStyle} from './EditAnalysis'
 import { recipes,type Recipe } from './edit-styles'
 import { EFFECTS, TRANSITIONS, type EditDocument, type Item, isVisual, type Media } from './edit-doc'
 import { mediaUrl } from './edit-url'
+import { tileAction } from './edit-tiles'
 
 const tabs = {
   Media: FolderOpen,
@@ -165,7 +166,7 @@ export function EditShelf({
                   <button
                     aria-pressed={!!selected}
                     onClick={() => pick(tab, label)}
-                    title={tab === 'Styles' ? 'Preview ' + label : label}
+                    title={tileAction(tab, label).title}
                   >
                     <span className={'studio-sample ' + (effect ?? '')} style={{ filter: css }}>
                       {usePhoto &&
@@ -192,7 +193,7 @@ export function EditShelf({
                       ) : !usePhoto ? (
                         <Blend size={24} />
                       ) : null}
-                      <small className="tlabel"><Play size={9} aria-hidden="true" /> Preview</small>
+                      <small className="tlabel">{tileAction(tab, label).commits ? <Plus size={9} aria-hidden="true" /> : <Play size={9} aria-hidden="true" />} {tileAction(tab, label).verb}</small>
                     </span>
                     <span className="studio-tile-name">{label}{selected && <b className="accent"><Check size={14} aria-hidden="true" /></b>}</span>
                   </button>

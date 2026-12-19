@@ -4,6 +4,12 @@
 
 - **Edits.** Preview editing styles on your footage and apply them to a separate timeline. Adjust layers, titles, audio, captions, transitions, color, keyframes and stickers. Review suggested changes before applying them and export the result to a new MP4.
 
+## 1.35.3
+
+- **Every microphone and camera is listed.** The Audio tab and the Sources list show each device the computer can see, off until you turn it on, so there is nothing to add each time. Nothing is captured from one that is off.
+- **Better level meters.** Each channel is a small card with lit blocks that go green, amber and red, and a marker that holds the loudest recent moment.
+- **Save your own looks.** Tune a look in Lighting & color and press Save to keep it by name next to the built-in ones.
+
 ## 1.35.2
 
 - **Recording keeps going when the encoder falls behind.** A busy computer used to end the recording after under a second of delay. It now holds up to thirty seconds of video and encodes it as soon as it can, and says "Encoding is catching up" while it does. If the encoder gives out altogether, the recording opens a new one without pausing and carries on, then joins the parts into one file when you stop. Moments you marked stay in the right place.

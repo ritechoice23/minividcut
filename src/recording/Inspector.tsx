@@ -4,7 +4,7 @@ import { ChevronRight, Crop, Ellipsis, Expand, HardDrive, Lock, Monitor, Move, P
 import { Colour } from './Colour'
 import { canPan, defaultFraming, framingSlack, isFull, type Framing, type Slack } from './layout'
 import { Choice, Menu, PanelTabs, NameInput, Slider, Switch } from './parts'
-import { adjustmentLabel, hourlySize, megabits, QUALITY_LABEL } from './studio'
+import { adjustmentLabel, hourlySize, megabits, QUALITY_LABEL, type SavedLook } from './studio'
 import { isScreen, type Input, type Look, type Output, type Session, type Source } from './types'
 
 export type InspectorActions = {
@@ -15,6 +15,7 @@ export type InspectorActions = {
   cursor: (id: string, shown: boolean) => void; frame: (id: string, change: Partial<Framing>) => void
   crop: (id: string) => void; expand: (id: string) => void; auto: (id: string) => void; shield: (on: boolean) => void; minimize: (on: boolean) => void
   output: (change: Partial<Output>) => void; recommended: () => void; privacy: () => void
+  saved: SavedLook[]; saveLook: (label: string, look: Look) => void; deleteLook: (id: string) => void
 }
 
 function SourcePanel({ source, spare, visible, framing, slack, naming, setNaming, showColour, actions }: {
@@ -109,7 +110,7 @@ export function Inspector({ session, source, inputs, visible, framing, minimize,
   const slack = framingSlack(tile ?? { rect: { x: 0, y: 0, w: 1, h: 1 }, ...framing }, { width: source?.width ?? 0, height: source?.height ?? 0 }, output.portrait)
   return <aside className="rec-side right" aria-label="Source and recording settings">
     {source && <PanelTabs label="Inspector tools" tabs={tabs} value={current} onSelect={setPanel} />}
-    {source && current === 'Color' && <Colour source={source} onLook={look => actions.look(source.id, look)} onAuto={() => actions.auto(source.id)} onControl={(control, value) => actions.control(source.id, control, value)} />}
+    {source && current === 'Color' && <Colour source={source} saved={actions.saved} onSave={actions.saveLook} onDelete={actions.deleteLook} onLook={look => actions.look(source.id, look)} onAuto={() => actions.auto(source.id)} onControl={(control, value) => actions.control(source.id, control, value)} />}
     {source && current === 'Source' && <SourcePanel key={source.id} source={source} spare={spare} visible={visible} framing={framing} slack={slack}
       naming={naming === source.id} setNaming={setNaming} showColour={() => setPanel('Color')} actions={actions} />}
     <section data-menu="settings" hidden={current !== 'Output'}>

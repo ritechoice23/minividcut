@@ -390,3 +390,13 @@ test('adding an area installs its crop before it can be displayed in either orie
     assert.deepEqual(layout.arrange(layout.include(hidden, 'display', portrait, () => true), portrait, () => true)[0].crop, crop)
   }
 })
+
+test('looks someone saved come back, and damaged ones are dropped', () => {
+  const good = { ...studio.NEUTRAL, contrast: 9 }
+  const read = studio.readPreferences(JSON.stringify({ version: 1, saved: [
+    { id: 'a', label: ' Studio ', look: good }, { id: 'a', label: 'Same id', look: good },
+    { id: 'b', label: 'Too far', look: { ...good, contrast: 99 } }, { id: 'c', label: '  ', look: good }, { id: 4, label: 'No id', look: good },
+  ] })).saved
+  assert.deepEqual(read.map(item => [item.id, item.label]), [['a', 'Studio']])
+  assert.deepEqual(studio.readPreferences(null).saved, [])
+})

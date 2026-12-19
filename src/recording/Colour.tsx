@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
-import { ChevronRight, Palette, SlidersHorizontal, WandSparkles } from 'lucide-react'
-import { Choice, Slider } from './parts'
-import { adjustmentLabel, balanceLabel, exposureLabel, LOOKS, NEUTRAL, sameLook } from './studio'
+import { Bookmark, ChevronRight, Palette, SlidersHorizontal, Trash2, WandSparkles } from 'lucide-react'
+import { Choice, NameInput, Slider } from './parts'
+import { adjustmentLabel, balanceLabel, exposureLabel, LOOKS, NEUTRAL, sameLook, type SavedLook } from './studio'
 import type { Control, Look, Point, Source } from './types'
 
 const WHEELS = ['Shadows', 'Midtones', 'Highlights'] as const
@@ -61,11 +61,12 @@ function Wheel({ label, value, onChange }: { label: string; value: Point; onChan
   </div>
 }
 
-export function Colour({ source, onLook, onAuto, onControl }: {
-  source: Source; onLook: (look: Look) => void; onAuto: () => void; onControl: (control: string, value: number | null) => void
+export function Colour({ source, saved, onSave, onDelete, onLook, onAuto, onControl }: {
+  source: Source; saved: SavedLook[]; onSave: (label: string, look: Look) => void; onDelete: (id: string) => void; onLook: (look: Look) => void; onAuto: () => void; onControl: (control: string, value: number | null) => void
 }) {
   const [open, setOpen] = useState(false)
   const [cameraOpen, setCameraOpen] = useState(false)
+  const [naming, setNaming] = useState(false)
   const { look } = source
   const camera = source.controls.find(control => control.id === 'whiteBalance' && control.canManual)
   const value = (control: Control) => control.auto ? 'Auto' : `${control.value} K`
@@ -75,7 +76,9 @@ export function Colour({ source, onLook, onAuto, onControl }: {
     <Slider label={label} shown={adjustmentLabel(look[key])} value={look[key]} min={-50} max={50} step={1} title={title}
       edit={{ value: look[key], min: -50, max: 50, step: 1, onChange: next => change({ [key]: next }) }}
       onChange={next => change({ [key]: next })} onReset={() => change({ [key]: 0 })} />
-  const preset = LOOKS.find(item => sameLook(item.look, look))?.id ?? 'custom'
+  const mine = saved.find(item => sameLook(item.look, look))
+  const preset = LOOKS.find(item => sameLook(item.look, look))?.id ?? mine?.id ?? 'custom'
+  const everything = [...LOOKS, ...saved]
   return <section className="rec-looks" data-menu={`colour:${source.id}`}>
     <div className="rec-row"><strong>Lighting & color</strong><i />
       <button type="button" className="rec-link" disabled={sameLook(look, NEUTRAL) && !fixed} onClick={() => {
@@ -83,10 +86,14 @@ export function Colour({ source, onLook, onAuto, onControl }: {
         if (fixed) onControl('whiteBalance', null)
       }}>Reset</button></div>
     <div className="rec-look">
-      <Choice label="Look" value={preset} onChange={id => { const next = LOOKS.find(item => item.id === id); if (next) onLook(next.look) }}
-        options={[...LOOKS.map(item => ({ value: item.id, label: item.label })), ...preset === 'custom' ? [{ value: 'custom', label: 'Custom' }] : []]} />
+      <Choice label="Look" value={preset} onChange={id => { const next = everything.find(item => item.id === id); if (next) onLook(next.look) }}
+        options={[...LOOKS.map(item => ({ value: item.id, label: item.label })), ...saved.map(item => ({ value: item.id, label: `★ ${item.label}` })), ...preset === 'custom' ? [{ value: 'custom', label: 'Custom' }] : []]} />
+      {mine
+        ? <button type="button" className="rec-button" title={`Delete your look “${mine.label}”`} aria-label={`Delete ${mine.label}`} onClick={() => onDelete(mine.id)}><Trash2 size={15} /></button>
+        : preset === 'custom' && <button type="button" className="rec-button" title="Keep this look to use again" aria-label="Save this look" onClick={() => setNaming(true)}><Bookmark size={15} /> Save</button>}
       <button type="button" className="rec-button" title="Removes a color cast and evens out the exposure, judged from what the camera sees now" onClick={onAuto}><WandSparkles size={15} /> Auto</button>
     </div>
+    {naming && <div className="rec-row rec-save-look"><NameInput value="My look" onDone={name => { setNaming(false); if (name) onSave(name, look) }} /><small>Enter to save</small></div>}
     <Slider label="Exposure" shown={exposureLabel(look.exposure)} value={look.exposure} min={-2} max={2} step={.1}
       edit={{ value: look.exposure, unit: 'EV', decimals: 1, min: -2, max: 2, step: .1, onChange: exposure => change({ exposure }) }}
       title="Adjusts the picture. The camera’s own exposure is under Camera settings." onChange={exposure => change({ exposure })} onReset={() => change({ exposure: 0 })} />

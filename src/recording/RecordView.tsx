@@ -20,7 +20,7 @@ import { menuFor, type MenuContext } from './menus'
 import { Ask, type Question } from './parts'
 import { Sources, type SourceActions } from './Sources'
 import { Stage, type StageActions } from './Stage'
-import { clockLabel, DEFAULTS, health, listening as listeningOn, nextLabel, previewHold, readPreferences, wouldEcho, type Preferences } from './studio'
+import { clockLabel, DEFAULTS, health, listening as listeningOn, MAX_SAVED_LOOKS, nextLabel, previewHold, readPreferences, wouldEcho, type Preferences } from './studio'
 import { Transport, type TransportActions } from './Transport'
 import { StudioVoice, type VoiceSource } from './StudioVoice'
 import { isPicture, isScreen, type Input, type Look, type Output, type Rect, type Session, type Source, type Speaker, type Tile } from './types'
@@ -448,6 +448,9 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     share: () => void share(), reconnect, panel: next => setDrawer(value => value === next ? null : next),
   }
   const inspectorActions: InspectorActions = {
+    saved: preferences.saved,
+    saveLook: (label, look) => remember({ saved: [...preferences.saved.filter(item => item.label.toLowerCase() !== label.toLowerCase()), { id: `mine-${Date.now().toString(36)}`, label, look }].slice(-MAX_SAVED_LOOKS) }),
+    deleteLook: id => remember({ saved: preferences.saved.filter(item => item.id !== id) }),
     replace: (id, device) => void run(recorder.reconnect(id, device)), pickScreen: id => void run(recorder.pickScreen(id)), reconnect, remove,
     rename: (id, label) => void run(recorder.rename(id, label)),
     look: (id, look) => {

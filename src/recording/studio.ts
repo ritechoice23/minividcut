@@ -156,6 +156,8 @@ export type Preferences = {
   presets: { landscape: Preset; portrait: Preset }
   /** Picture corrections and levels by device. */
   looks: Record<string, Look>
+  /** Looks someone saved by name, next to the built-in ones. */
+  saved: SavedLook[]
   gains: Record<string, number>
   /** Microphones that are cleaned up. */
   clean: string[]
@@ -176,13 +178,21 @@ export type Preferences = {
 
 export const DEFAULTS: Preferences = {
   version: 1, name: 'Recording', folder: '', portrait: false, resolution: 1080, fps: 30, quality: 'high', container: 'mp4', separateTracks: false, countdown: 3,
-  presets: { landscape: 'side', portrait: 'stacked' }, looks: {}, gains: {}, clean: [], cancel: [], unheard: [], monitorDevice: '', monitorDelays: {}, monitorLevel: 0, master: 0, shield: true, minimize: true,
+  presets: { landscape: 'side', portrait: 'stacked' }, looks: {}, saved: [], gains: {}, clean: [], cancel: [], unheard: [], monitorDevice: '', monitorDelays: {}, monitorLevel: 0, master: 0, shield: true, minimize: true,
 }
 
 const pick = <T>(value: unknown, allowed: readonly T[], fallback: T) => allowed.includes(value as T) ? value as T : fallback
 const record = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
 const names = (value: unknown): string[] => Array.isArray(value) ? value.filter(id => typeof id === 'string').slice(-30) : []
 const within = (value: unknown, low: number, high: number) => typeof value === 'number' && value >= low && value <= high
+
+/** A correction is kept only when every part of it is in range. */
+function validLook(look: Look) {
+  const { exposure, balance, ...rest } = look
+  const points = Array.isArray(balance) && balance.length === 3 &&
+    balance.every(point => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite) && Math.hypot(point[0], point[1]) <= 1)
+  return points && within(exposure, -2, 2) && Object.values(rest).every(value => within(value, -50, 50))
+}
 
 /** Reads saved preferences. Anything damaged falls back to its default. */
 export function readPreferences(text: string | null): Preferences {
@@ -192,12 +202,14 @@ export function readPreferences(text: string | null): Preferences {
   const presets = record(data.presets)
   const ids = PRESETS.map(preset => preset.id)
   // Corrections saved before a setting existed leave it neutral.
-  const looks = Object.entries(record(data.looks)).map(([id, value]) => [id, { ...NEUTRAL, ...record(value) }] as const).filter(([, look]) => {
-    const { exposure, balance, ...rest } = look
-    const points = Array.isArray(balance) && balance.length === 3 &&
-      balance.every(point => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite) && Math.hypot(point[0], point[1]) <= 1)
-    return points && within(exposure, -2, 2) && Object.values(rest).every(value => within(value, -50, 50))
-  })
+  const looks = Object.entries(record(data.looks)).map(([id, value]) => [id, { ...NEUTRAL, ...record(value) }] as const).filter(([, look]) => validLook(look as Look))
+  const saved: SavedLook[] = []
+  for (const item of Array.isArray(data.saved) ? data.saved : []) {
+    const { id, label, look } = record(item)
+    const whole = { ...NEUTRAL, ...record(look) } as Look
+    if (typeof id !== 'string' || typeof label !== 'string' || !label.trim() || !validLook(whole) || saved.some(old => old.id === id)) continue
+    saved.push({ id: id.slice(0, 40), label: label.trim().slice(0, 40), look: whole })
+  }
   return {
     version: 1,
     name: typeof data.name === 'string' && data.name.trim() ? data.name.slice(0, 80) : DEFAULTS.name,
@@ -211,6 +223,7 @@ export function readPreferences(text: string | null): Preferences {
     countdown: pick(data.countdown, [0, 3, 5], 3),
     presets: { landscape: pick(presets.landscape, ids, 'side'), portrait: pick(presets.portrait, ids, 'stacked') },
     looks: Object.fromEntries(looks.slice(-30)) as Record<string, Look>,
+    saved: saved.slice(-MAX_SAVED_LOOKS),
     gains: Object.fromEntries(Object.entries(record(data.gains)).filter(([, value]) => within(value, -60, 12)).slice(-30)) as Record<string, number>,
     clean: names(data.clean),
     cancel: names(data.cancel),
@@ -226,5 +239,9 @@ export function readPreferences(text: string | null): Preferences {
     minimize: data.minimize !== false,
   }
 }
+
+/** A look someone tuned and kept, to use again on any camera. */
+export type SavedLook = { id: string; label: string; look: Look }
+export const MAX_SAVED_LOOKS = 24
 
 export const sameLook = (a: Look, b: Look) => (Object.keys(NEUTRAL) as (keyof Look)[]).every(key => String(a[key]) === String(b[key]))

@@ -1,7 +1,7 @@
 import { useCapture } from './capabilities'
 import { useEffect, useRef } from 'react'
 import type { MouseEvent, RefObject } from 'react'
-import { AudioLines, Ellipsis, Headphones, Mic, MicOff, Plus, RotateCw, SlidersVertical, Volume2, VolumeX, Waves } from 'lucide-react'
+import { AudioLines, Ellipsis, Headphones, Mic, MicOff, RotateCw, SlidersVertical, Volume2, VolumeX, Waves } from 'lucide-react'
 import { onLevels } from './client'
 import { Choice, NameInput, Slider, Switch } from './parts'
 import { sliderReach } from './figure'
@@ -13,7 +13,7 @@ export type MixerActions = {
   cancel: (id: string, on: boolean) => void
   monitorLevel: (gain: number) => void
   monitor: (on: boolean) => void; listenOn: (device: string) => void; delay: (milliseconds: number | null) => void; hear: (ids: string[], on: boolean) => void
-  addSystem: () => void; add: (input: Input) => void; remove: (id: string) => void
+  addSystem: () => void; add: (input: Input) => void; remove: (id: string) => void; refresh: () => void
   reconnect: (id: string) => void; rename: (id: string, label: string) => void; menu: (event: MouseEvent) => void
 }
 
@@ -43,7 +43,20 @@ function useLevel(id: string | undefined, off: string | null) {
   const bar = useRef<HTMLDivElement>(null)
   const text = useRef<HTMLSpanElement>(null)
   useEffect(() => {
-    const fill = (level: number) => bar.current?.style.setProperty('--p', `${meterFill(level)}%`)
+    // The bar follows the level. A thin tick stays at the loudest recent moment, then falls.
+    let held = 0
+    let heldAt = 0
+    const fill = (level: number) => {
+      const meter = bar.current
+      if (!meter) return
+      const now = performance.now()
+      const place = meterFill(level)
+      if (place >= held) { held = place; heldAt = now } else if (now - heldAt > 800) held = Math.max(place, held - 1.2)
+      meter.style.setProperty('--p', `${place}%`)
+      meter.style.setProperty('--k', `${held}%`)
+      // Near the top there is no room left: the tick turns red until it falls.
+      meter.dataset.hot = held > 97 ? '1' : ''
+    }
     const write = (label: string) => { if (text.current) text.current.textContent = label }
     fill(-99)
     write(off ?? levelLabel(-99))
@@ -71,7 +84,7 @@ function Fader({ label, gain, bar, disabled, onChange }: {
   label: string; gain: number; bar: RefObject<HTMLDivElement | null>; disabled?: boolean; onChange: (gain: number) => void
 }) {
   return <div className="rec-fader" title={disabled ? undefined : `${gainLabel(gain)} · Double-click for 0 dB`}>
-    <div className="rec-meter" ref={bar} aria-hidden="true"><div /></div><i aria-hidden="true" />
+    <div className="rec-meter" ref={bar} aria-hidden="true"><div /><span /></div><i aria-hidden="true" />
     <input type="range" min={0} max={1} step={.005} value={faderPlace(gain)} disabled={disabled} aria-label={label} aria-valuetext={gainLabel(gain)}
       onChange={event => {
         const next = faderGain(Number(event.target.value))
@@ -83,21 +96,25 @@ function Fader({ label, gain, bar, disabled, onChange }: {
 
 const Gain = ({ value }: { value: number }) => Math.round(value) ? <span className="rec-gain" title="Change made by the fader">{gainLabel(value)}</span> : null
 
-function Channel({ source, label, naming, setNaming, actions }: {
-  source?: Source; label: string; naming: boolean; setNaming: (id: string | null) => void; actions: MixerActions
+/**
+ * One input. With a `source` it is open and can be muted. With only an `input` it is a device the
+ * computer can see that is not open yet: it shows as off, and turning it on opens it.
+ */
+function Channel({ source, input, label, naming, setNaming, actions }: {
+  source?: Source; input?: Input; label: string; naming: boolean; setNaming: (id: string | null) => void; actions: MixerActions
 }) {
-  const system = !source || source.kind === 'system'
+  const system = source ? source.kind === 'system' : !input
   const off = !source ? 'Off' : source.muted ? 'Muted' : null
   const { bar, text } = useLevel(source?.id, off)
   const echo = useEcho(source?.id, !!source?.cancel)
   const broken = Boolean(source?.failure) || source?.status === 'lost'
-  const toggle = () => source ? actions.mix(source.id, source.gain, !source.muted) : actions.addSystem()
+  const toggle = () => source ? actions.mix(source.id, source.gain, !source.muted) : input ? actions.add(input) : actions.addSystem()
   const what = !source ? `Turn on ${label}` : `${source.muted ? 'Unmute' : 'Mute'} ${label}`
   const icon = system ? off ? <VolumeX size={16} /> : <Volume2 size={16} /> : off ? <MicOff size={16} /> : <Mic size={16} />
-  return <div className={`rec-channel${off ? ' off' : ''}`} data-menu={source ? `channel:${source.id}` : 'system'}>
+  return <div className={`rec-channel${off ? ' off' : ''}${!source ? ' idle' : ''}`} data-menu={source ? `channel:${source.id}` : input ? `device:${input.id}` : 'system'}>
     <div className="rec-row">
       <button type="button" className="rec-icon" aria-label={what} aria-pressed={!off} onClick={toggle}
-        title={source ? what : 'Record everything this computer plays, from every app'}>{icon}</button>
+        title={source ? what : input ? `Turn on ${label}. It is not recording until you do.` : 'Record everything this computer plays, from every app'}>{icon}</button>
       {naming && source
         ? <NameInput value={source.label} onDone={name => { if (name) actions.rename(source.id, name); setNaming(null) }} />
         : <b title={source?.device}>{label}</b>}<i />
@@ -161,9 +178,11 @@ export function Mixer({ session, outputs, listening, spare, naming, setNaming, a
   return <section data-menu="mixer">
     <div className="rec-row"><strong>Audio mixer</strong></div>
     {microphones.map(source => <Channel key={source.id} source={source} label={source.label} naming={naming === source.id} setNaming={setNaming} actions={actions} />)}
-    {!microphones.length && <div className="rec-channel off">
-      <div className="rec-row"><MicOff size={16} /><b>No microphone</b><i />
-        {spare[0] && <button type="button" className="rec-link" title={spare[0].name} onClick={() => actions.add(spare[0])}><Plus size={14} /> Add</button>}</div>
+    {/* Every microphone the computer can see, off until you turn it on. Nothing records from one that is off. */}
+    {spare.map(input => <Channel key={input.id} input={input} label={input.name} naming={false} setNaming={setNaming} actions={actions} />)}
+    {!microphones.length && !spare.length && <div className="rec-channel off">
+      <div className="rec-row"><MicOff size={16} /><b>No microphone found</b><i />
+        <button type="button" className="rec-link" onClick={actions.refresh}><RotateCw size={12} /> Look again</button></div>
     </div>}
     {capture.systemAudio && <Channel source={system} label="System audio" naming={false} setNaming={setNaming} actions={actions} />}
     <div className={`rec-channel rec-master${live ? '' : ' off'}`} data-menu="master">

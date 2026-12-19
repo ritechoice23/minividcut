@@ -67,7 +67,7 @@ export function Sources({ session, inputs, outputs, listening, shown, selected, 
     {panel === 'Sources' && <section data-menu="sources">
       <div className="rec-row"><strong>Sources</strong><i />
         <Menu label="Add a source" className="rec-button" items={items}><Plus size={16} /> Add <ChevronDown size={14} /></Menu></div>
-      {!pictures.length && <p className="rec-hint">Use Add to choose a video source.</p>}
+      {!pictures.length && !spare.some(input => input.kind === 'camera') && <p className="rec-hint">Use Add to choose a video source.</p>}
       {pictures.map(source => {
         const visible = shown.includes(source.id)
         const broken = Boolean(source.failure) || source.status === 'lost'
@@ -82,6 +82,14 @@ export function Sources({ session, inputs, outputs, listening, shown, selected, 
             {visible ? <Eye size={16} /> : <EyeOff size={16} />}</button>
         </div>
       })}
+      {/* Cameras the computer can see but that are not open. Nothing is captured until one is turned on. */}
+      {spare.filter(input => input.kind === 'camera').map(input => <div key={input.id} className="rec-source idle" data-menu={`device:${input.id}`}>
+        <button type="button" className="rec-source-main" title={`Turn on ${input.name}. It is not recording until you do.`} aria-label={`Turn on ${input.name}`} onClick={() => actions.add(input)}>
+          <span className="rec-thumb"><Webcam size={20} /></span>
+          <span><b>{input.name}</b><small>Off · turn on to use</small></span>
+        </button>
+        <button type="button" className="rec-icon" aria-label={`Turn on ${input.name}`} title="Turn on" onClick={() => actions.add(input)}><EyeOff size={16} /></button>
+      </div>)}
       {screens.length
         ? <div className="rec-row rec-muted rec-scope"><LockKeyhole size={16} /> {screens.some(source => source.kind === 'display' && !cropped(source.id)) ? 'Whole display is shared' : screens.some(source => source.kind === 'display') ? 'Only the chosen area is recorded' : 'Window capture only'}</div>
         : null}

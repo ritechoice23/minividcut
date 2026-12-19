@@ -105,11 +105,22 @@
 .rec-thumb canvas { width: 100%; height: 100%; }
 .rec-thumb.screen { background: #f5ba69; color: #33220b; }
 .rec-scope { margin-top: 18px; }
-.rec-channel { margin-top: 16px; }
+.rec-channel { margin-top: 12px; padding: 10px 12px 9px; border: 1px solid var(--line); border-radius: 11px; background: linear-gradient(#1b1915, #161411); transition: border-color .16s, background-color .16s, opacity .16s; }
+.rec-channel:not(.off):not(.rec-master) { border-color: #3a4128; }
 .rec-channel.off { color: var(--soft); font-size: 13px; }
+/* A device the computer can see that is not on: quiet and dashed until it is turned on. */
+.rec-channel.idle { border-style: dashed; background: none; }
+.rec-channel.idle:hover { border-color: #6b7a44; }
+.rec-channel .rec-row > .rec-icon:first-child { width: 30px; height: 30px; border-radius: 50%; background: #cefa7220; color: var(--lime); }
+.rec-channel.off .rec-row > .rec-icon:first-child { background: #ffffff0d; color: var(--soft); }
+.rec-channel.idle .rec-row > .rec-icon:first-child:hover { background: #cefa7222; color: var(--lime); }
 .rec-channel b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rec-meter { height: 7px; margin-top: 11px; border-radius: 2px; background: repeating-linear-gradient(90deg, transparent 0 5px, #151411 5px 7px), linear-gradient(90deg, #93da85 0 66%, #edc064 72% 90%, #ef7968 90%); }
-.rec-meter div { height: 100%; margin-left: var(--p, 0%); background: #37342ebb; }
+/* Level: small lit blocks that glow green, amber and then red, a dim ghost of the whole scale behind them, and a tick that holds the loudest moment. */
+.rec-meter { --zones: linear-gradient(90deg, #7fe08a 0 58%, #e9c45e 66% 84%, #f07463 92%); position: relative; height: 9px; margin-top: 11px; border-radius: 3px; -webkit-mask: repeating-linear-gradient(90deg, #000 0 3px, transparent 3px 5px); mask: repeating-linear-gradient(90deg, #000 0 3px, transparent 3px 5px); }
+.rec-meter::before { content: ""; position: absolute; inset: 0; background: var(--zones); opacity: .17; }
+.rec-meter div { position: absolute; inset: 0; background: var(--zones); clip-path: inset(0 calc(100% - var(--p, 0%)) 0 0); transition: clip-path .07s linear; }
+.rec-meter span { position: absolute; top: 0; bottom: 0; left: calc(var(--k, 0%) - 3px); width: 3px; background: #f4f0e6; opacity: .9; transition: left .1s linear; }
+.rec-meter[data-hot="1"] span { background: #ff6f5e; }
 /* The level control rides on the meter: a cap like a mixing desk's, with a notch at 0 dB. */
 .rec-fader { position: relative; height: 20px; margin-top: 5px; }
 .rec-fader .rec-meter { position: absolute; inset: 7px 0 auto; margin: 0; }
@@ -419,3 +430,8 @@
 .rec-dock-bar.unknown i { position: absolute; width: 35%; animation: rec-sweep 1.1s ease-in-out infinite; }
 @keyframes rec-dock-in { from { clip-path: inset(100% 0 0 0); transform: translateY(16px); opacity: 0; } to { clip-path: inset(0); transform: none; opacity: 1; } }
 @keyframes rec-sweep { from { left: -35%; } to { left: 100%; } }
+.rec-save-look { margin-top: 10px; gap: 10px; }
+.rec-save-look .rec-name { flex: 1; font-size: 13px; }
+.rec-save-look small { color: var(--soft); white-space: nowrap; }
+.rec-source.idle { opacity: .62; border: 1px dashed var(--line); border-radius: 10px; margin-top: 8px; }
+.rec-source.idle:hover { opacity: 1; border-color: #6b7a44; }

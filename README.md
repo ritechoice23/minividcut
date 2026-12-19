@@ -35,7 +35,7 @@ Describe the clips you want, like "the funniest moments under 30 seconds," and *
 - **A timeline editor.** Open any video on a timeline to cut and trim it, or open a recording straight from the studio.
 - **Private by default.** Your videos never leave your computer. Speech recognition and the clip finder run locally after a one-time model download.
 - **The AI you already have.** Use the built-in local model, or pick Claude Code, Codex or OpenCode in **Settings → AI**. Only the transcript text is sent to it.
-- **Free.** No account, no watermark, no trial and no limits.
+- **Free and open.** No account, no watermark, no trial and no limits. The source code is MIT licensed.
 
 ## Install
 
@@ -95,9 +95,18 @@ The first run downloads the pinned FFmpeg, yt-dlp and speech runtime binaries an
 
 ## License
 
-The source code is licensed under the [Functional Source License 1.1, MIT Future License](./LICENSE) (FSL-1.1-MIT). You can use, change and share it for anything except a competing commercial product. Each version becomes MIT two years after it is released. Versions released before the change remain under the MIT license they were released with.
+The source code in this repository is licensed under the [MIT License](./LICENSE).
 
-The license covers the source code only. It gives no rights to the MiniVidCut name, logo or icons. If you share a modified build, give it your own name and branding.
+## Trademarks and forks
+
+The MIT License applies **only to the source code**. It grants no rights to the **MiniVidCut** name, logo or application icons.
+
+If you fork, redistribute or build on MiniVidCut:
+
+- **Use your own branding.** Replace the MiniVidCut name, logo and icons in any public fork, build, website, package or app store listing.
+- **Make it clear your project is unofficial.** It must not look like it is made or endorsed by MiniVidCut.
+
+Passing off a modified build as the official MiniVidCut is not allowed and will be acted on. See [TRADEMARK.md](./TRADEMARK.md) for the full policy.
 
 ---
 

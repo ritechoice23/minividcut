@@ -13,7 +13,7 @@ All three jobs can start with speech recognition. They call for different editor
 
 ## Finding the quote in a long recording
 
-[↗](https://github.com/ritechoice23/minividcut) **MiniVidCut** is our desktop app, licensed FSL-1.1-MIT for Windows, macOS and Linux. Its local clip finder uses the transcript to suggest passages. A useful request for the reporter would be “Find where the speaker explains which stops are being removed and when the change starts.”
+[↗](https://github.com/ritechoice23/minividcut) **MiniVidCut** is our MIT-licensed desktop app for Windows, macOS and Linux. Its local clip finder uses the transcript to suggest passages. A useful request for the reporter would be “Find where the speaker explains which stops are being removed and when the change starts.”
 
 Treat the results as leads. Go back to the source to check whether the speaker is describing a proposal or a decision. The distinction might be a single word just before the suggested start.
 

@@ -10,7 +10,7 @@ By installing or using MiniVidCut you agree to these terms.
 
 ## The app
 
-MiniVidCut is a free desktop app that helps you cut long videos into short clips and, if you choose, publish them to YouTube or TikTok. The source code is available under the [FSL-1.1-MIT license](https://github.com/ritechoice23/minividcut/blob/main/LICENSE).
+MiniVidCut is a free desktop app that helps you cut long videos into short clips and, if you choose, publish them to YouTube or TikTok. The source code is available under the [MIT license](https://github.com/ritechoice23/minividcut/blob/main/LICENSE).
 
 ## Your content
 

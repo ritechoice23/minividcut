@@ -50,7 +50,7 @@ export const LANDING: ContentPage[] = [
           "**No limits.** There are no export minutes, clip counts, video lengths or resolution caps set by MiniVidCut. Your PC is the only limit.",
           "**No account.** You do not sign up, log in or give an email address to use the app.",
           "**No subscription or credits.** There is nothing to renew and nothing that runs out.",
-          "**Source available.** The code is published under the FSL-1.1-MIT license, so you can read it, and every released version stays free to use.",
+          "**Open source.** The code is published under the MIT license, so you can read it, and every released version stays free to use.",
         ],
       },
       {
@@ -82,7 +82,7 @@ export const LANDING: ContentPage[] = [
       { q: "Is there a free trial that ends?", a: "No. There is no trial. The app is free from the first launch and stays that way." },
       { q: "Are there watermarks on exported clips?", a: "MiniVidCut exports clean video by default. Use Design to add your own logo or text watermark." },
       { q: "Is there a paid version or Pro plan?", a: "No. There is one version of MiniVidCut and every feature is free." },
-      { q: "Can I use it for client or commercial videos?", a: "Yes. The app is licensed FSL-1.1-MIT and you keep the rights to your clips. Make sure you have the right to use the footage and music you edit." },
+      { q: "Can I use it for client or commercial videos?", a: "Yes. The app is MIT licensed and you keep the rights to your clips. Make sure you have the right to use the footage and music you edit." },
     ],
     related: ["free-video-clipper", "long-video-to-shorts", "free-auto-captions"],
   },

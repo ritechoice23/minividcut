@@ -334,7 +334,7 @@ export function Settings({
             </Row>
             <Row title={<><a className="source-arrow-link" href="https://github.com/ritechoice23" target="_blank" rel="noopener noreferrer"
               aria-label="Open Daramola Babatunde’s GitHub profile" title="Open Source">↗</a> <strong>Daramola Babatunde</strong></>}
-              detail="Creator · FSL-1.1-MIT license · third-party notices are installed with the app" />
+              detail="Creator · MIT license · third-party notices are installed with the app" />
           </section>}
           {!Object.values(visible).some(Boolean) && <p className="settings-status">No setting matches “{query}”.</p>}
       </div>

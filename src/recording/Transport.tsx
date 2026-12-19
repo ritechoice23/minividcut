@@ -1,9 +1,9 @@
 import { useCapture } from './capabilities'
 import { useRef, useState } from 'react'
 import {
-  AlertTriangle, CircleCheck, Flag, FolderOpen, HardDriveDownload, LoaderCircle, Pause, Play, Scissors, Square, Timer, X,
+  AlertTriangle, CircleCheck, Ellipsis, Flag, FolderOpen, HardDriveDownload, LoaderCircle, Mic, Pause, Play, Plus, RotateCw, Scissors, Square, Timer, X,
 } from 'lucide-react'
-import { Choice } from './parts'
+import { Choice, Menu } from './parts'
 import { UsageReadout } from './Usage'
 import { bytesLabel, clockLabel, folderLabel, type Health } from './studio'
 import type { Session } from './types'
@@ -25,12 +25,14 @@ function Interrupted({ session, actions }: { session: Session; actions: Transpor
     <AlertTriangle size={19} aria-hidden="true" />
     <div><b>“{take.name}” was interrupted</b>
       <small>{new Date(take.started * 1000).toLocaleString()} · about {clockLabel(take.seconds)} can be saved · {bytesLabel(take.bytes)}</small></div>
-    <button type="button" className="rec-button primary" disabled={working} onClick={() => {
-      setWorking(true)
-      void actions.recover(take.id).finally(() => setWorking(false))
-    }}>{working && <LoaderCircle size={15} className="spin" />} Recover</button>
-    <button type="button" className="rec-button" disabled={working} onClick={() => setLater(items => [...items, take.id])}>Keep for later</button>
-    <button type="button" className="rec-button" disabled={working} onClick={() => actions.discard(take.id)}>Discard…</button>
+    <div className="rec-actions">
+      <button type="button" className="rec-button primary" disabled={working} onClick={() => {
+        setWorking(true)
+        void actions.recover(take.id).finally(() => setWorking(false))
+      }}>{working && <LoaderCircle size={15} className="spin" />} Recover</button>
+      <button type="button" className="rec-button" disabled={working} onClick={() => setLater(items => [...items, take.id])}>Later</button>
+      <button type="button" className="rec-button" disabled={working} onClick={() => actions.discard(take.id)}>Discard…</button>
+    </div>
   </div>
 }
 
@@ -44,11 +46,17 @@ function Result({ session: { saved, problem, phase }, actions, canStart }: { ses
     <div><b title={saved.name}>{saved.name}</b>
       <small>{clockLabel(saved.duration)} · {bytesLabel(saved.bytes)} · {saved.width} × {saved.height}{saved.marks.length > 0 && ` · ${saved.marks.length} ${saved.marks.length === 1 ? 'moment' : 'moments'}`}</small>
       {saved.note && <small className="note">{saved.note}</small>}</div>
-    <button type="button" className="rec-button primary" title={saved.marks.length ? 'Each moment opens as its own clip' : undefined} onClick={actions.openInClips}><Scissors size={15} /> Open in Clips</button>
-    <button type="button" className="rec-button" title="Even out and clean up the voice in a copy of this recording" onClick={() => actions.studioVoice(0)}>Improve voice…</button>
-    <button type="button" className="rec-button" onClick={actions.reveal}>Open folder</button>
-    <button type="button" className="rec-button" disabled={!canStart} title="Save a longer copy and keep this file" onClick={actions.continueTake}>Continue</button>
-    <button type="button" className="rec-button" disabled={!canStart} title="Start a separate file with the current setup" onClick={actions.start}>New recording</button>{dismiss}</div>
+    <div className="rec-actions">
+      <button type="button" className="rec-button primary" title={saved.marks.length ? 'Each moment opens as its own clip' : undefined} onClick={actions.openInClips}><Scissors size={15} /> Open in Clips</button>
+      <button type="button" className="rec-button" onClick={actions.reveal}>Open folder</button>
+      <Menu label="More for this recording" className="rec-icon" items={[
+        { label: 'Improve voice…', icon: <Mic size={15} />, detail: 'Cleans up the voice in a copy', run: () => actions.studioVoice(0) },
+        ...canStart ? [
+          { label: 'Continue', icon: <RotateCw size={15} />, detail: 'Add more to this recording', run: actions.continueTake },
+          { label: 'New recording', icon: <Plus size={15} />, detail: 'Start a separate file', run: actions.start },
+        ] : [],
+      ]}><Ellipsis size={16} /></Menu>
+    </div>{dismiss}</div>
 }
 
 /** What is left to encode once recording stops. The file is whole only when this reaches the end. */

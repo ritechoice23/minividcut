@@ -8,7 +8,7 @@ import {
   ArrowDownToLine, AudioLines, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Crop, Ellipsis, FastForward, Film, FolderOpen,
   Keyboard, Layers, LoaderCircle, Minus, Monitor, Move, Music2, Pause, Pencil, Play, Plus, Redo2, Rewind, RotateCcw,
   Scissors, ScissorsLineDashed, ScanFace, Search, Settings as SettingsIcon, SlidersHorizontal, Smartphone, Sparkles, Split, Square, Subtitles, Trash2,
-  Undo2, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut, FolderPlus, Activity, Video,
+  Undo2, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut, FolderPlus, Video,
   BookOpen, Flame, Heart, Laugh, Lightbulb, ListChecks, Quote, Rocket, Sun, Zap,
 } from 'lucide-react'
 import {
@@ -4017,7 +4017,6 @@ export function App() {
         <div className="titlebar-space" data-tauri-drag-region />
         <div className="top-actions">
           <UpdatePrompt update={updates} />
-          {appTab === 'record' && !settingsOpen && <button type="button" className="icon-button" aria-label="Activity" title="Activity" popoverTarget={EDITOR_ACTIVITY_ID}><Activity size={16} /></button>}
           {appTab === 'clips' && hasSource && folderTarget && !multipleVideos && <button className="button outline small" onClick={() => togglePanel('videos')}>Folder</button>}
           <button className="icon-button pill-icon settings-trigger" aria-label="Settings" title="Settings"
             aria-pressed={settingsOpen} onClick={() => { setMomentsOpen(false); setSettingsOpen(open => !open) }}><SettingsIcon size={16} /></button>

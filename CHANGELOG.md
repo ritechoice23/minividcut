@@ -4,6 +4,11 @@
 
 - **Edits.** Preview editing styles on your footage and apply them to a separate timeline. Adjust layers, titles, audio, captions, transitions, color, keyframes and stickers. Review suggested changes before applying them and export the result to a new MP4.
 
+## 1.35.5
+
+- **A quieter result card.** After a recording, a small status card appears in the corner instead of a bar across the window. It offers Open in Clips and Open folder, and keeps Improve voice, Continue and New recording in its menu.
+- **Removed an Activity icon from Record** that did nothing there.
+
 ## 1.35.4
 
 - **A tidier Lighting & color panel.** Auto now sits beside Reset in the header, and the Look picker shares its row with Save, so the picker shows its full name.

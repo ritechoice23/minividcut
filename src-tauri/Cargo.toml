@@ -1,6 +1,6 @@
 [package]
 name = "minividcut"
-version = "1.35.4"
+version = "1.35.5"
 description = "A lightweight local video cutter"
 edition = "2021"
 license = "MIT"

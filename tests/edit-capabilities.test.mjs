@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { CAPABILITIES, DEFAULT_SWITCHES, editCapabilities, parseSwitches } from '../src/edit-capabilities.ts'
 import { DEFAULT_PREFERENCES, parsePreferences } from '../src/preferences.ts'
 import { newEdit, addMedia, placeMedia, parseEdit, serializeEdit, splitAt } from '../src/edit-doc.ts'
+import { readFile } from 'node:fs/promises'
 
 const desktop = { desktop: true }
 const withSwitches = (switches) => ({ ...DEFAULT_PREFERENCES, editSwitches: { ...DEFAULT_SWITCHES, ...switches } })
@@ -59,4 +60,14 @@ test('an edit made with everything on still opens and edits with everything off'
   const cut = splitAt(reopened, reopened.items[0].id, 20)
   assert.equal(cut.items.length, 2)
   assert.deepEqual(parseEdit(serializeEdit(cut)), cut)
+})
+
+test('every capability has words for the Settings screen', async () => {
+  const source = await readFile(new URL('../src/Settings.tsx', import.meta.url), 'utf8')
+  // The screen is driven by CAPABILITIES, so a new one must not appear unlabelled.
+  for (const name of CAPABILITIES) {
+    assert.match(source, new RegExp(`\\b${name}:\\s*\\{ label:`), `${name} needs a label and hint in Settings`)
+  }
+  assert.match(source, /id: 'editing'/, 'the Editing section must be listed in the nav')
+  assert.match(source, /editSwitches/, 'the screen must write the switches')
 })

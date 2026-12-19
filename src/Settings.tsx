@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
+import { CAPABILITIES, editCapabilities, type Capability } from './edit-capabilities.ts'
 import type { ReactNode } from 'react'
-import { Channel, invoke } from '@tauri-apps/api/core'
+import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
 import { getVersion } from '@tauri-apps/api/app'
 import { confirm } from '@tauri-apps/plugin-dialog'
-import { ArrowDownToLine, ArrowLeft, AudioLines, Clapperboard, Info, Keyboard, LoaderCircle, Monitor, Music2, RefreshCw, Scissors, Search, Share2, Smartphone, Sparkles } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, AudioLines, Clapperboard, Film, Info, Keyboard, LoaderCircle, Monitor, Music2, RefreshCw, Scissors, Search, Share2, Smartphone, Sparkles } from 'lucide-react'
 import type { AppUpdate } from './useAppUpdate'
 import { fileNameExample, QUALITY_OPTIONS } from './preferences'
 import type { FileNameParts, Preferences } from './preferences'
@@ -19,17 +20,24 @@ const MODEL_INFO = {
   language: { name: 'Language · LFM2.5 350M', description: 'Find Clips and AI titles', icon: Sparkles },
 }
 type LocalModel = { id: keyof typeof MODEL_INFO; bytes: number; installed: boolean }
-export type Section = 'exporting' | 'youtube' | 'tiktok' | 'meta' | 'ai' | 'shortcuts' | 'updates' | 'about'
+export type Section = 'exporting' | 'youtube' | 'tiktok' | 'meta' | 'ai' | 'editing' | 'shortcuts' | 'updates' | 'about'
 const SECTIONS: { id: Section; label: string; icon: ReactNode }[] = [
   { id: 'exporting', label: 'Exporting', icon: <ArrowDownToLine size={16} /> },
   { id: 'youtube', label: 'YouTube', icon: <Clapperboard size={16} /> },
   { id: 'tiktok', label: 'TikTok', icon: <Music2 size={16} /> },
   { id: 'meta', label: 'Facebook & Instagram', icon: <Share2 size={16} /> },
   { id: 'ai', label: 'AI', icon: <Sparkles size={16} /> },
+  { id: 'editing', label: 'Editing', icon: <Film size={16} /> },
   { id: 'shortcuts', label: 'Shortcuts', icon: <Keyboard size={16} /> },
   { id: 'updates', label: 'Updates', icon: <RefreshCw size={16} /> },
   { id: 'about', label: 'About', icon: <Info size={16} /> },
 ]
+/** What each capability means to the person deciding whether to ship it. */
+const CAPABILITY_TEXT: Record<Capability, { label: string; hint: string }> = {
+  assistant: { label: 'Assistant editing', hint: 'The AI editor, its tools and drafts. Off, the panel says so and the Inspector takes its place.' },
+  styles: { label: 'Editing styles', hint: 'The Styles shelf and styles made from a reference. Off, your timeline is unaffected.' },
+  renderer: { label: 'Export', hint: 'Writing the finished video to a file. Off, edits are still saved and a later version can export them.' },
+}
 const NAME_PARTS: [keyof FileNameParts, string][] = [['video', 'Original video name'], ['number', 'Clip number'], ['title', 'Clip title']]
 const megabytes = (bytes: number) => `${Math.round(bytes / 1_000_000)} MB`
 const kilobytes = (bytes: number) => bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1000))} KB`
@@ -84,6 +92,7 @@ export function Settings({
     if (next.video || next.number || next.title) onPreferences({ ...preferences, fileNameParts: next })
   }
   const set = <K extends keyof Preferences>(key: K, value: Preferences[K]) => onPreferences({ ...preferences, [key]: value })
+  const able = editCapabilities(preferences, { desktop: isTauri() })
 
   useEffect(() => {
     if (!open || pending) return
@@ -170,6 +179,7 @@ export function Settings({
     autoTitles: match('auto title new clips ai name'),
     autoTranscribe: match('transcribe automatically transcription words speech listen when video opens'),
     gpu: match('graphics card gpu faster speed acceleration'),
+    capabilities: match('editing edits capability capabilities assistant styles export renderer turn off disable rollout staged'),
     shortcuts: match('shortcuts keyboard keys', ...SHORTCUTS.flat()),
     updates: match('updates check version'),
     background: match('download updates background'),
@@ -181,6 +191,7 @@ export function Settings({
     tiktok: show.tiktok,
     meta: show.meta,
     ai: show.models || show.gpu || show.autoTitles || show.autoTranscribe,
+    editing: show.capabilities,
     shortcuts: show.shortcuts,
     updates: show.updates || show.background,
     about: show.about,
@@ -296,6 +307,19 @@ export function Settings({
               <Switch label="Auto-title new clips" checked={autoTitles} onChange={onToggleAutoTitles} />
             </Row>
             {show.models && <p className="settings-foot">Using {megabytes(used)} on this device</p>}
+          </section>}
+          {shown.editing && <section className="settings-card" id="settings-editing">
+            <h2>Editing</h2><p className="lead">Parts of the Edits workspace can be turned off, so a version can ship without one of them.
+              Whatever is off, an edit still opens, cuts, undoes and saves.</p>
+            {CAPABILITIES.map(name => {
+              const { label, hint } = CAPABILITY_TEXT[name]
+              const blocked = !able[name].on && preferences.editSwitches[name]
+              return <label key={name} className="settings-row">
+                <input type="checkbox" checked={preferences.editSwitches[name]}
+                  onChange={event => set('editSwitches', { ...preferences.editSwitches, [name]: event.target.checked })} />
+                <span className="settings-row-text"><b>{label}</b><small>{blocked ? able[name].why : hint}</small></span>
+              </label>
+            })}
           </section>}
           {shown.shortcuts && <section className="settings-card" id="settings-shortcuts">
             <h2>Shortcuts</h2>

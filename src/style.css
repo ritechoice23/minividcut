@@ -1994,3 +1994,8 @@ button.ask kbd { color: var(--mute); }
 .topbar > .window-controls { order: 7; }
 /* A long notice must never run under the name hanging in the middle. */
 .title-slot .edit-notice { max-width: 22vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A capability reads as an ordinary settings row, so its switch sits beside
+   its name and what turning it off means sits under that. */
+label.settings-row { cursor: pointer; }
+label.settings-row > input { flex: none; margin: 0; }

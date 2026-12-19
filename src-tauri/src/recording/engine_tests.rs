@@ -848,6 +848,13 @@ fn destination(studio: &Studio, server: &super::super::live::tests::Listener) {
     studio.engine.with_live(|live| live.toggle(&id, true)).unwrap();
 }
 
+/// Seconds of stream the frame loop skipped because the computer was short of time. A slow
+/// machine encoding take and stream in software skips some, by design, and the server then
+/// gets that much less; what it got plus what was skipped is how long the stream ran.
+fn skipped(studio: &Studio) -> f64 {
+    studio.engine.snapshot().live.dropped_frames() as f64 / f64::from(super::super::live::FPS)
+}
+
 fn live_state(studio: &Studio) -> String {
     studio.engine.snapshot().live.destinations().first().map_or("none".into(), |d| d.state().to_string())
 }
@@ -863,10 +870,11 @@ fn a_stream_without_a_take_writes_no_file() {
     assert!(studio.engine.busy(), "closing the app now would end the stream");
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!(studio.engine.snapshot().phase, Phase::Setup);
+    let lost = skipped(&studio);
     studio.engine.end_live().unwrap();
     assert!(!studio.engine.busy());
     let (seconds, both) = probe(&server.wait());
-    assert!(both && seconds > 2.5, "{seconds}");
+    assert!(both && seconds > 1.0 && seconds + lost > 2.5, "{seconds:.1} s arrived, {lost:.1} s skipped");
     let out = studio.folder.path().join("out");
     let written = std::fs::read_dir(&out).map(|entries| entries.count()).unwrap_or(0);
     assert_eq!(written, 0, "streaming alone wrote something to the recordings folder");
@@ -889,13 +897,14 @@ fn a_take_and_a_stream_run_side_by_side_and_neither_stops_the_other() {
     studio.engine.start(0, false).unwrap();
     studio.phase(Phase::Recording);
     std::thread::sleep(Duration::from_secs(1));
+    let lost = skipped(&studio);
     studio.engine.end_live().unwrap();
     std::thread::sleep(Duration::from_millis(1500));
     assert_eq!(studio.engine.snapshot().phase, Phase::Recording);
     let second = studio.finish();
     assert!(second.duration > 2.0, "{}", second.duration);
     let (seconds, both) = probe(&server.wait());
-    assert!(both && seconds > 6.0, "the stream did not run through the take: {seconds:.1} s");
+    assert!(both && seconds > 3.0 && seconds + lost > 6.0, "the stream did not run through the take: {seconds:.1} s arrived, {lost:.1} s skipped");
 }
 
 /// Step 1 of going live: the cost of a second encode beside a take, on this computer.

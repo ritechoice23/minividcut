@@ -1,8 +1,32 @@
 {
-  "installerDownloads": 245,
-  "assetDownloads": 978,
-  "installerAssets": 62,
+  "installerDownloads": 268,
+  "assetDownloads": 1528,
+  "installerAssets": 134,
   "releases": [
+    {
+      "tag": "v1.35.5",
+      "installerDownloads": 0
+    },
+    {
+      "tag": "v1.35.4",
+      "installerDownloads": 0
+    },
+    {
+      "tag": "v1.35.2",
+      "installerDownloads": 0
+    },
+    {
+      "tag": "v1.35.3",
+      "installerDownloads": 8
+    },
+    {
+      "tag": "v1.35.1",
+      "installerDownloads": 8
+    },
+    {
+      "tag": "v1.35.0",
+      "installerDownloads": 7
+    },
     {
       "tag": "v1.34.1",
       "installerDownloads": 30
@@ -172,5 +196,5 @@
       "installerDownloads": 0
     }
   ],
-  "updatedAt": "2026-12-18T12:59:47.877Z"
+  "updatedAt": "2026-12-19T12:30:17.638Z"
 }

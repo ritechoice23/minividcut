@@ -24,7 +24,8 @@ use std::{
     sync::{atomic::Ordering::Relaxed, Arc, Mutex},
     time::Duration,
 };
-use super::platform::{machine,ScreenTarget};
+use super::platform::{machine, Following, ScreenTarget};
+use super::focus::{Focused, Settle};
 
 /// Every input gets this long to deliver before its moment is written. Webcams in low
 /// light were measured up to 120 ms late.
@@ -260,6 +261,8 @@ struct State {
     looping: bool,
     next: u32,
     sequence: u64,
+    /// Watches which window has the keyboard while windows chosen in Windows mode are here.
+    following: Option<Following>,
 }
 
 const ECHO: &str = "System audio is recorded from that output, so monitoring there would echo. Choose another output, or mute system audio.";
@@ -271,7 +274,7 @@ pub(crate) struct SourceView {
     pub kind: Kind,
     label: String,
     device: String,
-    device_id: String,
+    pub device_id: String,
     pub status: Status,
     failure: Option<Failure>,
     /// A phone that says it is working hard.
@@ -532,6 +535,8 @@ impl State {
 pub(crate) enum Event {
     State(Box<Snapshot>),
     Levels(Meters),
+    /// A window chosen in Windows mode, or one that was not, has settled in front.
+    Focus(Focused),
 }
 
 /// What the mixer shows about each sound, several times a second.
@@ -640,6 +645,7 @@ impl Engine {
             looping: false,
             next: 1,
             sequence: 0,
+            following: None,
         };
         Arc::new(Self { state: Mutex::new(state), preview: Preview::default(), notify, index, marking: Mutex::new(()), #[cfg(test)] crash: Default::default(), #[cfg(test)] slow: Default::default() })
     }
@@ -690,7 +696,72 @@ impl Engine {
             Ok(())
         })?;
         self.wake();
+        self.tend_following();
         Ok(view)
+    }
+
+    /// How many more pictures fit before the limit.
+    pub(super) fn picture_room(&self) -> usize {
+        let state = lock(&self.state);
+        MAX_VIDEO.saturating_sub(state.sources.iter().filter(|source| source.origin.kind().is_video()).count())
+    }
+
+    /// Windows chosen in Windows mode carry the system's key for them; a window shared
+    /// through the system picker does not, and is never followed.
+    fn chosen(source: &Source) -> bool {
+        source.origin.kind() == Kind::Window && !source.device_id.is_empty()
+    }
+
+    /// Starts watching the keyboard when the first chosen window arrives, and stops when the
+    /// last one goes.
+    fn tend_following(self: &Arc<Self>) {
+        let wanted = lock(&self.state).sources.iter().any(Self::chosen);
+        if wanted == lock(&self.state).following.is_some() {
+            return;
+        }
+        if !wanted {
+            let stopped = lock(&self.state).following.take();
+            drop(stopped);
+            return;
+        }
+        let (sender, changes) = std::sync::mpsc::channel::<(String, bool, i64)>();
+        let started = screen::follow(Box::new(move |key, ours| {
+            let _ = sender.send((key, ours, now()));
+        }));
+        let following = match started {
+            Ok(following) => following,
+            Err(problem) => {
+                let _ = self.change(|state| {
+                    state.problem = Some(problem);
+                    Ok(())
+                });
+                return;
+            }
+        };
+        let engine = Arc::downgrade(self);
+        let worker = std::thread::Builder::new().name("recording-follow".into()).spawn(move || {
+            let mut settle = Settle::default();
+            loop {
+                let change = match settle.wait(now()) {
+                    Some(wait) => changes.recv_timeout(wait).map_err(|error| error == std::sync::mpsc::RecvTimeoutError::Disconnected),
+                    None => changes.recv().map_err(|_| true),
+                };
+                match change {
+                    Ok((key, ours, at)) => settle.push(key, ours, at),
+                    Err(true) => return,
+                    Err(false) => {}
+                }
+                let Some(key) = settle.due(now()) else { continue };
+                let Some(engine) = engine.upgrade() else { return };
+                let source = lock(&engine.state).sources.iter().find(|source| Self::chosen(source) && source.device_id == key).map(|source| source.id.clone());
+                (engine.notify)(Event::Focus(Focused { source }));
+            }
+        });
+        let mut state = lock(&self.state);
+        // Two windows added at once may both have started one; the second simply stops.
+        if worker.is_ok() && state.following.is_none() {
+            state.following = Some(following);
+        }
     }
 
     pub(super) fn phone(&self, room: &str) -> Result<Arc<super::phone::Link>, String> {
@@ -725,7 +796,7 @@ impl Engine {
         })
     }
 
-    pub fn remove(&self, id: &str) -> Result<Snapshot, String> {
+    pub fn remove(self: &Arc<Self>, id: &str) -> Result<Snapshot, String> {
         let mut gone = None;
         let view = self.change(|state| {
             state.source(id)?;
@@ -737,6 +808,7 @@ impl Engine {
         if let Some(input) = gone {
             input.stop();
         }
+        self.tend_following();
         view
     }
 

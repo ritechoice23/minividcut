@@ -16,7 +16,7 @@
 //! | `clock` | `now()`, one monotonic timeline in 100 ns units, on the same base the devices stamp their frames with |
 //! | `devices` | the cameras, microphones and outputs this computer has, as keys and labels |
 //! | `camera` | `open()` a webcam into a `VideoFeed` |
-//! | `screen` | `pick()`, `displays()` and `open()` a window or display into a `VideoFeed` |
+//! | `screen` | `pick()`, `displays()` and `open()` a window or display into a `VideoFeed`; for Windows mode, `shareable()` windows, a `window()` by key, and `follow()` the focused window |
 //! | `audio` | `listen()` to a microphone, or to what an output played, into an `AudioFeed` |
 //! | `monitor` | play a mix to headphones while recording |
 //! | `machine` | processor time, bytes held, bytes fitted |
@@ -52,6 +52,33 @@ pub(super) use backend::screen::Target as ScreenTarget;
 pub(super) struct Found {
     pub key: String,
     pub label: String,
+}
+
+/// A window the person could share in Windows mode. `key` names it to this computer for as
+/// long as it stays open; `picture` is a small JPEG of what it shows now.
+pub(super) struct WindowFound {
+    pub key: String,
+    pub title: String,
+    pub app: String,
+    pub minimized: bool,
+    pub picture: Option<Vec<u8>>,
+}
+
+/// Watches which window has the keyboard until dropped.
+pub(super) struct Following(Option<Box<dyn FnOnce() + Send>>);
+
+impl Following {
+    pub fn new(stop: impl FnOnce() + Send + 'static) -> Self {
+        Self(Some(Box::new(stop)))
+    }
+}
+
+impl Drop for Following {
+    fn drop(&mut self) {
+        if let Some(stop) = self.0.take() {
+            stop();
+        }
+    }
 }
 
 /// What a key pressed while another window has focus means here.

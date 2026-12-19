@@ -39,6 +39,7 @@ pub(crate) fn install(app: &AppHandle) {
         let _ = match event {
             Event::State(state) => window.emit("recording-state", state),
             Event::Levels(levels) => window.emit("recording-levels", levels),
+            Event::Focus(focused) => window.emit("recording-focus", focused),
         };
     };
     app.manage(Engine::new(folder, index, Box::new(notify)));
@@ -140,6 +141,65 @@ pub(crate) async fn recording_pick_screen(app: AppHandle, window: WebviewWindow,
             Some(id) => engine.reopen(&id, Some((origin, name, String::new()))),
             None => engine.add(origin, name, String::new(), label),
         }
+    })
+    .await
+}
+
+/// A window that could be shared in Windows mode, as the window list shows it.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ShareableWindow {
+    key: String,
+    title: String,
+    app: String,
+    minimized: bool,
+    /// A small JPEG as a data URL, or `None` when the window would not draw itself.
+    picture: Option<String>,
+    /// Already in this session.
+    added: bool,
+}
+
+/// Lists the open windows for Windows mode. Nothing is captured until one is ticked.
+#[tauri::command]
+pub(crate) async fn recording_windows(engine: Shared<'_>) -> Result<Vec<ShareableWindow>, String> {
+    use base64::Engine as _;
+    off_thread(engine, |engine| {
+        let present: Vec<String> = engine.snapshot().sources.iter().filter(|source| source.kind == Kind::Window).map(|source| source.device_id.clone()).collect();
+        Ok(screen::shareable()?
+            .into_iter()
+            .map(|found| ShareableWindow {
+                added: present.contains(&found.key),
+                picture: found.picture.map(|jpeg| format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpeg))),
+                key: found.key,
+                title: found.title,
+                app: found.app,
+                minimized: found.minimized,
+            })
+            .collect())
+    })
+    .await
+}
+
+/// Adds the windows ticked in Windows mode, each as its own source, in the order given.
+#[tauri::command]
+pub(crate) async fn recording_add_windows(engine: Shared<'_>, keys: Vec<String>) -> Reply {
+    off_thread(engine, move |engine| {
+        let present: Vec<String> = engine.snapshot().sources.iter().map(|source| source.device_id.clone()).collect();
+        let fresh: Vec<String> = keys.into_iter().filter(|key| !present.contains(key)).collect();
+        let room = engine.picture_room();
+        if fresh.len() > room {
+            let over = fresh.len() - room;
+            return Err(match room {
+                0 => "There is no room for another picture. Remove a camera or a screen first.".into(),
+                _ => format!("Only {room} more picture{} fit{}. Untick {over} window{}, or remove a camera.", if room == 1 { "" } else { "s" }, if room == 1 { "s" } else { "" }, if over == 1 { "" } else { "s" }),
+            });
+        }
+        let mut view = engine.snapshot();
+        for key in fresh {
+            let (item, title) = screen::window(&key)?;
+            view = engine.add(Origin::Screen(item, Kind::Window), title.clone(), key, title)?;
+        }
+        Ok(view)
     })
     .await
 }

@@ -165,6 +165,8 @@ pub(crate) struct Capabilities {
     pub phone: bool,
     pub global_keys: bool,
     pub screen_controls: bool,
+    /// Windows mode: several ticked windows as their own pictures, following focus.
+    pub chosen_windows: bool,
     pub privacy_settings: bool,
 }
 

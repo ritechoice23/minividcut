@@ -61,6 +61,7 @@ pub(in crate::recording) fn capabilities() -> crate::recording::devices::Capabil
         monitoring: true,
         phone: true,
         screen_controls: screen_supported(),
+        chosen_windows: screen_supported(),
         privacy_settings: true,
         global_keys: true,
     }

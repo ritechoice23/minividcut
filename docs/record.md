@@ -47,6 +47,26 @@ what happened, and remove any details you prefer to keep private.
 
 On Windows and macOS, you can hide MiniVidCut from display recordings in recording settings.
 
+## Only the windows you choose
+
+On Windows, **Add → Windows…** lists the open windows with a small picture of each. Tick the
+ones to share, such as your editor, a browser and a terminal, and each becomes its own
+picture in the layout. With two or more, the first one ticked takes the main place and the
+others sit beside it. Everything else stays out of the video, notifications and chat
+included: each window is recorded from its own pixels, so a window on top of it never shows.
+
+**Follow my focus** is on by default. Click into a shared window and it moves to the main
+place. Click into any other window, such as your speaker notes, and the video stays on the
+last shared window while the studio says *Staying on …*. Clicking in MiniVidCut itself never
+moves anything. Quick Alt+Tab trips through several windows move the picture once, to where
+you land. Turn it off under Sources to arrange the windows by hand.
+
+- Windows count towards the four pictures, cameras included.
+- A minimized window keeps its last picture in the video until you restore it.
+- Protected video, such as some streaming sites, records as black. That is Windows' rule.
+- A window that runs as administrator can only be shared when MiniVidCut runs as administrator too.
+- macOS and Linux share one window or a display for now.
+
 ## A phone as a camera
 
 A phone can be one of those pictures, with nothing to install on it. Put both devices on

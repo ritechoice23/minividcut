@@ -1,0 +1,22 @@
+/* Windows mode: the window list, the follow switch and the "staying on" badge. */
+.rec-windows { --soft: #bdb7ab; width: min(560px, calc(100vw - 40px)); max-height: 88vh; display: flex; flex-direction: column; }
+.rec-windows[open] { display: flex; }
+.rec-windows header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.rec-windows > p { margin: 8px 0 12px; }
+.rec-windows > .rec-hint { margin: 12px 0 16px; }
+.rec-window-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; flex: 1; display: grid; gap: 6px; }
+.rec-window { display: flex; align-items: center; gap: 12px; padding: 7px 10px 7px 8px; border: 1px solid #322f29; border-radius: 8px; cursor: pointer; }
+.rec-window:hover { border-color: #4a463e; }
+.rec-window.on { background: #23271a; border-color: #92af52; }
+.rec-window.locked { opacity: .5; cursor: not-allowed; }
+.rec-window:has(input:focus-visible) { outline: 2px solid #92af52; outline-offset: 2px; }
+.rec-window input { accent-color: #92af52; width: 16px; height: 16px; flex: none; margin: 0; }
+.rec-window-picture { flex: none; width: 96px; height: 54px; border-radius: 5px; background: #0d0c0b; display: grid; place-items: center; overflow: hidden; color: var(--soft); }
+.rec-window-picture img { width: 100%; height: 100%; object-fit: contain; }
+.rec-window-text { min-width: 0; display: grid; gap: 3px; }
+.rec-window-text b { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-window-text small { color: var(--soft); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-follow { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.rec-follow > span { flex: 1; min-width: 0; }
+.rec-follow small { display: block; color: var(--soft); font-size: 12px; margin-top: 2px; }
+.rec-held { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 3; padding: 5px 11px; border-radius: 999px; background: #171612e6; border: 1px solid #403c35; color: var(--ink); font-size: 12px; pointer-events: none; white-space: nowrap; }

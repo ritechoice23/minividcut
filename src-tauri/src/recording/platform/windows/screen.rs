@@ -247,6 +247,10 @@ unsafe fn copy(
     Ok(())
 }
 
+#[path = "screen_windows.rs"]
+mod chosen;
+pub(in crate::recording) use chosen::{follow, shareable, window};
+
 #[cfg(test)]
 #[path = "screen_tests.rs"]
 mod tests;

@@ -4,7 +4,7 @@ export const TAB_LABELS: Record<AppTab, string> = { projects: 'Projects', clips:
 
 export type Capture = {
   camera: boolean; microphone: boolean; screen: boolean; systemAudio: boolean
-  monitoring: boolean; phone: boolean; globalKeys: boolean; screenControls: boolean; privacySettings: boolean
+  monitoring: boolean; phone: boolean; globalKeys: boolean; screenControls: boolean; chosenWindows: boolean; privacySettings: boolean
 }
 
 /** True where something can actually be recorded: a camera, the screen, or a paired phone. */

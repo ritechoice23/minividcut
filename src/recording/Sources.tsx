@@ -2,16 +2,20 @@ import { unavailable } from '../workspace'
 import { useCapture } from './capabilities'
 import { useEffect, useRef, useState } from 'react'
 import {
-  ChevronDown, Crop, Eye, EyeOff, LockKeyhole, Mic, Monitor, MonitorUp, Plus, RefreshCw, RotateCw, Smartphone, Video, Volume2, Webcam,
+  AppWindow, ChevronDown, Crop, Eye, EyeOff, LockKeyhole, Mic, Monitor, MonitorUp, Plus, RefreshCw, RotateCw, Smartphone, Video, Volume2, Webcam,
 } from 'lucide-react'
 import { paint } from './client'
 import { Mixer, type MixerActions } from './Mixer'
-import { Menu, PanelTabs, type MenuItem } from './parts'
+import { Menu, PanelTabs, Switch, type MenuItem } from './parts'
 import { sourceDetail, type Listening } from './studio'
 import { isPicture, isScreen, type Input, type Session, type Source, type Speaker } from './types'
 
 export type SourceActions = MixerActions & {
   phone: () => void; share: () => void; shareArea: () => void; toggle: (id: string) => void; refresh: () => void; select: (id: string) => void
+  /** Windows mode: tick several windows. */
+  shareWindows: () => void
+  /** Shown while windows chosen in Windows mode are in the session. */
+  followFocus: { on: boolean; set: (on: boolean) => void } | null
 }
 
 const deviceIcon = (input: Input, size: number) => input.kind === 'camera' ? <Webcam size={size} /> : <Mic size={size} />
@@ -50,6 +54,7 @@ export function Sources({ session, inputs, outputs, listening, shown, selected, 
   })
   if (screenSupported) items.push(
     { group: 'Capture', label: 'Screen or window…', detail: 'Choose what to share', icon: <MonitorUp size={17} />, run: actions.share },
+    ...capture.chosenWindows ? [{ group: 'Capture', label: 'Windows…', detail: 'Only the windows you tick', icon: <AppWindow size={17} />, run: () => { setPanel('Sources'); actions.shareWindows() } }] : [],
     { group: 'Capture', label: 'Screen area…', detail: 'Draw a region before adding it', icon: <Crop size={17} />, run: actions.shareArea })
   for (const kind of ['camera', 'microphone']) {
     for (const input of spare.filter(device => device.kind === kind)) {
@@ -90,6 +95,10 @@ export function Sources({ session, inputs, outputs, listening, shown, selected, 
         </button>
         <button type="button" className="rec-icon" aria-label={`Turn on ${input.name}`} title="Turn on" onClick={() => actions.add(input)}><EyeOff size={16} /></button>
       </div>)}
+      {actions.followFocus && <div className="rec-row rec-follow">
+        <span>Follow my focus<small>The window you click into takes the main place</small></span>
+        <Switch label="Follow my focus" on={actions.followFocus.on} onChange={actions.followFocus.set} />
+      </div>}
       {screens.length
         ? <div className="rec-row rec-muted rec-scope"><LockKeyhole size={16} /> {screens.some(source => source.kind === 'display' && !cropped(source.id)) ? 'Whole display is shared' : screens.some(source => source.kind === 'display') ? 'Only the chosen area is recorded' : 'Window capture only'}</div>
         : null}

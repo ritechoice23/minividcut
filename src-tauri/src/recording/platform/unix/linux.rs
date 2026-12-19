@@ -41,6 +41,7 @@ pub(in crate::recording) mod devices {
             monitoring: has("pulsesink"),
             phone: true,
             screen_controls: false,
+            chosen_windows: false,
             privacy_settings: false,
             global_keys: false,
         }
@@ -355,6 +356,17 @@ pub(in crate::recording) mod screen {
             name.into(),
         )))
     }
+    /// Windows mode comes to this system after Windows. Saying so beats a dead control.
+    pub(in crate::recording) fn shareable() -> Result<Vec<crate::recording::platform::WindowFound>, String> {
+        Err(LATER.into())
+    }
+    pub(in crate::recording) fn window(_: &str) -> Result<(Target, String), String> {
+        Err(LATER.into())
+    }
+    pub(in crate::recording) fn follow(_: Box<dyn Fn(String, bool) + Send>) -> Result<crate::recording::platform::Following, String> {
+        Err(LATER.into())
+    }
+    const LATER: &str = "Sharing several chosen windows is not available on this system yet. Share one window or a display instead.";
     pub(in crate::recording) fn open(item: Target, _: u32, _: bool, _: bool) -> Arc<VideoFeed> {
         let feed = VideoFeed::new(false);
         let f = feed.clone();

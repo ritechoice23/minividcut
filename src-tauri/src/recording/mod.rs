@@ -9,6 +9,7 @@ pub(crate) mod devices;
 mod echo;
 mod engine;
 mod feed;
+mod focus;
 mod fixtures;
 mod check;
 mod mixer;

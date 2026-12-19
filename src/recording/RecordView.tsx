@@ -23,10 +23,15 @@ import { Stage, type StageActions } from './Stage'
 import { clockLabel, DEFAULTS, health, listening as listeningOn, MAX_SAVED_LOOKS, nextLabel, previewHold, readPreferences, wouldEcho, type Preferences } from './studio'
 import { Transport, type TransportActions } from './Transport'
 import { StudioVoice, type VoiceSource } from './StudioVoice'
+import { WindowsPicker } from './WindowsPicker'
+import { onFocus, windowsMode } from './windows-client'
+import { follow, includeWindows, isChosenWindow, MAX_PICTURES } from './windows'
 import { isPicture, isScreen, type Input, type Look, type Output, type Rect, type Session, type Source, type Speaker, type Tile } from './types'
 import './recording.css'
 
 const PREFERENCES_KEY = 'minividcut-recording-v1'
+/** Whether chosen windows follow the keyboard. On unless turned off. */
+const FOLLOW_KEY = 'minividcut-recording-follow'
 const reason = (error: unknown) => error instanceof Error ? error.message : String(error)
 
 type Scenes = { landscape: Arrangement; portrait: Arrangement }
@@ -73,6 +78,19 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const [copied, setCopied] = useState<Look | null>(null)
   const [menu, setMenu] = useState<MenuState>(null)
   const [voice, setVoice] = useState<VoiceSource | null>(null)
+  // Windows mode: the window list, whether the picture follows focus, and the window it is
+  // staying on while an unticked one has the keyboard.
+  const [choosing, setChoosing] = useState(false)
+  const [choosingBusy, setChoosingBusy] = useState(false)
+  const [choosingProblem, setChoosingProblem] = useState('')
+  const [following, setFollowing] = useState(() => localStorage.getItem(FOLLOW_KEY) !== 'off')
+  const [held, setHeld] = useState<string | null>(null)
+  const focusMoved = useRef<(id: string | null) => void>(() => {})
+  useEffect(() => { localStorage.setItem(FOLLOW_KEY, following ? 'on' : 'off') }, [following])
+  useEffect(() => {
+    const off = onFocus(id => focusMoved.current(id))
+    return () => { void off.then(stop => stop()) }
+  }, [])
   const frame = useRef<HTMLDivElement>(null)
   const revision = useRef(0)
   const displayExplained = useRef(false)
@@ -267,6 +285,48 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     const added = next?.sources.find(source => isScreen(source.kind) && !before.some(old => old.id === source.id))
     if (added) { setPendingArea(added.id); setCropping(added.id) }
   }
+  // A chosen window that was closed leaves the layout, which closes up, instead of a blank tile.
+  const closedWindows = (sources ?? []).filter(source => isChosenWindow(source) && source.status === 'lost').map(source => source.id).join(' ')
+  useEffect(() => {
+    if (!closedWindows) return
+    const gone = closedWindows.split(' ')
+    setScenes(all => ({ landscape: gone.reduce(exclude, all.landscape), portrait: gone.reduce(exclude, all.portrait) }))
+  }, [closedWindows])
+  /** Puts windows added in Windows mode into both layouts, in the order they were ticked. */
+  const placeWindows = (next: Session, keys: string[]) => {
+    const ids = keys.map(key => next.sources.find(source => source.deviceId === key && !before.some(old => old.id === source.id))?.id)
+      .filter((id): id is string => Boolean(id))
+    if (!ids.length) return
+    const screen = (id: string) => isScreen(next.sources.find(source => source.id === id)?.kind ?? 'camera')
+    setPast([])
+    setScenes(all => ({ landscape: includeWindows(all.landscape, ids, false, screen), portrait: includeWindows(all.portrait, ids, true, screen) }))
+    setSelected(ids[0])
+  }
+  const shareWindows = async (keys: string[]) => {
+    setChoosingBusy(true)
+    try {
+      const next = await windowsMode.add(keys)
+      accept(next)
+      placeWindows(next, keys)
+      setChoosing(false)
+      setChoosingProblem('')
+      setError('')
+    } catch (problem) {
+      setChoosingProblem(reason(problem))
+      // Windows added before the one that failed are still shared, so they still get a place.
+      try { const now = await recorder.snapshot(); accept(now); placeWindows(now, keys) } catch { /* The error above says enough. */ }
+    } finally { setChoosingBusy(false) }
+  }
+  focusMoved.current = id => {
+    if (!following || cropping || arranging) return
+    const main = sources?.find(source => source.id === scene.order[0])
+    if (id === null) { setHeld(isChosenWindow(main) ? main?.id ?? null : null); return }
+    setHeld(null)
+    if (!isChosenWindow(sources?.find(source => source.id === id))) return
+    const next = follow(scene, id)
+    // Not kept for Undo: focus moves too often to fill it.
+    if (next !== scene) commit(next, false)
+  }
   const remove = (id: string) => {
     setScenes(all => ({ landscape: exclude(all.landscape, id), portrait: exclude(all.portrait, id) }))
     void run(recorder.remove(id))
@@ -356,6 +416,8 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const sourceActions: SourceActions = {
     add: input => void add(input), addSystem: () => void (async () => addTo(await run(recorder.add('system', 'System audio')), before))(),
     phone: () => void pairPhone(), share: () => void share(), shareArea: () => void share(true), remove, reconnect, toggle,
+    shareWindows: () => { if (cropping) return; setDrawer(null); setChoosingProblem(''); setChoosing(true) },
+    followFocus: before.some(isChosenWindow) ? { on: following, set: on => { setFollowing(on); if (!on) setHeld(null) } } : null,
     mix: (id, gain, muted) => {
       const deviceId = before.find(source => source.id === id)?.deviceId
       if (deviceId) remember({ gains: { ...preferences.gains, [deviceId]: gain } })
@@ -527,6 +589,10 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
 
   return <>
     {voice && <StudioVoice source={voice} close={() => setVoice(null)} />}
+    {!hidden && choosing && <WindowsPicker room={MAX_PICTURES - pictures.length} busy={choosingBusy} problem={choosingProblem}
+      share={keys => void shareWindows(keys)} close={() => setChoosing(false)} />}
+    {held && following && frame.current && createPortal(<div className="rec-held" role="status">
+      Staying on {before.find(source => source.id === held)?.label ?? 'the last shared window'}</div>, frame.current)}
     {!hidden && (pairing || pairingBusy) && <Phone key={pairing?.room} pairing={pairing} busy={pairingBusy}
       problem={pairingSource?.failure?.message || error} renew={() => void pairPhone(pairingSource?.id)}
       close={() => {

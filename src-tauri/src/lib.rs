@@ -75,6 +75,8 @@ pub fn run() {
             recording::commands::recording_cancel_pairing,
             recording::commands::recording_add,
             recording::commands::recording_pick_screen,
+            recording::commands::recording_windows,
+            recording::commands::recording_add_windows,
             recording::commands::recording_remove,
             recording::commands::recording_reconnect,
             recording::commands::recording_rename,

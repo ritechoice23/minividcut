@@ -51,18 +51,18 @@ svg { flex-shrink: 0; }
 
 /* Buttons --------------------------------------------------------------- */
 .button, .icon-button, .text-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid transparent; white-space: nowrap; transition: background .14s, color .14s, border-color .14s; }
-.button { border-radius: var(--radius-md); font-weight: 600; padding: 0 12px; font-size: var(--type-base); min-height: 30px; }
-.button.small { gap: 6px; padding: 0 10px; font-size: var(--type-sm); min-height: 26px; }
-.button.outline { background: #1a1815; border-color: var(--edge); color: var(--ink); }
-.button.outline:hover:not(:disabled), .icon-button:hover:not(:disabled) { background: #26231f; color: #fff; }
+.button { border-radius: 7px; font-weight: 600; padding: 0 12px; font-size: var(--type-base); min-height: 30px; }
+.button.small { gap: 6px; padding: 0 10px; font-size: var(--type-base); min-height: 30px; }
+.button.outline { background: var(--ui-raise); border-color: var(--ui-edge); color: var(--ink); }
+.button.outline:hover:not(:disabled), .icon-button:hover:not(:disabled) { background: var(--ui-hover); color: #fff; }
 .button.ghost { background: transparent; color: var(--mute); }
 .button.ghost:hover:not(:disabled) { color: var(--ink); background: #1f1c18; }
-.button.primary { background: var(--lime); color: var(--lime-ink); font-weight: 700; }
+.button.primary { background: var(--lime); color: var(--lime-ink); font-weight: 600; }
 .button.primary:hover:not(:disabled) { background: #e0ff9e; }
 .button.primary:disabled { color: #b3c994; background: #354227; opacity: .85; }
 .button.large { width: 100%; min-height: 40px; font-size: var(--type-base); border-radius: var(--radius-md); }
 .button[aria-pressed="true"] { color: var(--lime); background: #cefa7218; border-color: #cefa7255; }
-.icon-button { padding: 0; border-radius: var(--radius-md); background: transparent; color: var(--mute); width: 28px; height: 28px; }
+.icon-button { padding: 0; border-radius: 6px; background: transparent; color: var(--mute); width: 28px; height: 28px; }
 .icon-button.compact { border-radius: var(--radius-md); width: 24px; height: 24px; }
 .icon-button.boxed { border-color: var(--hair); }
 .text-button { background: transparent; color: var(--mute); padding: 4px; font-size: var(--type-sm); border-radius: var(--radius-sm); }
@@ -1521,7 +1521,7 @@ button.ask kbd { color: var(--mute); }
 .project-back:hover:not(:disabled), .project-back:focus-visible { background: #1d1b17; color: var(--ink); outline: none; }
 .project-back:disabled { opacity: .5; }
 .project-sep { color: var(--dim); }
-.project-name-button { display: flex; align-items: center; gap: 7px; min-width: 0; max-width: min(26vw, 280px); height: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--radius-md); background: transparent; color: var(--ink); font-size: var(--type-lg); font-weight: 700; letter-spacing: -.2px; }
+.project-name-button { display: flex; align-items: center; gap: 7px; min-width: 0; max-width: min(34vw, 380px); height: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--radius-md); background: transparent; color: var(--ink); font-size: var(--type-lg); font-weight: 700; letter-spacing: -.2px; }
 .project-name-button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-name-button svg { flex: none; color: var(--dim); opacity: 0; transition: opacity .12s; }
 .project-name-button:hover, .project-name-button:focus-visible { background: #1d1b17; border-color: var(--hair); outline: none; }
@@ -1964,31 +1964,23 @@ button.ask kbd { color: var(--mute); }
 @media (max-width: 1100px) {
   .brand-name, .brand-bar { display: none; }
 }
-/* The edit's name hangs in the middle of the bar, clear of what flows around it. */
-.title-centre {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  max-width: 38vw;
-  pointer-events: none;
-}
-.title-centre > * { pointer-events: auto; }
+/* The edit's name sits after the tabs and grows with what is typed, up to a third of the
+   window, so the search beside it gives way first. Search stays in the middle between two
+   spacers, in the same quiet style Record draws it. */
+.title-centre { display: flex; align-items: center; flex: 0 0 auto; min-width: 0; max-width: min(34vw, 420px); }
 .title-centre[hidden] { display: none; }
 .title-action { display: flex; align-items: center; }
 .title-action[hidden] { display: none; }
-/* The design leaves this space empty, so the search collapses to its icon and
-   keeps the palette a click or Ctrl K away. */
-.topbar .ask { flex: none; min-width: 0; width: 32px; padding: 0; justify-content: center; }
-.topbar .ask:has(+ * + .top-actions), .topbar > .ask { order: 6; }
-.topbar .ask > span, .topbar .ask > kbd { display: none; }
-/* In Edits the bar's right cluster reads Saved, rule, gear, Export, so the slot
-   travels past the spacers without moving where Record puts its own title. */
+.topbar .ask { flex: 0 0 auto; min-width: 32px; height: auto; top: 0; padding: 0; justify-content: center; gap: 10px; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--ui-soft); font-size: var(--type-base); white-space: nowrap; overflow: hidden; }
+.topbar .ask:hover { color: var(--ink); }
+.topbar .ask > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.topbar .ask > svg, .topbar .ask > kbd { flex: none; }
+.topbar .ask > kbd { padding: 0; border: 0; color: inherit; font: inherit; }
+/* The right cluster reads Saved, rule, Export, Settings. */
 .title-slot[data-tab='edits'] { display: flex; align-items: center; gap: 8px; order: 5; }
 .topbar > .top-actions { order: 6; }
 .topbar > .window-controls { order: 7; }
-/* A long notice must never run under the name hanging in the middle. */
+/* A long notice must never run under the name or the search. */
 .title-slot .edit-notice { max-width: 22vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* A capability reads as an ordinary settings row, so its switch sits beside

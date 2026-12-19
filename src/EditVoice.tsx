@@ -1,3 +1,4 @@
+import { Choice } from './ui/controls'
 import {useState,useRef,useEffect} from 'react'
 import {invoke,isTauri} from '@tauri-apps/api/core'
 import {Mic,Square} from 'lucide-react'
@@ -77,10 +78,8 @@ export function EditVoice({onTake}:{onTake:(path:string)=>void}){
   }catch(e){note(String(e))}finally{save(false)}
  }
  return <div className="reference-editor">
-   {!!devices.length&&<select aria-label="Voiceover input" disabled={recording} value={device} onChange={e=>choose(e.target.value)}>
-     <option value="">Default microphone</option>
-     {devices.filter(d=>d.deviceId).map((d,j)=><option key={d.deviceId} value={d.deviceId}>{d.label||'Input '+(j+1)}</option>)}
-   </select>}
+   {!!devices.length&&<Choice label="Voiceover input" disabled={recording} value={device} onChange={choose}
+     options={[{value:'',label:'Default microphone'},...devices.filter(d=>d.deviceId).map((d,j)=>({value:d.deviceId,label:d.label||'Input '+(j+1)}))]} />}
    {take?<div className="edit-actions">
     <button className="button primary small" disabled={saving} onClick={()=>void accept()}>Use take</button>
     <button className="button outline small" disabled={saving} onClick={()=>{keep(undefined);note('')}}>Discard</button>

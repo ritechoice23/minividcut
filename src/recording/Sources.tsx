@@ -72,9 +72,9 @@ export function Sources({ session, inputs, outputs, listening, shown, selected, 
     <PanelTabs label="Input tools" tabs={['Video', 'Audio', 'Live']} value={panel} onSelect={setPanel} marked={session.live.on ? 'Live' : undefined} />
     {panel === 'Video' && <section data-menu="sources">
       <div className="rec-row"><strong>Video</strong><i />
-        <button type="button" className="rec-icon" aria-label="Look for devices again" title="Look for devices again" onClick={actions.refresh}>
+        <button type="button" className="ui-icon" aria-label="Look for devices again" title="Look for devices again" onClick={actions.refresh}>
           <RefreshCw size={16} className={scanning ? 'spin' : undefined} /></button>
-        <Menu label="Add a source" className="rec-button" items={items}><Plus size={16} /> Add <ChevronDown size={14} /></Menu></div>
+        <Menu label="Add a source" className="ui-button" items={items}><Plus size={16} /> Add <ChevronDown size={14} /></Menu></div>
       {!pictures.length && !spare.some(input => input.kind === 'camera') && <p className="rec-hint">Use Add to choose a video source.</p>}
       {pictures.map(source => {
         const visible = shown.includes(source.id)
@@ -84,8 +84,8 @@ export function Sources({ session, inputs, outputs, listening, shown, selected, 
             <Thumbnail source={source} />
             <span><b>{source.label}</b><small title={source.failure?.message ?? source.device}>{sourceDetail(source)}</small></span>
           </button>
-          {broken && <button type="button" className="rec-icon" aria-label={`Reconnect ${source.label}`} title="Reconnect" onClick={() => actions.reconnect(source.id)}><RotateCw size={16} /></button>}
-          <button type="button" className="rec-icon" aria-label={`${visible ? 'Hide' : 'Show'} ${source.label}`} aria-pressed={visible}
+          {broken && <button type="button" className="ui-icon" aria-label={`Reconnect ${source.label}`} title="Reconnect" onClick={() => actions.reconnect(source.id)}><RotateCw size={16} /></button>}
+          <button type="button" className="ui-icon" aria-label={`${visible ? 'Hide' : 'Show'} ${source.label}`} aria-pressed={visible}
             title={visible ? 'Hide from the recording. Sound is not affected.' : 'Show in the recording'} onClick={() => actions.toggle(source.id)}>
             {visible ? <Eye size={16} /> : <EyeOff size={16} />}</button>
         </div>
@@ -96,7 +96,7 @@ export function Sources({ session, inputs, outputs, listening, shown, selected, 
           <span className="rec-thumb"><Webcam size={20} /></span>
           <span><b>{input.name}</b><small>Off · turn on to use</small></span>
         </button>
-        <button type="button" className="rec-icon" aria-label={`Turn on ${input.name}`} title="Turn on" onClick={() => actions.add(input)}><EyeOff size={16} /></button>
+        <button type="button" className="ui-icon" aria-label={`Turn on ${input.name}`} title="Turn on" onClick={() => actions.add(input)}><EyeOff size={16} /></button>
       </div>)}
       {actions.followFocus && <div className="rec-row rec-follow">
         <span>Follow my focus<small>The window you click into takes the main place</small></span>

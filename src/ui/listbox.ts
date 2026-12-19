@@ -10,15 +10,18 @@ export type Box = { left: number; top: number; bottom: number; width: number }
 export type Viewport = { width: number; height: number }
 
 /** Where the list goes: below the button when it fits, otherwise on whichever side has more room. */
-export function listPlace(box: Box, count: number, view: Viewport) {
+export function listPlace(box: Box, count: number, view: Viewport, width?: number) {
   const below = view.height - box.bottom - EDGE
   const above = box.top - EDGE
   const wanted = Math.min(count * ROW + 10, LIST_LIMIT)
   const up = below < wanted && above > below
   const maxWidth = Math.max(box.width, 300)
+  // Only the width the list really takes decides how far it must be pulled back from the edge,
+  // so a short list under a button near the edge still lines up with that button.
+  const drawn = Math.min(maxWidth, Math.max(box.width, width ?? maxWidth))
   return {
     up,
-    left: Math.round(Math.min(Math.max(EDGE, box.left), Math.max(EDGE, view.width - maxWidth - EDGE))),
+    left: Math.round(Math.min(Math.max(EDGE, box.left), Math.max(EDGE, view.width - drawn - EDGE))),
     minWidth: Math.round(box.width),
     maxWidth: Math.round(maxWidth),
     maxHeight: Math.max(ROW * 2, Math.min(up ? above : below, LIST_LIMIT)),

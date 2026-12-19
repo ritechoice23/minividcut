@@ -8,6 +8,7 @@ import '@fontsource/open-sans/400.css'
 import '@fontsource/open-sans/600.css'
 import '@fontsource/open-sans/700.css'
 import './style.css'
+import './ui/ui.css'
 import './edits.css'
 import { installSlimScrollbars } from './slim-scrollbars'
 

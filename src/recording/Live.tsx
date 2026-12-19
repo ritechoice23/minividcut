@@ -46,7 +46,7 @@ export function Live({ live, resolution, actions }: { live: LiveState; resolutio
         aria-invalid={Boolean(wrong)} aria-describedby={wrong ? 'rec-live-wrong' : undefined}
         onChange={event => { setText(event.target.value); setWrong(null) }}
         onPaste={event => { const pasted = event.clipboardData.getData('text'); if (pasted) { event.preventDefault(); setText(pasted); void add(pasted) } }} />
-      <button type="submit" className="rec-button" disabled={!text.trim() || adding}>Add</button>
+      <button type="submit" className="ui-button" disabled={!text.trim() || adding}>Add</button>
     </form>
     {wrong && <p id="rec-live-wrong" className="rec-hint bad" role="alert">{wrong}</p>}
     {!live.destinations.length && <p className="rec-hint">Copy the stream URL and key from YouTube, Twitch, Facebook, Kick or any RTMP service as one link, with the key at the end, and paste it here.</p>}
@@ -60,8 +60,8 @@ export function Live({ live, resolution, actions }: { live: LiveState; resolutio
             ? <NameInput value={destination.name} onDone={name => { setNaming(null); if (name && name !== destination.name) actions.rename(destination.id, name) }} />
             : <b title={destination.name}>{destination.name}</b>}
           <i />
-          <button type="button" className="rec-icon" aria-label={`Rename ${destination.name}`} title="Rename" onClick={() => setNaming(destination.id)}><Pencil size={15} /></button>
-          <button type="button" className="rec-icon" aria-label={`Remove ${destination.name}`} disabled={sending}
+          <button type="button" className="ui-icon" aria-label={`Rename ${destination.name}`} title="Rename" onClick={() => setNaming(destination.id)}><Pencil size={15} /></button>
+          <button type="button" className="ui-icon" aria-label={`Remove ${destination.name}`} disabled={sending}
             title={sending ? 'Turn it off before removing it' : 'Remove'} onClick={() => actions.remove(destination.id)}><Trash2 size={15} /></button>
           <Switch label={`Send to ${destination.name}`} on={destination.on} onChange={on => actions.toggle(destination.id, on)}
             title={live.on ? (destination.on ? 'Stop sending here. The others go on.' : 'Start sending here now') : 'Include in Go live'} />
@@ -81,8 +81,8 @@ export function Live({ live, resolution, actions }: { live: LiveState; resolutio
       {live.on && <p className="rec-hint" role="status">Sending {megabits(live.sending)}{live.dropped > 0 ? ` · ${live.dropped} frames skipped because the computer was busy` : ''}{live.encoder ? ` · ${live.encoder}` : ''}</p>}
       {live.problem && !live.on && <p className="rec-hint bad" role="alert">{live.problem}</p>}
       {live.on
-        ? <button type="button" className="rec-button rec-end-live" onClick={actions.end}>End stream</button>
-        : <button type="button" className="rec-button primary rec-go-live" disabled={!count || starting} aria-busy={starting}
+        ? <button type="button" className="ui-button rec-end-live" onClick={actions.end}>End stream</button>
+        : <button type="button" className="ui-button primary rec-go-live" disabled={!count || starting} aria-busy={starting}
           title={count ? undefined : 'Turn on at least one destination'} onClick={start}>
           <Radio size={15} /> {starting ? 'Starting the stream…' : count > 1 ? `Go live on ${count}` : 'Go live'}</button>}
       <p className="rec-hint">Recording is separate: start and stop it whenever you like while live.</p>

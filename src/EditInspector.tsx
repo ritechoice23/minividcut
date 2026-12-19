@@ -1,3 +1,4 @@
+import { Choice, Slider, Toggle } from './ui/controls'
 import { DiamondPlus, RotateCcw } from 'lucide-react'
 import { isTimed, isVisual, type Item } from './edit-doc'
 import { captions, filters, position, ranges, titles, type Numeric, type Props } from './edit-properties'
@@ -29,43 +30,31 @@ export function EditInspector({
     const animated = motion.length && Object.hasOwn(current, name)
     const value = animated ? current[name as keyof typeof current] : (p[name] ?? def)
     return (
-      <label className="studio-control">
-        {label}
-        <input
-          aria-label={label}
-          type="range"
-          min={min}
-          max={max}
-          step={step}
-          value={value}
-          onPointerUp={finish}
-          onBlur={finish}
-          onChange={(e) => {
-            const patch = { [name]: +e.target.value }
-            update(animated ? { motion: frame(patch) } : patch, item.id + name)
-          }}
-        />
-        <output>{+value.toFixed(2)}</output>
-      </label>
+      <Slider
+        label={label}
+        shown={String(+value.toFixed(2))}
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onCommit={finish}
+        onChange={(next) => {
+          const patch = { [name]: next }
+          update(animated ? { motion: frame(patch) } : patch, item.id + name)
+        }}
+      />
     )
   }
   const choice = (name: keyof Props, label: string, options: string[]) => (
-    <label className="studio-choice">
-      {label}
-      <select value={String(p[name] ?? options[0])} onChange={(e) => update({ [name]: e.target.value || undefined })}>
-        {options.map((o) => (
-          <option value={o} key={o}>
-            {o || 'None'}
-          </option>
-        ))}
-      </select>
-    </label>
+    <Choice
+      label={label}
+      value={String(p[name] ?? options[0])}
+      options={options.map((o) => ({ value: o, label: o || 'None' }))}
+      onChange={(value) => update({ [name]: value || undefined })}
+    />
   )
   const check = (name: 'duck' | 'muted' | 'enhance', label: string) => (
-    <label className="edit-check">
-      <input type="checkbox" className="check" checked={!!p[name]} onChange={(e) => update({ [name]: e.target.checked })} />
-      {label}
-    </label>
+    <Toggle label={label} on={!!p[name]} onChange={(on) => update({ [name]: on })} />
   )
   return (
     <>

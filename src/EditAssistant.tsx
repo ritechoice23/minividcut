@@ -1,3 +1,4 @@
+import { Choice } from './ui/controls'
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { ArrowUp, ArrowUpRight, AudioLines, Captions, ChevronDown, Clapperboard, Film, Images, ListFilter, LoaderCircle, Mic, Music2, Palette, Plus, Scan, ScanLine, Scissors, Search, Send, Sparkles, Square, Type, Wand2, X } from 'lucide-react'
@@ -27,14 +28,14 @@ const BUSY_RETRIES = 80
 
 /** The tile each tool wears in the shelf, as the design draws it. */
 const TOOL_ICON: Record<string, ReactElement> = {
-  scissors: <Scissors size={18} aria-hidden="true" />,
-  clapper: <Clapperboard size={18} aria-hidden="true" />,
-  frame: <Scan size={18} aria-hidden="true" />,
-  waves: <AudioLines size={18} aria-hidden="true" />,
-  captions: <Captions size={18} aria-hidden="true" />,
-  type: <Type size={18} aria-hidden="true" />,
-  music: <Music2 size={18} aria-hidden="true" />,
-  palette: <Palette size={18} aria-hidden="true" />,
+  scissors: <Scissors size={16} aria-hidden="true" />,
+  clapper: <Clapperboard size={16} aria-hidden="true" />,
+  frame: <Scan size={16} aria-hidden="true" />,
+  waves: <AudioLines size={16} aria-hidden="true" />,
+  captions: <Captions size={16} aria-hidden="true" />,
+  type: <Type size={16} aria-hidden="true" />,
+  music: <Music2 size={16} aria-hidden="true" />,
+  palette: <Palette size={16} aria-hidden="true" />,
 }
 
 export type AssistSelection = { media: string; range: Range; text: string }
@@ -382,14 +383,14 @@ export function EditAssistant({ seed,onPreview,onStyle,onSequence,doc, selected,
           </li>)}
           {(category==='Popular'||category==='Video') && match('Find B-roll') && <li>
             <button type="button" onClick={()=>{if(!doc)return;const next=bRoll(doc);if(doc===next)say('ai','No unused footage matched the transcript.');else onPreview(next,'B-roll')}}>
-              <span className="tool-icon"><Images size={18} aria-hidden="true" /></span>
+              <span className="tool-icon"><Images size={16} aria-hidden="true" /></span>
               <span className="tool-text"><b>Find B-roll</b><small>Match footage to the transcript</small></span>
               <ArrowUpRight size={15} className="tool-go" aria-hidden="true" />
             </button>
           </li>}
           {(category==='Popular'||category==='Text') && match('Caption and translate') && <li className="tool-translate">
             <button type="button" onClick={translate}>
-              <span className="tool-icon"><Captions size={18} aria-hidden="true" /></span>
+              <span className="tool-icon"><Captions size={16} aria-hidden="true" /></span>
               <span className="tool-text"><b>Caption and translate</b><small>Time words and fit lines to the frame</small></span>
               <ArrowUpRight size={15} className="tool-go" aria-hidden="true" />
             </button>
@@ -397,7 +398,7 @@ export function EditAssistant({ seed,onPreview,onStyle,onSequence,doc, selected,
           </li>}
           {(category==='Popular'||category==='Video') && match('Make a 60-second short') && <li>
             <button type="button" onClick={()=>sequence('Make a 60-second vertical short with captions, cleanup, music and B-roll')}>
-              <span className="tool-icon"><Film size={18} aria-hidden="true" /></span>
+              <span className="tool-icon"><Film size={16} aria-hidden="true" /></span>
               <span className="tool-text"><b>Make a 60-second short</b><small>Pick highlights, add captions and mix music</small></span>
               <ArrowUpRight size={15} className="tool-go" aria-hidden="true" />
             </button>
@@ -417,18 +418,16 @@ export function EditAssistant({ seed,onPreview,onStyle,onSequence,doc, selected,
           onChange={event => setText(event.target.value)}
           onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send() } }} />
         <div className="compose-row">
-          <label className="compose-scope" title="Which assistant answers, and what it works on">
+          <span className="compose-scope" title="Which assistant answers, and what it works on">
             <Sparkles size={15} aria-hidden="true" />
             {selection
               ? <span title={selection.text}>“{selection.text.length > 24 ? `${selection.text.slice(0, 21)}…` : selection.text}”</span>
               : <span>Entire timeline</span>}
-            <ChevronDown size={14} aria-hidden="true" />
-            <select className="edit-provider" aria-label="AI assistant" value={provider} onChange={event => chooseProvider(event.target.value)}>
-              <option value="local">On-device model</option>
-              {AGENTS.filter(agent => preferences.aiConsent[agent.id]).map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
-              <option value={SETUP}>Set up an assistant…</option>
-            </select>
-          </label>
+          </span>
+          <Choice inline label="AI assistant" value={provider} onChange={chooseProvider}
+            options={[{ value: 'local', label: 'On-device model' },
+              ...AGENTS.filter(agent => preferences.aiConsent[agent.id]).map(agent => ({ value: agent.id as string, label: agent.name })),
+              { value: SETUP as string, label: 'Set up an assistant…' }]} />
           {selection && <button type="button" className="icon-button compact" aria-label="Clear the selection" onClick={onClearSelection}><X size={11} aria-hidden="true" /></button>}
           {working > 0 && <span className="edit-badge" title="Jobs waiting or running">{working}</span>}
           <div className="titlebar-space" />

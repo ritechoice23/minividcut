@@ -28,14 +28,14 @@ export function Phone({ pairing, busy, problem, renew, close }: {
         <p>Pairing uses the internet. Video stays on your network. Keep the camera page open.</p>
         {pairing.firewall === false && <p role="status">No private Windows Firewall rule detected. If prompted, allow MiniVidCut on private networks only.</p>}
         {code ? <p role="status">Open minividcut.zionstack.com/phone and enter <strong>{code}</strong></p> : <>
-          <button type="button" className="rec-button" disabled={loading} onClick={requestCode}>Show six-digit code</button>
+          <button type="button" className="ui-button" disabled={loading} onClick={requestCode}>Show six-digit code</button>
           <p>This shares the pairing key with the pairing service for up to two minutes.</p>
         </>}
         {failure && <p role="alert">{failure}</p>}
       </>}
       <footer>
-        <button type="button" className="rec-button" onClick={close}>Cancel</button>
-        <button type="button" className="rec-button primary" onClick={renew}>New code</button>
+        <button type="button" className="ui-button" onClick={close}>Cancel</button>
+        <button type="button" className="ui-button primary" onClick={renew}>New code</button>
       </footer>
     </>}
   </dialog>, document.body)

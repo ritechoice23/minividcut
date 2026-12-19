@@ -38,7 +38,7 @@ export function WindowsPicker({ room, busy, problem, share, close }: {
     onCancel={event => { event.preventDefault(); if (!busy) close() }} onKeyDown={event => event.stopPropagation()}>
     <header>
       <h2 id="windows-title">Share windows</h2>
-      <button type="button" className="rec-icon" aria-label="Look for windows again" title="Look for windows again" disabled={loading} onClick={() => void load()}>
+      <button type="button" className="ui-icon" aria-label="Look for windows again" title="Look for windows again" disabled={loading} onClick={() => void load()}>
         <RefreshCw size={16} className={loading ? 'spin' : undefined} /></button>
     </header>
     <p>Tick the windows to show. Only those are recorded. When you click into any other window, such as your notes, the video stays on the last shared one.</p>
@@ -67,8 +67,8 @@ export function WindowsPicker({ room, busy, problem, share, close }: {
       : `Up to ${room} more ${room === 1 ? 'picture' : 'pictures'} fit, cameras included. Protected video, such as some streaming sites, records as black.`}</p>
     {problem && <p role="alert">{problem}</p>}
     <footer>
-      <button type="button" className="rec-button" disabled={busy} onClick={close}>Cancel</button>
-      <button type="button" className="rec-button primary" disabled={busy || !count} onClick={() => share(ticked)}>
+      <button type="button" className="ui-button" disabled={busy} onClick={close}>Cancel</button>
+      <button type="button" className="ui-button primary" disabled={busy || !count} onClick={() => share(ticked)}>
         {busy ? 'Adding…' : count ? `Share ${count} ${count === 1 ? 'window' : 'windows'}` : 'Share windows'}</button>
     </footer>
   </dialog>, document.body)

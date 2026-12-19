@@ -130,21 +130,21 @@ export function Stage({ session, portrait, preset, order, tiles, selected, arran
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); event.stopPropagation(); actions.undo() }
   }}>
     <div className="rec-tools" inert={Boolean(cropper)}>
-      <button type="button" className="rec-icon rec-drawer left" aria-label="Video, audio and live" title="Video, audio and live" onClick={() => actions.panel('left')}><PanelLeft size={16} /></button>
+      <button type="button" className="ui-icon rec-drawer left" aria-label="Video, audio and live" title="Video, audio and live" onClick={() => actions.panel('left')}><PanelLeft size={16} /></button>
       <strong className={phase === 'recording' ? 'live' : phase === 'paused' ? 'held' : undefined} role="status">
         {phase === 'recording' ? '● Recording' : phase === 'paused' ? 'Paused' : session.live.on ? 'Not recording' : 'Live preview'}</strong>
       {session.live.on && <span className="rec-live-badge" role="status" title={`Streaming to ${session.live.destinations.filter(item => item.state === 'live').length} of ${session.live.destinations.filter(item => item.on).length}`}>LIVE</span>}
       <span className="rec-mono">{size}</span><i />
-      <div className="rec-tabs" role="group" aria-label="Orientation">
+      <div className="ui-tabs" role="group" aria-label="Orientation">
         {[false, true].map(tall => <button key={String(tall)} type="button" aria-pressed={portrait === tall} disabled={!setup && portrait !== tall}
           title={setup ? undefined : 'Locked while recording'} onClick={() => actions.orient(tall)}>
           {tall ? <><RectangleVertical size={16} /> Portrait</> : <><RectangleHorizontal size={16} /> Landscape</>}</button>)}
       </div>
-      <button type="button" className="rec-icon rec-expand" aria-label="Full screen preview" title="Full screen preview" onClick={() => {
+      <button type="button" className="ui-icon rec-expand" aria-label="Full screen preview" title="Full screen preview" onClick={() => {
         if (document.fullscreenElement) void document.exitFullscreen()
         else void frame.current?.requestFullscreen()
       }}><Maximize size={16} /></button>
-      <button type="button" className="rec-icon rec-drawer right" aria-label="Source and recording settings" title="Source and recording settings" onClick={() => actions.panel('right')}><PanelRight size={16} /></button>
+      <button type="button" className="ui-icon rec-drawer right" aria-label="Source and recording settings" title="Source and recording settings" onClick={() => actions.panel('right')}><PanelRight size={16} /></button>
     </div>
     {cropper}
     <div className="rec-stage" hidden={Boolean(cropper)}>
@@ -169,7 +169,7 @@ export function Stage({ session, portrait, preset, order, tiles, selected, arran
               onPointerDown={event => grab(event, tile, arranging ? 'move' : 'pan')} onPointerMove={pull} onPointerUp={release} onPointerCancel={release}
               onClick={() => actions.select(tile.source)} onDoubleClick={() => actions.crop(tile.source)} onKeyDown={event => keys(event, tile)} />
             {broken && <div className="rec-lost"><b>{broken.label} is off</b><span>{broken.failure?.message ?? 'No picture is arriving.'}</span>
-              <button type="button" className="rec-button" onClick={() => actions.reconnect(broken.id)}><RotateCw size={14} /> Reconnect</button></div>}
+              <button type="button" className="ui-button" onClick={() => actions.reconnect(broken.id)}><RotateCw size={14} /> Reconnect</button></div>}
             {arranging && selected === tile.source && (['nw', 'ne', 'sw', 'se'] as const).map(handle => <span key={handle} className={`rec-handle ${handle}`} aria-hidden="true"
               onPointerDown={event => grab(event, tile, handle)} onPointerMove={pull} onPointerUp={release} onPointerCancel={release} />)}
           </div>
@@ -180,16 +180,16 @@ export function Stage({ session, portrait, preset, order, tiles, selected, arran
     </div>
     {!cropper && <><div className="rec-row rec-layout-head"><strong>Layout</strong><i />
       {arranging ? <>
-        <button type="button" className="rec-link" disabled={!canUndo} onClick={actions.undo}><Undo2 size={16} /> Undo</button>
-        <button type="button" className="rec-link" disabled={!chosen || tiles.length < 2} onClick={() => chosen && actions.raise(chosen.source, !front)}>
+        <button type="button" className="ui-link" disabled={!canUndo} onClick={actions.undo}><Undo2 size={16} /> Undo</button>
+        <button type="button" className="ui-link" disabled={!chosen || tiles.length < 2} onClick={() => chosen && actions.raise(chosen.source, !front)}>
           <SquareStack size={16} /> {front ? 'Send back' : 'Bring forward'}</button>
-        <button type="button" className="rec-link" disabled={!chosen} onClick={() => chosen && actions.round(chosen.source, !chosen.circle)}>
+        <button type="button" className="ui-link" disabled={!chosen} onClick={() => chosen && actions.round(chosen.source, !chosen.circle)}>
           {chosen?.circle ? <><Square size={16} /> Rectangle</> : <><Circle size={16} /> Circle</>}</button>
-        <button type="button" className="rec-link" disabled={!chosen} title="Choose which part of this source is recorded" onClick={() => chosen && actions.crop(chosen.source)}><Crop size={16} /> Crop</button>
-        <button type="button" className="rec-link" disabled={!chosen || isFull(chosen.rect)} title="Fill the whole frame, behind the others" onClick={() => chosen && actions.expand(chosen.source)}><Expand size={16} /> Expand</button>
-        <button type="button" className="rec-link" onClick={actions.reset}><RotateCcw size={16} /> Reset</button>
-      </> : <button type="button" className="rec-link" disabled={order.length < 2} onClick={actions.swap}><ArrowLeftRight size={16} /> Swap sources</button>}
-      <button type="button" className={`rec-link${arranging ? ' on' : ''}`} aria-pressed={arranging} disabled={!tiles.length} onClick={() => setArranging(!arranging)}>
+        <button type="button" className="ui-link" disabled={!chosen} title="Choose which part of this source is recorded" onClick={() => chosen && actions.crop(chosen.source)}><Crop size={16} /> Crop</button>
+        <button type="button" className="ui-link" disabled={!chosen || isFull(chosen.rect)} title="Fill the whole frame, behind the others" onClick={() => chosen && actions.expand(chosen.source)}><Expand size={16} /> Expand</button>
+        <button type="button" className="ui-link" onClick={actions.reset}><RotateCcw size={16} /> Reset</button>
+      </> : <button type="button" className="ui-link" disabled={order.length < 2} onClick={actions.swap}><ArrowLeftRight size={16} /> Swap sources</button>}
+      <button type="button" className={`ui-link${arranging ? ' on' : ''}`} aria-pressed={arranging} disabled={!tiles.length} onClick={() => setArranging(!arranging)}>
         <Move size={16} /> {arranging ? 'Done' : 'Arrange'}</button>
     </div>
     <div className="rec-layouts" role="group" aria-label="Layout">

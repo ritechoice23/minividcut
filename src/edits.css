@@ -1,15 +1,15 @@
 /* The Edits workspace follows the design in Ideas/Edits: a 1680x1050 canvas,
    392px library, 384px side panel, a 362px timeline, and 8px everywhere. */
 .edits-view {
-  --panel: #161715;
-  --hair: #30312f;
-  --edge: #43443f;
-  --card: #20211f;
-  --dim: #abaeaa;
-  --rule: #363735;
+  --panel: var(--ui-panel);
+  --hair: var(--ui-line);
+  --edge: var(--ui-edge);
+  --card: var(--ui-raise);
+  --dim: var(--ui-soft);
+  --rule: var(--ui-line);
   grid-template-columns: clamp(300px, 23.33vw, 392px) minmax(0, 1fr) clamp(296px, 22.86vw, 384px);
   grid-template-rows: minmax(0, 1fr) clamp(240px, 34.48vh, 420px);
-  background: #090a09;
+  background: var(--bg);
   gap: 8px;
   padding: 8px;
 }
@@ -63,7 +63,7 @@
   height: 60px;
   font-size: 12px;
   font-weight: 400;
-  color: #bdbeb9;
+  color: var(--ui-soft);
   border-radius: 7px;
   text-align: center;
   line-height: 1.1;
@@ -71,13 +71,13 @@
 .studio-rail button:hover,
 .studio-tools > button:hover,
 .studio-pills button:hover {
-  background: #282925;
+  background: var(--ui-hover);
   color: white;
 }
 .studio-rail button[aria-pressed='true'],
 .studio-pills button[aria-pressed='true'] {
   color: var(--lime);
-  background: #2c3420;
+  background: #23271a;
 }
 /* Every panel head in the workspace: 51px, an 18px gutter, a lime underline
    on the tab in view. */
@@ -91,7 +91,7 @@
   border-bottom: 1px solid var(--hair);
   font-weight: 600;
   font-size: 14px;
-  color: #acaeaa;
+  color: var(--ui-soft);
 }
 .edits-view .edit-tabs button,
 .edits-view .edit-panel-head > button {
@@ -151,8 +151,8 @@
 .edits-view select,
 .studio-choice select {
   min-width: 0;
-  background: #252624;
-  border: 1px solid #363734;
+  background: var(--ui-raise);
+  border: 1px solid var(--ui-edge);
   color: var(--ink);
   border-radius: 6px;
   padding: 7px;
@@ -227,7 +227,7 @@
   accent-color: var(--lime);
 }
 .studio-control output {
-  background: #282925;
+  background: var(--ui-hover);
   border-radius: 5px;
   text-align: center;
   padding: 4px;
@@ -267,7 +267,7 @@
   border-radius: 6px;
   overflow: hidden;
   place-items: center;
-  background: #282926;
+  background: var(--ui-hover);
   width: 100%;
   object-fit: cover;
   margin-bottom: 6px;
@@ -302,7 +302,7 @@
 }
 .studio-sample .sample-Highlight {
   background: var(--lime);
-  color: #10110d;
+  color: var(--ui-field);
   text-shadow: none;
   padding: 2px 4px;
 }
@@ -423,7 +423,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  color: #acaeaa;
+  color: var(--ui-soft);
   font-weight: 600;
 }
 .edits-view .preview-pick select {
@@ -458,7 +458,7 @@
   gap: 22px;
 }
 .transport-keys .icon-button {
-  color: #e7e7e2;
+  color: var(--ink);
 }
 .transport-keys .play {
   color: white;
@@ -467,7 +467,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #acaeaa;
+  color: var(--ui-soft);
 }
 .edits-view .transport-volume input[type='range'] {
   width: 72px;
@@ -569,14 +569,14 @@
 }
 
 .reference-editor{display:flex;align-items:stretch;flex-direction:column;gap:8px;font-size:12px;color:var(--mute)}
-.reference-editor input,.studio-review input[type=number]{padding:5px 7px;max-width:100%;border-radius:6px;color:var(--ink);background:#222421;border:1px solid var(--hair)}
-.reference-editor .button{color:var(--lime);background:#283020}
+.reference-editor input,.studio-review input[type=number]{padding:5px 7px;max-width:100%;border-radius:6px;color:var(--ink);background:var(--ui-field);border:1px solid var(--hair)}
+.reference-editor .button{color:var(--lime);background:#cefa7218}
 .reference-editor input[type=range]{width:100%;accent-color:var(--lime)}
 .studio-review input[type=number]{width:74px}
 
 .studio-cues{max-height:280px;overflow:auto;scrollbar-width:thin}
 .studio-cues label{font-size:11px;color:var(--mute)}
-.studio-cues :is(textarea,input,select){display:block;width:100%;margin:7px 0;background:#272825;color:var(--ink);border:1px solid var(--hair);border-radius:6px;padding:7px;font-size:12px}
+.studio-cues :is(textarea,input,select){display:block;width:100%;margin:7px 0;background:var(--ui-hover);color:var(--ink);border:1px solid var(--hair);border-radius:6px;padding:7px;font-size:12px}
 .studio-track{min-width:0;flex:1;padding:0;background:none;border:0;font-size:11px;color:var(--ink);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:left}
 .edits-view .edit-toolbar{overflow:auto;white-space:nowrap}
 .edits-view .edit-toolbar>*{flex-shrink:0}
@@ -628,7 +628,7 @@
 }
 .edit-crumb-pick:hover {
   color: var(--ink);
-  background: #292a28;
+  background: var(--ui-hover);
 }
 .edit-switcher {
   position: absolute;
@@ -639,7 +639,7 @@
   min-width: 232px;
   padding: 6px;
   border-radius: 10px;
-  background: #1b1c19;
+  background: var(--ui-pop);
   border: 1px solid var(--edge);
   box-shadow: 0 18px 40px #000a;
 }
@@ -652,7 +652,7 @@
 }
 .edit-switcher-row.on,
 .edit-switcher-row:hover {
-  background: #26271f;
+  background: var(--ui-hover);
 }
 .edit-switcher-row.on > button:first-child {
   color: var(--lime);
@@ -728,12 +728,12 @@
   border-radius: 7px;
   font-weight: 600;
   font-size: 14px;
-  background: #292a28;
+  background: var(--ui-hover);
   color: var(--ink);
   border: 0;
 }
 .bin-actions .button.primary.small:hover:not(:disabled) {
-  background: #35372f;
+  background: var(--ui-hover);
 }
 .bin-filter {
   display: flex;
@@ -813,7 +813,7 @@
   background: #090908bb;
   padding: 2px 4px;
   border-radius: 4px;
-  color: #eceee8;
+  color: var(--ink);
 }
 .studio-media .edit-media-row > .icon-button {
   position: absolute;
@@ -846,7 +846,7 @@
   flex: none;
   padding: 0 20px;
   gap: 20px;
-  color: #dfdfda;
+  color: var(--ink);
   border-bottom: 1px solid var(--hair);
   overflow: visible;
 }
@@ -862,7 +862,7 @@
   padding: 0 11px;
   border-radius: 7px;
   color: var(--lime);
-  background: #2c3420;
+  background: #23271a;
 }
 .tool-text,
 .tool-ai {
@@ -887,7 +887,7 @@
 }
 .edits-view input.tool-zoom {
   width: 120px;
-  accent-color: #deded9;
+  accent-color: var(--ink);
 }
 
 /* ---- The timeline: 188px lane labels, a 2px playhead with a head ---- */
@@ -903,20 +903,20 @@
 }
 .edits-view .et-corner {
   padding: 0 16px;
-  border-right: 1px solid #343533;
+  border-right: 1px solid var(--ui-edge);
 }
 .edits-view .et-head {
   padding: 0 16px;
   gap: 8px;
-  border-right: 1px solid #343533;
-  border-bottom: 1px solid #282927;
-  color: #d3d5d0;
+  border-right: 1px solid var(--ui-edge);
+  border-bottom: 1px solid var(--ui-hover);
+  color: var(--ink);
   font-size: 13px;
   letter-spacing: 0;
   text-transform: none;
 }
 .edits-view .et-lane {
-  border-bottom: 1px solid #282927;
+  border-bottom: 1px solid var(--ui-hover);
 }
 .edits-view .et-head.video,
 .edits-view .et-lane.video {
@@ -940,7 +940,7 @@
 }
 .edits-view .studio-track {
   font-size: 13px;
-  color: #d3d5d0;
+  color: var(--ink);
 }
 .edits-view .et-block,
 .edits-view .et-lane .block {
@@ -989,7 +989,7 @@
   gap: 0;
 }
 .edits-view .edit-line.you {
-  background: #282a26;
+  background: var(--ui-hover);
   padding: 12px 15px;
   border-radius: 12px 12px 2px 12px;
   line-height: 21px;
@@ -1008,10 +1008,10 @@
   padding: 0 18px 17px;
 }
 .compose {
-  border: 1px solid #494b44;
+  border: 1px solid var(--ui-edge);
   border-radius: 11px;
   padding: 13px;
-  background: #20211f;
+  background: var(--ui-raise);
 }
 .compose-scope {
   display: flex;
@@ -1032,7 +1032,7 @@
   resize: none;
 }
 .edits-view .compose textarea::placeholder {
-  color: #b6b8b1;
+  color: var(--ui-soft);
 }
 .compose-row {
   display: flex;
@@ -1108,7 +1108,7 @@
   width: 16px;
   height: 16px;
   border-radius: 4px;
-  background: #2b2c29;
+  background: var(--ui-hover);
   cursor: pointer;
 }
 .edits-view .studio-review input.check:checked {
@@ -1127,7 +1127,7 @@
 }
 .et-lane-name {
   font-size: 13px;
-  color: #d3d5d0;
+  color: var(--ink);
 }
 .edits-view .et-corner .et-add {
   gap: 7px;
@@ -1146,10 +1146,10 @@
   height: 35px;
   margin: 15px 0 10px;
   padding: 7px 10px;
-  border: 1px solid #363734;
+  border: 1px solid var(--ui-edge);
   border-radius: 6px;
-  background: #242523;
-  color: #b8bab5;
+  background: var(--ui-raise);
+  color: var(--ui-soft);
   font-size: 13px;
 }
 .shelf-find > svg {
@@ -1166,14 +1166,14 @@
   font-size: 13px;
 }
 .edits-view .shelf-find input::placeholder {
-  color: #b8bab5;
+  color: var(--ui-soft);
 }
 .shelf-rail {
   display: flex;
   align-items: center;
   gap: 17px;
   height: 49px;
-  color: #c3c5c0;
+  color: var(--ui-soft);
   font-size: 13px;
 }
 /* Only the chosen filter is a chip; the rest are plain words, as designed. */
@@ -1192,7 +1192,7 @@
 .edits-view .shelf-rail button[aria-pressed='true'] {
   padding: 0 11px;
   color: var(--lime);
-  background: #2c3420;
+  background: #23271a;
 }
 .edits-view .studio-tiles {
   grid-template-columns: 1fr 1fr;
@@ -1203,7 +1203,7 @@
   height: 74px;
   aspect-ratio: auto;
   border-radius: 6px;
-  background: #242523;
+  background: var(--ui-raise);
   isolation: isolate;
   margin-bottom: 6px;
 }
@@ -1221,7 +1221,7 @@
   border-radius: 4px;
   background: #111a;
   font-size: 10px;
-  color: #eceee8;
+  color: var(--ink);
 }
 .studio-tile-name {
   display: flex;
@@ -1256,7 +1256,7 @@
   padding: 0 13px;
   border: 0;
   border-radius: 7px;
-  background: #2c3420;
+  background: #23271a;
   color: var(--lime);
   font: inherit;
   font-size: 14px;
@@ -1264,7 +1264,7 @@
   cursor: pointer;
 }
 .shelf-action:hover {
-  background: #35401f;
+  background: #2f3524;
 }
 
 /* ---- Audio tracks and the transcript, as the design reads them ---- */
@@ -1286,7 +1286,7 @@
   padding: 0 13px;
   border: 0;
   border-radius: 7px;
-  background: #292a28;
+  background: var(--ui-hover);
   color: var(--ink);
   font: inherit;
   font-size: 14px;
@@ -1294,7 +1294,7 @@
   cursor: pointer;
 }
 .shelf-chip:hover:not(:disabled) {
-  background: #35372f;
+  background: var(--ui-hover);
 }
 .shelf-chip:disabled,
 .shelf-action:disabled {
@@ -1317,7 +1317,7 @@
   height: 45px;
   flex: none;
   border-radius: 6px;
-  background: #283020;
+  background: #cefa7218;
   color: var(--lime);
 }
 .shelf-track-text {
@@ -1344,7 +1344,7 @@
   cursor: pointer;
 }
 .edits-view button.shelf-album:hover {
-  background: #35401f;
+  background: #2f3524;
 }
 .phrase-sub {
   display: flex;
@@ -1352,7 +1352,7 @@
   gap: 16px;
   height: 48px;
   font-size: 13px;
-  color: #bcbdba;
+  color: var(--ui-soft);
 }
 .phrase-sub .accent {
   color: var(--lime);
@@ -1375,7 +1375,7 @@
   line-height: 21px;
 }
 .edits-view .phrase.now {
-  background: #293023;
+  background: #23271a;
 }
 .edits-view .phrase small {
   display: block;
@@ -1443,7 +1443,7 @@
   width: 34px;
   height: 34px;
   border-radius: 7px;
-  background: #283020;
+  background: #cefa7218;
   color: var(--lime);
 }
 .edits-view .tool-text {
@@ -1454,7 +1454,7 @@
 .edits-view .tool-text b {
   display: block;
   font-weight: 600;
-  color: #e8e9e3;
+  color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1470,13 +1470,13 @@
 }
 .edits-view .tool-go {
   flex: none;
-  color: #8d908a;
+  color: #8d877b;
 }
 .edits-view .tool-rows button:hover .tool-go {
   color: var(--lime);
 }
 .edits-view .tool-rows button:hover .tool-icon {
-  background: #35401f;
+  background: #2f3524;
 }
 .edits-view .tool-translate {
   display: flex;
@@ -1490,8 +1490,8 @@
   padding: 0 9px;
   border: 1px solid var(--rule);
   border-radius: 6px;
-  background: #242523;
-  color: #e8e9e3;
+  background: var(--ui-raise);
+  color: var(--ink);
   font: inherit;
   font-size: 12px;
 }
@@ -1510,8 +1510,8 @@
   cursor: pointer;
 }
 .edits-view .compose-mic:hover {
-  color: #e8e9e3;
-  background: #2b2d28;
+  color: var(--ink);
+  background: var(--ui-hover);
 }
 .edits-view .compose-row .compose-scope {
   position: relative;
@@ -1550,7 +1550,7 @@
   padding: 2px 4px;
   border-radius: 4px;
   background: #090908bb;
-  color: #eceee7;
+  color: var(--ink);
   font-family: Consolas, "Cascadia Mono", ui-monospace, monospace;
   font-size: 11px;
   line-height: 1.35;
@@ -1566,7 +1566,7 @@
 /* --------------------------------------------------- the timeline ruler */
 /* Minor ticks between the labels, as the design rules them. */
 .edits-view .et-ruler {
-  background-image: linear-gradient(90deg, #3a3b38 1px, transparent 1px);
+  background-image: linear-gradient(90deg, var(--ui-edge) 1px, transparent 1px);
   background-size: var(--tick, 90px) 7px;
   background-position: left bottom;
   background-repeat: repeat-x;
@@ -1576,8 +1576,8 @@
   align-items: center;
   gap: 8px;
   padding: 0 16px;
-  border-right: 1px solid #343533;
-  color: #d3d5d0;
+  border-right: 1px solid var(--ui-edge);
+  color: var(--ink);
   font-size: 13px;
 }
 
@@ -1602,7 +1602,7 @@
   border: 0;
   border-radius: 0;
   background: none;
-  color: #f3f3ef;
+  color: var(--ink);
 }
 .edits-view .transport-keys .icon-button.play:hover:not(:disabled) {
   background: none;
@@ -1618,7 +1618,7 @@
   padding: 5px;
   border: 1px solid var(--edge);
   border-radius: 9px;
-  background: #20211f;
+  background: var(--ui-raise);
   box-shadow: 0 14px 34px #0009;
 }
 .edits-view .preview-more button {
@@ -1626,14 +1626,14 @@
   border: 0;
   border-radius: 6px;
   background: none;
-  color: #e8e9e3;
+  color: var(--ink);
   font: inherit;
   font-size: 13px;
   text-align: left;
   cursor: pointer;
 }
 .edits-view .preview-more button:hover {
-  background: #2c2e29;
+  background: var(--ui-hover);
 }
 .edits-view .preview-head {
   position: relative;
@@ -1671,7 +1671,7 @@
   height: 38px;
   border: 1px solid var(--rule);
   border-radius: 7px;
-  background: #20211f;
+  background: var(--ui-raise);
   color: var(--lime);
   font-size: 13px;
   font-weight: 600;
@@ -1688,3 +1688,58 @@
 .edits-view .studio-heart[aria-pressed='true'] {
   opacity: 1;
 }
+
+/* ---- Baseline: Record's frame, type and controls ----
+   The tokens above already come from the shared set. What follows removes what made this tab
+   look like another product: floating rounded cards, 14px and larger type, 17px icons, tall bars. */
+.edits-view { gap: 0; padding: 0; font-size: 13px; }
+.edits-view :is(.edit-library, .edit-side, .edit-viewer, .edit-bottom) { border-radius: 0; }
+.edits-view .edit-library { border-right: 1px solid var(--ui-line); }
+.edits-view .edit-side { border-left: 1px solid var(--ui-line); }
+.edits-view .edit-bottom { border-top: 1px solid var(--ui-line); }
+.edits-view .edit-viewer { background: radial-gradient(ellipse at center, #24201a, #0d0c0b 78%); }
+/* Panel heads: one 44px row, 13px type, the chosen tab lit the way Record lights it. */
+.edits-view .edit-panel-head, .edits-view .edit-tabs { height: 44px; padding: 0 12px; gap: 6px; font-size: 13px; }
+.edits-view .edit-tabs button, .edits-view .edit-panel-head > button { align-self: center; gap: 7px; padding: 5px 12px; border: 0; border-radius: 6px; font-size: 13px; line-height: 18px; }
+.edits-view .edit-tabs button:hover, .edits-view .edit-panel-head > button:hover { color: var(--ink); }
+.edits-view .edit-tabs button[aria-selected='true'], .edits-view .edit-panel-head > button[aria-selected='true'] { background: #cefa7218; color: var(--lime); }
+.edits-view .edit-tabs .icon-button { padding: 0; }
+.studio-shelf header { font-size: 13px; }
+.preview-name { font-size: 13px; }
+/* Library rail. */
+.studio-rail button { height: 54px; font-size: 12px; }
+/* Icon buttons are 24px with 16px icons, and sit 6px apart. */
+.edits-view .icon-button { width: 26px; height: 26px; }
+.edits-view .edit-toolbar { height: 44px; padding: 0 14px; gap: 8px; }
+.edits-view .edit-toolbar .icon-button { width: 28px; height: 28px; }
+.tool-text, .tool-ai { gap: 7px; font-size: 13px; padding: 0 6px; }
+.tool-mode { height: 28px; padding: 0 9px; border-radius: 6px; }
+.edits-view .edit-transport { height: 52px; padding: 0 14px; gap: 8px; }
+.transport-keys { gap: 8px; }
+.edits-view .transport-keys .icon-button.play { width: 32px; height: 32px; }
+.edit-clock { font-size: 13px; white-space: nowrap; }
+.edit-head-bar { height: 16px; margin: 0 4px; }
+.transport-volume { gap: 6px; }
+.edit-saved { font-size: 13px; gap: 6px; white-space: nowrap; }
+.topbar .edit-export { height: 30px; padding: 0 11px; gap: 8px; border-radius: 7px; font-size: 13px; }
+.bin-actions { padding: 12px 12px; gap: 8px; }
+.bin-actions .button.primary.small { height: 30px; font-size: 13px; padding: 0 11px; border-radius: 7px; background: var(--ui-raise); border: 1px solid var(--ui-edge); }
+.bin-actions .button.primary.small:hover:not(:disabled) { background: var(--ui-hover); }
+/* A switch row inside a panel keeps the panel's spacing. */
+.edit-fields .ui-toggle, .studio-review .ui-toggle { padding: 0; border: 0; }
+.edit-fields .ui-field, .edit-fields .ui-slider, .edit-panel-body .ui-field { margin-top: 12px; }
+.edit-fields fieldset .ui-select { margin-top: 8px; }
+.ui-select.inline, .ui-menu > .ui-icon { color: var(--ui-soft); }
+/* Narrow windows: the search gives up its shortcut hint before anything else gives way. */
+@media (max-width: 1300px) { .topbar .ask > kbd { display: none; } }
+.edits-view .edit-tabs button { padding: 5px 9px; gap: 6px; }
+.edits-view .edit-tabs, .edits-view .edit-panel-head { min-width: 0; overflow: hidden; }
+.edits-view .edit-tabs .titlebar-space, .edits-view .edit-panel-head .titlebar-space { flex: 1; min-width: 0; }
+.bin-actions { min-width: 0; }
+.transport-volume .ui-range { width: 64px; }
+.edits-view .edit-transport .ui-select.inline > button { padding: 0 6px; }
+.bin-meta { margin: 0 12px 12px; white-space: nowrap; }
+.bin-meta .ui-select.inline > button { margin-left: -8px; font-weight: 600; color: var(--ui-soft); }
+.bin-meta small { margin: 0; color: var(--ui-soft); font-size: 12px; }
+.title-slot[data-tab='edits'] { min-width: 0; }
+.bin-meta .ui-select.inline { flex: none; }

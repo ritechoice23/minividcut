@@ -26,18 +26,18 @@ function Interrupted({ session, actions }: { session: Session; actions: Transpor
     <div><b>“{take.name}” was interrupted</b>
       <small>{new Date(take.started * 1000).toLocaleString()} · about {clockLabel(take.seconds)} can be saved · {bytesLabel(take.bytes)}</small></div>
     <div className="rec-actions">
-      <button type="button" className="rec-button primary" disabled={working} onClick={() => {
+      <button type="button" className="ui-button primary" disabled={working} onClick={() => {
         setWorking(true)
         void actions.recover(take.id).finally(() => setWorking(false))
       }}>{working && <LoaderCircle size={15} className="spin" />} Recover</button>
-      <button type="button" className="rec-button" disabled={working} onClick={() => setLater(items => [...items, take.id])}>Later</button>
-      <button type="button" className="rec-button" disabled={working} onClick={() => actions.discard(take.id)}>Discard…</button>
+      <button type="button" className="ui-button" disabled={working} onClick={() => setLater(items => [...items, take.id])}>Later</button>
+      <button type="button" className="ui-button" disabled={working} onClick={() => actions.discard(take.id)}>Discard…</button>
     </div>
   </div>
 }
 
 function Result({ session: { saved, problem, phase }, actions, canStart }: { session: Session; actions: TransportActions; canStart: boolean }) {
-  const dismiss = <button type="button" className="rec-icon" aria-label="Dismiss" title="Dismiss" onClick={actions.dismiss}><X size={16} /></button>
+  const dismiss = <button type="button" className="ui-icon" aria-label="Dismiss" title="Dismiss" onClick={actions.dismiss}><X size={16} /></button>
   if (problem) return <div className="rec-card rec-dock bad" role="alert"><AlertTriangle size={19} aria-hidden="true" />
     <div><b>Something needs your attention</b><small>{problem}</small></div>{dismiss}</div>
   if (!saved || phase !== 'setup') return null
@@ -47,9 +47,9 @@ function Result({ session: { saved, problem, phase }, actions, canStart }: { ses
       <small>{clockLabel(saved.duration)} · {bytesLabel(saved.bytes)} · {saved.width} × {saved.height}{saved.marks.length > 0 && ` · ${saved.marks.length} ${saved.marks.length === 1 ? 'moment' : 'moments'}`}</small>
       {saved.note && <small className="note">{saved.note}</small>}</div>
     <div className="rec-actions">
-      <button type="button" className="rec-button primary" title={saved.marks.length ? 'Each moment opens as its own clip' : undefined} onClick={actions.openInClips}><Scissors size={15} /> Open in Clips</button>
-      <button type="button" className="rec-button" onClick={actions.reveal}>Open folder</button>
-      <Menu label="More for this recording" className="rec-icon" items={[
+      <button type="button" className="ui-button primary" title={saved.marks.length ? 'Each moment opens as its own clip' : undefined} onClick={actions.openInClips}><Scissors size={15} /> Open in Clips</button>
+      <button type="button" className="ui-button" onClick={actions.reveal}>Open folder</button>
+      <Menu label="More for this recording" className="ui-icon" items={[
         { label: 'Improve voice…', icon: <Mic size={15} />, detail: 'Cleans up the voice in a copy', run: () => actions.studioVoice(0) },
         ...canStart ? [
           { label: 'Continue', icon: <RotateCw size={15} />, detail: 'Add more to this recording', run: actions.continueTake },
@@ -94,9 +94,9 @@ export function Transport({ session, status, countdown, canStart, actions }: {
           <small>{free === null ? 'Not available' : `${bytesLabel(free)} free`}　·　<button type="button" onClick={setup ? actions.chooseFolder : actions.reveal}>{setup ? 'Change folder' : 'Open folder'}</button></small></div></div>
       <div className="rec-transport">
         <time className="rec-clock" aria-label="Recorded time">{clockLabel(active || phase === 'finalizing' ? progress.seconds : 0)}</time>
-        {active && <button type="button" className="rec-button rec-mark" title={capture.globalKeys ? "Mark this moment (M, or Ctrl + Shift + F10 from any app)" : "Mark this moment (M)"} onClick={actions.mark}>
+        {active && <button type="button" className="ui-button rec-mark" title={capture.globalKeys ? "Mark this moment (M, or Ctrl + Shift + F10 from any app)" : "Mark this moment (M)"} onClick={actions.mark}>
           <Flag size={16} /> Mark{session.marks.length > 0 && <span key={session.marks.length}>{session.marks.length}</span>}</button>}
-        {active && <button type="button" className="rec-button" onClick={() => actions.pause(phase === 'recording')}>
+        {active && <button type="button" className="ui-button" onClick={() => actions.pause(phase === 'recording')}>
           {phase === 'recording' ? <><Pause size={16} /> Pause</> : <><Play size={16} /> Resume</>}</button>}
         {active ? <button type="button" className="rec-record red" title={capture.globalKeys ? "Ctrl + Shift + F9 works from any app" : "Stop and save"} onClick={actions.stop}><Square size={16} /> Stop & save</button>
           : phase === 'countdown' ? <button type="button" className="rec-record red" onClick={actions.stop}><X size={16} /> Cancel</button>

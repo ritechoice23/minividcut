@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
-import { ArrowDownToLine, ArrowUpFromLine, CheckCheck, ChevronDown, CopyPlus, Crop, DiamondPlus, Film, FoldHorizontal, Gauge, History as HistoryIcon, Link2, Magnet, Maximize, Minus, MoreHorizontal, MousePointer2, Pause, Play, Plus, RectangleHorizontal, Redo2, Scan, Scissors, Settings2, SkipBack, SkipForward, Sparkles, SquarePen, StepBack, StepForward, Trash2, Type, Undo2, Volume2, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, CheckCheck, ChevronDown, CopyPlus, Crop, DiamondPlus, Film, FoldHorizontal, Gauge, History as HistoryIcon, Link2, Magnet, Minus, MoreHorizontal, MousePointer2, Pause, Play, Plus, RectangleHorizontal, Redo2, Scan, Scissors, Settings2, SkipBack, SkipForward, Sparkles, SquarePen, StepBack, StepForward, Trash2, Type, Undo2, Volume2, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { EditAssistant, type AssistSelection } from './EditAssistant'
 import { EditLibrary, type WordSelection } from './EditLibrary'
 import { EditTimeline, timelineTotal, type TimelineView } from './EditTimeline'
@@ -31,6 +31,7 @@ import { EditCanvas } from './EditCanvas'
 import { setProps } from './edit-render'
 import { exportEdit } from './edit-export'
 import { useEditPlayback } from './useEditPlayback'
+import { Choice, Menu, Range, Slider, Toggle } from './ui/controls'
 import { isTextEditing } from './playback-shortcut.ts'
 import { nameFromVideo, uniqueName } from './projects.ts'
 import { selectionRange } from './transcript-edit.ts'
@@ -791,31 +792,19 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             <b className="preview-name">Preview</b>
             {review && <span className="preview-draft">AI draft</span>}
             <div className="titlebar-space" />
-            <label className="preview-pick" title="Shape">
-              <RectangleHorizontal size={16} aria-hidden="true" />
-              <select aria-label="Shape" value={doc.format} onChange={e => commit(setFormat(doc, e.target.value as 'portrait' | 'landscape'))}>
-                <option value="landscape">16:9</option>
-                <option value="portrait">9:16</option>
-              </select>
-            </label>
-            <span className="edit-head-bar" aria-hidden="true" />
-            <label className="preview-pick" title="How the preview fits the stage">
-              <select aria-label="Fit" value={original ? 'compare' : safe ? 'safe' : 'fit'}
-                onChange={e => { const v = e.target.value; guides(v === 'safe'); compare(v === 'compare') }}>
-                <option value="fit">Fit</option>
-                <option value="safe">Safe area</option>
-                <option value="compare">Compare</option>
-              </select>
-            </label>
+            <Choice inline label="Shape" icon={<RectangleHorizontal size={16} aria-hidden="true" />} value={doc.format}
+              options={[{ value: 'landscape', label: '16:9' }, { value: 'portrait', label: '9:16' }]}
+              onChange={format => commit(setFormat(doc, format))} />
+            <Choice inline label="Fit" title="How the preview fits the stage" value={original ? 'compare' : safe ? 'safe' : 'fit'}
+              options={[{ value: 'fit', label: 'Fit' }, { value: 'safe', label: 'Safe area' }, { value: 'compare', label: 'Compare' }]}
+              onChange={v => { guides(v === 'safe'); compare(v === 'compare') }} />
             <span className="edit-head-bar" aria-hidden="true" />
             <button type="button" className="icon-button" aria-label="Fullscreen" title="Fullscreen"
               onClick={e => void e.currentTarget.closest('.edit-viewer')?.querySelector('.edit-stage')?.requestFullscreen()}><Scan size={16} aria-hidden="true" /></button>
-            <button type="button" className="icon-button" aria-label="More preview settings" title="More"
-              aria-haspopup="menu" aria-expanded={previewMenu} onClick={() => setPreviewMenu(open => !open)}><MoreHorizontal size={16} aria-hidden="true" /></button>
-            {previewMenu && <div className="preview-more" role="menu" onMouseLeave={() => setPreviewMenu(false)}>
-              <button type="button" role="menuitem" onClick={() => { setPreviewMenu(false); guides(!safe) }}>{safe ? 'Hide the safe area' : 'Show the safe area'}</button>
-              <button type="button" role="menuitem" onClick={() => { setPreviewMenu(false); compare(!original) }}>{original ? 'Stop comparing' : 'Compare with the original'}</button>
-            </div>}
+            <Menu label="More preview settings" className="ui-icon" items={[
+              { label: safe ? 'Hide the safe area' : 'Show the safe area', run: () => guides(!safe) },
+              { label: original ? 'Stop comparing' : 'Compare with the original', run: () => compare(!original) },
+            ]}><MoreHorizontal size={16} aria-hidden="true" /></Menu>
           </div>
           <div className={`edit-stage ${stage}`}>
             {!hidden&&screen&&<EditCanvas doc={screen} playback={playback} selected={review?undefined:item} original={original} onError={setNotice}
@@ -825,35 +814,32 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             <span className="mono edit-clock"><span className="now">{preciseClock(time)}</span> <span className="total">/ {preciseClock(total)}</span></span>
             <div className="titlebar-space" />
             <div className="transport-keys">
-              <button className="icon-button" aria-label="Go to start" title="Go to start" onClick={()=>{pause();seek(0)}}><SkipBack size={17} aria-hidden="true" /></button>
-              <button className="icon-button" aria-label="Previous frame" title="Previous frame" onClick={()=>{pause();seek(time-1/30)}}><StepBack size={17} aria-hidden="true" /></button>
+              <button className="icon-button" aria-label="Go to start" title="Go to start" onClick={()=>{pause();seek(0)}}><SkipBack size={16} aria-hidden="true" /></button>
+              <button className="icon-button" aria-label="Previous frame" title="Previous frame" onClick={()=>{pause();seek(time-1/30)}}><StepBack size={16} aria-hidden="true" /></button>
               <button type="button" className="icon-button play" aria-label={playing ? 'Pause' : 'Play'} title="Play / pause (Space)" disabled={total <= 0} onClick={playback.toggle}>
-                {playing ? <Pause size={21} aria-hidden="true" /> : <Play size={21} aria-hidden="true" />}</button>
-              <button className="icon-button" aria-label="Next frame" title="Next frame" onClick={()=>{pause();seek(time+1/30)}}><StepForward size={17} aria-hidden="true" /></button>
-              <button className="icon-button" aria-label="Go to end" title="Go to end" onClick={()=>{pause();seek(total)}}><SkipForward size={17} aria-hidden="true" /></button>
+                {playing ? <Pause size={18} aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}</button>
+              <button className="icon-button" aria-label="Next frame" title="Next frame" onClick={()=>{pause();seek(time+1/30)}}><StepForward size={16} aria-hidden="true" /></button>
+              <button className="icon-button" aria-label="Go to end" title="Go to end" onClick={()=>{pause();seek(total)}}><SkipForward size={16} aria-hidden="true" /></button>
             </div>
             <div className="titlebar-space" />
-            <label className="preview-pick" title="Playback speed">
-              <select aria-label="Preview speed" value={playback.speed} onChange={e=>playback.setSpeed(+e.target.value)}>{[.5,1,1.5,2].map(sp=><option key={sp} value={sp}>{sp}×</option>)}</select>
-            </label>
+            <Choice inline label="Preview speed" title="Playback speed" value={playback.speed}
+              options={[.5, 1, 1.5, 2].map(sp => ({ value: sp, label: sp + '×' }))} onChange={playback.setSpeed} />
             <span className="edit-head-bar" aria-hidden="true" />
-            <label className="transport-volume" title="Monitor volume">
-              <Volume2 size={17} aria-hidden="true" />
-              <input aria-label="Monitor volume" type="range" min={0} max={1} step={.01} value={playback.volume} onChange={e=>playback.setVolume(+e.target.value)}/>
-            </label>
-            <button type="button" className="icon-button" aria-label="Fullscreen preview" title="Fullscreen"
-              onClick={e=>void e.currentTarget.closest('.edit-viewer')?.querySelector('.edit-stage')?.requestFullscreen()}><Maximize size={17} aria-hidden="true" /></button>
+            <span className="transport-volume" title="Monitor volume">
+              <Volume2 size={16} aria-hidden="true" />
+              <Range label="Monitor volume" min={0} max={1} step={.01} value={playback.volume} onChange={playback.setVolume} />
+            </span>
           </div>
         </div>
 
         <div className="edit-side">
           <div className="edit-tabs" role="tablist" aria-label="Side panel">
-            {able.assistant.on&&<button type="button" role="tab" aria-selected={!inspecting} onClick={()=>inspect(false)}><Sparkles size={17} aria-hidden="true" /> AI editor</button>}
+            {able.assistant.on&&<button type="button" role="tab" aria-selected={!inspecting} onClick={()=>inspect(false)}><Sparkles size={16} aria-hidden="true" /> AI editor</button>}
             <button type="button" role="tab" aria-selected={inspecting} onClick={()=>inspect(true)}>Inspector</button>
             <div className="titlebar-space" />
-            <button type="button" className="icon-button" aria-label="Undo" title="Undo (Ctrl Z)" disabled={history.current.past.length===0} onClick={undo}><HistoryIcon size={17} aria-hidden="true" /></button>
+            <button type="button" className="icon-button" aria-label="Undo" title="Undo (Ctrl Z)" disabled={history.current.past.length===0} onClick={undo}><HistoryIcon size={16} aria-hidden="true" /></button>
             <button type="button" className="icon-button" aria-label="Rename this edit" title="Rename this edit"
-              onClick={()=>{const name=prompt('Name this edit',doc.name);if(name!==null&&name.trim())commit(setEditName(doc,name.trim()),'rename')}}><SquarePen size={17} aria-hidden="true" /></button>
+              onClick={()=>{const name=prompt('Name this edit',doc.name);if(name!==null&&name.trim())commit(setEditName(doc,name.trim()),'rename')}}><SquarePen size={16} aria-hidden="true" /></button>
           </div>
           {!able.assistant.on&&<p className="edit-hint">{able.assistant.why}</p>}
           {review&&!inspecting&&<div className="edit-panel-body studio-review">
@@ -862,7 +848,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             {review.recipe&&<><small>{review.recipe.filter} · {review.recipe.title} · {review.recipe.transition} · {review.recipe.shot}s preset pacing</small>
             <label>Target duration <input type="number" min="1" max="3600" placeholder="Auto" value={review.target??''}
               onChange={e=>previewStyle(review.recipe!,review.picks,Math.max(0,Math.min(3600,Number(e.target.value)))||undefined)}/> s</label></>}
-            {review.groups?.map(g=><label className="edit-check" key={g}><input className="check" type="checkbox" checked={review.picks?.includes(g)} onChange={e=>previewStyle(review.recipe!,e.target.checked?[...review.picks!,g]:review.picks!.filter(x=>x!==g),review.target)}/>{g}</label>)}
+            {review.groups?.map(g=><Toggle key={g} label={g} on={!!review.picks?.includes(g)} onChange={on=>previewStyle(review.recipe!,on?[...review.picks!,g]:review.picks!.filter(x=>x!==g),review.target)} />)}
             <div className="edit-actions"><button className="button outline small" onClick={()=>setBefore(!before)}>{before?'Show draft':'Compare original'}</button>
             <button className="button primary small" disabled={review.picks?.length===0} onClick={()=>void applyProposal()}>{review.recipe?'Apply style':review.copy?'Create edit':'Apply changes'}</button></div>
             {(review.recipe||review.copy)&&<small>Creates a new editable copy.</small>}
@@ -892,21 +878,17 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
                 reset={()=>{const reset=setProps(doc,item.id,{rate:1});commit({...reset,items:reset.items.map(i=>i.id===item.id?{...i,props:i.props?.sticker?{sticker:i.props.sticker}:undefined}:i)})}}/>
               {isVisual(item) && <>
                 <fieldset><legend>Effects</legend>
-                  {EFFECTS.map(entry => <label key={entry.kind} className="edit-check" title={entry.hint}>
-                    <input type="checkbox" className="check" checked={item.effects.includes(entry.kind)} onChange={() => effect(entry.kind)} />{entry.label}</label>)}
+                  {EFFECTS.map(entry => <Toggle key={entry.kind} label={entry.label} title={entry.hint} on={item.effects.includes(entry.kind)} onChange={() => effect(entry.kind)} />)}
                 </fieldset>
                 <fieldset disabled={item.start <= 0}><legend>Transition in</legend>
-                  <select aria-label="Transition" value={item.transition?.kind ?? ''} onChange={event => {
-                    const kind = event.target.value as TransitionKind | ''
-                    commit(setTransition(doc, item.id, kind ? { kind, length: item.transition?.length ?? DEFAULT_TRANSITION } : null))
-                  }}>
-                    <option value="">None (straight cut)</option>
-                    {TRANSITIONS.map(entry => <option key={entry.kind} value={entry.kind}>{entry.label}</option>)}
-                  </select>
-                  {item.transition && <label>Length {item.transition.length.toFixed(1)} s
-                    <input type="range" min={MIN_TRANSITION} max={MAX_TRANSITION} step={0.1} value={item.transition.length}
-                      onChange={event => commit(setTransition(doc, item.id, { kind: item.transition!.kind, length: Number(event.target.value) }), `transition-${item.id}`)}
-                      onPointerUp={endRun} /></label>}
+                  <Choice bare label="Transition" value={item.transition?.kind ?? ''}
+                    options={[{ value: '', label: 'None (straight cut)' }, ...TRANSITIONS.map(entry => ({ value: entry.kind as string, label: entry.label }))]}
+                    onChange={value => {
+                      const kind = value as TransitionKind | ''
+                      commit(setTransition(doc, item.id, kind ? { kind, length: item.transition?.length ?? DEFAULT_TRANSITION } : null))
+                    }} />
+                  {item.transition && <Slider label="Length" shown={item.transition.length.toFixed(1) + ' s'} min={MIN_TRANSITION} max={MAX_TRANSITION} step={0.1}
+                    value={item.transition.length} onChange={length => commit(setTransition(doc, item.id, { kind: item.transition!.kind, length }), `transition-${item.id}`)} />}
                   {item.start <= 0 && <p className="edit-hint">Nothing comes before this picture.</p>}
                 </fieldset>
               </>}
@@ -929,36 +911,36 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
         <div className="edit-bottom" inert={!!review}>
           <div className="edit-toolbar" role="toolbar" aria-label="Edit tools">
             <span className="tool-mode" aria-hidden="true"><MousePointer2 size={16} /><ChevronDown size={13} /></span>
-            <button type="button" className="icon-button" aria-label="Undo" title="Undo (Ctrl Z)" disabled={history.current.past.length === 0} onClick={undo}><Undo2 size={17} aria-hidden="true" /></button>
-            <button type="button" className="icon-button" aria-label="Redo" title="Redo (Ctrl Shift Z)" disabled={history.current.future.length === 0} onClick={redo}><Redo2 size={17} aria-hidden="true" /></button>
+            <button type="button" className="icon-button" aria-label="Undo" title="Undo (Ctrl Z)" disabled={history.current.past.length === 0} onClick={undo}><Undo2 size={16} aria-hidden="true" /></button>
+            <button type="button" className="icon-button" aria-label="Redo" title="Redo (Ctrl Shift Z)" disabled={history.current.future.length === 0} onClick={redo}><Redo2 size={16} aria-hidden="true" /></button>
             <span className="edit-head-bar" aria-hidden="true" />
-            <button type="button" className="tool-text" onClick={split} disabled={!top && !item} title="Split at the playhead (S)"><Scissors size={17} aria-hidden="true" /> Split</button>
-            <button type="button" className="icon-button" aria-label={picked ? 'Cut the selected words' : 'Delete'} disabled={!selected && !picked} onClick={remove} title={picked ? 'Cut the selected words (Delete)' : 'Delete and close the gap (Delete)'}><Trash2 size={17} aria-hidden="true" /></button>
+            <button type="button" className="tool-text" onClick={split} disabled={!top && !item} title="Split at the playhead (S)"><Scissors size={16} aria-hidden="true" /> Split</button>
+            <button type="button" className="icon-button" aria-label={picked ? 'Cut the selected words' : 'Delete'} disabled={!selected && !picked} onClick={remove} title={picked ? 'Cut the selected words (Delete)' : 'Delete and close the gap (Delete)'}><Trash2 size={16} aria-hidden="true" /></button>
             <button type="button" className="icon-button" aria-label="Duplicate" title="Duplicate the selection" disabled={!item}
-              onClick={()=>{if(!item)return;const copy=duplicateItems(doc,chosenIds);if(copy===doc)setNotice('Leave space after the selection and unlock its tracks.');else commit(copy)}}><CopyPlus size={17} aria-hidden="true" /></button>
+              onClick={()=>{if(!item)return;const copy=duplicateItems(doc,chosenIds);if(copy===doc)setNotice('Leave space after the selection and unlock its tracks.');else commit(copy)}}><CopyPlus size={16} aria-hidden="true" /></button>
             <span className="edit-head-bar" aria-hidden="true" />
             <button type="button" className="icon-button" aria-label="Trim to the playhead" title="Trim the start to the playhead" disabled={!item}
-              onClick={()=>{if(item)commit(trimAt(doc,item.id,time,'in'))}}><Crop size={17} aria-hidden="true" /></button>
+              onClick={()=>{if(item)commit(trimAt(doc,item.id,time,'in'))}}><Crop size={16} aria-hidden="true" /></button>
             <button type="button" className="icon-button" aria-label="Trim the end to the playhead" title="Trim the end to the playhead" disabled={!item}
-              onClick={()=>{if(item)commit(trimAt(doc,item.id,time,'out'))}}><Gauge size={17} aria-hidden="true" /></button>
-            <button type="button" className="icon-button" aria-label="Add text at the playhead" title="Add text at the playhead" onClick={insertText}><DiamondPlus size={17} aria-hidden="true" /></button>
+              onClick={()=>{if(item)commit(trimAt(doc,item.id,time,'out'))}}><Gauge size={16} aria-hidden="true" /></button>
+            <button type="button" className="icon-button" aria-label="Add text at the playhead" title="Add text at the playhead" onClick={insertText}><DiamondPlus size={16} aria-hidden="true" /></button>
             <span className="edit-head-bar" aria-hidden="true" />
-            <button type="button" className="tool-ai" onClick={()=>{seedPrompt('Tighten this edit');inspect(false);setAskSignal(v=>v+1)}} title="Ask the AI to tighten this edit"><Sparkles size={17} aria-hidden="true" /> <b>Tighten</b></button>
+            <button type="button" className="tool-ai" onClick={()=>{seedPrompt('Tighten this edit');inspect(false);setAskSignal(v=>v+1)}} title="Ask the AI to tighten this edit"><Sparkles size={16} aria-hidden="true" /> <b>Tighten</b></button>
             <div className="titlebar-space" />
             <button type="button" className="icon-button" aria-label="Snap to neighbours" aria-pressed={snap}
-              title={snap ? 'Snapping is on' : 'Snapping is off'} onClick={() => setSnap(on => !on)}><Magnet size={17} aria-hidden="true" /></button>
+              title={snap ? 'Snapping is on' : 'Snapping is off'} onClick={() => setSnap(on => !on)}><Magnet size={16} aria-hidden="true" /></button>
             <button type="button" className="icon-button" aria-label={item && chosenIds.length > 1 ? (item.link ? 'Unlink the selection' : 'Link the selection') : 'Link the selection'}
               title="Link the selected clips so they move together" disabled={!item || chosenIds.length < 2}
-              onClick={()=>{if(item)commit(linkItems(doc,chosenIds))}}><Link2 size={17} aria-hidden="true" /></button>
+              onClick={()=>{if(item)commit(linkItems(doc,chosenIds))}}><Link2 size={16} aria-hidden="true" /></button>
             <span className="edit-head-bar" aria-hidden="true" />
-            <button type="button" className="icon-button" aria-label="Zoom out" title="Zoom out (Ctrl and scroll)" disabled={view.zoom <= 1} onClick={() => zoomBy(1 / ZOOM_STEP)}><Minus size={17} aria-hidden="true" /></button>
-            <input className="tool-zoom" type="range" aria-label="Timeline zoom" min={1} max={MAX_TIMELINE_ZOOM} step={.01} value={view.zoom}
-              onChange={e => setView(v => ({ ...v, zoom: +e.target.value }))} />
-            <button type="button" className="icon-button" aria-label="Zoom in" title="Zoom in (Ctrl and scroll)" disabled={view.zoom >= MAX_TIMELINE_ZOOM} onClick={() => zoomBy(ZOOM_STEP)}><Plus size={17} aria-hidden="true" /></button>
-            <button type="button" className="icon-button" aria-label="Fit the whole edit" title="Fit the whole edit" onClick={()=>setView({start:0,zoom:1})}><FoldHorizontal size={17} aria-hidden="true" /></button>
+            <button type="button" className="icon-button" aria-label="Zoom out" title="Zoom out (Ctrl and scroll)" disabled={view.zoom <= 1} onClick={() => zoomBy(1 / ZOOM_STEP)}><Minus size={16} aria-hidden="true" /></button>
+            <Range label="Timeline zoom" min={1} max={MAX_TIMELINE_ZOOM} step={.01} value={view.zoom}
+              onChange={zoom => setView(v => ({ ...v, zoom }))} />
+            <button type="button" className="icon-button" aria-label="Zoom in" title="Zoom in (Ctrl and scroll)" disabled={view.zoom >= MAX_TIMELINE_ZOOM} onClick={() => zoomBy(ZOOM_STEP)}><Plus size={16} aria-hidden="true" /></button>
+            <button type="button" className="icon-button" aria-label="Fit the whole edit" title="Fit the whole edit" onClick={()=>setView({start:0,zoom:1})}><FoldHorizontal size={16} aria-hidden="true" /></button>
             <span className="edit-head-bar" aria-hidden="true" />
             <button type="button" className="icon-button" aria-label="Track settings" title="Settings for the track holding the playhead"
-              onClick={()=>{const track = item ? item.track : doc.tracks[0]?.id; if (track) { settings(track); setSelected(null); inspect(true) }}}><Settings2 size={17} aria-hidden="true" /></button>
+              onClick={()=>{const track = item ? item.track : doc.tracks[0]?.id; if (track) { settings(track); setSelected(null); inspect(true) }}}><Settings2 size={16} aria-hidden="true" /></button>
           </div>
           {!hidden&&<EditTimeline multi={chosenIds} snap={snap} onTrack={id=>{settings(id);setSelected(null);inspect(true)}} onToggle={(id,key)=>commit({...doc,tracks:doc.tracks.map(t=>t.id===id?{...t,[key]:!t[key]}:t)})} doc={screen??doc} time={time} view={view} selected={selected} peaks={Object.fromEntries(doc.media.map(m=>[m.id,peaks[doc.id+':'+m.path]]))} transcribing={transcribing}
             onView={setView} onSeek={seek} onSelect={select} onMove={moveItem_} onDropMedia={dropMedia}

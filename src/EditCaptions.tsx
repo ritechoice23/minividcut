@@ -1,3 +1,4 @@
+import { Choice } from './ui/controls'
 import {useState} from 'react'
 import {fixCue,type EditDocument,type Media} from './edit-doc'
 import {withTranslation} from './edit-translation'
@@ -16,10 +17,8 @@ export function EditCaptions({doc,media,commit}:{doc:EditDocument;media:Media;co
  }
  if(!lines.length)return null
  return <details className="studio-cues"><summary>Edit caption text · {lines.length}</summary>
-  <select aria-label="Caption language" value={language} onChange={e=>commit({...doc,media:doc.media.map(m=>m.id===media.id?{...m,language:e.target.value}:m)})}>
-    <option value="">Original</option>
-    {media.translations?.map(t=><option key={t.language}>{t.language}</option>)}
-  </select>
+  <Choice label="Caption language" value={language} options={[{value:'',label:'Original'},...(media.translations??[]).map(t=>({value:t.language,label:t.language}))]}
+    onChange={value=>commit({...doc,media:doc.media.map(m=>m.id===media.id?{...m,language:value}:m)})} />
   <input type="search" aria-label="Search captions" placeholder="Find captions" value={query} onChange={e=>search(e.target.value)}/>
   {lines.map((cue,j)=>cue.text.toLowerCase().includes(query.toLowerCase())&&<label key={language+j+cue.text}>
     {cue.start.toFixed(2)} – {cue.end.toFixed(2)} s

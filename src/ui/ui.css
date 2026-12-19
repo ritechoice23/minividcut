@@ -1,0 +1,101 @@
+/* The shared control set. Record drew these first, so its measurements are the baseline for every tab.
+   Colours are tokens so a change is made once. */
+:root { --ui-line: #322f29; --ui-edge: #403c35; --ui-soft: #bdb7ab; --ui-raise: #201e1a; --ui-hover: #2b2823; --ui-pop: #1b1916; --ui-field: #100f0d; --ui-panel: #151411; --ui-focus: #92af52; }
+.ui-button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; border: 1px solid var(--ui-edge); border-radius: 7px; background: var(--ui-raise); color: var(--ink); padding: 8px 11px; font-size: 13px; font-weight: 600; line-height: 17.7px; white-space: nowrap; transition: background .14s; }
+.ui-button:hover:not(:disabled) { background: var(--ui-hover); }
+.ui-button.primary { background: var(--lime); border-color: var(--lime); color: #1a220f; }
+.ui-button.primary:hover:not(:disabled) { background: #e0ff9e; }
+.ui-button.wide { width: 100%; margin-top: 18px; }
+.ui-button.spread { width: 100%; justify-content: space-between; }
+.ui-button.spread span { overflow: hidden; text-overflow: ellipsis; }
+.ui-icon { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; margin: -4px; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; }
+.ui-icon:hover:not(:disabled) { background: #ffffff14; }
+.ui-link { display: inline-flex; align-items: center; gap: 10px; padding: 0; border: 0; background: none; color: var(--ui-soft); font-size: 13px; white-space: nowrap; }
+.ui-link:hover:not(:disabled), .ui-link.on { color: var(--lime); }
+.ui-link.bad { gap: 5px; color: #ff9a8f; font-size: 12px; }
+.ui-tabs { display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--ui-line); border-radius: 9px; background: var(--ui-field); }
+.ui-tabs button { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 5px 15px; border: 0; border-radius: 6px; background: none; color: var(--ui-soft); font-size: 13px; font-weight: 600; line-height: 18px; }
+.ui-tabs button:hover:not(:disabled) { color: var(--ink); }
+.ui-tabs button[aria-pressed="true"] { color: var(--lime); background: #cefa7218; }
+.ui-field { display: block; margin-top: 12px; }
+.ui-field > span:first-child { display: block; color: var(--ui-soft); font-size: 13px; line-height: 17.7px; }
+.ui-field .ui-button { margin-top: 7px; }
+.ui-select { position: relative; display: block; margin-top: 7px; }
+.ui-select > button { display: flex; align-items: center; gap: 8px; width: 100%; height: 35.1px; padding: 0 11px; border: 1px solid var(--ui-edge); border-radius: 7px; background: var(--ui-raise); color: var(--ink); font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; }
+.ui-select > button > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-select > button > svg:last-child { flex: none; color: var(--ui-soft); transition: transform .14s; }
+.ui-select > button:hover:not(:disabled) { background: var(--ui-hover); }
+.ui-select > button:disabled { cursor: default; opacity: 1; }
+.ui-select.open > button { border-color: var(--ui-focus); }
+.ui-select.open > button > svg:last-child { transform: rotate(180deg); }
+.ui-select.inline { display: inline-flex; margin: 0; }
+.ui-select.inline > button { height: 30px; padding: 0 8px; border-color: transparent; background: none; color: var(--ui-soft); }
+.ui-select.inline > button:hover:not(:disabled) { background: var(--ui-hover); color: var(--ink); }
+/* The list is drawn above every panel, so a narrow side panel never clips it. */
+.ui-list { position: fixed; width: max-content; font-size: 13px; z-index: 60; overflow-y: auto; padding: 5px; border: 1px solid var(--ui-edge); border-radius: 9px; background: var(--ui-pop); box-shadow: 0 16px 44px #000a; }
+.ui-list button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 6px; border: 0; border-radius: 6px; background: none; color: var(--ink); font-size: 13px; text-align: left; }
+.ui-list button > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-list button small { display: block; color: var(--ui-soft); font-size: 11.5px; font-weight: 400; }
+.ui-list button.on { font-weight: 600; }
+.ui-list button.on svg { color: var(--lime); }
+.ui-list button[data-active="true"] { background: var(--ui-hover); }
+.ui-slider > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--ui-soft); font-size: 13px; line-height: 17.7px; }
+.ui-slider output { font: 13px Consolas, var(--mono); }
+.ui-value { display: flex; align-items: center; gap: 7px; }
+.ui-value small { color: var(--ui-soft); font-size: 11.5px; }
+/* A value you can type in, where the figure alone used to sit. */
+.ui-figure { display: inline-flex; align-items: center; gap: 1px; height: 21px; padding: 0 1px 0 5px; border: 1px solid transparent; border-radius: 5px; font: 13px Consolas, var(--mono); }
+.ui-figure:hover { border-color: var(--ui-edge); background: var(--ui-raise); }
+.ui-figure:focus-within { border-color: var(--ui-focus); background: var(--ui-field); }
+.ui-figure input { min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: right; }
+.ui-figure input:focus-visible { outline: none; }
+.ui-figure input:disabled { color: var(--ui-soft); }
+.ui-steps { display: flex; flex-direction: column; visibility: hidden; }
+.ui-figure:hover .ui-steps, .ui-figure:focus-within .ui-steps { visibility: visible; }
+.ui-steps button { display: grid; place-items: center; width: 15px; height: 10px; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--ui-soft); }
+.ui-steps button:hover:not(:disabled) { color: var(--ink); background: var(--ui-hover); }
+.ui-slider input { appearance: none; display: block; width: 100%; height: 12px; margin: 8px 0 -4px; background: none; cursor: pointer; }
+.ui-slider input::-webkit-slider-runnable-track { height: 4px; border-radius: 5px; background: linear-gradient(90deg, var(--lime) calc(6px + var(--fill) * (100% - 12px)), #444039 0); }
+.ui-slider input::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: var(--lime); }
+.ui-slider input:focus-visible { outline-offset: 4px; border-radius: 4px; }
+.ui-slider input:disabled { cursor: default; opacity: .45; }
+.ui-switch { flex: none; width: 32px; height: 19px; padding: 3px; border: 0; border-radius: 20px; background: #777269; }
+.ui-switch::after { content: ""; display: block; width: 13px; height: 13px; border-radius: 50%; background: #24241a; transition: transform .14s; }
+.ui-switch[aria-checked="true"] { background: var(--lime); }
+.ui-switch[aria-checked="true"]::after { transform: translateX(13px); }
+.ui-menu { position: relative; display: flex; }
+.ui-menu-list { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; min-width: 210px; max-width: 300px; max-height: 60vh; overflow-y: auto; padding: 5px; border: 1px solid var(--ui-edge); border-radius: 9px; background: var(--ui-pop); box-shadow: 0 16px 44px #000a; }
+.ui-menu-list button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 9px; border: 0; border-radius: 6px; background: none; color: var(--ink); font-size: 13px; text-align: left; }
+.ui-menu-list button:hover, .ui-menu-list button:focus-visible { background: var(--ui-hover); outline: none; }
+.ui-menu-list button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ui-menu-list .danger { color: #ff9a8f; }
+
+/* The top bar as Record draws it, now for every tab but Home. */
+.topbar.framed { height: 52px; gap: 18px; padding: 0 9px 0 18px; border-bottom: 1px solid #322f29; background: #141310; font-size: 13px; }
+.framed .brand-mark { width: 28px; height: 28px; }
+.framed .app-tabs { margin: 0; padding: 3px; border-color: #322f29; border-radius: 9px; background: #100f0d; }
+.framed .app-tabs button { padding: 5px 15px; font-size: 13px; line-height: 18px; }
+.framed .project-title { margin: 0; }
+.framed .project-name-button { gap: 18px; height: 30px; margin: 0 -9px; padding: 0 8px; font-size: 14px; font-weight: 600; letter-spacing: 0; }
+.framed .project-name-button svg { opacity: 1; color: var(--ink); }
+.framed .project-name-button:disabled { opacity: 1; }
+.framed .ask { padding: 0; border: 0; background: none; color: var(--ui-soft); font-size: 13px; gap: 10px; }
+.framed .ask:hover { color: var(--ink); }
+.framed .ask kbd { padding: 0; border: 0; color: inherit; font: inherit; }
+.framed .top-actions { margin: 0; padding: 0; gap: 10px; }
+.framed .top-actions .icon-button { width: 24px; height: 24px; border: 0; color: var(--ink); }
+.framed .window-controls button { width: 33px; }
+.framed .window-controls { margin-left: -13px; }
+
+
+.ui-select.bare { margin: 0; }
+.ui-tabs.wide { display: flex; }
+.ui-tabs.wide button { flex: 1; }
+.ui-range { appearance: none; flex: none; display: block; width: 100px; height: 12px; margin: 0; background: none; cursor: pointer; }
+.ui-range::-webkit-slider-runnable-track { height: 4px; border-radius: 5px; background: linear-gradient(90deg, var(--lime) calc(6px + var(--fill) * (100% - 12px)), #444039 0); }
+.ui-range::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: var(--lime); }
+.ui-range:focus-visible { outline-offset: 4px; border-radius: 4px; }
+.ui-range:disabled { cursor: default; opacity: .45; }
+.ui-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; color: var(--ink); font-size: 13px; line-height: 17.7px; }
+.ui-toggle-name { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font-size: inherit; text-align: left; cursor: pointer; }
+.ui-toggle-name small { display: block; margin-top: 3px; color: var(--ui-soft); font-size: 12px; line-height: 1.4; }

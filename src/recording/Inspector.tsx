@@ -33,7 +33,7 @@ function SourcePanel({ source, spare, visible, framing, slack, naming, setNaming
         {naming
           ? <NameInput value={source.label} onDone={name => { if (name) actions.rename(id, name); setNaming(null) }} />
           : <strong title={source.mode ? `${source.label} · ${source.mode}` : source.label}>{source.label}</strong>}<i />
-        <Menu label={`More for ${source.label}`} className="rec-icon" items={[
+        <Menu label={`More for ${source.label}`} className="ui-icon" items={[
           { label: 'Rename', icon: <Pencil size={15} />, run: () => setNaming(id) },
           ...screen ? [] : [{ label: 'Camera settings', icon: <SlidersHorizontal size={15} />, run: showColour }],
           { label: 'Reconnect', icon: <RotateCw size={15} />, run: () => actions.reconnect(id) },
@@ -41,8 +41,8 @@ function SourcePanel({ source, spare, visible, framing, slack, naming, setNaming
           { label: 'Remove', icon: <Trash2 size={15} />, danger: true, run: () => actions.remove(id) },
         ]}><Ellipsis size={16} /></Menu></div>
       {screen
-        ? <div className="rec-field"><span>{source.kind === 'display' ? 'Display' : 'Window'}</span>
-          <button type="button" className="rec-button spread" title="Choose something else to share" onClick={() => actions.pickScreen(id)}><span>{source.device || 'Choose…'}</span><ChevronRight size={14} /></button></div>
+        ? <div className="ui-field"><span>{source.kind === 'display' ? 'Display' : 'Window'}</span>
+          <button type="button" className="ui-button spread" title="Choose something else to share" onClick={() => actions.pickScreen(id)}><span>{source.device || 'Choose…'}</span><ChevronRight size={14} /></button></div>
         : source.kind === 'phone'
           ? <p className="rec-hint">{source.failure?.message ?? (source.strained
             ? 'The phone is working hard. Lower the size or the frame rate if the picture softens.'
@@ -55,10 +55,10 @@ function SourcePanel({ source, spare, visible, framing, slack, naming, setNaming
       <div className="rec-panel">
         {!visible && <p className="rec-hint">Hidden from the recording right now.</p>}
         <div className="rec-pair">
-          <button type="button" className={`rec-button${cropped ? ' on' : ''}`} title={screen ? 'Record only part of this screen' : 'Record only part of this camera'} onClick={() => actions.crop(id)}>
+          <button type="button" className={`ui-button${cropped ? ' on' : ''}`} title={screen ? 'Record only part of this screen' : 'Record only part of this camera'} onClick={() => actions.crop(id)}>
             <Crop size={15} /> {cropped ? 'Change' : screen ? 'Area' : 'Region'}</button>
-          <button type="button" className="rec-button" disabled={!visible} title="Make this picture fill the whole frame, behind the others" onClick={() => actions.expand(id)}><Expand size={15} /> Expand</button></div>
-        <div className="rec-tabs" role="group" aria-label="Picture size">
+          <button type="button" className="ui-button" disabled={!visible} title="Make this picture fill the whole frame, behind the others" onClick={() => actions.expand(id)}><Expand size={15} /> Expand</button></div>
+        <div className="ui-tabs" role="group" aria-label="Picture size">
           <button type="button" aria-pressed={!framing.fit} onClick={() => frame({ fit: false })}>Fill</button>
           <button type="button" aria-pressed={framing.fit} onClick={() => frame({ fit: true })}>Fit</button></div>
         <Slider label="Zoom" shown={`${framing.zoom.toFixed(1)}×`} value={framing.zoom} min={1} max={4} step={.05}
@@ -74,7 +74,7 @@ function SourcePanel({ source, spare, visible, framing, slack, naming, setNaming
           ? <p className="rec-hint"><Move size={13} /> Drag the picture in the preview to place it, or use the arrow keys.</p>
           : <p className="rec-hint">Zoom in, or choose Fill, to have something to place.</p>}
         <div className="rec-row rec-muted rec-inline">Mirror<i /><Switch label="Mirror" on={framing.mirror} onChange={mirror => frame({ mirror })} /></div>
-        <button type="button" className="rec-link" onClick={() => frame(defaultFraming(screen))}>Reset crop</button>
+        <button type="button" className="ui-link" onClick={() => frame(defaultFraming(screen))}>Reset crop</button>
       </div>
     </section>
   </>
@@ -115,8 +115,8 @@ export function Inspector({ session, source, inputs, visible, framing, minimize,
       naming={naming === source.id} setNaming={setNaming} showColour={() => setPanel('Color')} actions={actions} />}
     <section data-menu="settings" hidden={current !== 'Output'}>
       <div className="rec-row"><strong>Recording settings</strong><i />
-        {locked ? <span className="rec-icon" role="img" aria-label="Locked while recording" title="Locked while recording"><Lock size={16} /></span>
-          : <button type="button" className="rec-icon" aria-label="Use the recommended settings" title="Use the recommended settings" onClick={actions.recommended}><Settings2 size={16} /></button>}</div>
+        {locked ? <span className="ui-icon" role="img" aria-label="Locked while recording" title="Locked while recording"><Lock size={16} /></span>
+          : <button type="button" className="ui-icon" aria-label="Use the recommended settings" title="Use the recommended settings" onClick={actions.recommended}><Settings2 size={16} /></button>}</div>
       <div className="rec-pair">
         <Choice label="Resolution" value={output.resolution} disabled={locked} onChange={resolution => actions.output({ resolution })}
           options={[{ value: 720 as const, label: '720p' }, { value: 1080 as const, label: '1080p' }, { value: 2160 as const, label: '4K UHD' }, { value: 4320 as const, label: '8K UHD' }]} />

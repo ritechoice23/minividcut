@@ -1,3 +1,4 @@
+import { Choice } from './ui/controls'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDownAZ, AudioLines, ChevronDown, FileVideo, Film, Image as ImageIcon, Link2, ListFilter, LayoutGrid, LoaderCircle, Mic, Music, PanelLeftClose, Plus, Scissors, Search, Sparkles, Trash2, X } from 'lucide-react'
 import {EditRail,EditShelf,type Shelf,type PickAsset} from './EditShelf'
@@ -97,7 +98,7 @@ export function EditLibrary({
         <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}
       <div className="titlebar-space" />
       <button type="button" className="icon-button" aria-label="Collapse the library" title="Collapse the library"
-        onClick={e => e.currentTarget.closest('.edits-view')?.classList.toggle('library-closed')}><PanelLeftClose size={17} aria-hidden="true" /></button>
+        onClick={e => e.currentTarget.closest('.edits-view')?.classList.toggle('library-closed')}><PanelLeftClose size={16} aria-hidden="true" /></button>
     </div>
 
     {tab === 'media' && <div className="edit-panel-body">
@@ -107,24 +108,19 @@ export function EditLibrary({
         {fromClips && <button type="button" className="button outline small" title={`Bring in ${fromClips.name}, with its words`} onClick={onUseClips}><Film size={13} aria-hidden="true" /> From Clips</button>}
         <div className="titlebar-space" />
         <button type="button" className="icon-button" aria-label="Search the files" aria-pressed={searching} title="Search the files"
-          onClick={() => { setSearching(open => !open); if (searching) search('') }}><Search size={17} aria-hidden="true" /></button>
-        <label className="bin-filter" title="Show one kind of file">
-          <ListFilter size={17} aria-hidden="true" />
-          <select aria-label="Kind of file" value={kind} onChange={e => setKind(e.target.value as typeof kind)}>
-            <option value="all">All media</option><option value="video">Video</option><option value="audio">Audio</option><option value="image">Pictures</option>
-          </select>
-        </label>
+          onClick={() => { setSearching(open => !open); if (searching) search('') }}><Search size={16} aria-hidden="true" /></button>
         <button type="button" className="icon-button" aria-label={grid ? 'Show as a list' : 'Show as a grid'} aria-pressed={grid}
-          title={grid ? 'Show as a list' : 'Show as a grid'} onClick={() => setGrid(!grid)}><LayoutGrid size={17} aria-hidden="true" /></button>
+          title={grid ? 'Show as a list' : 'Show as a grid'} onClick={() => setGrid(!grid)}><LayoutGrid size={16} aria-hidden="true" /></button>
       </div>
       {searching && <div className="studio-search"><input autoFocus type="search" placeholder="Search media" value={query} onChange={e=>search(e.target.value)}/></div>}
       <div className="bin-meta">
-        <b>{kind === 'all' ? 'All media' : kind === 'video' ? 'Video' : kind === 'audio' ? 'Audio' : 'Pictures'}</b>
-        <ChevronDown size={14} aria-hidden="true" />
+        <Choice inline label="Kind of file" title="Show one kind of file" value={kind}
+          options={[{ value: 'all', label: 'All media' }, { value: 'video', label: 'Video' }, { value: 'audio', label: 'Audio' }, { value: 'image', label: 'Pictures' }]}
+          onChange={setKind} />
         <small>{shown.length}</small>
         <div className="titlebar-space" />
         <button type="button" className="icon-button" aria-label="Sort by name" aria-pressed={sort} title="Sort by name"
-          onClick={() => setSort(!sort)}><ArrowDownAZ size={17} aria-hidden="true" /></button>
+          onClick={() => setSort(!sort)}><ArrowDownAZ size={16} aria-hidden="true" /></button>
       </div>
       {!doc.media.length && <p className="edit-hint">Add videos, sounds or pictures. Then drag them onto the timeline, or press + on a file to put it at the playhead.</p>}
       <ul className={grid?"edit-media studio-media":"edit-media"}>

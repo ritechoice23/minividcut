@@ -3990,7 +3990,7 @@ export function App() {
   return (
     <div className="app" onContextMenu={openContextMenu}>
       {voiceSource && <StudioVoice source={voiceSource} close={() => setVoiceSource(null)} />}
-      <header className={`topbar${appTab === 'record' && !settingsOpen ? ' recording' : ''}`}>
+      <header className={`topbar${!onHome ? ' framed' : ''}`}>
         <div className="brand" data-tauri-drag-region><span className="brand-mark"><Scissors size={17} /></span><b className="brand-name">MiniVidCut</b></div>
         {(!onHome || homeStats) && <span className="brand-bar" aria-hidden="true" />}
         {/* Home stays plain: the workspace tabs and the search box appear once something is open. */}
@@ -4015,16 +4015,16 @@ export function App() {
         <div className="titlebar-space" data-tauri-drag-region />
         {!onHome && <button type="button" className="ask" onClick={() => setPaletteOpen(true)} aria-haspopup="dialog" title="Search every action (Ctrl K)">
           <Search size={16} aria-hidden="true" />
-          <span>{appTab === 'record' && !settingsOpen ? 'Search actions' : 'Search actions, tools and settings…'}</span>
+          <span>Search actions</span>
           <kbd aria-hidden="true">Ctrl K</kbd>
         </button>}
         {!onHome && <div className="titlebar-space" data-tauri-drag-region />}
         <div className="top-actions">
           <UpdatePrompt update={updates} />
           {appTab === 'clips' && hasSource && folderTarget && !multipleVideos && <button className="button outline small" onClick={() => togglePanel('videos')}>Folder</button>}
+          <div className="title-action" ref={setActionHost} hidden={appTab !== 'edits'} />
           <button className="icon-button pill-icon settings-trigger" aria-label="Settings" title="Settings"
             aria-pressed={settingsOpen} onClick={() => { setMomentsOpen(false); setSettingsOpen(open => !open) }}><SettingsIcon size={16} /></button>
-          <div className="title-action" ref={setActionHost} hidden={appTab !== 'edits'} />
           {appTab === 'clips' && hasSource && <button type="button" className={`button ${nextStep === 'export' ? 'primary' : 'outline'} export-trigger`} aria-haspopup="dialog"
             aria-describedby={showHint && nextStep === 'export' ? 'editor-guidance' : undefined}
             disabled={!canExport} onClick={() => { setVisibleHint(null); openExport() }}>

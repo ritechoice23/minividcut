@@ -108,11 +108,11 @@ export function CropTool({ source, crop, space, onApply, onCancel }: {
       <p><b>{screen ? 'Choose an area' : 'Crop'} · {source.label}</b>
         <small>{screen ? (drawing ? 'Drag anywhere to draw an area.' : 'Drag to move. Resize with the handles.') : 'Drag the box, or draw a new one. Only this part of the camera is recorded.'}</small></p>
       <span className="rec-mono">X {Math.round(rect.x * width)} · Y {Math.round(rect.y * height)} · {pixels}</span>
-      <button type="button" className="rec-button" aria-pressed={drawing} onClick={() => setDrawing(!drawing)}>{drawing ? 'Move box' : 'Draw area'}</button>
-      <button type="button" className="rec-button" disabled={isFull(rect)} onClick={() => { setRect(FULL); setShape('free') }}><RotateCcw size={15} /> Whole {screen ? 'screen' : 'picture'}</button>
-      <button type="button" className="rec-button" onClick={onCancel}><X size={15} /> Cancel</button>
-      <button type="button" className="rec-button primary" disabled={!seen} onClick={() => onApply(rect)}><Check size={15} /> Apply</button>
-      <div className="rec-tabs" role="group" aria-label="Shape">
+      <button type="button" className="ui-button" aria-pressed={drawing} onClick={() => setDrawing(!drawing)}>{drawing ? 'Move box' : 'Draw area'}</button>
+      <button type="button" className="ui-button" disabled={isFull(rect)} onClick={() => { setRect(FULL); setShape('free') }}><RotateCcw size={15} /> Whole {screen ? 'screen' : 'picture'}</button>
+      <button type="button" className="ui-button" onClick={onCancel}><X size={15} /> Cancel</button>
+      <button type="button" className="ui-button primary" disabled={!seen} onClick={() => onApply(rect)}><Check size={15} /> Apply</button>
+      <div className="ui-tabs" role="group" aria-label="Shape">
         {SHAPES.filter(item => item.id !== 'layout' || space).map(item => <button key={item.id} type="button" aria-pressed={shape === item.id} onClick={() => choose(item.id)}>{item.label}</button>)}
       </div>
     </div>

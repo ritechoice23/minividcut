@@ -80,22 +80,22 @@ export function StudioVoice({ source, close }: { source: VoiceSource; close: () 
   return createPortal(<dialog ref={dialog} className="rec-ask studio-voice" aria-labelledby="voice-title"
     onCancel={event => { event.preventDefault(); if (!busy) close() }} onKeyDown={event => event.stopPropagation()}>
     <header className="rec-row"><AudioLines size={19} /><h2 id="voice-title">Improve voice</h2>
-      <button type="button" className="rec-icon" disabled={!!busy} aria-label="Close" onClick={close}><X size={16} /></button></header>
+      <button type="button" className="ui-icon" disabled={!!busy} aria-label="Close" onClick={close}><X size={16} /></button></header>
     <p>The copy includes only the selected sound. {source.range ? 'It uses the original clip range without edits, captions or music.' : 'The original take and all its tracks stay intact.'}</p>
     <div className="voice-tracks" role="group" aria-label="Audio track">{tracks.map((name, index) =>
-      <button key={index} className="rec-button" disabled={!!busy} aria-pressed={track === index}
+      <button key={index} className="ui-button" disabled={!!busy} aria-pressed={track === index}
         onClick={() => { change(); setTrack(index) }}>{source.labels?.[index] || name}</button>)}</div>
     <Slider label="Amount" value={amount} shown={amount + '%'} min={0} max={100} step={1} disabled={disabled}
       onChange={value => { change(); setAmount(value) }} />
     <div className="voice-ends"><span>Natural</span><span>Polished</span></div>
-    <div className="rec-tabs" role="group" aria-label="Loudness">{['standard', 'podcast'].map(value =>
+    <div className="ui-tabs" role="group" aria-label="Loudness">{['standard', 'podcast'].map(value =>
       <button key={value} disabled={disabled} aria-pressed={target === value} onClick={() => { change(); setTarget(value) }}>
         {value === 'standard' ? 'Standard · −14 LUFS' : 'Podcast · −16 LUFS'}</button>)}</div>
     <p>Compare the first 10 seconds at matched loudness.</p>
     <footer>{['Before', 'After'].map(side =>
-      <button key={side} className="rec-button" disabled={disabled} onClick={() => void listen(side)}>
+      <button key={side} className="ui-button" disabled={disabled} onClick={() => void listen(side)}>
         {playing === side ? <Square size={13} /> : <Play size={13} />}{side}</button>)}
-      <button className="rec-button primary" disabled={disabled || !!result} onClick={() => void save()}>Save video copy</button></footer>
+      <button className="ui-button primary" disabled={disabled || !!result} onClick={() => void save()}>Save video copy</button></footer>
     {busy && <p role="status">{busy}</p>}
     {error && <p role="alert">{error}</p>}
     {result && <p role="status">Saved {result.path}<br />Before encoding · {result.loudness.toFixed(1)} LUFS · {result.peak.toFixed(1)} dBTP</p>}

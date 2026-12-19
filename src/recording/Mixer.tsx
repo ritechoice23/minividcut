@@ -4,7 +4,7 @@ import type { MouseEvent, RefObject } from 'react'
 import { AudioLines, Ellipsis, Headphones, Mic, MicOff, RotateCw, SlidersVertical, Volume2, VolumeX, Waves } from 'lucide-react'
 import { onLevels } from './client'
 import { Choice, NameInput, Slider, Switch } from './parts'
-import { sliderReach } from './figure'
+import { sliderReach } from '../ui/figure'
 import { faderGain, faderPlace, gainLabel, levelLabel, LONG_DELAY, meterFill, USUAL_DELAY, wouldEcho, type Listening } from './studio'
 import type { Input, Session, Source, Speaker } from './types'
 
@@ -113,20 +113,20 @@ function Channel({ source, input, label, naming, setNaming, actions }: {
   const icon = system ? off ? <VolumeX size={16} /> : <Volume2 size={16} /> : off ? <MicOff size={16} /> : <Mic size={16} />
   return <div className={`rec-channel${off ? ' off' : ''}${!source ? ' idle' : ''}`} data-menu={source ? `channel:${source.id}` : input ? `device:${input.id}` : 'system'}>
     <div className="rec-row">
-      <button type="button" className="rec-icon" aria-label={what} aria-pressed={!off} onClick={toggle}
+      <button type="button" className="ui-icon" aria-label={what} aria-pressed={!off} onClick={toggle}
         title={source ? what : input ? `Turn on ${label}. It is not recording until you do.` : 'Record everything this computer plays, from every app'}>{icon}</button>
       {naming && source
         ? <NameInput value={source.label} onDone={name => { if (name) actions.rename(source.id, name); setNaming(null) }} />
         : <b title={source?.device}>{label}</b>}<i />
       {source && !broken && <Gain value={source.gain} />}
       <span ref={text} className="rec-mono" hidden={broken} />
-      {broken && source && <button type="button" className="rec-link bad" title={source.failure?.message} onClick={() => actions.reconnect(source.id)}>
+      {broken && source && <button type="button" className="ui-link bad" title={source.failure?.message} onClick={() => actions.reconnect(source.id)}>
         <RotateCw size={12} /> Reconnect</button>}
-      {source && !system && <button type="button" className={`rec-icon rec-clean${source.clean ? ' on' : ''}`} aria-label={`Clean voice for ${label}`} aria-pressed={source.clean}
+      {source && !system && <button type="button" className={`ui-icon rec-clean${source.clean ? ' on' : ''}`} aria-label={`Clean voice for ${label}`} aria-pressed={source.clean}
         title={`Clean voice: ${source.clean ? 'on' : 'off'}. Removes background noise and evens out how loud this person is.`} onClick={() => actions.clean(source.id, !source.clean)}><AudioLines size={15} /></button>}
-      {source && !system && <button ref={echo} type="button" className={`rec-icon rec-clean${source.cancel ? ' on' : ''}`} aria-label={`Remove room echo for ${label}`}
+      {source && !system && <button ref={echo} type="button" className={`ui-icon rec-clean${source.cancel ? ' on' : ''}`} aria-label={`Remove room echo for ${label}`}
         aria-pressed={source.cancel} onClick={() => actions.cancel(source.id, !source.cancel)}><Waves size={15} /></button>}
-      {source && <button type="button" className="rec-icon" aria-label={`More for ${label}`} aria-haspopup="menu" title={`More for ${label}`} onClick={actions.menu}><Ellipsis size={15} /></button>}
+      {source && <button type="button" className="ui-icon" aria-label={`More for ${label}`} aria-haspopup="menu" title={`More for ${label}`} onClick={actions.menu}><Ellipsis size={15} /></button>}
     </div>
     <Fader label={`${label} volume`} gain={source?.gain ?? 0} bar={bar} disabled={!source} onChange={gain => source && actions.mix(source.id, gain, source.muted)} />
   </div>
@@ -165,8 +165,8 @@ function Listen({ session, outputs, listening, microphones, actions }: {
     {on && match && delay >= LONG_DELAY && <p className="rec-hint">The preview is held {(delay / 1000).toFixed(1)} s behind to match your headphones. The recording keeps its own timing.</p>}
     {on && wireless && <p className="rec-hint">Wireless headphones play a little late{match ? ', so the preview waits for them' : ''}. Your recording stays in sync.
       {microphones.length > 0 && <> {heard ? 'If hearing yourself late is distracting, ' : 'Your microphones are left out. '}
-        <button type="button" className="rec-link" onClick={() => actions.hear(ids, !heard)}>{heard ? 'leave your voice out' : 'Hear them again'}</button></>}</p>}
-    {on && !wireless && !heard && microphones.length > 0 && <p className="rec-hint">Your microphones are left out of the headphones. <button type="button" className="rec-link" onClick={() => actions.hear(ids, true)}>Hear them again</button></p>}
+        <button type="button" className="ui-link" onClick={() => actions.hear(ids, !heard)}>{heard ? 'leave your voice out' : 'Hear them again'}</button></>}</p>}
+    {on && !wireless && !heard && microphones.length > 0 && <p className="rec-hint">Your microphones are left out of the headphones. <button type="button" className="ui-link" onClick={() => actions.hear(ids, true)}>Hear them again</button></p>}
   </div>
 }
 
@@ -185,7 +185,7 @@ export function Mixer({ session, outputs, listening, spare, naming, setNaming, a
     {spare.map(input => <Channel key={input.id} input={input} label={input.name} naming={false} setNaming={setNaming} actions={actions} />)}
     {!microphones.length && !spare.length && <div className="rec-channel off">
       <div className="rec-row"><MicOff size={16} /><b>No microphone found</b><i />
-        <button type="button" className="rec-link" onClick={actions.refresh}><RotateCw size={12} /> Look again</button></div>
+        <button type="button" className="ui-link" onClick={actions.refresh}><RotateCw size={12} /> Look again</button></div>
     </div>}
     {capture.systemAudio && <Channel source={system} label="System audio" naming={false} setNaming={setNaming} actions={actions} />}
     <div className={`rec-channel rec-master${live ? '' : ' off'}`} data-menu="master">

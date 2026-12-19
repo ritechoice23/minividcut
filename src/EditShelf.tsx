@@ -90,9 +90,9 @@ export function EditShelf({
       <button type="button" role="tab" aria-selected>{tab}</button>
       <div className="titlebar-space" />
       <button type="button" className="icon-button" title="Saved" aria-label="Show what you saved"
-        aria-pressed={category === 'Saved'} onClick={() => filter(category === 'Saved' ? 'All' : 'Saved')}><Heart size={17} /></button>
+        aria-pressed={category === 'Saved'} onClick={() => filter(category === 'Saved' ? 'All' : 'Saved')}><Heart size={16} /></button>
       <button type="button" className="icon-button" aria-label="Collapse the library" title="Collapse the library"
-        onClick={e => e.currentTarget.closest('.edits-view')?.classList.toggle('library-closed')}><PanelLeftClose size={17} /></button>
+        onClick={e => e.currentTarget.closest('.edits-view')?.classList.toggle('library-closed')}><PanelLeftClose size={16} /></button>
     </div>
     <div className="edit-panel-body studio-shelf">
       {tab==='Stickers'&&<div className="reference-editor">
@@ -245,7 +245,7 @@ function SoundRow({ media, onAdd }: { media: Media; onAdd: () => void }) {
   const length = `${Math.floor(media.duration / 60)}:${String(Math.round(media.duration % 60)).padStart(2, '0')}`
   return <div className="shelf-track">
     <button type="button" className="shelf-album" aria-label={(playing ? 'Pause ' : 'Play ') + media.name}
-      title={playing ? 'Pause' : 'Play'} onClick={toggle}>{playing ? <Pause size={17} /> : <Play size={17} />}</button>
+      title={playing ? 'Pause' : 'Play'} onClick={toggle}>{playing ? <Pause size={16} /> : <Play size={16} />}</button>
     <span className="shelf-track-text"><b title={media.path}>{media.name}</b><small>{length}</small></span>
     <button type="button" className="icon-button" aria-label={'Put ' + media.name + ' on the timeline'}
       title="Put at the playhead" onClick={onAdd}><Plus size={16} aria-hidden="true" /></button>

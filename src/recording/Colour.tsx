@@ -81,8 +81,8 @@ export function Colour({ source, saved, onSave, onDelete, onLook, onAuto, onCont
   const everything = [...LOOKS, ...saved]
   return <section className="rec-looks" data-menu={`colour:${source.id}`}>
     <div className="rec-row"><strong>Lighting & color</strong><i />
-      <button type="button" className="rec-link" title="Removes a color cast and evens out the exposure, judged from what the camera sees now" onClick={onAuto}><WandSparkles size={14} /> Auto</button>
-      <button type="button" className="rec-link" disabled={sameLook(look, NEUTRAL) && !fixed} onClick={() => {
+      <button type="button" className="ui-link" title="Removes a color cast and evens out the exposure, judged from what the camera sees now" onClick={onAuto}><WandSparkles size={14} /> Auto</button>
+      <button type="button" className="ui-link" disabled={sameLook(look, NEUTRAL) && !fixed} onClick={() => {
         onLook(NEUTRAL)
         if (fixed) onControl('whiteBalance', null)
       }}>Reset</button></div>
@@ -90,8 +90,8 @@ export function Colour({ source, saved, onSave, onDelete, onLook, onAuto, onCont
       <Choice label="Look" value={preset} onChange={id => { const next = everything.find(item => item.id === id); if (next) onLook(next.look) }}
         options={[...LOOKS.map(item => ({ value: item.id, label: item.label })), ...saved.map(item => ({ value: item.id, label: `★ ${item.label}` })), ...preset === 'custom' ? [{ value: 'custom', label: 'Custom' }] : []]} />
       {mine
-        ? <button type="button" className="rec-button" title={`Delete your look “${mine.label}”`} aria-label={`Delete ${mine.label}`} onClick={() => onDelete(mine.id)}><Trash2 size={15} /></button>
-        : preset === 'custom' && <button type="button" className="rec-button" title="Keep this look to use again" aria-label="Save this look" onClick={() => setNaming(true)}><Bookmark size={15} /> Save</button>}
+        ? <button type="button" className="ui-button" title={`Delete your look “${mine.label}”`} aria-label={`Delete ${mine.label}`} onClick={() => onDelete(mine.id)}><Trash2 size={15} /></button>
+        : preset === 'custom' && <button type="button" className="ui-button" title="Keep this look to use again" aria-label="Save this look" onClick={() => setNaming(true)}><Bookmark size={15} /> Save</button>}
     </div>
     {naming && <div className="rec-row rec-save-look"><NameInput value="My look" onDone={name => { setNaming(false); if (name) onSave(name, look) }} /><small>Enter to save</small></div>}
     <Slider label="Exposure" shown={exposureLabel(look.exposure)} value={look.exposure} min={-2} max={2} step={.1}

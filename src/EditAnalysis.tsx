@@ -1,3 +1,4 @@
+import { Choice, Slider } from './ui/controls'
 import {useEffect,useRef,useState} from 'react'
 import {Channel,invoke,isTauri} from '@tauri-apps/api/core'
 import {open,save} from '@tauri-apps/plugin-dialog'
@@ -43,8 +44,8 @@ export function ReferenceStyle({preview}:{preview:(r:Recipe)=>void}){
   {status&&<p className="edit-hint">{status}</p>}
   {draft&&<>
     <input aria-label="Style name" maxLength={60} value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/>
-    <label>Shot length · {draft.shot}s<input type="range" min={.5} max={30} step={.1} value={draft.shot} onChange={e=>setDraft({...draft,shot:+e.target.value})}/></label>
-    <select aria-label="Reference grade" value={draft.filter} onChange={e=>setDraft({...draft,filter:e.target.value})}>{Object.keys(filters).map(f=><option key={f}>{f}</option>)}</select>
+    <Slider label="Shot length" shown={draft.shot+' s'} min={.5} max={30} step={.1} value={draft.shot} onChange={shot=>setDraft({...draft,shot})} />
+    <Choice label="Reference grade" value={draft.filter} options={Object.keys(filters).map(f=>({value:f,label:f}))} onChange={filter=>setDraft({...draft,filter})} />
     <button className="button small outline" onClick={()=>preview(draft)}>Preview</button>
     <button className="button small primary" disabled={!draft.name.trim()} onClick={()=>{
        const next=[draft,...list.filter(r=>r.name!==draft.name)].slice(0,30)

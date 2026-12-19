@@ -79,6 +79,9 @@ pub(super) struct Link {
     secret:Secret,
     profile:Mutex<Profile>,
     pub recording:AtomicBool,
+    /// This phone has put a frame into the take that is running. Latched, because a
+    /// stall must not reopen the shrink guard below.
+    contributed:AtomicBool,
     /// The phone has told us it is working hard. Said on this screen too, so the person
     /// at the computer can lower the size before the picture softens.
     pub strained:AtomicBool,
@@ -89,7 +92,7 @@ pub(super) struct Link {
 impl Link {
     #[cfg(test)]
     pub(super) fn fake(feed: Arc<VideoFeed>, output: &Settings) -> Arc<Self> {
-        Arc::new(Self {feed, secret:Secret::new().unwrap(), profile:Mutex::new(Profile::new(output,1.0)), recording:AtomicBool::new(false), strained:AtomicBool::new(false), latency:AtomicI64::new(SECOND/4), created:Instant::now()})
+        Arc::new(Self {feed, secret:Secret::new().unwrap(), profile:Mutex::new(Profile::new(output,1.0)), recording:AtomicBool::new(false), contributed:AtomicBool::new(false), strained:AtomicBool::new(false), latency:AtomicI64::new(SECOND/4), created:Instant::now()})
     }
 
     /// The size the phone is being asked for, so a test can check that we never ask for
@@ -106,7 +109,14 @@ impl Link {
     pub fn configure(&self,settings:&Settings,share:f64,recording:bool){
         // A phone that has not sent a frame into this take has nothing to soften yet, so one
         // paired in the middle of a shoot still settles straight to the size of its tile.
-        let settled=recording && self.feed.line.status(true)==super::feed::Status::Live;
+        // Once it has sent one, a stall must not reopen the guard: coming back smaller
+        // would cost a keyframe and show as a step in what is already being written.
+        if !recording {
+            self.contributed.store(false,Relaxed);
+        } else if self.feed.line.status(true)==super::feed::Status::Live {
+            self.contributed.store(true,Relaxed);
+        }
+        let settled=recording && self.contributed.load(Relaxed);
         let next=Profile::new(settings,share);
         let mut profile=lock(&self.profile);
         if !settled || next.height>profile.height || next.fps>profile.fps { *profile=next; }
@@ -120,7 +130,7 @@ impl Link {
         data["code"].as_str().filter(|s|s.len()==6 && s.bytes().all(|b|b.is_ascii_digit())).map(String::from).ok_or(EXPIRED)
     }
     pub fn prepare(settings:&Settings)->Result<Arc<Self>>{
-        let link=Arc::new(Self{feed:VideoFeed::new(true),secret:Secret::new()?,profile:Mutex::new(Profile::new(settings,1.0)),recording:AtomicBool::new(false),strained:AtomicBool::new(false),latency:AtomicI64::new(0),created:Instant::now()});
+        let link=Arc::new(Self{feed:VideoFeed::new(true),secret:Secret::new()?,profile:Mutex::new(Profile::new(settings,1.0)),recording:AtomicBool::new(false),contributed:AtomicBool::new(false),strained:AtomicBool::new(false),latency:AtomicI64::new(0),created:Instant::now()});
         let shared=link.clone();
         let (ready,wait)=std::sync::mpsc::sync_channel(1);
         std::thread::Builder::new().name("phone-camera".into()).spawn(move||{

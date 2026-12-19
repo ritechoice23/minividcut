@@ -15,7 +15,7 @@ fn authenticated_slots_cannot_be_swapped_or_read_with_another_key() {
 fn browser_to_windows() {
     use std::{io::{BufRead,Write},process::{Command,Stdio}};
     let profile=Profile{width:640,height:480,fps:30,bitrate:1_000_000};
-    let link=Link{feed:VideoFeed::new(true),secret:Secret::new().unwrap(),profile:Mutex::new(profile),strained:AtomicBool::new(false),recording:AtomicBool::new(true),latency:AtomicI64::new(0),created:Instant::now()};
+    let link=Link{feed:VideoFeed::new(true),secret:Secret::new().unwrap(),profile:Mutex::new(profile),strained:AtomicBool::new(false),recording:AtomicBool::new(true),contributed:AtomicBool::new(false),latency:AtomicI64::new(0),created:Instant::now()};
     let mut peer=Peer::new().unwrap();
     let offer=peer.offer(profile).unwrap();
     let packet=link.secret.seal('a',offer.as_bytes()).unwrap();

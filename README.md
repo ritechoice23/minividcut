@@ -1,53 +1,104 @@
-# MiniVidCut
+<p align="center">
+  <img src="./src-tauri/icons/128x128.png" width="80" height="80" alt="MiniVidCut logo" />
+</p>
 
-[![Download for Windows, macOS and Linux](https://img.shields.io/badge/Download-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-cefa72?style=for-the-badge&labelColor=101010)](https://github.com/ritechoice23/minividcut/releases/latest)
-[![Installer downloads](https://shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fritechoice23%2Fminividcut%2Fmain%2Fdocs%2Fdownload-stats.json&query=%24.installerDownloads&style=for-the-badge&label=Installer%20downloads&color=cefa72&labelColor=101010&logo=github)](https://github.com/ritechoice23/minividcut/releases)
+<h1 align="center">MiniVidCut</h1>
 
-![MiniVidCut editing a video: captions and clips beside the player, and the timeline below](docs/thumbnail.png)
+<p align="center">The smart way to work on video, on any computer.</p>
 
-**Turn long videos into shorts with less editing.**
+<p align="center">
+  <a href="https://github.com/ritechoice23/minividcut/releases/latest"><strong>Download</strong></a> ·
+  <a href="https://minividcut.zionstack.com">Website</a> ·
+  <a href="./docs/index.md">Docs</a> ·
+  <a href="./CHANGELOG.md">Changelog</a> ·
+  <a href="https://github.com/ritechoice23/minividcut/issues">Issues</a>
+</p>
 
-Describe the clips you want, like “the funniest moments under 30 seconds,” and **Find Clips** finds them in your video’s transcript. Preview each suggestion, add captions and titles, then export vertical or landscape shorts.
+<p align="center">
+  <a href="https://github.com/ritechoice23/minividcut/releases"><img src="https://shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fritechoice23%2Fminividcut%2Fmain%2Fdocs%2Fdownload-stats.json&query=%24.installerDownloads&style=flat-square&label=installer%20downloads&color=cefa72&labelColor=101010&logo=github" alt="Installer downloads" /></a>
+</p>
 
-## Download
+<p align="center">
+  <img src="./docs/thumbnail.png" width="100%" alt="MiniVidCut editing a video: captions and clips beside the player, and the timeline below" />
+</p>
 
-| System | Download |
-| --- | --- |
-| Windows 10/11 (x64) | [MiniVidCut-windows-x64.exe](https://github.com/ritechoice23/minividcut/releases/latest/download/MiniVidCut-windows-x64.exe) |
-| macOS 11+ (Apple Silicon) | [MiniVidCut-macos-apple-silicon.dmg](https://github.com/ritechoice23/minividcut/releases/latest/download/MiniVidCut-macos-apple-silicon.dmg) |
-| macOS 11+ (Intel) | [MiniVidCut-macos-intel.dmg](https://github.com/ritechoice23/minividcut/releases/latest/download/MiniVidCut-macos-intel.dmg) |
-| Linux (x64) | [AppImage](https://github.com/ritechoice23/minividcut/releases/latest/download/MiniVidCut-linux-x64.AppImage), [.deb](https://github.com/ritechoice23/minividcut/releases/latest/download/MiniVidCut-linux-x64.deb) or [.rpm](https://github.com/ritechoice23/minividcut/releases/latest/download/MiniVidCut-linux-x64.rpm) |
+MiniVidCut is a free desktop app for Windows, macOS and Linux. Record your screen, cameras and microphones, edit on a timeline, and turn long videos into captioned shorts, all in one place.
 
-Installers are currently unsigned, so Windows SmartScreen may warn on download. Choose **More info → Run anyway**. On a Mac, if macOS says the app can’t be opened, open **System Settings → Privacy & Security** and choose **Open Anyway**. Installed copies update themselves in the background and ask before restarting.
+Describe the clips you want, like "the funniest moments under 30 seconds," and **Find Clips** finds them in the transcript. Everything runs on your own computer.
 
-On Linux, video preview needs the system’s GStreamer plugins (the `.deb` and `.rpm` recommend them; the AppImage bundles them). Saved sign-ins use the desktop keyring (GNOME Keyring or KWallet).
+## What you get
 
-## What you can do
+- **Clips found for you.** Pick a quick search such as key takeaways, funny moments or tips, or type your own. Each suggestion is ranked, comes with a short reason and sits on the timeline for you to preview.
+- **Captions that look right.** Automatic captions, editable word by word, in six looks with your choice of position, size, font and outline. Titles are written from what each clip says.
+- **Finished clips in bulk.** Add text, images, shapes, music, an intro or outro, and reframe to fill, fit or follow the speaker. Export every clip at once as 9:16 or 16:9.
+- **A recording studio.** Record up to four cameras, windows or displays with your microphones and system audio, in six live layouts. Pair a phone as a camera over Wi-Fi with no app to install.
+- **A timeline editor.** Open any video on a timeline to cut and trim it, or open a recording straight from the studio.
+- **Private by default.** Your videos never leave your computer. Speech recognition and the clip finder run locally after a one-time model download.
+- **The AI you already have.** Use the built-in local model, or pick Claude Code, Codex or OpenCode in **Settings → AI**. Only the transcript text is sent to it.
+- **Free.** No account, no watermark, no trial and no limits.
 
-- **Find clips by describing them.** Pick a quick search such as key takeaways, funny moments or tips, or type your own. Suggestions are ranked, each with a short reason, and appear on the timeline so you can preview them before adding.
-- **Add captions that look right.** Automatic captions, editable word by word, in six looks (Classic, Highlight, Boxed, Word by word, Bold, Serif) with your choice of position, size, font and outline. Apply one look to every clip.
-- **Name clips automatically.** Titles are written from what is said in each clip, and you can edit any of them.
-- **Finish each clip.** Layer text, images, and shapes on one clip or share them across all clips. Adjust opacity to make a watermark. Import music with volume, start, and fade controls, add an intro or outro, and reframe to fill, fit, or center on the speaker.
-- **Export in bulk.** Save every clip in one go as vertical 9:16 or landscape 16:9, at compact, compatible or lossless quality.
+## Install
+
+| System                    | Download                                                                                                                                                                                                                                                                                                                            |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Windows 10/11 (x64)       | [MiniVidCut-windows-x64.exe](https://github.com/ritechoice23/minividcut/releases/latest/download/MiniVidCut-windows-x64.exe)                                                                                                                                                                                                         |
+| macOS 11+ (Apple Silicon) | [MiniVidCut-macos-apple-silicon.dmg](https://github.com/ritechoice23/minividcut/releases/latest/download/MiniVidCut-macos-apple-silicon.dmg)                                                                                                                                                                                         |
+| macOS 11+ (Intel)         | [MiniVidCut-macos-intel.dmg](https://github.com/ritechoice23/minividcut/releases/latest/download/MiniVidCut-macos-intel.dmg)                                                                                                                                                                                                         |
+| Linux (x64)               | [AppImage](https://github.com/ritechoice23/minividcut/releases/latest/download/MiniVidCut-linux-x64.AppImage), [.deb](https://github.com/ritechoice23/minividcut/releases/latest/download/MiniVidCut-linux-x64.deb) or [.rpm](https://github.com/ritechoice23/minividcut/releases/latest/download/MiniVidCut-linux-x64.rpm) |
+
+Installed copies update themselves in the background and ask before restarting.
+
+### First run
+
+- **Windows.** The installer is not code-signed yet, so SmartScreen may warn you. Choose **More info → Run anyway**.
+- **macOS.** If macOS says the app can't be opened, go to **System Settings → Privacy & Security** and choose **Open Anyway**.
+- **Linux.** Video preview needs the GStreamer plugins. The `.deb` and `.rpm` recommend them and the AppImage bundles them. Saved sign-ins use GNOME Keyring or KWallet.
 
 ## A closer look
 
-**Find clips.** Search by what you want, set a maximum length, and review suggestions next to the player.
+**Find clips.** Search for what you want, set a maximum length, and review suggestions next to the player.
 
 ![Find Clips showing three suggested moments with reasons, and their positions on the timeline](docs/screenshots/smart-split.png)
 
-**Style captions.** Choose a look, then adjust placement, size and outline. The caption in the preview updates as you go.
+**Style captions.** Choose a look, then adjust placement, size and outline. The preview updates as you go.
 
 ![The Style tab with looks, placement, text and outline controls beside a vertical preview](docs/screenshots/caption-style.png)
 
-**Use the AI you already have.** Clips and titles are found on your PC by default. If you already use Claude Code, Codex or OpenCode, choose it in **Settings → AI** and click **Sign in**.
+**Use your own assistant.** Clips and titles are found on your computer by default. If you use Claude Code, Codex or OpenCode, choose it in **Settings → AI** and click **Sign in**. MiniVidCut never sees your sign-in, and usage counts toward your own plan.
 
 ![Settings → AI with this device, Claude Code, Codex and OpenCode as choices](docs/screenshots/settings-ai.png)
 
-## Private by default
+## "So what's the catch?"
 
-Your videos never leave your PC. Speech recognition and the default clip finder run on your computer after a one-time model download. If you choose an assistant in Settings, only the transcript text is sent to it, never your video or audio, and MiniVidCut never sees your sign-in. Usage counts toward your own plan or API key.
+There isn't one. The work happens on your computer, so there are no servers to pay for. There are no ads, no analytics and no sale of your data, and every feature is free.
+
+## Documentation
+
+- [Recording](./docs/record.md)
+- [Editing](./docs/edits.md)
+- [Changelog](./CHANGELOG.md)
+- [Privacy policy](./PRIVACY.md)
+- [Terms of service](./TERMS.md)
+
+## Contributing
+
+Bug reports and small, focused fixes are welcome. For a larger change, open an [issue](https://github.com/ritechoice23/minividcut/issues) first so we can agree on it before you build it.
+
+To build from source you need Node.js and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system:
+
+```bash
+npm install
+npm run tauri dev
+```
+
+The first run downloads the pinned FFmpeg, yt-dlp and speech runtime binaries and checks them against their recorded hashes. [Cross-platform builds](./docs/cross-platform-builds.md) explains how releases are made.
+
+## License
+
+The source code is licensed under the [Functional Source License 1.1, MIT Future License](./LICENSE) (FSL-1.1-MIT). You can use, change and share it for anything except a competing commercial product. Each version becomes MIT two years after it is released. Versions released before the change remain under the MIT license they were released with.
+
+The license covers the source code only. It gives no rights to the MiniVidCut name, logo or icons. If you share a modified build, give it your own name and branding.
 
 ---
 
-Built by [↗](https://github.com/ritechoice23) **Daramola Babatunde**. [↗](LICENSE) **FSL-1.1-MIT license**
+Built by [↗](https://github.com/ritechoice23) **Daramola Babatunde**.

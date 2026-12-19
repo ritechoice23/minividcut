@@ -3,15 +3,16 @@ import { lockedChange } from './edit-render.ts'
 import { recipes, styleDraft } from './edit-styles.ts'
 import { tightenChanges, applyChanges } from './edit-ai.ts'
 
+/** The tool shelf, in the order the design lists it. `popular` is the front page. */
 export const tools = [
-  { name: 'Tighten speech', group: 'Audio', hint: 'Shorten pauses and remove filler words' },
-  { name: 'Create a rough cut', group: 'Video', hint: 'Preview a shorter sequence' },
-  { name: 'Reframe for social', group: 'Video', hint: 'Fit the sequence to a vertical canvas' },
-  { name: 'Clean up dialogue', group: 'Audio', hint: 'Reduce noise during export' },
-  { name: 'Highlight captions', group: 'Text', hint: 'Highlight spoken words in time' },
-  { name: 'Write a title', group: 'Text', hint: 'Use the opening words of the selected shot' },
-  { name: 'Balance music', group: 'Audio', hint: 'Lower backing tracks under speech' },
-  { name: 'Match color', group: 'Video', hint: 'Copy the selected grade across shots' },
+  { name: 'Tighten speech', group: 'Audio', icon: 'scissors', popular: 1, hint: 'Cut fillers, retakes and long pauses' },
+  { name: 'Create a rough cut', group: 'Video', icon: 'clapper', popular: 2, hint: 'Pick a hook and build a story' },
+  { name: 'Reframe for social', group: 'Video', icon: 'frame', popular: 3, hint: 'Follow the speaker in 9:16' },
+  { name: 'Clean up dialogue', group: 'Audio', icon: 'waves', popular: 4, hint: 'Reduce noise, echo and uneven volume' },
+  { name: 'Highlight captions', group: 'Text', icon: 'captions', popular: 5, hint: 'Time words and fit lines to the frame' },
+  { name: 'Write a title', group: 'Text', icon: 'type', hint: 'Use the opening words of the selected shot' },
+  { name: 'Balance music', group: 'Audio', icon: 'music', hint: 'Lower backing tracks under speech' },
+  { name: 'Match color', group: 'Video', icon: 'palette', hint: 'Copy the selected grade across shots' },
 ] as const
 export type Tool = (typeof tools)[number]['name']
 

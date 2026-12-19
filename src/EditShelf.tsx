@@ -100,14 +100,13 @@ export function EditShelf({
         <button className="button outline small" disabled={!badge.trim()} onClick={()=>pick(tab,'badge:'+badge)}>Preview custom badge</button>
         <button className="text-button" onClick={()=>pick(tab,'assistant:'+badge)}>Design with AI</button>
       </div>}
-      {tab==='Styles'&&<ReferenceStyle preview={onStyle}/>}
       {tab==='Captions'&&video&&<EditCaptions key={video.id} media={video} doc={doc} commit={commit}/>}
 
 
 
       <label className="shelf-find">
         <Search size={16} />
-        <input type="search" placeholder={'Search ' + tab.toLowerCase()} value={query} onChange={(e) => search(e.target.value)} />
+        <input type="search" placeholder={tab === 'Styles' ? 'Search editing styles' : 'Search ' + tab.toLowerCase()} value={query} onChange={(e) => search(e.target.value)} />
         <ListFilter size={16} aria-hidden="true" />
       </label>
       {tab === 'Audio' ? (
@@ -220,6 +219,7 @@ export function EditShelf({
         </>
       )}
       <div className="shelf-foot">
+        {tab === 'Styles' && <ReferenceStyle preview={onStyle} />}
         {tab === 'Text' && <button type="button" className="shelf-action" onClick={() => pick(tab, 'Bold')}><Sparkles size={16} aria-hidden="true" /> Add text at the playhead</button>}
         {tab === 'Captions' && video && <button type="button" className="shelf-action"
           onClick={() => (video.transcript.length ? pick(tab, 'Highlight') : transcribe(video.id))}>

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { ArrowUp, ChevronDown, Film, LoaderCircle, Plus, ScanLine, Scissors, Send, Sparkles, Square, Wand2, X } from 'lucide-react'
+import { ArrowUp, ArrowUpRight, AudioLines, Captions, ChevronDown, Clapperboard, Film, Images, ListFilter, LoaderCircle, Mic, Music2, Palette, Plus, Scan, ScanLine, Scissors, Search, Send, Sparkles, Square, Type, Wand2, X } from 'lucide-react'
 import { AGENT_CANCELED, AGENT_CHUNK_SECONDS, AGENT_SIGNED_OUT, AgentFormatError, agentMessage, agentMeta, AGENTS, windowCues } from './agents.ts'
 import {
   applyChanges, buildAssistPrompt, buildEditPrompt, changeEffect, mayDispatch, mergePlans, MAX_REQUEST, parseAssist, parseEditPlan, planToChanges,
@@ -24,6 +24,18 @@ const MAX_WINDOWS = 8
 const SETUP = '__setup'
 const BUSY_RETRY_MS = 1500
 const BUSY_RETRIES = 80
+
+/** The tile each tool wears in the shelf, as the design draws it. */
+const TOOL_ICON: Record<string, ReactElement> = {
+  scissors: <Scissors size={18} aria-hidden="true" />,
+  clapper: <Clapperboard size={18} aria-hidden="true" />,
+  frame: <Scan size={18} aria-hidden="true" />,
+  waves: <AudioLines size={18} aria-hidden="true" />,
+  captions: <Captions size={18} aria-hidden="true" />,
+  type: <Type size={18} aria-hidden="true" />,
+  music: <Music2 size={18} aria-hidden="true" />,
+  palette: <Palette size={18} aria-hidden="true" />,
+}
 
 export type AssistSelection = { media: string; range: Range; text: string }
 
@@ -332,6 +344,17 @@ export function EditAssistant({ seed,onPreview,onStyle,onSequence,doc, selected,
     </>}
   </div>
 
+  const match = (name: string) => name.toLowerCase().includes(query.trim().toLowerCase())
+  const shownTools = tools
+    .filter(tool => (category === 'Popular' ? 'popular' in tool : category === tool.group) && match(tool.name))
+    .slice()
+    .sort((a, b) => ('popular' in a ? a.popular : 99) - ('popular' in b ? b.popular : 99))
+  /** Hands the request box to the browser's own dictation, where there is one. */
+  const dictate = () => {
+    input.current?.focus()
+    say('ai', 'Use your keyboard\u2019s dictation key to speak this request.')
+  }
+
   const here = jobs.filter(job => job.edit === doc?.id)
   const visible = feed.filter(entry => !('job' in entry) || here.some(job => job.id === entry.job))
   const working = here.filter(job => job.status === 'queued' || job.status === 'running').length
@@ -339,52 +362,77 @@ export function EditAssistant({ seed,onPreview,onStyle,onSequence,doc, selected,
   return <aside className="edit-assistant" aria-label="AI">
 
     <div className="edit-chat" role="log" aria-live="polite">
-      <details open={!visible.length} className="studio-tools"><summary>AI tools</summary>
-        <input type="search" placeholder="Search AI tools" value={query} onChange={e=>setQuery(e.target.value)}/>
-        <div className="studio-pills">{['Popular','Video','Audio','Text'].map(c=><button key={c} aria-pressed={category===c} onClick={()=>setCategory(c)}>{c}</button>)}</div>
-        {tools.filter(t=>(category==='Popular'||category===t.group)&&t.name.toLowerCase().includes(query.toLowerCase())).map(t=><button key={t.name} onClick={()=>quick(t.name)}><Sparkles size={16}/><span>{t.name}<small>{t.hint}</small></span></button>)}
-        <button onClick={()=>sequence('Make a 60-second vertical short with captions, cleanup, music and B-roll')}><Film size={16}/><span>Make a 60-second short<small>Pick highlights, add captions and mix music</small></span></button>
-        <button onClick={()=>{if(!doc)return;const next=bRoll(doc);if(doc===next)say('ai','No unused footage matched the transcript.');else onPreview(next,'B-roll')}}><Film size={16}/><span>Find B-roll<small>Match unused media to the transcript</small></span></button>
-        <label>Translate captions<input maxLength={48} aria-label="Translation language" value={language} onChange={e=>setLanguage(e.target.value)}/></label>
-        <button type="button" onClick={translate}>Translate with assistant</button>
-      </details>
+      {!visible.length && <div className="ai-tools">
+        <div className="shelf-find">
+          <Search size={15} aria-hidden="true" />
+          <input type="search" placeholder="Search AI tools" value={query} onChange={e=>setQuery(e.target.value)} />
+          <ListFilter size={15} aria-hidden="true" />
+        </div>
+        <div className="shelf-rail" role="group" aria-label="Tool groups">
+          {['Popular','Video','Audio','Text'].map(c=>
+            <button key={c} type="button" aria-pressed={category===c} onClick={()=>setCategory(c)}>{c}</button>)}
+        </div>
+        <ul className="tool-rows">
+          {shownTools.map(tool => <li key={tool.name}>
+            <button type="button" onClick={()=>quick(tool.name)}>
+              <span className="tool-icon">{TOOL_ICON[tool.icon]}</span>
+              <span className="tool-text"><b>{tool.name}</b><small>{tool.hint}</small></span>
+              <ArrowUpRight size={15} className="tool-go" aria-hidden="true" />
+            </button>
+          </li>)}
+          {(category==='Popular'||category==='Video') && match('Find B-roll') && <li>
+            <button type="button" onClick={()=>{if(!doc)return;const next=bRoll(doc);if(doc===next)say('ai','No unused footage matched the transcript.');else onPreview(next,'B-roll')}}>
+              <span className="tool-icon"><Images size={18} aria-hidden="true" /></span>
+              <span className="tool-text"><b>Find B-roll</b><small>Match footage to the transcript</small></span>
+              <ArrowUpRight size={15} className="tool-go" aria-hidden="true" />
+            </button>
+          </li>}
+          {(category==='Popular'||category==='Text') && match('Caption and translate') && <li className="tool-translate">
+            <button type="button" onClick={translate}>
+              <span className="tool-icon"><Captions size={18} aria-hidden="true" /></span>
+              <span className="tool-text"><b>Caption and translate</b><small>Time words and fit lines to the frame</small></span>
+              <ArrowUpRight size={15} className="tool-go" aria-hidden="true" />
+            </button>
+            <input maxLength={48} aria-label="Translation language" placeholder="Language" value={language} onChange={e=>setLanguage(e.target.value)} />
+          </li>}
+          {(category==='Popular'||category==='Video') && match('Make a 60-second short') && <li>
+            <button type="button" onClick={()=>sequence('Make a 60-second vertical short with captions, cleanup, music and B-roll')}>
+              <span className="tool-icon"><Film size={18} aria-hidden="true" /></span>
+              <span className="tool-text"><b>Make a 60-second short</b><small>Pick highlights, add captions and mix music</small></span>
+              <ArrowUpRight size={15} className="tool-go" aria-hidden="true" />
+            </button>
+          </li>}
+        </ul>
+      </div>}
       {visible.map(entry => 'job' in entry
         ? (() => { const job = here.find(item => item.id === entry.job); return job ? card(job) : null })()
         : <p key={entry.id} className={`edit-line ${entry.who}`}>{entry.text}</p>)}
       <div ref={chatEnd} />
     </div>
 
-    <div className="edit-quick">
-      <button type="button" className="button outline small" onClick={tighten}><Scissors size={13} aria-hidden="true" /> Tighten</button>
-      <button type="button" className="button outline small" onClick={() => preset('cleanup')}><Wand2 size={13} aria-hidden="true" /> Remove retakes</button>
-      <button type="button" className="button outline small" onClick={() => preset('hook')}><Film size={13} aria-hidden="true" /> Best opening line</button>
-    </div>
-
     <form className="edit-ask" onSubmit={event => { event.preventDefault(); send() }}>
       <div className="compose">
-        <div className="compose-scope">
-          <ScanLine size={15} aria-hidden="true" />
-          {selection
-            ? <><span title={selection.text}>“{selection.text.length > 34 ? `${selection.text.slice(0, 31)}…` : selection.text}”</span>
-              <button type="button" className="icon-button compact" aria-label="Clear the selection" onClick={onClearSelection}><X size={11} aria-hidden="true" /></button></>
-            : <><span>Entire timeline</span><ChevronDown size={14} aria-hidden="true" /></>}
-        </div>
         <textarea ref={input} rows={2} value={text} maxLength={MAX_REQUEST} aria-label="Ask the AI"
-          placeholder={selection ? 'What should I do with the selected words?' : 'Describe your next edit…'}
+          placeholder={selection ? 'What should I do with the selected words?' : 'Describe an edit or combine several tools…'}
           onChange={event => setText(event.target.value)}
           onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send() } }} />
         <div className="compose-row">
-          <label className="compose-pick" title="Which assistant answers">
-            <Plus size={17} aria-hidden="true" />
+          <label className="compose-scope" title="Which assistant answers, and what it works on">
+            <Sparkles size={15} aria-hidden="true" />
+            {selection
+              ? <span title={selection.text}>“{selection.text.length > 24 ? `${selection.text.slice(0, 21)}…` : selection.text}”</span>
+              : <span>Entire timeline</span>}
+            <ChevronDown size={14} aria-hidden="true" />
             <select className="edit-provider" aria-label="AI assistant" value={provider} onChange={event => chooseProvider(event.target.value)}>
               <option value="local">On-device model</option>
               {AGENTS.filter(agent => preferences.aiConsent[agent.id]).map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
               <option value={SETUP}>Set up an assistant…</option>
             </select>
           </label>
-          <span className="compose-who">{provider === 'local' ? 'On-device model' : AGENTS.find(a => a.id === provider)?.name ?? provider}
-            {working > 0 && <span className="edit-badge" title="Jobs waiting or running">{working}</span>}</span>
+          {selection && <button type="button" className="icon-button compact" aria-label="Clear the selection" onClick={onClearSelection}><X size={11} aria-hidden="true" /></button>}
+          {working > 0 && <span className="edit-badge" title="Jobs waiting or running">{working}</span>}
           <div className="titlebar-space" />
+          <button type="button" className="compose-mic" aria-label="Dictate the request" title="Dictate" onClick={dictate}><Mic size={16} aria-hidden="true" /></button>
           <button type="submit" className="compose-send" disabled={!text.trim()} aria-label="Send" title="Send (Enter)"><ArrowUp size={16} aria-hidden="true" /></button>
         </div>
       </div>

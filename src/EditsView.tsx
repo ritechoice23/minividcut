@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
-import { ArrowDownToLine, ArrowUpFromLine, CheckCheck, ChevronDown, CopyPlus, Crop, DiamondPlus, Film, FoldHorizontal, Gauge, History as HistoryIcon, Link2, Maximize, Minus, MousePointer2, Pause, Play, Plus, RectangleHorizontal, Redo2, Scan, Scissors, SkipBack, SkipForward, Sparkles, SquarePen, StepBack, StepForward, Trash2, Type, Undo2, Volume2, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, CheckCheck, ChevronDown, CopyPlus, Crop, DiamondPlus, Film, FoldHorizontal, Gauge, History as HistoryIcon, Link2, Magnet, Maximize, Minus, MoreHorizontal, MousePointer2, Pause, Play, Plus, RectangleHorizontal, Redo2, Scan, Scissors, Settings2, SkipBack, SkipForward, Sparkles, SquarePen, StepBack, StepForward, Trash2, Type, Undo2, Volume2, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { EditAssistant, type AssistSelection } from './EditAssistant'
 import { EditLibrary, type WordSelection } from './EditLibrary'
 import { EditTimeline, timelineTotal, type TimelineView } from './EditTimeline'
@@ -74,6 +74,13 @@ const clock = (seconds: number) => {
   const whole = Math.max(0, Math.round(seconds))
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
 }
+/** The transport's own clock: minutes, seconds and hundredths, as the design reads. */
+const preciseClock = (seconds: number) => {
+  const safe = Math.max(0, seconds)
+  const minutes = Math.floor(safe / 60)
+  const rest = safe - minutes * 60
+  return `${String(minutes).padStart(2, '0')}:${rest < 10 ? '0' : ''}${rest.toFixed(2)}`
+}
 const message = (error: unknown) => typeof error === 'string' ? error : error instanceof Error ? error.message : 'Something went wrong.'
 
 export function EditsView({ hidden, titleHost, fromClips, preferences, request, onList, onPreferences, onOpenAiSettings, onTranscribe, onCancelTranscribe, onOpenProjects }: {
@@ -107,6 +114,9 @@ export function EditsView({ hidden, titleHost, fromClips, preferences, request, 
   const [wordSelection, setWordSelection] = useState<(WordSelection & { track: string }) | null>(null)
   const [view, setView] = useState<TimelineView>({ zoom: 1, start: 0 })
   const [switcher,setSwitcher]=useState(false)
+  const [previewMenu, setPreviewMenu] = useState(false)
+  /** The magnet in the timeline toolbar: on, an item settles against its neighbours. */
+  const [snap, setSnap] = useState(true)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const [peaks, setPeaks] = useState<Record<string, number[]>>({})
   const [transcribing, setTranscribing] = useState<Record<string, number>>({})
@@ -790,13 +800,19 @@ export function EditsView({ hidden, titleHost, fromClips, preferences, request, 
             <span className="edit-head-bar" aria-hidden="true" />
             <button type="button" className="icon-button" aria-label="Fullscreen" title="Fullscreen"
               onClick={e => void e.currentTarget.closest('.edit-viewer')?.querySelector('.edit-stage')?.requestFullscreen()}><Scan size={16} aria-hidden="true" /></button>
+            <button type="button" className="icon-button" aria-label="More preview settings" title="More"
+              aria-haspopup="menu" aria-expanded={previewMenu} onClick={() => setPreviewMenu(open => !open)}><MoreHorizontal size={16} aria-hidden="true" /></button>
+            {previewMenu && <div className="preview-more" role="menu" onMouseLeave={() => setPreviewMenu(false)}>
+              <button type="button" role="menuitem" onClick={() => { setPreviewMenu(false); guides(!safe) }}>{safe ? 'Hide the safe area' : 'Show the safe area'}</button>
+              <button type="button" role="menuitem" onClick={() => { setPreviewMenu(false); compare(!original) }}>{original ? 'Stop comparing' : 'Compare with the original'}</button>
+            </div>}
           </div>
           <div className={`edit-stage ${stage}`}>
             {!hidden&&screen&&<EditCanvas doc={screen} playback={playback} selected={review?undefined:item} original={original} onError={setNotice}
               safe={safe} resize={(scale,done)=>adjustCanvas({scale},done)} onChange={(x,y,done)=>adjustCanvas({x,y},done)}/>}
           </div>
           <div className="edit-transport">
-            <span className="mono edit-clock"><span className="now">{clock(time)}</span> <span className="total">/ {clock(total)}</span></span>
+            <span className="mono edit-clock"><span className="now">{preciseClock(time)}</span> <span className="total">/ {preciseClock(total)}</span></span>
             <div className="titlebar-space" />
             <div className="transport-keys">
               <button className="icon-button" aria-label="Go to start" title="Go to start" onClick={()=>{pause();seek(0)}}><SkipBack size={17} aria-hidden="true" /></button>
@@ -919,6 +935,8 @@ export function EditsView({ hidden, titleHost, fromClips, preferences, request, 
             <span className="edit-head-bar" aria-hidden="true" />
             <button type="button" className="tool-ai" onClick={()=>{seedPrompt('Tighten this edit');inspect(false);setAskSignal(v=>v+1)}} title="Ask the AI to tighten this edit"><Sparkles size={17} aria-hidden="true" /> <b>Tighten</b></button>
             <div className="titlebar-space" />
+            <button type="button" className="icon-button" aria-label="Snap to neighbours" aria-pressed={snap}
+              title={snap ? 'Snapping is on' : 'Snapping is off'} onClick={() => setSnap(on => !on)}><Magnet size={17} aria-hidden="true" /></button>
             <button type="button" className="icon-button" aria-label={item && chosenIds.length > 1 ? (item.link ? 'Unlink the selection' : 'Link the selection') : 'Link the selection'}
               title="Link the selected clips so they move together" disabled={!item || chosenIds.length < 2}
               onClick={()=>{if(item)commit(linkItems(doc,chosenIds))}}><Link2 size={17} aria-hidden="true" /></button>
@@ -928,8 +946,11 @@ export function EditsView({ hidden, titleHost, fromClips, preferences, request, 
               onChange={e => setView(v => ({ ...v, zoom: +e.target.value }))} />
             <button type="button" className="icon-button" aria-label="Zoom in" title="Zoom in (Ctrl and scroll)" disabled={view.zoom >= MAX_TIMELINE_ZOOM} onClick={() => zoomBy(ZOOM_STEP)}><Plus size={17} aria-hidden="true" /></button>
             <button type="button" className="icon-button" aria-label="Fit the whole edit" title="Fit the whole edit" onClick={()=>setView({start:0,zoom:1})}><FoldHorizontal size={17} aria-hidden="true" /></button>
+            <span className="edit-head-bar" aria-hidden="true" />
+            <button type="button" className="icon-button" aria-label="Track settings" title="Settings for the track holding the playhead"
+              onClick={()=>{const track = item ? item.track : doc.tracks[0]?.id; if (track) { settings(track); setSelected(null); inspect(true) }}}><Settings2 size={17} aria-hidden="true" /></button>
           </div>
-          {!hidden&&<EditTimeline multi={chosenIds} onTrack={id=>{settings(id);setSelected(null);inspect(true)}} onToggle={(id,key)=>commit({...doc,tracks:doc.tracks.map(t=>t.id===id?{...t,[key]:!t[key]}:t)})} doc={screen??doc} time={time} view={view} selected={selected} peaks={Object.fromEntries(doc.media.map(m=>[m.id,peaks[doc.id+':'+m.path]]))} transcribing={transcribing}
+          {!hidden&&<EditTimeline multi={chosenIds} snap={snap} onTrack={id=>{settings(id);setSelected(null);inspect(true)}} onToggle={(id,key)=>commit({...doc,tracks:doc.tracks.map(t=>t.id===id?{...t,[key]:!t[key]}:t)})} doc={screen??doc} time={time} view={view} selected={selected} peaks={Object.fromEntries(doc.media.map(m=>[m.id,peaks[doc.id+':'+m.path]]))} transcribing={transcribing}
             onView={setView} onSeek={seek} onSelect={select} onMove={moveItem_} onDropMedia={dropMedia}
             onAddTrack={addTrack_} onRemoveTrack={removeTrack_} onTranscribe={id => void transcribe(id)} />}
         </div>

@@ -180,6 +180,7 @@ function MediaRow({ onRelink,media, progress, inUse, onPlace, onRemove, onTransc
   const heard = media.transcript.length > 0
   return <li className="edit-media-row" draggable onDragStart={event => { event.dataTransfer.setData(MEDIA_DRAG, media.id); event.dataTransfer.effectAllowed = 'copy' }}>
     {media.kind==='video'?<video className="studio-thumb" muted preload="metadata" src={mediaUrl(media.previewPath||media.path)+'#t=0.1'}/>:media.kind==='image'?<img className="studio-thumb" alt="" src={mediaUrl(media.path)}/>:null}
+    <span className="studio-stamp" aria-hidden="true">{media.kind === 'image' ? `${media.width}×${media.height}` : clock(media.duration)}</span>
     <span className="edit-media-icon"><Icon size={16} aria-hidden="true" /></span>
     <span className="edit-media-text">
       <b title={media.path}>{media.name}</b>

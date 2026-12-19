@@ -57,10 +57,10 @@
   display: grid;
   place-content: center;
   justify-items: center;
-  gap: 6px;
+  gap: 4px;
   flex: none;
   width: 100%;
-  height: 67px;
+  height: 60px;
   font-size: 12px;
   font-weight: 400;
   color: #bdbeb9;
@@ -1391,4 +1391,300 @@
 }
 .edits-view .words .shelf-foot {
   margin-top: 14px;
+}
+
+
+/* ----------------------------------------------------- the AI tool shelf */
+/* The right panel's resting state, drawn as the design has it: a find pill,
+   a filter rail and a list of 50px actions, each with a lime glyph tile. */
+.edits-view .ai-tools {
+  padding: 0 18px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.edits-view .ai-tools .shelf-find {
+  margin: 0 0 3px;
+}
+.edits-view .ai-tools .shelf-rail {
+  height: 49px;
+  flex: none;
+}
+.edits-view .tool-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  min-height: 0;
+}
+.edits-view .tool-rows > li {
+  border-bottom: 1px solid var(--hair);
+}
+.edits-view .tool-rows button {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  height: 50px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.edits-view .tool-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  background: #283020;
+  color: var(--lime);
+}
+.edits-view .tool-text {
+  display: block;
+  min-width: 0;
+  flex: 1;
+}
+.edits-view .tool-text b {
+  display: block;
+  font-weight: 600;
+  color: #e8e9e3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.edits-view .tool-text small {
+  display: block;
+  margin-top: 3px;
+  color: var(--dim);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.edits-view .tool-go {
+  flex: none;
+  color: #8d908a;
+}
+.edits-view .tool-rows button:hover .tool-go {
+  color: var(--lime);
+}
+.edits-view .tool-rows button:hover .tool-icon {
+  background: #35401f;
+}
+.edits-view .tool-translate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.edits-view .tool-translate input {
+  flex: none;
+  width: 92px;
+  height: 29px;
+  padding: 0 9px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: #242523;
+  color: #e8e9e3;
+  font: inherit;
+  font-size: 12px;
+}
+/* The request box carries the scope and the microphone under the text. */
+.edits-view .compose-mic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--dim);
+  cursor: pointer;
+}
+.edits-view .compose-mic:hover {
+  color: #e8e9e3;
+  background: #2b2d28;
+}
+.edits-view .compose-row .compose-scope {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  color: var(--dim);
+  font-size: 13px;
+  cursor: pointer;
+}
+.edits-view .compose-row .compose-scope > svg:first-child {
+  color: var(--lime);
+}
+.edits-view .compose-row .compose-scope select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+
+/* ------------------------------------------- the media tile's own stamp */
+/* The design puts only the length on the picture, bottom right, and the
+   name on its own row under it with the kind's icon. */
+.studio-stamp {
+  display: none;
+}
+.studio-media .studio-stamp {
+  position: absolute;
+  display: block;
+  top: 53px;
+  right: 5px;
+  z-index: 2;
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: #090908bb;
+  color: #eceee7;
+  font-family: Consolas, "Cascadia Mono", ui-monospace, monospace;
+  font-size: 11px;
+  line-height: 1.35;
+}
+.studio-media .edit-media-text small {
+  display: none;
+}
+.studio-media .edit-media-text b {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* --------------------------------------------------- the timeline ruler */
+/* Minor ticks between the labels, as the design rules them. */
+.edits-view .et-ruler {
+  background-image: linear-gradient(90deg, #3a3b38 1px, transparent 1px);
+  background-size: var(--tick, 90px) 7px;
+  background-position: left bottom;
+  background-repeat: repeat-x;
+}
+.edits-view .et-corner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px;
+  border-right: 1px solid #343533;
+  color: #d3d5d0;
+  font-size: 13px;
+}
+
+/* ----------------------------------------------- preview head and transport */
+/* The design shows a speaker alone; the slider opens when it is pointed at or
+   focused, so it stays reachable from the keyboard. */
+.edits-view .transport-volume input {
+  width: 0;
+  padding: 0;
+  opacity: 0;
+  transition: width .12s ease, opacity .12s ease;
+}
+.edits-view .transport-volume:hover input,
+.edits-view .transport-volume:focus-within input {
+  width: 72px;
+  opacity: 1;
+}
+/* The play key is a plain triangle in the design, with no ring around it. */
+.edits-view .transport-keys .icon-button.play {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: #f3f3ef;
+}
+.edits-view .transport-keys .icon-button.play:hover:not(:disabled) {
+  background: none;
+  color: var(--lime);
+}
+.edits-view .preview-more {
+  position: absolute;
+  top: 48px;
+  right: 14px;
+  z-index: 20;
+  display: grid;
+  min-width: 212px;
+  padding: 5px;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  background: #20211f;
+  box-shadow: 0 14px 34px #0009;
+}
+.edits-view .preview-more button {
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: #e8e9e3;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.edits-view .preview-more button:hover {
+  background: #2c2e29;
+}
+.edits-view .preview-head {
+  position: relative;
+}
+
+/* ------------------------------------------------ small matters of the design */
+/* The recording view puts its panel heads in caps; the Edits design does not. */
+.edits-view .preview-head .preview-name {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+/* In the grid the kind's icon sits inline before the name, not in a tile. */
+.studio-media .edit-media-icon {
+  width: auto;
+  height: auto;
+  background: none;
+  border-radius: 0;
+}
+
+
+/* The style-from-reference action reads as the shelf's own foot action. */
+.edits-view .shelf-foot .reference-editor {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+.edits-view .shelf-foot .reference-editor > .button.outline {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 38px;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  background: #20211f;
+  color: var(--lime);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* The design shows a tile's heart only once it is saved; before that it waits
+   for the pointer or the keyboard. */
+.edits-view .studio-heart {
+  opacity: 0;
+  transition: opacity .12s ease;
+}
+.edits-view .studio-tile:hover .studio-heart,
+.edits-view .studio-heart:focus-visible,
+.edits-view .studio-heart[aria-pressed='true'] {
+  opacity: 1;
 }

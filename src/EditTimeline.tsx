@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { Captions, Eye, EyeOff, Film, Lock, LockOpen, Music2, Plus, Type, Volume2, VolumeX, X } from 'lucide-react'
+import { Captions, Eye, EyeOff, Film, Layers, Lock, LockOpen, Music2, Plus, Type, Volume2, VolumeX, X } from 'lucide-react'
 import { SoundLane } from './SoundLane'
 import { WordsLane } from './WordsLane'
 import { MEDIA_DRAG, mediaUrl } from './edit-url.ts'
@@ -25,7 +25,7 @@ export const timelineTotal = (doc: EditDocument) => Math.max(MIN_SPAN, editDurat
 
 const clock = (seconds: number) => {
   const whole = Math.max(0, Math.round(seconds))
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
+  return `${String(Math.floor(whole / 60)).padStart(2, '0')}:${String(whole % 60).padStart(2, '0')}`
 }
 const STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600]
 
@@ -46,6 +46,8 @@ type Props = {
   onMove: (id: string, start: number, track: string, done: boolean) => void
   onDropMedia: (media: string, track: string, start: number) => void
   onToggle:(id:string,key:'locked'|'hidden'|'muted')=>void
+  /** Off when the magnet in the toolbar is released, so an item lands exactly where it is dropped. */
+  snap: boolean
   onAddTrack: () => void
   onRemoveTrack: (id: string) => void
   onTranscribe: (media: string) => void
@@ -54,7 +56,7 @@ type Props = {
 type Drag = { id: string; lane: Lane; startX: number; origin: number; moved: boolean }
 
 export const EditTimeline = memo(function EditTimeline(props: Props) {
-  const { doc, time, view, selected, peaks, transcribing, onView, onSeek, onSelect, onMove, onDropMedia, onAddTrack, onRemoveTrack, onTranscribe } = props
+  const { doc, time, view, selected, peaks, transcribing, snap, onView, onSeek, onSelect, onMove, onDropMedia, onAddTrack, onRemoveTrack, onTranscribe } = props
   const body = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(800)
   const [thumbs, setThumbs] = useState<Record<string, string>>({})
@@ -196,7 +198,7 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     const box = body.current?.getBoundingClientRect()
     if (!box) return
     const shifted = state.origin + (event.clientX - state.startX) / box.width * span
-    const threshold = SNAP_PIXELS / box.width * span
+    const threshold = snap ? SNAP_PIXELS / box.width * span : 0
     const others = edges.filter(edge => edge !== item.start && edge !== item.start + item.length)
     const snapped = snapTime(shifted, others, threshold)
     const finish = snapTime(shifted + item.length, others, threshold)
@@ -220,7 +222,8 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
   }
 
   // ------------------------------------------------------------------ view
-  const step = STEPS.find(candidate => span / candidate <= 9) ?? STEPS[STEPS.length - 1]
+  const wanted = Math.max(4, width / 80)
+  const step = STEPS.find(candidate => span / candidate <= wanted) ?? STEPS[STEPS.length - 1]
   const marks: number[] = []
   for (let at = Math.ceil(win.start / step) * step; at < win.end; at += step) marks.push(at)
 
@@ -279,7 +282,7 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
       ...lane('video', <>
         {visuals.map(item => block(item, 'video', mediaById(doc, 'media' in item ? item.media : '')))}
         {!visuals.length && <span className="et-hint">{emptyDrop ? 'Drop a video or picture here, or press + on a file' : 'Drop a video or picture here'}</span>}
-      </>, <><Film size={15} aria-hidden="true" /><button className="studio-track" title="Track settings" onClick={()=>props.onTrack(track.id)}>{track.name}</button>
+      </>, <><Film size={15} aria-hidden="true" /><button className="studio-track" title="Track settings" onClick={()=>props.onTrack(track.id)}>{doc.tracks.length === 1 ? 'Video' : track.name}</button>
         {(['locked','hidden','muted'] as const).map(key=>{
           const Icon=key==='locked'?(track.locked?Lock:LockOpen):key==='hidden'?(track.hidden?EyeOff:Eye):track.muted?VolumeX:Volume2
           return <button key={key} className="et-x" title={key} aria-label={track.name+' '+key} aria-pressed={!!track[key]} onClick={()=>props.onToggle(track.id,key)}><Icon size={13}/></button>
@@ -302,7 +305,12 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
 
   return <div className="edit-timeline" data-zoom={view.zoom}>
     <div className="et-grid">
-      <div className="et-corner"><button type="button" className="et-add" onClick={onAddTrack} title="Add a track on top of the others"><Plus size={12} aria-hidden="true" /> Track</button></div>
+      <div className="et-corner">
+        <Layers size={15} aria-hidden="true" />
+        <span className="et-lane-name">{doc.tracks.length === 1 ? doc.tracks[0].name : 'Timeline'}</span>
+        <div className="titlebar-space" />
+        <button type="button" className="et-x" onClick={onAddTrack} aria-label="Add a track" title="Add a track on top of the others"><Plus size={14} aria-hidden="true" /></button>
+      </div>
       <div className="ruler seekable et-ruler" ref={body} onPointerDown={startScrub} onPointerMove={moveScrub} onPointerUp={endScrub} onPointerCancel={endScrub}
         aria-label="Timeline ruler. Click or drag to move the playhead.">
         {marks.map(at => <span key={at} className="et-mark" style={{ left: `${pct(at)}%` }}>{clock(at)}</span>)}

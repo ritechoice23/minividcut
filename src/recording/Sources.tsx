@@ -5,6 +5,7 @@ import {
   AppWindow, ChevronDown, Crop, Eye, EyeOff, LockKeyhole, Mic, Monitor, MonitorUp, Plus, RefreshCw, RotateCw, Smartphone, Video, Volume2, Webcam,
 } from 'lucide-react'
 import { paint } from './client'
+import { Live, type LiveActions } from './Live'
 import { Mixer, type MixerActions } from './Mixer'
 import { Menu, PanelTabs, Switch, type MenuItem } from './parts'
 import { sourceDetail, type Listening } from './studio'
@@ -34,32 +35,32 @@ function Thumbnail({ source }: { source: Source }) {
   </span>
 }
 
-export function Sources({ session, inputs, outputs, listening, shown, selected, cropped, screenSupported, scanning, naming, setNaming, actions }: {
+export function Sources({ session, inputs, outputs, listening, shown, selected, cropped, screenSupported, scanning, naming, setNaming, actions, live }: {
   session: Session; inputs: Input[]; outputs: Speaker[]; listening: Listening; shown: string[]; selected: string | null; cropped: (id: string) => boolean; screenSupported: boolean; scanning: boolean
-  naming: string | null; setNaming: (id: string | null) => void; actions: SourceActions
+  naming: string | null; setNaming: (id: string | null) => void; actions: SourceActions; live: LiveActions
 }) {
   const capture = useCapture()!
   const pictures = session.sources.filter(source => isPicture(source.kind))
   const system = session.sources.find(source => source.kind === 'system')
   const screens = pictures.filter(source => isScreen(source.kind))
   const spare = inputs.filter(input => !session.sources.some(source => source.deviceId === input.id))
-  const [panel, setPanel] = useState('Sources')
+  const [panel, setPanel] = useState('Video')
   useEffect(() => {
     if (naming && session.sources.some(source => source.id === naming && source.kind === 'microphone')) setPanel('Audio')
   }, [naming, session.sources])
   const items: MenuItem[] = []
   if (capture.phone) items.push({
     group: 'Capture', label: 'Phone camera…', detail: 'Scan a QR code over Wi-Fi', icon: <Smartphone size={17} />,
-    run: () => { setPanel('Sources'); actions.phone() },
+    run: () => { setPanel('Video'); actions.phone() },
   })
   if (screenSupported) items.push(
     { group: 'Capture', label: 'Screen or window…', detail: 'Choose what to share', icon: <MonitorUp size={17} />, run: actions.share },
-    ...capture.chosenWindows ? [{ group: 'Capture', label: 'Windows…', detail: 'Only the windows you tick', icon: <AppWindow size={17} />, run: () => { setPanel('Sources'); actions.shareWindows() } }] : [],
+    ...capture.chosenWindows ? [{ group: 'Capture', label: 'Windows…', detail: 'Only the windows you tick', icon: <AppWindow size={17} />, run: () => { setPanel('Video'); actions.shareWindows() } }] : [],
     { group: 'Capture', label: 'Screen area…', detail: 'Draw a region before adding it', icon: <Crop size={17} />, run: actions.shareArea })
   for (const kind of ['camera', 'microphone']) {
     for (const input of spare.filter(device => device.kind === kind)) {
       items.push({ group: kind === 'camera' ? 'Cameras' : 'Audio', label: input.name, icon: deviceIcon(input, 17), run: () => {
-        setPanel(kind === 'microphone' ? 'Audio' : 'Sources')
+        setPanel(kind === 'microphone' ? 'Audio' : 'Video')
         actions.add(input)
       } })
     }
@@ -67,10 +68,12 @@ export function Sources({ session, inputs, outputs, listening, shown, selected, 
   if (capture.systemAudio && !system) items.push({ group: 'Audio', label: 'System audio', detail: 'Everything this computer plays', icon: <Volume2 size={17} />, run: () => { setPanel('Audio'); actions.addSystem() } })
   items.push({ group: 'Devices', label: 'Refresh devices', icon: <RefreshCw size={16} />, run: actions.refresh })
 
-  return <aside className="rec-side left" aria-label="Sources and sound">
-    <PanelTabs label="Input tools" tabs={['Sources', 'Audio', 'Devices']} value={panel} onSelect={setPanel} />
-    {panel === 'Sources' && <section data-menu="sources">
-      <div className="rec-row"><strong>Sources</strong><i />
+  return <aside className="rec-side left" aria-label="Video, audio and live">
+    <PanelTabs label="Input tools" tabs={['Video', 'Audio', 'Live']} value={panel} onSelect={setPanel} marked={session.live.on ? 'Live' : undefined} />
+    {panel === 'Video' && <section data-menu="sources">
+      <div className="rec-row"><strong>Video</strong><i />
+        <button type="button" className="rec-icon" aria-label="Look for devices again" title="Look for devices again" onClick={actions.refresh}>
+          <RefreshCw size={16} className={scanning ? 'spin' : undefined} /></button>
         <Menu label="Add a source" className="rec-button" items={items}><Plus size={16} /> Add <ChevronDown size={14} /></Menu></div>
       {!pictures.length && !spare.some(input => input.kind === 'camera') && <p className="rec-hint">Use Add to choose a video source.</p>}
       {pictures.map(source => {
@@ -99,22 +102,13 @@ export function Sources({ session, inputs, outputs, listening, shown, selected, 
         <span>Follow my focus<small>The window you click into takes the main place</small></span>
         <Switch label="Follow my focus" on={actions.followFocus.on} onChange={actions.followFocus.set} />
       </div>}
+      {unavailable(capture).map(reason => <p className="rec-hint" key={reason}>{reason}</p>)}
+      {capture.camera && !pictures.length && !spare.some(input => input.kind === 'camera') && scanning && <p className="rec-hint">Looking for devices…</p>}
       {screens.length
         ? <div className="rec-row rec-muted rec-scope"><LockKeyhole size={16} /> {screens.some(source => source.kind === 'display' && !cropped(source.id)) ? 'Whole display is shared' : screens.some(source => source.kind === 'display') ? 'Only the chosen area is recorded' : 'Window capture only'}</div>
         : null}
     </section>}
     {panel === 'Audio' && <Mixer session={session} outputs={outputs} listening={listening} spare={spare.filter(input => input.kind === 'microphone')} naming={naming} setNaming={setNaming} actions={actions} />}
-    {panel === 'Devices' && <section data-menu="sources">
-      <div className="rec-row"><strong>Detected devices</strong><i />
-        <button type="button" className="rec-icon" aria-label="Look for devices again" title="Look for devices again" onClick={actions.refresh}>
-          <RefreshCw size={16} className={scanning ? 'spin' : undefined} /></button></div>
-      {spare.map(input => <div key={input.id} className="rec-row rec-device" data-menu={`device:${input.id}`}>
-        {deviceIcon(input, 20)}
-        <div><span title={input.name}>{input.name}</span><small>Available</small></div><i />
-        <button type="button" className="rec-icon" aria-label={`Add ${input.name}`} title="Add" onClick={() => { setPanel(input.kind === 'microphone' ? 'Audio' : 'Sources'); actions.add(input) }}><Plus size={16} /></button>
-      </div>)}
-      {unavailable(capture).map(reason => <p className="rec-hint" key={reason}>{reason}</p>)}
-      {(capture.camera || capture.microphone) && !spare.length && <p className="rec-hint">{scanning ? 'Looking for devices…' : inputs.length ? 'Every connected device is in use.' : 'Connect a camera or microphone.'}</p>}
-    </section>}
+    {panel === 'Live' && <Live live={session.live} resolution={session.output.resolution} actions={live} />}
   </aside>
 }

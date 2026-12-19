@@ -130,9 +130,10 @@ export function Stage({ session, portrait, preset, order, tiles, selected, arran
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); event.stopPropagation(); actions.undo() }
   }}>
     <div className="rec-tools" inert={Boolean(cropper)}>
-      <button type="button" className="rec-icon rec-drawer left" aria-label="Sources and sound" title="Sources and sound" onClick={() => actions.panel('left')}><PanelLeft size={16} /></button>
+      <button type="button" className="rec-icon rec-drawer left" aria-label="Video, audio and live" title="Video, audio and live" onClick={() => actions.panel('left')}><PanelLeft size={16} /></button>
       <strong className={phase === 'recording' ? 'live' : phase === 'paused' ? 'held' : undefined} role="status">
-        {phase === 'recording' ? '● Recording' : phase === 'paused' ? 'Paused' : 'Live preview'}</strong>
+        {phase === 'recording' ? '● Recording' : phase === 'paused' ? 'Paused' : session.live.on ? 'Not recording' : 'Live preview'}</strong>
+      {session.live.on && <span className="rec-live-badge" role="status" title={`Streaming to ${session.live.destinations.filter(item => item.state === 'live').length} of ${session.live.destinations.filter(item => item.on).length}`}>LIVE</span>}
       <span className="rec-mono">{size}</span><i />
       <div className="rec-tabs" role="group" aria-label="Orientation">
         {[false, true].map(tall => <button key={String(tall)} type="button" aria-pressed={portrait === tall} disabled={!setup && portrait !== tall}
@@ -152,7 +153,7 @@ export function Stage({ session, portrait, preset, order, tiles, selected, arran
         {!tiles.length && <div className="rec-empty">
           <Video size={30} aria-hidden="true" />
           <h2>{sources.some(source => isPicture(source.kind)) ? 'Every source is hidden' : 'Set up your recording'}</h2>
-          <p>Use Add in Sources to choose a video source.</p>
+          <p>Use Add in Video to choose a video source.</p>
         </div>}
         {tiles.map(tile => {
           const source = sources.find(item => item.id === tile.source)

@@ -21,10 +21,12 @@ pub(crate) enum Stage {
     Push = 3,
     Preview = 4,
     Decode = 5,
+    /// Drawing and handing over the picture for a live stream, when it needs its own.
+    Stream = 6,
 }
 
-const STAGES: usize = 6;
-pub(crate) const STAGE_NAMES: [&str; STAGES] = ["Capture", "Compose", "Sound", "Push", "Preview", "Decode"];
+const STAGES: usize = 7;
+pub(crate) const STAGE_NAMES: [&str; STAGES] = ["Capture", "Compose", "Sound", "Push", "Preview", "Decode", "Stream"];
 
 #[derive(Default)]
 struct Tally {

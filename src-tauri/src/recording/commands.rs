@@ -339,7 +339,8 @@ fn accompany(window: WebviewWindow, engine: Arc<Engine>, minimize: bool) {
     if minimize {
         let _ = window.minimize();
     }
-    while engine.busy() {
+    // Only as long as the take: a live stream that goes on after it needs neither.
+    while engine.taking() {
         for key in shortcuts.pressed() {
             let _ = match key { Shortcut::Mark => engine.mark(false), Shortcut::Stop => engine.stop() };
         }
@@ -412,7 +413,43 @@ pub(crate) async fn recording_check(engine: Shared<'_>, devices: bool) -> Result
     off_thread(engine, move |engine| {
         static CHECK: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _guard = CHECK.try_lock().map_err(|_| "A recording check is already running.")?;
-        if engine.busy() {return Err("Finish the recording before running a check.".into())}
+        if engine.taking() {return Err("Finish the recording before running a check.".into())}
         Ok(super::check::report(devices))
     }).await
+}
+
+/// Adds a pasted streaming link to the Live list. The link goes to the keyring, never back.
+#[tauri::command]
+pub(crate) async fn recording_live_add(engine: Shared<'_>, link: String) -> Reply {
+    off_thread(engine, move |engine| engine.with_live(|live| live.add(&link))).await
+}
+
+#[tauri::command]
+pub(crate) async fn recording_live_remove(engine: Shared<'_>, id: String) -> Reply {
+    off_thread(engine, move |engine| engine.with_live(|live| live.remove(&id))).await
+}
+
+#[tauri::command]
+pub(crate) async fn recording_live_rename(engine: Shared<'_>, id: String, name: String) -> Reply {
+    off_thread(engine, move |engine| engine.with_live(|live| live.rename(&id, &name))).await
+}
+
+#[tauri::command]
+pub(crate) async fn recording_live_toggle(engine: Shared<'_>, id: String, on: bool) -> Reply {
+    off_thread(engine, move |engine| engine.with_live(|live| live.toggle(&id, on))).await
+}
+
+#[tauri::command]
+pub(crate) async fn recording_live_quality(engine: Shared<'_>, quality: super::live::Quality) -> Reply {
+    off_thread(engine, move |engine| engine.with_live(|live| live.set_quality(quality))).await
+}
+
+#[tauri::command]
+pub(crate) async fn recording_live_start(engine: Shared<'_>) -> Reply {
+    off_thread(engine, |engine| engine.go_live()).await
+}
+
+#[tauri::command]
+pub(crate) async fn recording_live_end(engine: Shared<'_>) -> Reply {
+    off_thread(engine, |engine| engine.end_live()).await
 }

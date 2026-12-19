@@ -5,9 +5,11 @@ title: Recording with MiniVidCut
 # Record
 
 Record your screen, your cameras and your microphones together, on your own PC, and get one
-file you can edit straight away. Choose **Record → Devices** to see which inputs are available.
+file you can edit straight away. The **Video** and **Audio** tabs list every camera, screen and
+microphone the computer can see, and **Live** streams the same picture to YouTube, Twitch and others.
 
-Recording and editing happen locally. Phone pairing uses a connection service. No account is needed.
+Recording and editing happen locally. Phone pairing uses a connection service, and a live stream goes
+only to the links you paste. No account is needed.
 
 ## Windows
 
@@ -59,7 +61,7 @@ included: each window is recorded from its own pixels, so a window on top of it 
 place. Click into any other window, such as your speaker notes, and the video stays on the
 last shared window while the studio says *Staying on …*. Clicking in MiniVidCut itself never
 moves anything. Quick Alt+Tab trips through several windows move the picture once, to where
-you land. Turn it off under Sources to arrange the windows by hand.
+you land. Turn it off under Video to arrange the windows by hand.
 
 - Windows count towards the four pictures, cameras included.
 - A minimized window keeps its last picture in the video until you restore it, and its row in the
@@ -181,6 +183,28 @@ The file is larger, and to continue a recording you have to record the same soun
 
 MiniVidCut writes the take in short parts as it goes. If the power goes or the app stops,
 open Record again and it offers to recover what was saved.
+
+## Go live
+
+Open the **Live** tab and paste a streaming link: the server address with the stream key on
+the end, such as `rtmps://a.rtmp.youtube.com/live2/your-key`. YouTube, Twitch, Facebook, Kick,
+TikTok, X and any other RTMP or RTMPS service work the same way, and the row is named after the
+service. Paste as many as you like; each has its own switch.
+
+- **Go live** sends to every destination that is switched on. A switch flipped while live
+  starts or stops that one destination at once and leaves the others alone.
+- The stream shows what the studio shows. It runs with a take or without one: start and stop
+  the recording whenever you like, and the stream carries on. Streaming without recording
+  writes no file.
+- The stream is 1080p at 30 fps and 6 Mbps, or 720p at 3 Mbps for a weak upload. Each
+  destination is sent its own copy, so three destinations need about 18 Mbps of upload. The
+  Live tab says what yours will need before you start.
+- Each row says how it is doing: connecting, live with a timer, reconnecting, or what went
+  wrong. A dropped connection is retried for five minutes. A key the service turns down is
+  said once, without retrying.
+- Stream keys are kept in Windows Credential Manager (the Keychain on macOS, the system keyring
+  on Linux), shown only as their last four characters, and never written to a log or a take.
+- Recording at 4K while live is a lot for one computer. At 1080p both run without strain.
 
 ## Afterwards
 

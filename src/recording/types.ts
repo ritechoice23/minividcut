@@ -81,6 +81,21 @@ export type Session = {
   problem: string | null
   unfinished: Unfinished[]
   free: number | null
+  /** The live stream and where it goes. It runs beside a take or without one. */
+  live: LiveState
+}
+
+export type LiveQuality = 'full' | 'light'
+export type LinkState = 'off' | 'connecting' | 'live' | 'retrying' | 'failed'
+/** One pasted streaming link. The key itself never reaches the window: `masked` only hints at it. */
+export type Destination = {
+  id: string; name: string; masked: string; on: boolean; state: LinkState
+  seconds: number; retryIn: number; message: string | null; kilobits: number; dropped: number
+}
+export type LiveState = {
+  on: boolean; quality: LiveQuality; destinations: Destination[]; seconds: number
+  /** Kilobits a second the destinations that are on will need, and what is leaving now. */
+  needed: number; sending: number; dropped: number; encoder: string | null; problem: string | null
 }
 
 export type Input = { id: string; name: string; kind: 'camera' | 'microphone' }

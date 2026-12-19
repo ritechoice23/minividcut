@@ -130,6 +130,28 @@ fn encoder_args(index: usize, profile: &Profile) -> Vec<String> {
     args
 }
 
+/// The same encoders at a constant rate, for a live stream. Services want the rate steady and
+/// a keyframe every two seconds; the second they already get here.
+pub(super) fn stream_args(index: usize, profile: &Profile) -> Vec<String> {
+    let mut args = encoder_args(index, profile);
+    let megabits = profile.megabits.max(1);
+    for at in 1..args.len() {
+        let key = args[at - 1].clone();
+        let value = &mut args[at];
+        match key.as_str() {
+            "-rc" if value.starts_with("vbr") => *value = "cbr".into(),
+            "-maxrate" => *value = format!("{megabits}M"),
+            "-bufsize" => *value = format!("{}M", megabits * 2),
+            _ => {}
+        }
+    }
+    if ENCODERS[index].0 == "libx264" {
+        // Pads a still picture up to the rate, so the service sees the steady stream it expects.
+        args.extend(["-x264-params".into(), "nal-hrd=cbr".into()]);
+    }
+    args
+}
+
 /// Times a short real encode of moving pictures. Returns how many times faster than
 /// real time it ran, or `None` when this computer cannot use the encoder.
 fn speed(index: usize, profile: &Profile) -> Option<f64> {
@@ -197,7 +219,7 @@ fn audio_args(tracks: usize) -> Vec<String> {
     args
 }
 
-async fn drain(mut pipe: Channel, mut queue: mpsc::Receiver<Arc<Vec<u8>>>, ready: Option<results::Sender<()>>, pending: Option<Arc<AtomicUsize>>) -> std::io::Result<()> {
+pub(super) async fn drain(mut pipe: Channel, mut queue: mpsc::Receiver<Arc<Vec<u8>>>, ready: Option<results::Sender<()>>, pending: Option<Arc<AtomicUsize>>) -> std::io::Result<()> {
     pipe.connect().await?;
     if let Some(ready) = ready { let _ = ready.send(()); }
     while let Some(block) = queue.recv().await {

@@ -208,7 +208,7 @@ export function menuFor(place: string, cropped: (id: string) => boolean, c: Menu
     const input = c.inputs.find(item => item.id === id)
     return input ? { title: input.name, items: [{ label: 'Add to the recording', icon: <Plus size={S} />, run: () => c.add(input) }, { label: 'Look for devices again', icon: <RefreshCw size={S} />, run: c.refresh }] } : null
   }
-  if (kind === 'sources') return { title: 'Sources', items: groups(spare(c), screens(c), [{ label: 'Look for devices again', icon: <RefreshCw size={S} />, run: c.refresh }]) }
+  if (kind === 'sources') return { title: 'Video', items: groups(spare(c), screens(c), [{ label: 'Look for devices again', icon: <RefreshCw size={S} />, run: c.refresh }]) }
   if (kind === 'layout') {
     const preset = PRESETS.find(item => item.id === id)
     return preset ? { title: preset.label, items: groups(

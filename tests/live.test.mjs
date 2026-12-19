@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import { behind, chosen, linkLabel, megabits, uploadNeeded } from '../src/recording/streaming.ts'
+
+const destination = (change = {}) => ({ id: 'a', name: 'YouTube', masked: 'a.rtmp.youtube.com · key ••••', on: false, state: 'off', seconds: 0, retryIn: 0, message: null, kilobits: 0, dropped: 0, ...change })
+const live = (destinations, needed = 0) => ({ on: false, quality: 'full', destinations, seconds: 0, needed, sending: 0, dropped: 0, encoder: null, problem: null })
+
+test('the upload a stream needs is said before going live', () => {
+  assert.equal(uploadNeeded(live([destination()])), null)
+  assert.equal(uploadNeeded(live([destination({ on: true }), destination({ on: true }), destination({ on: true })], 3 * 6160)),
+    '3 destinations need about 18 Mbps of upload. Each one is sent its own copy.')
+  assert.match(uploadNeeded(live([destination({ on: true })], 3160)), /^One destination needs about 3.2 Mbps/)
+  assert.equal(megabits(950), '1 Mbps')
+  assert.equal(chosen(live([destination({ on: true }), destination()])), 1)
+})
+
+test('every state of a destination reads as a sentence', () => {
+  assert.equal(linkLabel(destination(), false), 'Off')
+  assert.equal(linkLabel(destination({ on: true }), false), 'Ready')
+  assert.equal(linkLabel(destination({ state: 'connecting', on: true }), true), 'Connecting…')
+  assert.equal(linkLabel(destination({ state: 'live', on: true, seconds: 3725 }), true), 'Live · 01:02:05')
+  assert.equal(linkLabel(destination({ state: 'retrying', on: true, retryIn: 3.2, message: 'The connection to h dropped. Reconnecting.' }), true),
+    'The connection to h dropped. Reconnecting. Next try in 4 s.')
+  assert.equal(linkLabel(destination({ state: 'failed', message: 'h turned the stream key down.' }), true), 'h turned the stream key down.')
+  assert.equal(linkLabel(destination({ state: 'failed', on: true, message: 'h turned the stream key down.' }), true), 'h turned the stream key down. Switch it off and on to try again.')
+  assert.equal(behind(destination({ state: 'live', dropped: 1 })), '1 frame skipped: the upload is not keeping up.')
+  assert.equal(behind(destination({ state: 'live' })), null)
+})
+
+test('the left panel of Record reads Video, Audio and Live', () => {
+  const sources = readFileSync(new URL('../src/recording/Sources.tsx', import.meta.url), 'utf8')
+  assert.match(sources, /tabs=\{\['Video', 'Audio', 'Live'\]\}/)
+  for (const file of ['Sources.tsx', 'Stage.tsx', 'menus.tsx', 'RecordView.tsx']) {
+    const text = readFileSync(new URL(`../src/recording/${file}`, import.meta.url), 'utf8')
+    assert.doesNotMatch(text, /setPanel\('(Sources|Devices)'\)|panel === '(Sources|Devices)'|in Sources\b/, file)
+  }
+})

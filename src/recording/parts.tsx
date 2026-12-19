@@ -266,15 +266,17 @@ export function Ask({ question, onClose }: { question: Question | null; onClose:
   </dialog>, document.body)
 }
 
-export function PanelTabs({ label, tabs, value, onSelect }: {
+export function PanelTabs({ label, tabs, value, onSelect, marked }: {
   label: string; tabs: string[]; value: string; onSelect: (tab: string) => void
+  /** A tab that shows a red dot, whichever tab is open: Live while streaming. */
+  marked?: string
 }) {
   return <div className="rec-panel-nav">
     <div role="group" className="rec-tabs" aria-label={label}>
       {tabs.map(tab => <button type="button" key={tab} aria-pressed={value === tab} onClick={event => {
         onSelect(tab)
         event.currentTarget.closest('aside')?.scrollTo(0, 0)
-      }}>{tab}</button>)}
+      }}>{tab}{marked === tab && <span className="rec-tab-dot" role="img" aria-label="(on air)" />}</button>)}
     </div>
   </div>
 }

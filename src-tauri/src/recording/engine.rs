@@ -7,11 +7,13 @@ use super::{
     compositor::{compose, frame_bytes, neutralize, Layer, Painters},
     feed::{lock, AudioFeed, Control, Failure, Status, VideoFeed},
     echo::{self, Canceller},
+    live::{Live, LiveView},
     mixer::{decibels, gain, ramp, to_pcm, Limiter, Ring, Sample},
     monitor::{Channel, Monitor},
     preview::Preview,
     scene::{Look, Scene, Tile},
     screen,
+    stream::Stream,
     take::{free_space, keep_marks, prepare_folder, seconds_left, unfinished, Saved, Sealed, Take, Unfinished},
     usage::{timed, Stage, Usage, Watcher},
     voice::{Voice, LATENCY},
@@ -316,6 +318,8 @@ pub(crate) struct Snapshot {
     pub problem: Option<String>,
     pub unfinished: Vec<Unfinished>,
     free: Option<u64>,
+    /// The live stream and where it goes. Independent of the take.
+    pub live: LiveView,
 }
 
 impl Snapshot {
@@ -383,6 +387,7 @@ impl State {
             problem: self.problem.clone(),
             unfinished: self.unfinished.clone(),
             free: self.free,
+            live: LiveView::default(),
         }
     }
 
@@ -568,6 +573,8 @@ struct Taken {
 pub(crate) struct Engine {
     state: Mutex<State>,
     pub preview: Preview,
+    /// Streaming has its own lock: it never waits on the session, and the session never on it.
+    pub live: Live,
     notify: Box<dyn Fn(Event) + Send + Sync>,
     /// Remembers which folders hold takes, so recovery finds them after a crash.
     index: PathBuf,
@@ -602,6 +609,8 @@ struct Plan {
     spares: Vec<Spare>,
     master: f32,
     focus: Option<(Arc<VideoFeed>, Look)>,
+    /// The live stream's encoder, while live.
+    stream: Option<Arc<Stream>>,
 }
 
 impl Engine {
@@ -650,7 +659,12 @@ impl Engine {
             sequence: 0,
             following: None,
         };
-        Arc::new(Self { state: Mutex::new(state), preview: Preview::default(), notify, index, marking: Mutex::new(()), #[cfg(test)] crash: Default::default(), #[cfg(test)] slow: Default::default() })
+        #[cfg(not(test))]
+        let vault: Box<dyn super::live::Vault> = Box::new(super::live::KeyringVault);
+        #[cfg(test)]
+        let vault: Box<dyn super::live::Vault> = Box::new(super::live::MemoryVault::default());
+        let live = Live::new(index.with_file_name("live.json"), vault);
+        Arc::new(Self { state: Mutex::new(state), preview: Preview::default(), live, notify, index, marking: Mutex::new(()), #[cfg(test)] crash: Default::default(), #[cfg(test)] slow: Default::default() })
     }
 
     /// Applies one change and reports the result to the window. Nothing is reported on failure.
@@ -662,17 +676,52 @@ impl Engine {
             state.tune();
             state.view()
         };
+        let mut view = view;
+        view.live = self.live.view();
         (self.notify)(Event::State(Box::new(view.clone())));
         Ok(view)
     }
 
     pub fn snapshot(&self) -> Snapshot {
-        lock(&self.state).view()
+        let mut view = lock(&self.state).view();
+        view.live = self.live.view();
+        view
     }
 
-    /// True while closing the app would lose or interrupt a take.
+    /// True while closing the app would lose or interrupt a take or a live stream.
     pub fn busy(&self) -> bool {
+        lock(&self.state).phase != Phase::Setup || self.live.busy()
+    }
+
+    /// True while a take is counting down, running or being finished.
+    pub fn taking(&self) -> bool {
         lock(&self.state).phase != Phase::Setup
+    }
+
+    /// Starts streaming to every destination that is on. A take is neither needed nor touched.
+    pub fn go_live(self: &Arc<Self>) -> Result<Snapshot, String> {
+        let (portrait, open) = {
+            let state = lock(&self.state);
+            (state.output.portrait, state.sources.iter().any(|source| source.input.is_some()))
+        };
+        if !open {
+            return Err("Add a camera, screen or microphone before going live.".into());
+        }
+        self.live.start(portrait)?;
+        self.wake();
+        self.change(|_| Ok(()))
+    }
+
+    /// Ends the stream everywhere. The take, if there is one, goes on.
+    pub fn end_live(&self) -> Result<Snapshot, String> {
+        self.live.end();
+        self.change(|_| Ok(()))
+    }
+
+    /// Changes the destinations or the stream's settings and reports the result.
+    pub fn with_live(&self, change: impl FnOnce(&Live) -> Result<(), String>) -> Result<Snapshot, String> {
+        change(&self.live)?;
+        self.change(|_| Ok(()))
     }
 
     pub(super) fn add(self: &Arc<Self>, origin: Origin, device: String, device_id: String, label: String) -> Result<Snapshot, String> {
@@ -1397,6 +1446,7 @@ impl Engine {
             let bytes = if capturing { size_of_parts(&folder) } else { 0 };
             let free = free_space(&output.folder);
             let usage = watcher.sample(bytes);
+            self.live.check();
             let _ = self.change(|state| {
                 state.free = free;
                 state.progress.usage = usage;
@@ -1430,9 +1480,10 @@ impl Engine {
     }
 
     fn plan(&self) -> Option<Plan> {
+        let stream = self.live.stream();
         let mut state = lock(&self.state);
         let open = state.sources.iter().any(|source| source.input.is_some());
-        if !open && state.phase == Phase::Setup {
+        if !open && state.phase == Phase::Setup && stream.is_none() {
             state.looping = false;
             return None;
         }
@@ -1480,6 +1531,7 @@ impl Engine {
             spares: state.spares.clone(),
             master: gain(state.master),
             focus,
+            stream,
         })
     }
 
@@ -1501,6 +1553,12 @@ impl Engine {
         let mut interval_delay = DELAY;
         let mut before = Phase::Setup;
         let mut last: Option<Arc<Vec<u8>>> = None;
+        // The last picture made for the stream at its own size, repeated for a frame that was missed.
+        let mut streamed: Option<Arc<Vec<u8>>> = None;
+        // Its own buffers, because a pool keeps only one size and the stream's is usually not the take's.
+        let mut stream_pool = Pool::default();
+        // And the preview's, which is smaller than either.
+        let mut preview_pool = Pool::default();
         while let Some(plan) = self.plan() {
             let recording = plan.phase == Phase::Recording;
             let fps = plan.profile.filter(|_| recording).map_or(30, |profile| profile.fps);
@@ -1556,16 +1614,39 @@ impl Engine {
                 continue;
             }
             let Some(profile) = plan.profile.filter(|_| recording) else {
+                if let Some(stream) = &plan.stream {
+                    // Live without a take: the stream sets the pace, and every frame is made as
+                    // it would be for a recording, so its sound and picture stay level.
+                    let samples = (RATE / fps) as usize;
+                    let first = if missed > u64::from(fps) * 3 { due } else { count };
+                    let bytes = frame_bytes(stream.width, stream.height);
+                    for number in first..=due {
+                        let time = tick(base, number, fps) - plan.delay;
+                        let pcm = timed(Stage::Sound, || self.sounds(&mut sound, &plan, time, samples));
+                        let frame = match &streamed {
+                            Some(frame) if number < due && frame.len() == bytes => frame.clone(),
+                            _ => {
+                                let mut frame = stream_pool.get(bytes);
+                                let half = SECOND / i64::from(fps) / 2;
+                                timed(Stage::Stream, || draw(&plan, Some(time + half), Arc::make_mut(&mut frame).as_mut_slice(), stream.width, stream.height, &painters));
+                                stream_pool.keep(&frame);
+                                streamed = Some(frame.clone());
+                                frame
+                            }
+                        };
+                        stream.push(Some(frame), &pcm);
+                    }
+                    count = due + 1;
+                    if self.preview.wants(now(), SECOND / 30) {
+                        self.show_now(&plan, &mut preview_pool, &painters);
+                    }
+                    continue;
+                }
                 // Setup, countdown and pause only feed the preview and the meters.
                 count = due + 1;
                 timed(Stage::Sound, || self.sounds(&mut sound, &plan, now() - SECOND / 20, 1600));
-                if self.preview.wants(now(), SECOND / 30) && !self.show_whole(&plan) {
-                    let portrait = lock(&self.state).output.portrait;
-                    let (width, height) = if portrait { (720, 1280) } else { (1280, 720) };
-                    let mut frame = pool.get(frame_bytes(width, height));
-                    timed(Stage::Compose, || draw(&plan, plan.phone_visible.then(|| now() - plan.delay), Arc::make_mut(&mut frame).as_mut_slice(), width, height, &painters));
-                    pool.keep(&frame);
-                    self.preview.send(frame, width, height);
+                if self.preview.wants(now(), SECOND / 30) {
+                    self.show_now(&plan, &mut preview_pool, &painters);
                 }
                 continue;
             };
@@ -1595,6 +1676,34 @@ impl Engine {
                         frame
                     }
                 };
+                if let Some(stream) = &plan.stream {
+                    // The stream gets the same moment. It has its own size and rate, so it is given
+                    // every frame it has room for and draws its own picture only when the sizes differ.
+                    let every = u64::from((fps / stream.fps).max(1));
+                    let picture = (number % every == 0).then(|| {
+                        if (stream.width, stream.height) == (profile.width, profile.height) {
+                            return frame.clone();
+                        }
+                        let bytes = frame_bytes(stream.width, stream.height);
+                        match &streamed {
+                            Some(picture) if number < due && picture.len() == bytes => picture.clone(),
+                            _ => {
+                                let mut picture = stream_pool.get(bytes);
+                                let half = SECOND / i64::from(fps) / 2;
+                                timed(Stage::Stream, || {
+                                    let out = Arc::make_mut(&mut picture).as_mut_slice();
+                                    if !recording_picture::shrink::shrink(&frame, profile.width, profile.height, out, stream.width, stream.height) {
+                                        draw(&plan, Some(time + half), out, stream.width, stream.height, &painters);
+                                    }
+                                });
+                                stream_pool.keep(&picture);
+                                streamed = Some(picture.clone());
+                                picture
+                            }
+                        }
+                    });
+                    stream.push(picture, &pcm);
+                }
                 let spares = timed(Stage::Sound, || self.spares(&plan, time, samples));
                 #[cfg(test)]
                 if self.crash.swap(false, Relaxed) {
@@ -1662,12 +1771,25 @@ impl Engine {
                     state.end(Some(format!("{error} Everything up to that point was kept.")));
                 }
             }
-            if let Some(frame) = last.as_ref().filter(|_| self.preview.wants(now(), SECOND / 15)) {
-                if !self.show_whole(&plan) {
-                    self.preview.send(frame.clone(), profile.width, profile.height);
-                }
+            if self.preview.wants(now(), SECOND / 30) {
+                self.show_now(&plan, &mut preview_pool, &painters);
             }
         }
+    }
+
+    /// Sends the layout as it looks now, drawn from each source's newest picture. The take and
+    /// the stream are drawn a moment in the past so sound and picture line up; shown that way,
+    /// a hand raised in front of the camera would appear late.
+    fn show_now(&self, plan: &Plan, pool: &mut Pool, painters: &Painters) {
+        if self.show_whole(plan) {
+            return;
+        }
+        let portrait = lock(&self.state).output.portrait;
+        let (width, height) = if portrait { (720, 1280) } else { (1280, 720) };
+        let mut frame = pool.get(frame_bytes(width, height));
+        timed(Stage::Compose, || draw(plan, None, Arc::make_mut(&mut frame).as_mut_slice(), width, height, painters));
+        pool.keep(&frame);
+        self.preview.send(frame, width, height);
     }
 
     /// Sends the source being cropped instead of the layout. False when there is none.

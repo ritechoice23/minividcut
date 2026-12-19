@@ -840,3 +840,99 @@ fn an_encoder_that_keeps_failing_ends_the_recording_with_the_reason() {
     let view = studio.engine.snapshot();
     assert!(view.saved.is_some(), "what was recorded is kept: {:?}", view.problem);
 }
+
+/// Puts one destination in the Live list, pointed at a test server on this computer, and turns it on.
+fn destination(studio: &Studio, server: &super::super::live::tests::Listener) {
+    studio.engine.with_live(|live| live.add(&server.link)).unwrap();
+    let id = studio.engine.snapshot().live.destinations().last().unwrap().id().to_string();
+    studio.engine.with_live(|live| live.toggle(&id, true)).unwrap();
+}
+
+fn live_state(studio: &Studio) -> String {
+    studio.engine.snapshot().live.destinations().first().map_or("none".into(), |d| d.state().to_string())
+}
+
+#[test]
+fn a_stream_without_a_take_writes_no_file() {
+    use super::super::live::tests::{probe, Listener};
+    let studio = Studio::new(1, 1, (320, 180));
+    let server = Listener::open(studio.folder.path(), "alone");
+    destination(&studio, &server);
+    studio.engine.go_live().unwrap();
+    until(|| live_state(&studio) == "live");
+    assert!(studio.engine.busy(), "closing the app now would end the stream");
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(studio.engine.snapshot().phase, Phase::Setup);
+    studio.engine.end_live().unwrap();
+    assert!(!studio.engine.busy());
+    let (seconds, both) = probe(&server.wait());
+    assert!(both && seconds > 2.5, "{seconds}");
+    let out = studio.folder.path().join("out");
+    let written = std::fs::read_dir(&out).map(|entries| entries.count()).unwrap_or(0);
+    assert_eq!(written, 0, "streaming alone wrote something to the recordings folder");
+}
+
+#[test]
+fn a_take_and_a_stream_run_side_by_side_and_neither_stops_the_other() {
+    use super::super::live::tests::{probe, Listener};
+    let studio = Studio::new(2, 2, (320, 180));
+    let server = Listener::open(studio.folder.path(), "beside");
+    destination(&studio, &server);
+    studio.engine.go_live().unwrap();
+    until(|| live_state(&studio) == "live");
+    // A take starts and stops while live, and the stream goes on through both.
+    let saved = studio.record(Duration::from_secs(4));
+    let (count, worst) = worst_sync(&saved.path, f64::from(saved.fps));
+    assert!(count >= 2 && worst < 0.05, "the take drifted while streaming: {count} markers, {worst:.3} s");
+    assert_eq!(live_state(&studio), "live", "stopping the take touched the stream");
+    // Ending the stream mid-take leaves the take alone.
+    studio.engine.start(0, false).unwrap();
+    studio.phase(Phase::Recording);
+    std::thread::sleep(Duration::from_secs(1));
+    studio.engine.end_live().unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(studio.engine.snapshot().phase, Phase::Recording);
+    let second = studio.finish();
+    assert!(second.duration > 2.0, "{}", second.duration);
+    let (seconds, both) = probe(&server.wait());
+    assert!(both && seconds > 6.0, "the stream did not run through the take: {seconds:.1} s");
+}
+
+/// Step 1 of going live: the cost of a second encode beside a take, on this computer.
+#[test]
+#[ignore = "measures this computer; prints numbers"]
+fn what_a_stream_costs_beside_a_take() {
+    use super::super::live::tests::Listener;
+    for (resolution, fps, streaming) in [(1080, 30, false), (1080, 30, true), (1080, 60, false), (1080, 60, true), (2160, 30, false), (2160, 30, true)] {
+        let mut studio = Studio::new(2, 1, (1920, 1080));
+        if let Err(why) = studio.try_output(resolution, fps) {
+            eprintln!("\n{resolution}p{fps}: {why}");
+            continue;
+        }
+        let inset = |id: &str| Tile { rect: Rect { x: 0.7, y: 0.65, w: 0.28, h: 0.34 }, border: true, ..Tile::new(id) };
+        studio.scene(vec![Tile::new("s1"), inset("s2")]);
+        let server = streaming.then(|| Listener::open(studio.folder.path(), "cost"));
+        if let Some(server) = &server {
+            destination(&studio, server);
+            studio.engine.go_live().unwrap();
+            until(|| live_state(&studio) == "live");
+        }
+        studio.engine.start(0, false).unwrap();
+        studio.phase(Phase::Recording);
+        std::thread::sleep(Duration::from_secs(15));
+        let view = studio.engine.snapshot();
+        let progress = view.progress;
+        let late = progress.late as f64 / progress.frames.max(1) as f64 * 100.0;
+        eprintln!(
+            "\n{resolution}p{fps} take on {}{} — {} frames, {} late ({late:.2}%), {:.0}% CPU, {} MB",
+            progress.encoder,
+            if streaming { format!(" + 1080p30 stream on {}, {} stream frames skipped", view.live.encoder_name().unwrap_or("?"), view.live.dropped_frames()) } else { " alone".into() },
+            progress.frames, progress.late, progress.usage.cpu, progress.usage.memory / 1_000_000
+        );
+        for stage in progress.usage.stages.iter().filter(|stage| stage.rate > 0.0) {
+            eprintln!("  {:<8} {:6.2} ms mean  {:6.2} ms worst  {:6.1} a second", stage.name, stage.mean, stage.worst, stage.rate);
+        }
+        studio.finish();
+        let _ = studio.engine.end_live();
+    }
+}

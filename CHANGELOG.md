@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Go live.** Paste RTMP or RTMPS links from YouTube, Twitch, Facebook, Kick or any other service in the new Live tab, switch each one on or off, and go live on all of them at once, with or without recording. The stream is encoded once and copied to every destination, a dropped connection reconnects by itself, and stream keys stay in the system keyring.
+- **Video, Audio and Live.** The left panel of Record has new tabs. Sources is now Video, and the devices list lives in Video and Audio.
 - **Share only the windows you choose.** On Windows, Add → Windows… lets you tick several windows, such as an editor, a browser and a terminal. Each becomes its own picture and nothing else is recorded. The window you click into moves to the main place, and clicking into your notes or any other window leaves the video on the last shared one.
 - **Edits.** Preview editing styles on your footage and apply them to a separate timeline. Adjust layers, titles, audio, captions, transitions, color, keyframes and stickers. Review suggested changes before applying them and export the result to a new MP4.
 

@@ -1,6 +1,6 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { Input, Look, Output, Session, Speaker, Tile } from './types'
+import type { Input, LiveQuality, Look, Output, Session, Speaker, Tile } from './types'
 
 export type Pairing = { session: Session; room: string; url: string; firewall: boolean | null }
 
@@ -45,6 +45,14 @@ export const recorder = {
   discard: (id: string) => call('discard', { id }),
   reveal: () => invoke<void>('recording_reveal'),
   privacy: (camera: boolean) => invoke<void>('recording_privacy', { camera }),
+  /** Streaming. A pasted link is handed over once and kept in the system keyring. */
+  liveAdd: (link: string) => call('live_add', { link }),
+  liveRemove: (id: string) => call('live_remove', { id }),
+  liveRename: (id: string, name: string) => call('live_rename', { id, name }),
+  liveToggle: (id: string, on: boolean) => call('live_toggle', { id, on }),
+  liveQuality: (quality: LiveQuality) => call('live_quality', { quality }),
+  liveStart: () => call('live_start'),
+  liveEnd: () => call('live_end'),
 }
 
 export const onSession = (run: (session: Session) => void) => listen<Session>('recording-state', event => run(event.payload))

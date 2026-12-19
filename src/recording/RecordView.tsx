@@ -19,6 +19,7 @@ import {
 import { menuFor, type MenuContext } from './menus'
 import { Ask, type Question } from './parts'
 import { Sources, type SourceActions } from './Sources'
+import type { LiveActions } from './Live'
 import { Stage, type StageActions } from './Stage'
 import { clockLabel, DEFAULTS, health, listening as listeningOn, MAX_SAVED_LOOKS, nextLabel, previewHold, readPreferences, wouldEcho, type Preferences } from './studio'
 import { Transport, type TransportActions } from './Transport'
@@ -191,12 +192,13 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     if (active || !closing.current) return
     closing.current = false
     // Stay open when saving went wrong, so the problem is seen. A cancelled countdown leaves nothing to save.
-    if (!session?.problem) void getCurrentWindow().close()
+    // Closing was already agreed to, stream included, so it is not asked about again.
+    if (!session?.problem) void (async () => { if (session?.live.on) await recorder.liveEnd().catch(() => {}); await getCurrentWindow().close() })()
     else onShow()
   }, [active, onShow, session])
 
   const listening = useMemo(() => listeningOn(outputs, preferences), [outputs, preferences])
-  const hold = session?.monitoring ? previewHold(listening.delay, phase === 'recording') : 0
+  const hold = session?.monitoring ? previewHold(listening) : 0
   useEffect(() => holdPreview(hold), [hold])
 
   const sources = session?.sources
@@ -405,14 +407,46 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const closeRequest = useRef(() => {})
   closeRequest.current = () => {
     if (session?.phase === 'finalizing') { closing.current = true; return }
+    if (session?.phase === 'setup' && session.live.on) {
+      setQuestion({
+        title: 'You are live', body: 'Closing MiniVidCut ends the stream on every destination.',
+        actions: [{ label: 'Stay live', run: () => {} }, { label: 'End stream and close', primary: true, run: () => void (async () => {
+          closing.current = true
+          if (await run(recorder.liveEnd())) await getCurrentWindow().close()
+        })() }],
+      })
+      return
+    }
     setQuestion({
-      title: 'A recording is in progress', body: 'Stop and save it before closing, or keep recording.',
+      title: 'A recording is in progress', body: `Stop and save it before closing, or keep recording.${session?.live.on ? ' Closing also ends the stream.' : ''}`,
       actions: [{ label: 'Keep recording', run: () => {} }, { label: 'Stop and save', primary: true, run: () => { closing.current = true; stop() } }],
     })
   }
 
   if (!session) return hidden ? null : <section className="rec-view loading" aria-busy={!error}>{error && <p role="alert">{error}</p>}</section>
 
+  const liveActions: LiveActions = {
+    // A link that is wrong is explained beside the box it was pasted into, not in the corner.
+    add: link => recorder.liveAdd(link).then(next => { accept(next); return null }, problem => reason(problem)),
+    remove: id => void run(recorder.liveRemove(id)),
+    rename: (id, name) => void run(recorder.liveRename(id, name)),
+    toggle: (id, on) => {
+      const destination = session.live.destinations.find(item => item.id === id)
+      // Turning off the last one that is sending ends the stream, so that is asked like End stream.
+      const last = session.live.on && !on && session.live.destinations.filter(item => item.on && item.state !== 'failed').length === 1
+      if (!last) { void run(recorder.liveToggle(id, on)); return }
+      setQuestion({
+        title: 'End the stream?', body: `${destination?.name ?? 'This'} is the only destination still on, so turning it off ends the stream.${session.phase === 'recording' || session.phase === 'paused' ? ' The recording goes on.' : ''}`,
+        actions: [{ label: 'Stay live', run: () => {} }, { label: 'End stream', primary: true, run: () => void run(recorder.liveToggle(id, false)) }],
+      })
+    },
+    quality: quality => void run(recorder.liveQuality(quality)),
+    start: async () => { await run(recorder.liveStart()) },
+    end: () => setQuestion({
+      title: 'End the stream?', body: `Viewers on every destination see it end.${session.phase === 'recording' || session.phase === 'paused' ? ' The recording goes on.' : ''}`,
+      actions: [{ label: 'Stay live', run: () => {} }, { label: 'End stream', primary: true, run: () => void run(recorder.liveEnd()) }],
+    }),
+  }
   const sourceActions: SourceActions = {
     add: input => void add(input), addSystem: () => void (async () => addTo(await run(recorder.add('system', 'System audio')), before))(),
     phone: () => void pairPhone(), share: () => void share(), shareArea: () => void share(true), remove, reconnect, toggle,
@@ -450,6 +484,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
       const { [id]: _, ...others } = preferences.monitorDelays
       remember({ monitorDelays: milliseconds === null ? others : { ...others, [id]: milliseconds } })
     },
+    matchPreview: on => remember({ matchPreview: on }),
     hear: (ids, on) => {
       const devices = before.filter(source => ids.includes(source.id)).map(source => source.deviceId)
       remember({ unheard: [...preferences.unheard.filter(item => !devices.includes(item)), ...on ? [] : devices] })
@@ -606,7 +641,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
       {phase !== 'finalizing' && <button type="button" onClick={stop}><Square size={12} /> Stop & save</button>}</div>, titleHost)}
     <section className={`rec-view${drawer ? ` open-${drawer}` : ''}`} hidden={hidden} aria-label="Record" onContextMenu={openMenu}>
       <Sources session={pendingArea ? { ...session, sources: session.sources.filter(item => item.id !== pendingArea) } : session} inputs={inputs} outputs={outputs} listening={listening} shown={shown} selected={selected} cropped={cropped} screenSupported={screenSupported} scanning={scanning}
-        naming={naming} setNaming={setNaming} actions={sourceActions} />
+        naming={naming} setNaming={setNaming} actions={sourceActions} live={liveActions} />
       <Stage session={session} portrait={portrait} preset={scene.manual ? null : scene.preset} order={scene.order} tiles={tiles} selected={selected}
         arranging={arranging} canUndo={past.length > 0} setArranging={setArranging} frame={frame} actions={stageActions}
         cropper={cropSource && <CropTool key={cropSource.id} source={cropSource} crop={framingOf(cropSource.id).crop} space={space(cropSource.id)}

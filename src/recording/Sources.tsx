@@ -108,7 +108,7 @@ export function Sources({ session, inputs, outputs, listening, shown, selected, 
         ? <div className="rec-row rec-muted rec-scope"><LockKeyhole size={16} /> {screens.some(source => source.kind === 'display' && !cropped(source.id)) ? 'Whole display is shared' : screens.some(source => source.kind === 'display') ? 'Only the chosen area is recorded' : 'Window capture only'}</div>
         : null}
     </section>}
-    {panel === 'Audio' && <Mixer session={session} outputs={outputs} listening={listening} spare={spare.filter(input => input.kind === 'microphone')} naming={naming} setNaming={setNaming} actions={actions} />}
+    {panel === 'Audio' && <Mixer session={session} outputs={outputs} listening={listening} spare={spare.filter(input => input.kind === 'microphone')} scanning={scanning} naming={naming} setNaming={setNaming} actions={actions} />}
     {panel === 'Live' && <Live live={session.live} resolution={session.output.resolution} actions={live} />}
   </aside>
 }

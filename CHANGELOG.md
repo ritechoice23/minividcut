@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 1.39.0
+
+- **Devices show up the moment they are plugged in.** Record now looks for cameras and microphones every couple of seconds, so a device you plug in appears at once and one you pull out leaves the list without a gap. Nothing flickers when nothing changed.
+- **Refresh is in easy reach.** The Audio mixer has a refresh button beside its title, like the Video panel, for the times you want to look again yourself.
+
 ## 1.38.0
 
 - **A tidier Live tab.** Each destination is now one compact row with a status dot, its name and its switch, so two, three or four channels fit without the panel growing long. Rename and remove appear when you hover a row, the heading shows how many are on, and Add sits beside it. The quality choices no longer cut off.

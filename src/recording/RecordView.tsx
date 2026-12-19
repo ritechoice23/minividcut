@@ -114,15 +114,23 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const remember = useCallback((change: Partial<Preferences>) => setPreferences(current => ({ ...current, ...change })), [])
   useEffect(() => { localStorage.setItem(PREFERENCES_KEY, JSON.stringify(preferences)) }, [preferences])
 
-  const refresh = useCallback(async () => {
-    setScanning(true)
-    try {
-      const found = await recorder.inputs()
-      setInputs(found.inputs)
-      setOutputs(found.outputs)
-      setScreenSupported(found.screenSupported)
-    } catch (problem) { setError(reason(problem)) } finally { setScanning(false) }
+  const scan = useRef<Promise<void> | null>(null)
+  // A scan that finds the same devices changes nothing, so the lists never flicker.
+  const look = useCallback((quiet: boolean) => {
+    if (scan.current) return scan.current
+    if (!quiet) setScanning(true)
+    const same = <T,>(before: T, after: T) => JSON.stringify(before) === JSON.stringify(after) ? before : after
+    scan.current = (async () => {
+      try {
+        const found = await recorder.inputs()
+        setInputs(before => same(before, found.inputs))
+        setOutputs(before => same(before, found.outputs))
+        setScreenSupported(found.screenSupported)
+      } catch (problem) { if (!quiet) setError(reason(problem)) } finally { scan.current = null; setScanning(false) }
+    })()
+    return scan.current
   }, [])
+  const refresh = useCallback(() => look(false), [look])
 
   // Nothing is opened here. Cameras and microphones start only when someone adds them.
   useEffect(() => {
@@ -169,6 +177,19 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     // Runs once. Later changes are sent as they happen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // The window is not always told when something is plugged in or pulled out, so it looks again every
+  // couple of seconds while it is on screen. Devices appear and disappear without pressing anything.
+  const watching = Boolean(session) && !hidden
+  useEffect(() => {
+    if (!watching) return
+    void look(true)
+    const timer = window.setInterval(() => { if (!document.hidden) void look(true) }, 2000)
+    const back = () => { if (!document.hidden) void look(true) }
+    document.addEventListener('visibilitychange', back)
+    window.addEventListener('focus', back)
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', back); window.removeEventListener('focus', back) }
+  }, [watching, look])
 
   // Cameras and microphones are released while another tab is open, unless a take is running.
   const ready = Boolean(session)

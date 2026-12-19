@@ -1,7 +1,7 @@
 import { useCapture } from './capabilities'
 import { useEffect, useRef } from 'react'
 import type { MouseEvent, RefObject } from 'react'
-import { AudioLines, Ellipsis, Headphones, Mic, MicOff, RotateCw, SlidersVertical, Volume2, VolumeX, Waves } from 'lucide-react'
+import { AudioLines, Ellipsis, Headphones, Mic, MicOff, RefreshCw, RotateCw, SlidersVertical, Volume2, VolumeX, Waves } from 'lucide-react'
 import { onLevels } from './client'
 import { Choice, NameInput, Slider, Switch } from './parts'
 import { sliderReach } from '../ui/figure'
@@ -170,8 +170,8 @@ function Listen({ session, outputs, listening, microphones, actions }: {
   </div>
 }
 
-export function Mixer({ session, outputs, listening, spare, naming, setNaming, actions }: {
-  session: Session; outputs: Speaker[]; listening: Listening; spare: Input[]; naming: string | null; setNaming: (id: string | null) => void; actions: MixerActions
+export function Mixer({ session, outputs, listening, spare, scanning, naming, setNaming, actions }: {
+  session: Session; outputs: Speaker[]; listening: Listening; spare: Input[]; scanning: boolean; naming: string | null; setNaming: (id: string | null) => void; actions: MixerActions
 }) {
   const capture = useCapture()!
   const microphones = session.sources.filter(source => source.kind === 'microphone')
@@ -179,7 +179,9 @@ export function Mixer({ session, outputs, listening, spare, naming, setNaming, a
   const live = microphones.length || system
   const { bar, text } = useLevel('mix', live ? null : 'No sound')
   return <section data-menu="mixer">
-    <div className="rec-row"><strong>Audio mixer</strong></div>
+    <div className="rec-row"><strong>Audio mixer</strong><i />
+      <button type="button" className="ui-icon" aria-label="Look for devices again" title="Look for devices again" onClick={() => actions.refresh()}>
+        <RefreshCw size={16} className={scanning ? 'spin' : undefined} /></button></div>
     {microphones.map(source => <Channel key={source.id} source={source} label={source.label} naming={naming === source.id} setNaming={setNaming} actions={actions} />)}
     {/* Every microphone the computer can see, off until you turn it on. Nothing records from one that is off. */}
     {spare.map(input => <Channel key={input.id} input={input} label={input.name} naming={false} setNaming={setNaming} actions={actions} />)}

@@ -38,6 +38,27 @@ export function wordsIn(cues: readonly CaptionCue[], range: Range): CaptionWord[
   return words.sort((a, b) => a.start - b.start)
 }
 
+/** A caption without word timings is listed as one "word" holding the whole line. */
+export function isWholeCaption(word: CaptionWord) {
+  return /\S\s+\S/.test(word.text.trim())
+}
+
+/** Where `query` is found among `words`, as indexes in order. Blank searches find nothing. */
+export function findMatches(words: readonly CaptionWord[], query: string): number[] {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return []
+  const found: number[] = []
+  words.forEach((word, index) => { if (word.text.toLowerCase().includes(needle)) found.push(index) })
+  return found
+}
+
+/** The stretch a selection of words would remove, or null when nothing is selected. */
+export function selectionSpan(words: readonly CaptionWord[], from: number, to: number): Range | null {
+  const first = words[Math.min(from, to)]
+  const last = words[Math.max(from, to)]
+  return first && last ? { start: first.start, end: last.end } : null
+}
+
 function merge(ranges: Range[]) {
   const merged: Range[] = []
   for (const range of ranges.sort((a, b) => a.start - b.start)) {

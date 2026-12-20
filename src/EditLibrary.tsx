@@ -1,4 +1,5 @@
 import { Choice } from './ui/controls'
+import { findMatches, isWholeCaption, selectionSpan } from './tighten.ts'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDownAZ, AudioLines, ChevronDown, FileVideo, Film, Image as ImageIcon, Link2, ListFilter, LayoutGrid, LoaderCircle, Mic, Music, PanelLeftClose, Plus, Scissors, Search, Sparkles, Trash2, X } from 'lucide-react'
 import {EditRail,EditShelf,type Shelf,type PickAsset} from './EditShelf'
@@ -61,6 +62,8 @@ export function EditLibrary({
   const [searching,setSearching]=useState(false)
   const [grid,setGrid]=useState(true)
   const [sort,setSort]=useState(false)
+  const [find,setFind]=useState('')
+  const [hit,setHit]=useState(0)
   const [kind,setKind]=useState<'all'|'video'|'audio'|'image'>('all')
   // The design reads the transcript as lines, not one run of words: a new line
   // starts after a pause or a full stop.
@@ -78,6 +81,7 @@ export function EditLibrary({
     .filter(m => (kind === 'all' || m.kind === kind) && m.name.toLowerCase().includes(query.toLowerCase()))
     .sort((a, b) => sort ? a.name.localeCompare(b.name) : 0)
   const used = new Set(doc.items.flatMap(item => 'media' in item ? [item.media] : []))
+  const matches = findMatches(words, find)
   const chosen = wordSelection ? { from: Math.min(wordSelection.anchor, wordSelection.focus), to: Math.max(wordSelection.anchor, wordSelection.focus) } : null
 
   // The word being spoken stays in view while the video plays.
@@ -89,6 +93,14 @@ export function EditLibrary({
     const box = list.current
     if (element && box && (element.offsetTop < box.scrollTop || element.offsetTop > box.scrollTop + box.clientHeight - 24)) box.scrollTop = element.offsetTop - box.clientHeight / 3
   }, [tab, current])
+  // A search or click that lands outside the visible part of the list brings the line into view.
+  const chosenFrom = chosen?.from
+  useEffect(() => {
+    if (tab !== 'words' || chosenFrom === undefined) return
+    list.current?.querySelector<HTMLElement>(`[data-i="${chosenFrom}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [tab, chosenFrom])
+  const span = chosen ? selectionSpan(words, chosen.from, chosen.to) : null
+  const wholeCaptions = words.some(isWholeCaption)
 
   return <aside className="edit-library" aria-label="Library">
     <EditRail tab={shelf} choose={choose} hide={hideShelves}/>
@@ -133,7 +145,16 @@ export function EditLibrary({
     {tab === 'words' && <div className="edit-panel-body words">
       <label className="shelf-find">
         <Search size={16} />
-        <input type="search" placeholder="Find words" onKeyDown={e=>{if(e.key==="Enter"){const q=e.currentTarget.value.trim().toLowerCase();const idx=words.findIndex(w=>w.text.toLowerCase().includes(q));if(q&&idx>=0)onWordClick(idx,false)}}}/>
+        <input type="search" placeholder="Find words" value={find} aria-label="Find words"
+          onChange={event => { setFind(event.target.value); setHit(0) }}
+          onKeyDown={event => {
+            if (event.key !== 'Enter' || !matches.length) return
+            event.preventDefault()
+            const next = (hit + (event.shiftKey ? matches.length - 1 : 1)) % matches.length
+            setHit(next)
+            onWordClick(matches[next], false)
+          }}/>
+        {find.trim() && <small className="find-count" role="status">{matches.length ? `${hit + 1} of ${matches.length}` : 'No matches'}</small>}
         <ListFilter size={16} aria-hidden="true" />
       </label>
       <div className="phrase-sub">
@@ -156,10 +177,12 @@ export function EditLibrary({
         : <p className="edit-hint">{doc.items.length ? 'The words show here once the selected track’s footage is transcribed. Use the Media tab to transcribe it.' : 'Add a video to see its words here.'}</p>}
       <div className="shelf-foot">
         <div className="shelf-split">
-          <button type="button" className="shelf-action" disabled={!chosen} onClick={onCutWords} title="Cut the selected words out (Delete)"><Scissors size={16} aria-hidden="true" /> Cut words</button>
-          <button type="button" className="shelf-chip" disabled={!chosen} onClick={onAskAboutWords} title="Ask the AI about the selected words"><Sparkles size={16} aria-hidden="true" /> Ask AI</button>
+          <button type="button" className="shelf-action" disabled={!chosen} onClick={onCutWords} title={span ? `Cuts ${span.start.toFixed(2)} to ${span.end.toFixed(2)} s (${(span.end - span.start).toFixed(1)} s long). Shortcut: Delete` : 'Select words to cut'}><Scissors size={16} aria-hidden="true" /> Cut words</button>
+          <button type="button" className="shelf-chip" disabled={!chosen} onClick={onAskAboutWords} title={chosen ? 'Ask the AI about the selected words' : 'Select words to ask about'}><Sparkles size={16} aria-hidden="true" /> Ask AI</button>
         </div>
-        <p className="edit-hint">Click a word to move there. Shift-click to select a stretch.</p>
+        <p className="edit-hint">{wholeCaptions
+          ? 'These captions only have timing for whole lines, so a click picks the whole line. Shift-click to select several.'
+          : 'Click a word to move there. Shift-click to select a stretch.'}</p>
       </div>
     </div>}
     </>}

@@ -253,7 +253,7 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     const sourceStart = 'sourceStart' in item ? item.sourceStart + (from - item.start)*(item.props?.rate??1) : 0
     const slice = to - from
     const count = Math.max(1, Math.min(40, Math.round(slice / span * width / TILE_WIDTH)))
-    return <div key={`${item.id}:${lane}`} role="button" tabIndex={0}
+    return <div key={`${item.id}:${lane}`} data-item-id={item.id} role="button" tabIndex={0}
       aria-label={isText(item) ? `Text ${item.text}` : `${media?.name ?? 'Item'}, ${clock(item.start)} to ${clock(item.start + item.length)}`}
       aria-pressed={(selected === item.id||props.multi.includes(item.id))}
       className={`et-block ${item.kind}${(selected === item.id||props.multi.includes(item.id)) ? ' on' : ''}${from > item.start ? ' cut-left' : ''}${to < item.start + item.length ? ' cut-right' : ''}`}

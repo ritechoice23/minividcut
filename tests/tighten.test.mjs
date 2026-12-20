@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cutTotal, DEFAULT_TIGHTEN, findCuts, isFiller, MAX_CUTS, removeCuts, wordsIn } from '../src/tighten.ts'
+import { cutTotal, DEFAULT_TIGHTEN, findCuts, findMatches, isFiller, isWholeCaption, MAX_CUTS, removeCuts, selectionSpan, wordsIn } from '../src/tighten.ts'
 
 import { prepareClipExport } from '../src/clip-export.ts'
 import { withSegments } from '../src/clip.ts'
@@ -102,4 +102,23 @@ test('the Tighten button text is recognised and never needs an assistant', async
   const { isTightenRequest } = await import('../src/tighten.ts')
   for (const text of ['Tighten this edit', 'tighten', 'Tighten the video please', ' tighten up this edit. ']) assert.equal(isTightenRequest(text), true, text)
   for (const text of ['Tighten the intro only', 'make it tighter', 'tighten and add captions']) assert.equal(isTightenRequest(text), false, text)
+})
+
+test('a caption without word timings is told apart from a single word', () => {
+  assert.equal(isWholeCaption({ text: 'Second caption.', start: 3.53, end: 5.53 }), true)
+  assert.equal(isWholeCaption({ text: ' caption. ', start: 3.53, end: 5.53 }), false)
+})
+
+test('searching lists every match in order and nothing for a blank search', () => {
+  const words = ['Timing', 'is', 'good', 'timing', 'again'].map((text, i) => ({ text, start: i, end: i + 1 }))
+  assert.deepEqual(findMatches(words, ' TIMING '), [0, 3])
+  assert.deepEqual(findMatches(words, 'zzz'), [])
+  assert.deepEqual(findMatches(words, '   '), [])
+})
+
+test('the stretch a selection removes runs from its first word to its last, either way round', () => {
+  const words = [{ text: 'a', start: 1, end: 2 }, { text: 'b', start: 3, end: 4 }, { text: 'c', start: 5, end: 6 }]
+  assert.deepEqual(selectionSpan(words, 2, 0), { start: 1, end: 6 })
+  assert.deepEqual(selectionSpan(words, 1, 1), { start: 3, end: 4 })
+  assert.equal(selectionSpan(words, 0, 9), null)
 })

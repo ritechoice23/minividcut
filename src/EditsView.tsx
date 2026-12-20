@@ -7,6 +7,7 @@ import { EditAssistant, type AssistSelection } from './EditAssistant'
 import { EditLibrary, type WordSelection } from './EditLibrary'
 import { EditTimeline, timelineTotal, type TimelineView } from './EditTimeline'
 import { ProjectTitle } from './ProjectTitle'
+import { ContextMenu, type MenuState } from './ContextMenu'
 import {
   addMedia, addText, addTrack, DEFAULT_TRANSITION, deleteItem, EDITS_KEY, EFFECTS, editDuration, editFileId, findItem, isClip, isText, isVisual, MAX_TRANSITION,
   mediaById, metaOf, MIN_TRANSITION, moveItem, newEdit, parseEdit, parseEditList, placeMedia, relinkMedia, removeEditMeta, removeMedia, removeTrack, rippleDelete,
@@ -111,6 +112,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const [saveState,saved]=useState('')
   const unsaved=useRef(new Map<string,EditDocument>())
   const [notice, setNotice] = useState('')
+  const [menu, setMenu] = useState<MenuState>(null)
   // A hint about a refused or impossible step. It goes away when a later change goes through.
   const hintRef = useRef('')
   const hint = useCallback((text: string) => { hintRef.current = text; setNotice(text) }, [])
@@ -512,6 +514,30 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     }else commit(deleteItem(current, selected))
     setSelected(null)
   }
+  /** Right-click on something on the timeline: select it and offer what can be done with it. */
+  const openItemMenu = (event: React.MouseEvent) => {
+    const id = (event.target as HTMLElement).closest<HTMLElement>('[data-item-id]')?.dataset.itemId
+    const current = docRef.current
+    const target = id && current ? findItem(current, id) : undefined
+    if (!id || !current || !target) return
+    event.preventDefault()
+    event.stopPropagation()
+    select(id, false)
+    const inside = time > target.start && time < target.start + target.length
+    const name = isText(target) ? `Text “${target.text}”` : current.media.find(m => 'media' in target && m.id === target.media)?.name ?? 'Item'
+    setMenu({ x: event.clientX, y: event.clientY, title: name, items: [
+      { label: 'Split at playhead', icon: <Scissors size={14} />, shortcut: 'S', disabled: isText(target) || !inside, run: () => { const doc = docRef.current; if (doc) commit(splitAt(doc, id, time)) } },
+      { label: 'Duplicate', icon: <CopyPlus size={14} />, run: () => {
+        const doc = docRef.current
+        if (!doc) return
+        const copy = duplicateItems(doc, [id])
+        if (copy === doc) setNotice('Leave space after the item and unlock its track to duplicate it.')
+        else commit(copy)
+      } },
+      'separator',
+      { label: 'Delete', icon: <Trash2 size={14} />, shortcut: 'Del', danger: true, run: () => { const doc = docRef.current; if (doc) { commit(deleteItem(doc, id)); setSelected(null) } } },
+    ] })
+  }
   const insertText = () => {
     const current = docRef.current
     if (!current) return
@@ -774,7 +800,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
         {state.fill === null && exporting !== null && <i className="edit-export-fill indeterminate" role="progressbar" aria-label="Export progress" style={{ width: '100%' }} />}</button> })()}
   </>, actionHost) : null
 
-  return <section className="edits-view" hidden={hidden} aria-label="Edits">
+  return <section className="edits-view" hidden={hidden} aria-label="Edits" onContextMenu={openItemMenu}>
     {crumbs}
     {heading}
     {exportKey}
@@ -880,6 +906,9 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
           {inspecting&&!currentTrack&&item && <aside className="edit-inspector" aria-label="Inspector">
             <header className="edit-panel-head"><b>{item.kind === 'clip' ? 'Clip' : item.kind === 'image' ? 'Picture' : item.kind === 'audio' ? 'Sound' : 'Text'}</b>
               <small>{clock(item.start)} to {clock(item.start + item.length)}</small></header>
+            {(time < item.start || time >= item.start + item.length) && <p className="edit-hint" role="status">
+              The playhead is outside this {item.kind === 'clip' ? 'clip' : item.kind === 'image' ? 'picture' : item.kind === 'audio' ? 'sound' : 'text'}, but changes here still go to it.{' '}
+              <button type="button" className="text-button" onClick={() => seek(item.start)}>Go to its start</button></p>}
             <div className="edit-fields">
               <AnalyzeItem key={'quick'+item.id} doc={doc} item={item} preview={(draft,name)=>{
                 if(docRef.current!==doc){setNotice('Edit changed. Try again.');return}
@@ -961,5 +990,6 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             onAddTrack={addTrack_} onRemoveTrack={removeTrack_} onTranscribe={id => void transcribe(id)} />}
         </div>
       </>}
+    <ContextMenu menu={menu} onClose={() => setMenu(null)} />
   </section>
 }

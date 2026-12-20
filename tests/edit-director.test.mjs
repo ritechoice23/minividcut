@@ -149,3 +149,32 @@ test('mix the actual timing from a cut without changing the look or title', () =
     a.items.find((i) => i.kind === 'text'),
   )
 })
+
+test('a target duration redistributes time from short shots to longer footage', () => {
+  const d = fixture()
+  d.items[0].length = 1
+  d.items.slice(1).forEach((i) => (i.start -= 3))
+  const result = run(d, { recipe: recipes[1], target: 10 }).at(-1).draft
+  assert.ok(Math.abs(editDuration(result) - 10) < 0.002, String(editDuration(result)))
+  assert.equal(scenes(result)[0].length, 1)
+})
+test('selected occurrence wins over playhead and a named rhythm is not a request to replace the look', () => {
+  const d = fixture()
+  assert.equal(scopeFor(d, 'hold this scene', 1, 'i3'), 'i3')
+  assert.equal(parseRequest('Use B’s pacing', d, 0, undefined, [], recipes).index, undefined)
+  assert.equal(parseRequest('make three 8s cuts', d, 0, undefined, [], []).choices.length, 3)
+})
+test('scene styles ignore unrelated locked visual tracks and overlays when counting the next shot', () => {
+  const d = fixture()
+  d.tracks.push({ id: 't2', name: 'overlay', locked: true })
+  d.items.push({ ...d.items[0], track: 't2', id: 'extra', start: 1, length: 1 })
+  const result = run(d, { scope: 'i1', count: 2, recipe: recipes[1] }).at(-1).draft
+  assert.equal(result.items.find((i) => i.id === 'i2').length, 2)
+  assert.deepEqual(result.items.at(-1), d.items.at(-1))
+})
+test('shorter edits do not leave a soundtrack or closing title over blank frames', () => {
+  const d = fixture()
+  const trip = run(d, { recipe: recipes[0] }).at(-1).draft
+  const revised = run(trip, { recipe: recipes[1] }).at(-1).draft
+  assert.equal(editDuration(revised), 8)
+})

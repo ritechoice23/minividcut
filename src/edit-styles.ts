@@ -74,7 +74,7 @@ export function styleGroups(doc: EditDocument, r: Recipe): Group[] {
 }
 
 // Cut only at safe gaps when there is speech and keep the other lanes in sync.
-export function styleDraft(doc: EditDocument, recipe: Recipe, picks: readonly Group[], target?: number) {
+export function styleDraft(doc: EditDocument, recipe: Recipe, picks: readonly Group[], target?: number, visualIds?: ReadonlySet<string>) {
   const has = (key: Group) => picks.includes(key)
   if(recipe.version!==1||!Number.isFinite(recipe.shot)||recipe.shot<.5||recipe.shot>30)throw Error('Unsupported style')
   let next = doc
@@ -115,6 +115,7 @@ export function styleDraft(doc: EditDocument, recipe: Recipe, picks: readonly Gr
     if (i.kind === 'text' && !props.sticker && has('Titles'))
       Object.assign(props, { title: recipe.title, animation: 'Fade' })
     if (isVisual(i)) {
+      if(visualIds&&!visualIds.has(i.id))return i
       if (has('Color')) Object.assign(props, { filter: recipe.filter, intensity: 80 })
       if (has('Captions') && isClip(i)) props.caption = recipe.caption
       if (

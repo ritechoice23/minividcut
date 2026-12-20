@@ -2,9 +2,72 @@
 
 ## Unreleased
 
-- **Studio voice (Windows).** Compare a voice before and after processing, choose Standard or Podcast loudness, and save a separate video from a take or clip. Select an individual microphone when you recorded separate tracks.
+## 1.39.0
 
-- **Record (Windows).** Record up to four cameras, windows or displays with your microphones and system audio. Arrange them live in six layouts, landscape or portrait, correct each camera’s light and colour, and save one MP4 or MKV on your computer. Interrupted recordings can be recovered. The Edits tab is hidden on Windows for now; saved edits are kept.
+- **Devices show up the moment they are plugged in.** Record now looks for cameras and microphones every couple of seconds, so a device you plug in appears at once and one you pull out leaves the list without a gap. Nothing flickers when nothing changed.
+- **Refresh is in easy reach.** The Audio mixer has a refresh button beside its title, like the Video panel, for the times you want to look again yourself.
+
+## 1.38.0
+
+- **A tidier Live tab.** Each destination is now one compact row with a status dot, its name and its switch, so two, three or four channels fit without the panel growing long. Rename and remove appear when you hover a row, the heading shows how many are on, and Add sits beside it. The quality choices no longer cut off.
+
+## 1.37.0
+
+- **One set of controls across the app.** Dropdowns, sliders, switches, menus, tabs and number fields now come from a single shared set drawn from Record, so Clips, Edits, captions, design, music and export look and behave the same.
+- **Dropdown lists line up.** A list opened near the edge of the window no longer slides to the left of its button.
+- **A tidier Edits top bar.** Export sits just before Settings, the search is in the middle, and the edit's name can grow before the search gives way.
+- **Edits follows Record.** Panels are flush with thin dividers, headings and icons are smaller, and the colours match Record's.
+- **Typed numbers are easier.** Percentages and the caption text size use Record's number field: arrows step, Shift steps by ten, Enter keeps and Escape undoes.
+- **Add live destinations in a dialog** with a link and a key field.
+
+## 1.36.0
+
+- **A sharper phone camera.** A phone held upright now sends its full picture instead of a narrow strip the computer had to stretch. It keeps its size when the Wi-Fi is busy, never drops below 720p while it is in the picture, uses High profile H.264 at a higher bitrate, and the computer decodes beside the network so the phone is never told to soften its picture.
+- **A preview that keeps up.** The preview shows each camera the moment its picture arrives, while recording too, at 30 frames a second. The saved recording keeps sound and picture in line as before. Webcams that would slow down in a dim room hold their frame rate, and Match preview to headphones can be turned off when monitoring.
+- **A plain Home.** The Projects tab is now Home. Home shows just your work and the ways to start. The workspace tabs and the search box appear once you open Clips, Edits or Record, with a Home tab to come back. Ctrl K still opens search on Home.
+- **Go live.** Paste RTMP or RTMPS links from YouTube, Twitch, Facebook, Kick or any other service in the new Live tab, switch each one on or off, and go live on all of them at once, with or without recording. The stream is encoded once and copied to every destination, a dropped connection reconnects by itself, and stream keys stay in the system keyring.
+- **Video, Audio and Live.** The left panel of Record has new tabs. Sources is now Video, and the devices list lives in Video and Audio.
+- **Share only the windows you choose.** On Windows, Add → Windows… lets you tick several windows, such as an editor, a browser and a terminal. Each becomes its own picture and nothing else is recorded. The window you click into moves to the main place, and clicking into your notes or any other window leaves the video on the last shared one.
+- **Edits.** Preview editing styles on your footage and apply them to a separate timeline. Adjust layers, titles, audio, captions, transitions, color, keyframes and stickers. Review suggested changes before applying them and export the result to a new MP4.
+
+## 1.35.5
+
+- **A quieter result card.** After a recording, a small status card appears in the corner instead of a bar across the window. It offers Open in Clips and Open folder, and keeps Improve voice, Continue and New recording in its menu.
+- **Removed an Activity icon from Record** that did nothing there.
+
+## 1.35.4
+
+- **A tidier Lighting & color panel.** Auto now sits beside Reset in the header, and the Look picker shares its row with Save, so the picker shows its full name.
+
+## 1.35.3
+
+- **Every microphone and camera is listed.** The Audio tab and the Sources list show each device the computer can see, off until you turn it on, so there is nothing to add each time. Nothing is captured from one that is off.
+- **Better level meters.** Each channel is a small card with lit blocks that go green, amber and red, and a marker that holds the loudest recent moment.
+- **Save your own looks.** Tune a look in Lighting & color and press Save to keep it by name next to the built-in ones.
+
+## 1.35.2
+
+- **Recording keeps going when the encoder falls behind.** A busy computer used to end the recording after under a second of delay. It now holds up to thirty seconds of video and encodes it as soon as it can, and says "Encoding is catching up" while it does. If the encoder gives out altogether, the recording opens a new one without pausing and carries on, then joins the parts into one file when you stop. Moments you marked stay in the right place.
+- **Finishing a recording shows its progress.** When you stop, a bar shows how much video is left to encode instead of a bare "Saving…".
+- **A calmer result bar.** After a recording, its actions sit in a bar that grows up from the transport instead of floating over the picture.
+- **Improve voice.** Studio voice is now called Improve voice, and its copies are saved as "… - Improved voice".
+- **Phone-style looks.** Three new looks in Record: Clear & bright, Vivid pop and Rich depth.
+
+## 1.35.1
+
+- **Audio meters.** The live level meters in the Record mixer move with your voice again, with the green, amber and red bands. A style for the load readout had overwritten them.
+
+## 1.35.0
+
+- **One way in.** The first screen now asks what you are making and gives you the three answers: turn a long video into shorts, record a video, or edit a video. Shorts asks where the video comes from — a file, a link or a folder; Record opens the studio; Edit asks for the file and opens it on a timeline. Underneath, everything you have made is one list, newest first, each tagged Shorts, Folder or Edit, with a filter when there is more than one kind. The catch-all New project button is gone.
+
+- **Studio voice.** Compare a voice before and after processing, choose Standard or Podcast loudness, and save a separate video from a take or clip. Select an individual microphone when you recorded separate tracks.
+
+- **Record on Windows, macOS and Linux.** Record up to four cameras, windows or displays with your microphones and system audio. Arrange them live in six layouts, landscape or portrait, correct each camera’s light and colour, and save one MP4 or MKV on your computer. Interrupted recordings can be recovered.
+  - **macOS.** Cameras and microphones from macOS 11, screen sharing from 12.3 and system audio from 13. Allow each one in Privacy & Security when macOS asks.
+  - **Linux.** Cameras through V4L2, sound through PulseAudio or PipeWire, and screen sharing through your desktop’s own chooser. Record shows which inputs are available on your system.
+  - **Recording check.** Settings → About → Recording check makes and reads back a short test file, and can briefly open each camera and microphone. Nothing it captures is kept, and you review the report before sharing it.
+  - The stop and mark shortcuts that work from any app are Windows-only for now.
   - **Phone camera.** In Record, choose Add → Phone camera and scan the QR code. Send video over the same Wi-Fi with no app to install. Pair as many phones as a layout holds, for a multi-camera shoot with no cameras in it: each one is asked only for the picture its own tile shows, so a grid of phones costs a fraction of a grid of full-size ones, on the phones and on this computer alike. Use a microphone on your computer for sound.
   - **Screen area and camera region.** Record only part of a screen or camera, or expand one camera to fill the whole frame.
   - **Audio mixer.** Every microphone and the system audio have a volume fader on their live meter, with a master level for the mix.

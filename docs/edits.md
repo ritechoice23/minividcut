@@ -4,7 +4,19 @@ title: Editing in MiniVidCut
 
 # Editing in MiniVidCut
 
-Choose **Edit a video** from Projects or open **Edits** and start an empty timeline. Import local footage or use **From Clips** to bring in the current source and its transcript. The first imported picture goes on the timeline. Drag other items onto tracks or use **+** to place them at the playhead.
+Choose **Edit a video** from Projects or open **Edits** and start an empty timeline. Import local footage or use **From Clips** to bring in the current source and its transcript. On an empty timeline, AI edit places the selected pictures and videos in order. Manual edit places the first visual. Use **+** to add other media at the playhead.
+
+## Edit by conversation
+
+**AI edit** opens by default when available. The left rail keeps **AI chat**, **Media**, **Styles**, **Audio**, **Text**, **Captions**, **Effects**, **Transitions**, **Filters** and **Stickers** within reach. Select a tool to open its panel. Select it again or choose **AI chat** to return. You can type while a panel is open. Sending your request brings back the conversation.
+
+- Ask for “Three 30-second cuts, a travel film, a music video and a documentary.” Type “Play B”, “Compare” or “Keep this edit” in the conversation. You can also play A, B or C, compare at the same point in the shot, or choose **Try 3 more**. Durations reflect available footage and speech. Music timing uses detected beats when available.
+- Try “Keep A’s title and music. Give scene 2 and the next two shots B’s pacing.” Select a scene below the player to set the scope of a request. Remove the scene chip to work on the whole video. Names refer to filenames. Use a scene number for repeated footage.
+- Use **Lock** to preserve titles, music, color, captions or a scene. A locked scene also keeps its position. If an earlier cut would move it, remove that lock or choose a different range.
+- The player shows each completed local operation. **Pause edits** suspends the changes while playback remains available. **Before this edit** compares the saved timeline. **Stop** or **Discard** returns to it. Resolve active previews and locks in chat before applying changes from the rail.
+- **Keep edit** adds one undo step. **History** previews recent local revisions. **Manual edit** opens the same timeline at the same position. Settle a preview before switching modes or exporting.
+
+Open **Styles** below playback for a live draft. Choose **Save as preset** to name its treatment and pacing. **My presets** lets you reuse, rename or delete it. **Match a reference** estimates a style from local video on desktop. Presets stay on this device and exclude footage, file paths, scene selections and conversation text. Chat and comparison cuts last only for the session. The microphone shortcut uses keyboard dictation. Local style and timing commands work without a provider. Other assistant requests use the configured assistant and its consent settings. Provider results appear after validation.
 
 ## Make a cut
 
@@ -24,7 +36,7 @@ Select a track name to rename or reorder it. The eye controls visibility. The sp
 
 ## Preview a style
 
-Open **Styles** and choose a tile. The player and timeline show the proposed sequence. Disable any groups you want to leave alone. **Compare original** switches between the two versions. **Apply style** creates a separate edit. You can change every title, transition and layer afterwards.
+In **Manual edit**, open **Styles** and choose a tile. The player and timeline show the proposed sequence. Disable any groups you want to leave alone. **Compare original** switches between the two versions. **Apply style** creates a separate edit. You can change every title, transition and layer afterwards.
 
 A preset supplies pacing, titles, transitions, color and mix settings. Target duration is a guide. Short footage and protected speech can change the result. **Create from reference** samples up to the first 90 seconds of a local video to estimate cut spacing and color. Review the estimate and name it before saving. Only the recipe is saved in the style library.
 

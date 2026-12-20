@@ -58,7 +58,7 @@ const wait = (ms: number) => new Promise(resolve => window.setTimeout(resolve, m
 
 export function EditAssistant({ director,seed,onPreview,onStyle,onSequence,doc, selected, time, selection, focusSignal, preferences, onPreferences, onOpenAiSettings, onClearSelection, onApply }: {
   onSequence:(draft:EditDocument,name:string,note:string)=>void
-  director?:{ask:(text:string)=>boolean;chat:ReactElement;scope:ReactElement;tools:boolean;busy:boolean;revision:unknown;reset:number}
+  director?:{panel?:ReactElement;ask:(text:string)=>boolean;chat:ReactElement;scope:ReactElement;tools:boolean;busy:boolean;revision:unknown;reset:number}
   seed:string
   onPreview:(draft:EditDocument,label:string)=>void
   onStyle:(recipe:Recipe)=>void
@@ -369,7 +369,8 @@ export function EditAssistant({ director,seed,onPreview,onStyle,onSequence,doc, 
 
   return <aside className="edit-assistant" aria-label="AI">
 
-    <div className="edit-chat" role="log" aria-live="polite">
+    {director?.panel}
+    <div className="edit-chat" hidden={!!director?.panel} role="log" aria-live="polite">
       {(director?director.tools:!visible.length) && <div className="ai-tools">
         <div className="shelf-find">
           <Search size={15} aria-hidden="true" />

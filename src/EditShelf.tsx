@@ -22,9 +22,10 @@ const tabs = {
 }
 export type Shelf = keyof typeof tabs
 export type PickAsset = (tab: Shelf, label: string) => void
-export function EditRail({ tab, choose, hide = [] }: { tab: Shelf; choose: (name: Shelf) => void; hide?: readonly Shelf[] }) {
+export function EditRail({ tab, choose, hide = [], chat }: { chat?:()=>void; tab?: Shelf; choose: (name: Shelf) => void; hide?: readonly Shelf[] }) {
   return (
     <nav className="studio-rail" aria-label="Edit library">
+      {chat&&<button type="button" aria-pressed={!tab} onClick={chat}><Sparkles size={20}/>AI chat</button>}
       {(Object.keys(tabs) as Shelf[]).filter((name) => !hide.includes(name)).map((name) => {
         const Icon = tabs[name]
         return (
@@ -43,8 +44,9 @@ export function EditShelf({
   item,
   pick,
   add,
-  transcribe, onStyle, onTake, commit,
+  transcribe, onStyle, onTake, commit,close,
 }: {
+  close?:()=>void
   onStyle:(recipe:Recipe)=>void
   onTake:(path:string)=>void
   commit:(doc:EditDocument)=>void
@@ -93,7 +95,7 @@ export function EditShelf({
       <button type="button" className="icon-button" title="Saved" aria-label="Show what you saved"
         aria-pressed={category === 'Saved'} onClick={() => filter(category === 'Saved' ? 'All' : 'Saved')}><Heart size={16} /></button>
       <button type="button" className="icon-button" aria-label="Collapse the library" title="Collapse the library"
-        onClick={e => e.currentTarget.closest('.edits-view')?.classList.toggle('library-closed')}><PanelLeftClose size={16} /></button>
+        onClick={e => close?close():e.currentTarget.closest('.edits-view')?.classList.toggle('library-closed')}><PanelLeftClose size={16} /></button>
     </div>
     <div className="edit-panel-body studio-shelf">
       {tab==='Stickers'&&<div className="reference-editor">

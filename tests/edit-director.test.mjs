@@ -91,3 +91,61 @@ test('malformed, unavailable or extended preset data', () => {
     else delete globalThis.localStorage
   }
 })
+
+test('conversation examples resolve requested ordering, duration and title placement', () => {
+  const d = fixture()
+  const parse = (prompt, base = d) => parseRequest(prompt, base, 0, undefined, [], [])
+  const cuts = parse('Give me three 30-second cuts of the same footage. Try a travel film, a music video and a documentary.')
+  assert.deepEqual(cuts.choices, recipes.slice(0, 3))
+  assert.equal(cuts.options.target, 30)
+  const start = parse('Make a 10-second travel film. Start on the boat and end at the lake reveal.')
+  const trip = run(d, { ...start.options, recipe: start.choices[0] }).at(-1).draft
+  assert.equal(scenes(trip)[0].id, 'i3')
+  assert.equal(scenes(trip).at(-1).id, 'i2')
+  assert.equal(editDuration(trip), 10)
+  const follow = parse('Actually, open with the boat. Save the lake reveal for the title.', trip)
+  const revised = run(trip, follow.options).at(-1).draft
+  assert.equal(revised.items.find((i) => i.kind === 'text').start, scenes(revised).at(-1).start)
+  const extended = run(d, parse('Hold this shot for two more seconds.').options).at(-1).draft
+  assert.equal(editDuration(extended), 18)
+  assert.throws(() => parse('Start on the mountain.'))
+  assert.throws(() => parse('Hold for 2 seconds'))
+})
+test('protect speech, source boundaries and locked music', () => {
+  const m = addMedia(newEdit({ id: 'speaker', name: 'Test', now: 1 }), {
+    kind: 'video',
+    path: 'lecture.mp4',
+    name: 'Lecture',
+    width: 640,
+    height: 480,
+    duration: 10,
+    transcript: [{ start: 4, end: 6, text: 'Stay', words: [{ start: 4, end: 6, text: 'Stay' }] }],
+  })
+  const d = placeMedia(m.doc, m.id, { track: 't1', start: 0 }).doc
+  assert.equal(run(d, { recipe: recipes[1] }).at(-1).draft.items[0].length, 10)
+  assert.throws(() => run(d, { hold: 2, scope: 'i1' }), /source/)
+  const audio = addMedia(d, { kind: 'audio', name: 'Music', path: 'music.wav', duration: 10, width: 0, height: 0 })
+  const mixed = placeMedia(audio.doc, audio.id, { track: 't1', start: 0 }).doc
+  assert.throws(() => run(mixed, { quieter: true, pins: ['Mix'] }), /lock/)
+  assert.equal(run(mixed, { quieter: true }).at(-1).draft.items[1].props.gain, -6)
+  assert.deepEqual(run(mixed, { recipe: recipes[1], pins: ['Mix'] }).at(-1).draft.items[1], mixed.items[1])
+})
+
+test('mix the actual timing from a cut without changing the look or title', () => {
+  const source = fixture()
+  const [a, b] = recipes.slice(0, 2).map((recipe) => run(source, { recipe, target: 10 }).at(-1).draft)
+  const timing = new Map(b.items.map((i) => [i.id, i.length]))
+  const result = run(a, { rhythmOnly: true, timing, pins: ['Titles', 'Color'] }).at(-1).draft
+  assert.deepEqual(
+    scenes(result).map((i) => i.length),
+    scenes(b).map((i) => i.length),
+  )
+  assert.deepEqual(
+    scenes(result).map((i) => i.props.filter),
+    scenes(a).map((i) => i.props.filter),
+  )
+  assert.equal(
+    result.items.find((i) => i.kind === 'text'),
+    a.items.find((i) => i.kind === 'text'),
+  )
+})

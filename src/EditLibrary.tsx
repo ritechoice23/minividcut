@@ -22,10 +22,12 @@ const clock = (seconds: number) => {
 const KIND_ICON = { video: FileVideo, audio: Music, image: ImageIcon } as const
 
 export function EditLibrary({
-  doc, selectedItem, pick,onStyle,onTake,commit,onRelink, fromClips, transcribing, words, wordSelection, time, adding, hideShelves,
+  panel,close,doc, selectedItem, pick,onStyle,onTake,commit,onRelink, fromClips, transcribing, words, wordSelection, time, adding, hideShelves,
   onAddFiles, onUseClips, onPlace, onRemoveMedia, onTranscribe, onCancelTranscribe, onEffect, onTransition,
   onWordClick, onCutWords, onAskAboutWords,
 }: {
+  panel?:Shelf
+  close?:()=>void
   doc: EditDocument
   pick: PickAsset
   /** Parts this build has withdrawn, kept out of the rail entirely. */
@@ -57,7 +59,8 @@ export function EditLibrary({
   onAskAboutWords: () => void
 }) {
   const [tab, setTab] = useState<Tab>('media')
-  const [shelf,choose]=useState<Shelf>('Media')
+  const [active,choose]=useState<Shelf>('Media')
+  const shelf=panel??active
   const [query,search]=useState('')
   const [searching,setSearching]=useState(false)
   const [grid,setGrid]=useState(true)
@@ -103,15 +106,15 @@ export function EditLibrary({
   const wholeCaptions = words.some(isWholeCaption)
 
   return <aside className="edit-library" aria-label="Library">
-    <EditRail tab={shelf} choose={choose} hide={hideShelves}/>
+    {!panel&&<EditRail tab={shelf} choose={choose} hide={hideShelves}/>}
     <div className="studio-bin">
-    {shelf!=='Media'?<EditShelf commit={commit} onTake={onTake} onStyle={onStyle} key={shelf} tab={shelf} doc={doc} item={selectedItem} pick={pick} add={onAddFiles} transcribe={onTranscribe}/>:<>
+    {shelf!=='Media'?<EditShelf close={close} commit={commit} onTake={onTake} onStyle={onStyle} key={shelf} tab={shelf} doc={doc} item={selectedItem} pick={pick} add={onAddFiles} transcribe={onTranscribe}/>:<>
     <div className="edit-tabs" role="tablist" aria-label="Library">
       {([['media', 'Media'], ['words', 'Transcript']] as const).map(([id, label]) =>
         <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}
       <div className="titlebar-space" />
       <button type="button" className="icon-button" aria-label="Collapse the library" title="Collapse the library"
-        onClick={e => e.currentTarget.closest('.edits-view')?.classList.toggle('library-closed')}><PanelLeftClose size={16} aria-hidden="true" /></button>
+        onClick={e => close?close():e.currentTarget.closest('.edits-view')?.classList.toggle('library-closed')}><PanelLeftClose size={16} aria-hidden="true" /></button>
     </div>
 
     {tab === 'media' && <div className="edit-panel-body">

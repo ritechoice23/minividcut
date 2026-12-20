@@ -11,6 +11,8 @@ import {
 } from './edit-director'
 import { recipes, type Recipe } from './edit-styles'
 import { type EditDocument as Doc } from './edit-doc'
+import { toolDraft, tools as quickTools } from './edit-tools'
+import { presets } from './edit-director'
 import { useEditPlayback } from './useEditPlayback'
 
 type Version = { draft: Doc; recipe: Recipe }
@@ -159,7 +161,7 @@ export function useDirector(
     if (!styles && (choices.length || q.rhythm !== undefined)) throw Error('Editing styles are disabled in settings.')
     const recipe = choices[0]
     const selected = index !== undefined ? run?.versions[index] : undefined
-    const initial = selected?.draft ?? (recipe ? doc : (run?.draft ?? doc))
+    const initial = selected?.draft ?? (recipe && !pins.length ? doc : (run?.draft ?? doc))
     if (run?.before) throw Error('Return to the preview before requesting changes.')
     if (run && initial !== run.draft) validate(run.draft, initial, pins)
     const versions = run?.versions ?? []
@@ -212,6 +214,21 @@ export function useDirector(
       })
     }
   }
+  const amend = (draft: Doc, label: string) => {
+    if (!run || run.stream || run.before) return false
+    try {
+      if (!validate(run.draft, draft, pins)) throw Error('This change is already in the preview.')
+      if (!validate(run.base, draft, [])) throw Error('This returns to the original. Discard the preview to revert.')
+      const versions = run.versions.map((v, i) => (i === run.index ? { ...v, draft } : v))
+      set({ ...run, draft, versions, label, frame: undefined })
+      report('')
+      add('✓ Preview · ' + label)
+      return true
+    } catch (e) {
+      report(message(e))
+      return false
+    }
+  }
   const ask = (text: string, scope?: string) => {
     if (!doc) return false
     try {
@@ -219,6 +236,19 @@ export function useDirector(
         .toLowerCase()
         .trim()
         .replace(/[.!?]+$/, '')
+      const saved = command.match(/^(?:use|apply|preview) (?:my )?preset (.+)$/)
+      if (saved) {
+        const recipe = presets().find((r) => r.name.toLowerCase() === saved[1])
+        if (!recipe) throw Error('No saved preset with that name. Check My presets.')
+        start(text, { scope, pins }, [recipe])
+        return true
+      }
+      const tool = run && quickTools.find((t) => t.name.toLowerCase() === command)
+      if (run && tool) {
+        if (run.stream || run.before) throw Error('Finish the preview and return to the edited view first.')
+        amend(toolDraft(run.draft, tool.name, scope ?? null), tool.name)
+        return true
+      }
       const pick = command.match(/^(play|show|preview|use) (?:cut |version )?([abc])$/)
       if (run && pick) {
         if (run.stream || !run.versions.length) throw Error('Finish creating variations before switching cuts.')
@@ -301,6 +331,7 @@ export function useDirector(
     log,
     add,
     revisit,
+    amend,
     clear: () => {
       update([])
       report('')

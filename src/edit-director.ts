@@ -85,6 +85,19 @@ export function validate(base: Doc, draft: Doc, pins: Pin[]) {
     throw Error(
       step.refused === 'locked' ? 'Unlock the affected track first.' : 'Invalid revision. Check the timeline for overlaps.',
     )
+  if (base.media !== draft.media) {
+    for (const item of base.items) {
+      if (
+        item.kind !== 'clip' ||
+        (!pins.includes('Captions') &&
+          !pins.includes(`scene:${item.id}`) &&
+          !base.tracks.find((t) => t.id === item.track)?.locked)
+      )
+        continue
+      if (JSON.stringify(mediaById(base, item.media)) !== JSON.stringify(mediaById(draft, item.media)))
+        throw Error('Caption source is locked. Unlock it before editing words.')
+    }
+  }
   for (const pin of pins) {
     const part = (d: Doc) =>
       d.items.flatMap((i): unknown[] => {

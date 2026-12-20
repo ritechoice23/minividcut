@@ -178,3 +178,18 @@ test('shorter edits do not leave a soundtrack or closing title over blank frames
   const revised = run(trip, { recipe: recipes[1] }).at(-1).draft
   assert.equal(editDuration(revised), 8)
 })
+
+test('caption locks include the original transcript, translations and language selection', () => {
+  const m = addMedia(newEdit({ id: 'a', name: 'Interview', now: 1 }), {
+    kind: 'video',
+    name: 'Guest',
+    path: 'guest.mp4',
+    duration: 5,
+    width: 640,
+    height: 360,
+  })
+  const base = placeMedia(m.doc, m.id, { track: 't1', start: 0 }).doc
+  const draft = { ...base, media: base.media.map((i) => ({ ...i, language: 'fr' })) }
+  assert.equal(validate(base, draft, []), true)
+  for (const pin of ['Captions', 'scene:i1']) assert.throws(() => validate(base, draft, [pin]), /locked/)
+})

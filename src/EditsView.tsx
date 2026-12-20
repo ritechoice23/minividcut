@@ -472,7 +472,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const item = doc ? findItem(doc, selected) : undefined
   const top = doc ? topVisualAt(doc, time) : undefined
   /** The track new things go onto: the selected item's, else the one showing the picture, else the top one. */
-  const targetTrack = (current: EditDocument) => (item?.track ?? top?.track ?? current.tracks[current.tracks.length - 1].id)
+  const targetTrack = (current: EditDocument) => (findItem(current,selected)?.track ?? topVisualAt(current,time)?.track ?? current.tracks[current.tracks.length - 1].id)
   const wordTrack = doc ? (item?.track ?? top?.track ?? doc.tracks.find(track => trackHasWords(doc, track.id))?.id ?? doc.tracks[doc.tracks.length - 1].id) : ''
   const words = useMemo(() => doc && wordTrack ? trackWords(doc, wordTrack) : [], [doc, wordTrack])
   const picked = wordSelection && wordSelection.track === wordTrack ? wordSelection : null
@@ -665,55 +665,60 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     }catch(error){setNotice(message(error))}
   }
   const pickAsset:PickAsset=(tab,label)=>{
-    if(!doc)return
-    if(tab==='Captions'&&label==='SRT'){void exportSrt(doc,wordTrack).catch(e=>setNotice(message(e)));return}
+    const active=run?.draft??doc
+    if(!active)return
+    const focus=findItem(active,selected)
+    const apply=(draft:EditDocument)=>run?director.amend(draft,label):(commit(draft),true)
+    if(tab==='Captions'&&label==='SRT'){void exportSrt(active,wordTrack).catch(e=>setNotice(message(e)));return}
     if(tab==='Styles'){const recipe=recipes.find(r=>r.name===label);if(recipe){if(ai){setLibrary(undefined);director.style(recipe,scope)}else previewStyle(recipe)}return}
     if(tab==='Audio'){place(label);inspect(true);return}
     if(tab==='Stickers'&&label.startsWith('assistant:')){
+      if(run){setLibrary(undefined);director.report('Keep or discard the preview before requesting a custom sticker.');return}
       setLibrary(undefined);setProposal(null);inspect(false);seedPrompt('Sticker: '+label.slice(10));setAskSignal(v=>v+1);return
     }
     if(tab==='Stickers'&&label.startsWith('badge:')){
       try{
-        const draft=badgeDraft(doc,{symbol:'★',label:label.slice(6),color:'#245344',origin:'manual'},time)
-        setBefore(false);setProposal({base:doc,draft,name:'Custom badge'});inspect(false)
+        const draft=badgeDraft(active,{symbol:'★',label:label.slice(6),color:'#245344',origin:'manual'},time)
+        if(run){apply(draft);return}
+        setBefore(false);setProposal({base:active,draft,name:'Custom badge'});inspect(false)
       }catch(error){setNotice(message(error))}
       return
     }
     if(tab==='Text'||tab==='Stickers'){
-      if(tab==='Text'&&item?.kind==='text'&&!item.props?.sticker){
-        commit(setProps(doc,item.id,{title:label}));inspect(true);return
+      if(tab==='Text'&&focus?.kind==='text'&&!focus.props?.sticker){
+        apply(setProps(active,focus.id,{title:label}));inspect(true);return
       }
       const sticker=tab==='Stickers'
-      const track=targetTrack(doc)
-      const clash=doc.items.some(i=>i.kind==='text'&&i.track===track&&i.start<time+2.5&&i.start+i.length>time)
-      const layer=clash?addTrack(doc):null
-      const added=addText(layer?.doc??doc,{track:layer?.id??track,start:time},sticker?label:'Your title')
+      const track=targetTrack(active)
+      const clash=active.items.some(i=>i.kind==='text'&&i.track===track&&i.start<time+2.5&&i.start+i.length>time)
+      const layer=clash?addTrack(active):null
+      const added=addText(layer?.doc??active,{track:layer?.id??track,start:time},sticker?label:'Your title')
       if(!added)return
       const styled=setProps(added.doc,added.id,sticker?{sticker:label,x:28,y:-24,size:42,animation:'Pop'}:{title:label})
-      commit(styled)
+      if(!apply(styled))return
       select(added.id)
       seek(added.doc.items.find(i=>i.id===added.id)!.start+.36)
       return
     }
-    const visual=item&&isVisual(item)?item:top
+    const visual=focus&&isVisual(focus)?focus:topVisualAt(active,time)
     if(!visual){hint('Select a picture on the timeline first.');return}
-    select(visual.id)
+    if(!ai)select(visual.id)
     if(tab==='Transitions'){
       const entry=TRANSITIONS.find(x=>x.label===label)
-      if(!doc.items.some(i=>i.track===visual.track&&isVisual(i)&&Math.abs(i.start+i.length-visual.start)<.001)){
+      if(!active.items.some(i=>i.track===visual.track&&isVisual(i)&&Math.abs(i.start+i.length-visual.start)<.001)){
         hint('Select the incoming shot at a cut between two pictures.');return
       }
-      if(entry)commit(setTransition(doc,visual.id,visual.transition?.kind===entry.kind?null:{kind:entry.kind,length:DEFAULT_TRANSITION}))
+      if(entry)apply(setTransition(active,visual.id,visual.transition?.kind===entry.kind?null:{kind:entry.kind,length:DEFAULT_TRANSITION}))
       seek(visual.start)
     }else if(tab==='Effects'){
       const entry=EFFECTS.find(x=>x.label===label)
-      if(entry)commit(toggleEffect(doc,visual.id,entry.kind))
+      if(entry)apply(toggleEffect(active,visual.id,entry.kind))
     }else if(tab==='Captions'){
-      const targets=new Set(captionTargets(doc.items.filter(isClip).map(i=>i.id),item?.id))
-      commit({...doc,items:doc.items.map(i=>isClip(i)&&targets.has(i.id)?{...i,props:{...i.props,caption:label}}:i)})
-      hint(targets.size===1&&doc.items.filter(isClip).length>1?'Applied to the selected clip. Select nothing to apply it to every clip.':'')
-      if(label!=='Off'&&!trackHasWords(doc,visual.track))hint('Generate a transcript for this video to see captions.')
-    }else commit(setProps(doc,visual.id,{filter:label}))
+      const targets=new Set(captionTargets(active.items.filter(isClip).map(i=>i.id),focus?.id))
+      apply({...active,items:active.items.map(i=>isClip(i)&&targets.has(i.id)?{...i,props:{...i.props,caption:label}}:i)})
+      hint(targets.size===1&&active.items.filter(isClip).length>1?'Applied to the selected clip. Select nothing to apply it to every clip.':'')
+      if(label!=='Off'&&!trackHasWords(active,visual.track))hint('Generate a transcript for this video to see captions.')
+    }else apply(setProps(active,visual.id,{filter:label}))
   }
   const adjustCanvas=(patch:Props,done:boolean)=>{
     if(done){endRun();return}
@@ -802,8 +807,11 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     {doc && <span className="edit-head-bar" aria-hidden="true" />}
   </>, titleHost) : null
 
-  const scope=item&&isVisual(item)?item.id:undefined
+  const activeSelection=screen?findItem(screen,selected):undefined
+  const scope=activeSelection&&isVisual(activeSelection)?activeSelection.id:undefined
+  useEffect(()=>{if(!run&&!review)setNotice(msg=>msg.startsWith('Keep or discard the preview')||msg.startsWith('Resolve this preview')?'':msg)},[!!run,!!review])
   const switchMode=(next:boolean)=>{
+    if(next===manual)return
     if(run||review){setLibrary(undefined);setNotice('Keep or discard the preview before switching modes.');return}
     setManual(next)
     if(next&&item)inspect(true)
@@ -811,7 +819,8 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const keep=()=>{
     if(!run||run.stream||run.before||docRef.current!==run.base)return
     commit(run.draft)
-    if(docRef.current===run.draft)director.add('✓ Kept '+run.label+' · '+preciseClock(editDuration(run.draft)))
+    if(docRef.current!==run.draft){director.report('No changes were kept. Check locks or discard the preview.');return}
+    director.add('✓ Kept '+run.label+' · '+preciseClock(editDuration(run.draft)))
     director.finish()
   }
   const requestEdit=(text:string)=>{
@@ -829,9 +838,11 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     }
     return director.ask(text,scope)
   }
-  const bin=doc?<EditLibrary panel={ai?library:undefined} close={ai?()=>setLibrary(undefined):undefined} hideShelves={able.styles.on?[]:['Styles']} onRelink={media=>void relink(media)} commit={commit} key={doc.id+String(hidden)} onTake={path=>void placeTake(path)} onStyle={ai?recipe=>{setLibrary(undefined);director.style(recipe,scope)}:previewStyle} pick={pickAsset} doc={doc} selectedItem={item} fromClips={fromClipsInfo} transcribing={transcribing} words={words} wordSelection={picked} time={time} adding={adding}
+  const panelDoc=run?.draft??doc
+  const panelBlocked=!!(run?.stream||run?.before||((run||director.pins.length)&&(library==='Audio'||library==='Media'))||(!run&&director.pins.length&&library!=='Styles'))
+  const bin=panelDoc?<EditLibrary panel={ai?library:undefined} close={ai?()=>setLibrary(undefined):undefined} hideShelves={able.styles.on?[]:['Styles']} onRelink={media=>void relink(media)} commit={run?next=>{director.amend(next,'Captions')}:commit} key={panelDoc.id+String(hidden)} onTake={path=>void placeTake(path)} onStyle={ai?recipe=>{setLibrary(undefined);director.style(recipe,scope)}:previewStyle} pick={pickAsset} doc={panelDoc} selectedItem={findItem(panelDoc,selected)??(ai&&library!=='Captions'?topVisualAt(panelDoc,time):undefined)} fromClips={fromClipsInfo} transcribing={transcribing} words={words} wordSelection={picked} time={time} adding={adding}
           onAddFiles={() => void addFiles()} onUseClips={() => void useClips()} onPlace={place}
-          onRemoveMedia={id => commit(removeMedia(doc, id))} onTranscribe={id => void transcribe(id)} onCancelTranscribe={cancelTranscribe}
+          onRemoveMedia={id => commit(removeMedia(panelDoc, id))} onTranscribe={id => {if(run){setLibrary(undefined);director.report('Keep or discard this preview before transcribing.')}else void transcribe(id)}} onCancelTranscribe={cancelTranscribe}
           onEffect={effect} onTransition={transition} onWordClick={(idx,extend)=>{pickWord(idx,extend);seek(words[idx].start)}} onCutWords={cutWords}
           onAskAboutWords={() => {seedPrompt("");inspect(false);setAskSignal(value => value + 1);setLibrary(undefined)}} />:null
   const exportKey = actionHost && !hidden ? createPortal(<>
@@ -945,8 +956,9 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
           {able.assistant.on&&<div className="assistant-body" hidden={inspecting||!!review}>
           <EditAssistant director={ai?{
             reset,revision:director.error||run,busy:!!run||!!director.pins.length,tools:director.tools&&!run&&!director.pins.length,
-            panel:library?<>{(run||director.pins.length>0)&&library!=='Styles'&&<button className="button small outline" onClick={()=>setLibrary(undefined)}>Return to chat to resolve the preview or locks</button>}
-            <div className="cut-panel" inert={(!!run||!!director.pins.length)&&library!=='Styles'}>{bin}</div></>:undefined,
+            panel:library?<>{panelBlocked&&<button className="button small outline" onClick={()=>setLibrary(undefined)}>Return to chat to resolve the preview or locks</button>}
+            {run&&!panelBlocked&&<button className="button small outline" onClick={()=>setLibrary(undefined)}>{director.error||'Editing preview · Back to chat'}</button>}
+            <div className="cut-panel" inert={panelBlocked}>{bin}</div></>:undefined,
             ask:requestEdit,
             chat:<Conversation d={director} doc={doc} scope={scope} keep={keep} styles={able.styles.on} add={()=>void addFiles()}/>,
             scope:<Scope d={director} doc={screen??doc} scope={scope} select={select} styles={able.styles.on}/>

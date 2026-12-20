@@ -56,8 +56,9 @@ const clock = (seconds: number) => {
 }
 const wait = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms))
 
-export function EditAssistant({ seed,onPreview,onStyle,onSequence,doc, selected, time, selection, focusSignal, preferences, onPreferences, onOpenAiSettings, onClearSelection, onApply }: {
+export function EditAssistant({ director,seed,onPreview,onStyle,onSequence,doc, selected, time, selection, focusSignal, preferences, onPreferences, onOpenAiSettings, onClearSelection, onApply }: {
   onSequence:(draft:EditDocument,name:string,note:string)=>void
+  director?:{ask:(text:string)=>boolean;chat:ReactElement;scope:ReactElement;tools:boolean;busy:boolean;revision:unknown;reset:number}
   seed:string
   onPreview:(draft:EditDocument,label:string)=>void
   onStyle:(recipe:Recipe)=>void
@@ -252,6 +253,7 @@ export function EditAssistant({ seed,onPreview,onStyle,onSequence,doc, selected,
   const send = () => {
     const request = text.trim().slice(0, MAX_REQUEST)
     if (!request) return
+    if(director?.ask(request)){setText('');return}
     const exactStyle=recipes.find(r=>request.toLowerCase()===r.name.toLowerCase())
     if(exactStyle){onStyle(exactStyle);setText('');return}
     if(/^sticker\s*[:\-]/i.test(request)){
@@ -360,13 +362,15 @@ export function EditAssistant({ seed,onPreview,onStyle,onSequence,doc, selected,
   }
 
   const here = jobs.filter(job => job.edit === doc?.id)
+  useEffect(()=>{if(director?.reset){setFeed([]);setText('')}},[director?.reset])
+  useEffect(()=>{if(director?.revision)chatEnd.current?.scrollIntoView({block:'end'})},[director?.revision])
   const visible = feed.filter(entry => !('job' in entry) || here.some(job => job.id === entry.job))
   const working = here.filter(job => job.status === 'queued' || job.status === 'running').length
 
   return <aside className="edit-assistant" aria-label="AI">
 
     <div className="edit-chat" role="log" aria-live="polite">
-      {!visible.length && <div className="ai-tools">
+      {(director?director.tools:!visible.length) && <div className="ai-tools">
         <div className="shelf-find">
           <Search size={15} aria-hidden="true" />
           <input type="search" placeholder="Search AI tools" value={query} onChange={e=>setQuery(e.target.value)} />
@@ -408,25 +412,29 @@ export function EditAssistant({ seed,onPreview,onStyle,onSequence,doc, selected,
           </li>}
         </ul>
       </div>}
+      <div inert={director?.busy}>
       {visible.map(entry => 'job' in entry
         ? (() => { const job = here.find(item => item.id === entry.job); return job ? card(job) : null })()
         : <p key={entry.id} className={`edit-line ${entry.who}`}>{entry.text}</p>)}
+      </div>
+      {director?.chat}
       <div ref={chatEnd} />
     </div>
 
     <form className="edit-ask" onSubmit={event => { event.preventDefault(); send() }}>
       <div className="compose">
+        {director?.scope}
         <textarea ref={input} rows={2} value={text} maxLength={MAX_REQUEST} aria-label="Ask the AI"
-          placeholder={selection ? 'What should I do with the selected words?' : 'Describe an edit or combine several tools…'}
+          placeholder={selection ? 'What should I do with the selected words?' : director?'Tell me what to change as you watch…':'Describe an edit or combine several tools…'}
           onChange={event => setText(event.target.value)}
           onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send() } }} />
         <div className="compose-row">
-          <span className="compose-scope" title="Which assistant answers, and what it works on">
+          {(!director||selection)&&<span className="compose-scope" title="Which assistant answers, and what it works on">
             <Sparkles size={15} aria-hidden="true" />
             {selection
               ? <span title={selection.text}>“{selection.text.length > 24 ? `${selection.text.slice(0, 21)}…` : selection.text}”</span>
               : <span>Entire timeline</span>}
-          </span>
+          </span>}
           <Choice inline label="AI assistant" value={provider} onChange={chooseProvider}
             options={[{ value: 'local', label: 'On-device model' },
               ...AGENTS.filter(agent => preferences.aiConsent[agent.id]).map(agent => ({ value: agent.id as string, label: agent.name })),

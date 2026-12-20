@@ -33,7 +33,8 @@ import { EditCanvas } from './EditCanvas'
 import { setProps } from './edit-render'
 import { exportEdit } from './edit-export'
 import { exportButton, type ExportStage } from './export-state'
-import { useEditPlayback } from './useEditPlayback'
+import { useDirector } from './useDirector'
+import { Conversation, Scope, Strip, PreviewActions } from './EditDirector'
 import { Choice, Figure, Menu, Range, Slider, Toggle } from './ui/controls'
 import { isTextEditing } from './playback-shortcut.ts'
 import { nameFromVideo, uniqueName } from './projects.ts'
@@ -147,7 +148,11 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const [exporting,setExporting]=useState<ExportStage|null>(null)
   const able = useMemo(() => editCapabilities(preferences, { desktop: isTauri() }), [preferences])
   // With no AI editor to switch to, the Inspector is the whole right pane.
-  const inspecting = showInspector || !able.assistant.on
+  const [manual,setManual]=useState(false)
+  const [library,setLibrary]=useState(false)
+  const [reset,resetChat]=useState(0)
+  const ai=able.assistant.on&&!manual
+  const inspecting = !ai&&(showInspector || !able.assistant.on)
   const controller=useRef<AbortController|null>(null)
   const render=async()=>{
     if(controller.current){if(exporting?.stage!=='canceling'){controller.current.abort();setExporting({stage:'canceling'})}return}
@@ -169,8 +174,9 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const [before,setBefore]=useState(false)
   const savingCopy=useRef(false)
   const review=proposal?.base===doc?proposal:null
-  const screen=review&&!before?review.draft:doc
-  const playback = useEditPlayback(screen)
+  const director=useDirector(doc,review&&!before?review.draft:doc,ai&&!review,able.styles.on,hidden)
+  const {screen,playback,run}=director
+  useEffect(()=>{setLibrary(false)},[doc?.id,ai,review])
   useEffect(()=>{if(proposal&&proposal.base!==doc)setProposal(null)},[doc,proposal])
   const { time, playing, seek, pause } = playback
 
@@ -354,8 +360,8 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
           const result = addMedia(next, { kind: info.kind, path: info.path, name: info.name, duration: info.duration, width: info.width, height: info.height })
           if (!result) { failures.push('This edit already holds as many files as it can.'); continue }
           next = result.doc
-          if (!placed && next.items.length === 0 && info.kind !== 'audio') {
-            const onTimeline = placeMedia(next, result.id, { track: next.tracks[next.tracks.length - 1].id, start: 0 })
+          if ((!placed && next.items.length === 0 || ai&&!initial.items.length) && info.kind !== 'audio') {
+            const onTimeline = placeMedia(next, result.id, { track: next.tracks[next.tracks.length - 1].id, start: editDuration(next) })
             if (onTimeline) { next = onTimeline.doc; placed = true }
           }
         } catch (error) { failures.push(`${path.split(/[\\/]/).pop()}: ${message(error)}`) }
@@ -737,15 +743,17 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     if (hidden||review) return
     const onKey = (event: KeyboardEvent) => {
       const target = event.target instanceof Element ? event.target : null
-      if (isTextEditing(target)) return
+      if (isTextEditing(target)||ai&&target?.closest("input,select")) return
       const state = keys.current
       const key = event.key.toLowerCase()
       if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === 'z' || key === 'y')) {
         event.preventDefault()
+        if(run)return
         if (key === 'y' || event.shiftKey) state.redo(); else state.undo()
         return
       }
       if (event.ctrlKey || event.metaKey || event.altKey) return
+      if(ai&&![' ','arrowleft','arrowright'].includes(key))return
       if (key === 'delete' || key === 'backspace') { event.preventDefault(); state.remove() }
       else if (key === 's' && !target?.closest('button, select')) { event.preventDefault(); state.split() }
       else if (event.key === ' ' && !target?.closest('button, select, a, [role="tab"]')) { event.preventDefault(); if (!event.repeat) state.toggle() }
@@ -757,7 +765,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [hidden,review])
+  }, [hidden,review,ai,!!run])
 
   // ----------------------------------------------------------------- render
   const stage = screen?.format === 'landscape' ? 'landscape' : 'portrait'
@@ -766,7 +774,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const crumbs = crumbHost && !hidden ? createPortal(
     <div className="edit-crumbs">
       {doc && <>
-        <ProjectTitle name={doc.name} disabled={false} renameSignal={0} onRename={name => commit(setEditName(doc, name), 'rename')} />
+        <ProjectTitle name={doc.name} disabled={!!run||!!review} renameSignal={0} onRename={name => commit(setEditName(doc, name), 'rename')} />
         <button type="button" className="edit-crumb-pick" aria-label="Switch edit" aria-haspopup="menu"
           aria-expanded={switcher} onClick={() => setSwitcher(open => !open)}><ChevronDown size={14} aria-hidden="true" /></button>
       </>}
@@ -794,16 +802,29 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     {doc && <span className="edit-head-bar" aria-hidden="true" />}
   </>, titleHost) : null
 
+  const scope=item&&isVisual(item)?item.id:undefined
+  const switchMode=(next:boolean)=>{
+    if(run||review){setNotice('Keep or discard the preview before switching modes.');return}
+    setManual(next)
+    if(next&&item)inspect(true)
+  }
+  const keep=()=>{
+    if(!run||run.stream||run.before||docRef.current!==run.base)return
+    commit(run.draft)
+    if(docRef.current===run.draft)director.add('✓ Kept '+run.label+' · '+preciseClock(editDuration(run.draft)))
+    director.finish()
+  }
   const exportKey = actionHost && !hidden ? createPortal(<>
+    {doc&&able.assistant.on&&<div className="cut-mode"><button aria-pressed={ai} onClick={()=>switchMode(false)}>AI edit</button><button aria-pressed={!ai} onClick={()=>switchMode(true)}>Manual edit</button></div>}
     {doc && (() => { const state = exportButton(exporting); return <button type="button" className={'button primary small edit-export' + (exporting === null ? '' : ' running')}
-        title={able.renderer.why || undefined} disabled={((!total || !!review) && exporting === null) || !able.renderer.on || state.disabled}
+        title={able.renderer.why || undefined} disabled={((!total || !!review || !!run) && exporting === null) || !able.renderer.on || state.disabled}
         onClick={() => void render()}><ArrowUpFromLine size={16} aria-hidden="true" /> {state.label}
         {state.fill !== null && <i className="edit-export-fill" role="progressbar" aria-label="Export progress"
           aria-valuemin={0} aria-valuemax={100} aria-valuenow={state.fill} style={{ width: state.fill + '%' }} />}
         {state.fill === null && exporting !== null && <i className="edit-export-fill indeterminate" role="progressbar" aria-label="Export progress" style={{ width: '100%' }} />}</button> })()}
   </>, actionHost) : null
 
-  return <section className="edits-view" hidden={hidden} aria-label="Edits" onContextMenu={openItemMenu}>
+  return <section className={ai&&doc?"edits-view cut-mode-on":"edits-view"} hidden={hidden} aria-label="Edits" onContextMenu={ai?undefined:openItemMenu}>
     {crumbs}
     {heading}
     {exportKey}
@@ -820,20 +841,21 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
         </div>
       </div>
       : <>
-        <EditLibrary hideShelves={able.styles.on?[]:['Styles']} onRelink={media=>void relink(media)} commit={commit} key={doc.id+String(hidden)} onTake={path=>void placeTake(path)} onStyle={previewStyle} pick={pickAsset} doc={doc} selectedItem={item} fromClips={fromClipsInfo} transcribing={transcribing} words={words} wordSelection={picked} time={time} adding={adding}
+        {(!ai||library)&&<EditLibrary hideShelves={able.styles.on?[]:['Styles']} onRelink={media=>void relink(media)} commit={commit} key={doc.id+String(hidden)} onTake={path=>void placeTake(path)} onStyle={previewStyle} pick={pickAsset} doc={doc} selectedItem={item} fromClips={fromClipsInfo} transcribing={transcribing} words={words} wordSelection={picked} time={time} adding={adding}
           onAddFiles={() => void addFiles()} onUseClips={() => void useClips()} onPlace={place}
           onRemoveMedia={id => commit(removeMedia(doc, id))} onTranscribe={id => void transcribe(id)} onCancelTranscribe={cancelTranscribe}
           onEffect={effect} onTransition={transition} onWordClick={(idx,extend)=>{pickWord(idx,extend);seek(words[idx].start)}} onCutWords={cutWords}
-          onAskAboutWords={() => {seedPrompt("");inspect(false);setAskSignal(value => value + 1)}} />
+          onAskAboutWords={() => {seedPrompt("");inspect(false);setAskSignal(value => value + 1);setLibrary(false)}} />}
 
         <div className="edit-viewer">
           <div className="edit-panel-head preview-head">
-            <b className="preview-name">Preview</b>
+            <b className="preview-name">{run?run.before?'Original':'● Live preview':ai?'● Version '+(history.current.past.length+1):'Preview'}</b>
+            {ai&&<PreviewActions d={director}/>}
             {review && <span className="preview-draft">AI draft</span>}
             <div className="titlebar-space" />
-            <Choice inline label="Shape" icon={<RectangleHorizontal size={16} aria-hidden="true" />} value={doc.format}
+            {!run&&!review&&<Choice inline label="Shape" icon={<RectangleHorizontal size={16} aria-hidden="true" />} value={doc.format}
               options={[{ value: 'landscape', label: '16:9' }, { value: 'portrait', label: '9:16' }]}
-              onChange={format => commit(setFormat(doc, format))} />
+              onChange={format => commit(setFormat(doc, format))} />}
             <Choice inline label="Fit" title="How the preview fits the stage" value={original ? 'compare' : safe ? 'safe' : 'fit'}
               options={[{ value: 'fit', label: 'Fit' }, { value: 'safe', label: 'Safe area' }, { value: 'compare', label: 'Compare' }]}
               onChange={v => { guides(v === 'safe'); compare(v === 'compare') }} />
@@ -846,9 +868,11 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             ]}><MoreHorizontal size={16} aria-hidden="true" /></Menu>
           </div>
           <div className={`edit-stage ${stage}`}>
-            {!hidden&&screen&&<EditCanvas doc={screen} playback={playback} selected={review?undefined:item} original={original} onError={setNotice}
+            {!hidden&&screen&&<EditCanvas doc={screen} playback={playback} selected={ai||review?undefined:item} original={original} onError={setNotice}
               safe={safe} resize={(scale,done)=>adjustCanvas({scale},done)} onChange={(x,y,done)=>adjustCanvas({x,y},done)}/>}
+            {run?.frame&&!run.before&&<span className="cut-overlay">{run.frame.label}</span>}
           </div>
+          {ai&&<input className="cut-seek" aria-label="Preview position" type="range" min={0} max={total} step={.01} value={Math.min(total,time)} style={{background:'linear-gradient(to right,var(--lime) '+(100*time/(total||1))+'%,#464744 0)'}} onChange={e=>seek(+e.target.value)}/>}
           <div className="edit-transport">
             <span className="mono edit-clock"><span className="now">{preciseClock(time)}</span> <span className="total">/ {preciseClock(total)}</span></span>
             <div className="titlebar-space" />
@@ -872,6 +896,12 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
         </div>
 
         <div className="edit-side">
+          {ai?<div className="cut-head"><strong>Edit with AI</strong><div className="titlebar-space"/>
+          <button disabled={!!run||!!review} onClick={()=>setLibrary(!library)}>{library?'Close media':'Media ('+doc.media.length+')'}</button>
+          <button disabled={!!run||!!review} onClick={()=>director.open('History')}>History</button>
+          <button title="Undo" aria-label="Undo" disabled={!!run||!!review||!history.current.past.length} onClick={undo}><Undo2 size={15}/></button>
+          <button title="Redo" aria-label="Redo" disabled={!!run||!!review||!history.current.future.length} onClick={redo}><Redo2 size={15}/></button>
+          <button disabled={!!run||!!review} aria-label="New chat" title="New chat" onClick={()=>{director.clear();resetChat(n=>n+1);select(null);setWordSelection(null)}}><SquarePen size={15}/></button></div>:
           <div className="edit-tabs" role="tablist" aria-label="Side panel">
             {able.assistant.on&&<button type="button" role="tab" aria-selected={!inspecting} onClick={()=>inspect(false)}><Sparkles size={16} aria-hidden="true" /> AI editor</button>}
             <button type="button" role="tab" aria-selected={inspecting} onClick={()=>inspect(true)}>Inspector</button>
@@ -880,7 +910,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             <button type="button" className="icon-button" aria-label="Redo" title="Redo (Ctrl Shift Z)" disabled={history.current.future.length===0} onClick={redo}><Redo2 size={16} aria-hidden="true" /></button>
             <button type="button" className="icon-button" aria-label="Rename this edit" title="Rename this edit"
               onClick={()=>{const name=prompt('Name this edit',doc.name);if(name!==null&&name.trim())commit(setEditName(doc,name.trim()),'rename')}}><SquarePen size={16} aria-hidden="true" /></button>
-          </div>
+          </div>}
           {!able.assistant.on&&<p className="edit-hint">{able.assistant.why}</p>}
           {review&&!inspecting&&<div className="edit-panel-body studio-review">
             <h3>{review.name}</h3><b>Preview ready · {clock(editDuration(doc))} → {clock(editDuration(review.draft))}</b>
@@ -894,8 +924,13 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             {(review.recipe||review.copy)&&<small>Creates a new editable copy.</small>}
             <button className="text-button" onClick={()=>setProposal(null)}>Dismiss preview</button>
           </div>}
-          {able.assistant.on&&<div className="assistant-body" hidden={inspecting||!!review}>
-          <EditAssistant seed={seed} key={doc.id} onSequence={(draft,name,note)=>{pause();setBefore(false);seek(0);setProposal({base:doc,draft,name,note,copy:true})}} onPreview={(draft,name)=>{pause();setBefore(false);setProposal({base:doc,draft,name})}} onStyle={previewStyle} doc={doc} selected={selected} time={time} selection={aiSelection} focusSignal={askSignal}
+          {able.assistant.on&&<div className="assistant-body" hidden={inspecting||!!review||ai&&library}>
+          <EditAssistant director={ai?{
+            reset,revision:director.error||run,busy:!!run||!!director.pins.length,tools:director.tools&&!run&&!director.pins.length,
+            ask:text=>director.ask(text,scope),
+            chat:<Conversation d={director} doc={doc} scope={scope} keep={keep} styles={able.styles.on} add={()=>void addFiles()}/>,
+            scope:<Scope d={director} doc={screen??doc} scope={scope} select={select} styles={able.styles.on}/>
+          }:undefined} seed={seed} key={doc.id} onSequence={(draft,name,note)=>{pause();setBefore(false);seek(0);setProposal({base:doc,draft,name,note,copy:true})}} onPreview={(draft,name)=>{pause();setBefore(false);setProposal({base:doc,draft,name})}} onStyle={previewStyle} doc={doc} selected={selected} time={time} selection={aiSelection} focusSignal={askSignal}
             preferences={preferences} onPreferences={onPreferences} onOpenAiSettings={onOpenAiSettings}
             onClearSelection={() => setWordSelection(null)} onApply={next => commit(next)} />
           </div>}
@@ -954,7 +989,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
           </aside>}
         </div>
 
-        <div className="edit-bottom" inert={!!review}>
+        {ai?<div className="cut-dock" inert={!!review||library}><Strip key={doc.id} d={director} doc={screen??doc} scope={scope} styles={able.styles.on} select={select} history={history.current.past} add={()=>void addFiles()} transcribe={id=>void transcribe(id)}/></div>:<div className="edit-bottom" inert={!!review}>
           <div className="edit-toolbar" role="toolbar" aria-label="Edit tools">
             <span className="tool-mode" aria-hidden="true"><MousePointer2 size={16} /><ChevronDown size={13} /></span>
             <button type="button" className="icon-button" aria-label="Undo" title="Undo (Ctrl Z)" disabled={history.current.past.length === 0} onClick={undo}><Undo2 size={16} aria-hidden="true" /></button>
@@ -991,7 +1026,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
           {!hidden&&<EditTimeline multi={chosenIds} snap={snap} onTrack={id=>{settings(id);setSelected(null);inspect(true)}} onToggle={(id,key)=>commit({...doc,tracks:doc.tracks.map(t=>t.id===id?{...t,[key]:!t[key]}:t)})} doc={screen??doc} time={time} view={view} selected={selected} peaks={Object.fromEntries(doc.media.map(m=>[m.id,peaks[doc.id+':'+m.path]]))} transcribing={transcribing}
             onView={setView} onSeek={seek} onSelect={select} onMove={moveItem_} onDropMedia={dropMedia}
             onAddTrack={addTrack_} onRemoveTrack={removeTrack_} onTranscribe={id => void transcribe(id)} />}
-        </div>
+        </div>}
       </>}
     <ContextMenu menu={menu} onClose={() => setMenu(null)} />
   </section>

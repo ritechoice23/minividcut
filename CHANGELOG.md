@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.41.0
+
 - **Replace the background behind your camera.** Open a camera's new Background tab, turn on Smart (AI) removal and put yourself in front of a blur, a colour, one of your own pictures or a short looping video. A Colour key mode handles a plain green or coloured wall with no download.
 - **Clean edges, no flicker.** The outline is steadied over time, sharpened against the picture and the old wall's colour is removed from hair and shoulders, so nothing shimmers or glows. Everything runs on your PC and the take, the stream and the preview all show the same result.
 - **Pick the model that suits your PC.** Compare Fast, Balanced and Steady side by side, time them on your own computer and download only the one you want. A graphics card is used when there is one, and the recording is always protected: if the PC falls behind, the outline gets lighter before any frame is dropped.

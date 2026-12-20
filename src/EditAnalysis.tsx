@@ -4,19 +4,13 @@ import {Channel,invoke,isTauri} from '@tauri-apps/api/core'
 import {open,save} from '@tauri-apps/plugin-dialog'
 import {alignCuts,analyzeShots,centerFace,detectBeats,referenceRecipe,trackOverlay} from './edit-analysis'
 import {isClip,mediaById,topVisualAt,trackCaptions,type Item,type EditDocument} from './edit-doc'
-import {recipes,type Recipe} from './edit-styles'
+import {type Recipe} from './edit-styles'
 import {setProps} from './edit-render'
 import {filters} from './edit-properties'
 import {Sparkles} from 'lucide-react'
 import {cacheKey,cached} from './edit-cache'
 
-const storage='minividcut.reference-styles.v1'
-function saved(){
- try{
-  const list=JSON.parse(localStorage.getItem(storage)??'[]')
-  return Array.isArray(list)?list.filter((r:Recipe)=>r&&r.version===1&&typeof r.name==='string'&&r.name.length<=60&&r.shot>=.5&&r.shot<=30&&typeof r.shot==='number'&&Object.hasOwn(filters,r.filter)&&recipes.some(b=>r.transition===b.transition&&r.caption===b.caption&&r.title===b.title)).slice(0,30) as Recipe[]:[]
- }catch{return []}
-}
+import {presets as saved,presetKey as storage} from './edit-director'
 export function ReferenceStyle({preview}:{preview:(r:Recipe)=>void}){
  const [list,setList]=useState(saved)
  const [draft,setDraft]=useState<Recipe>()

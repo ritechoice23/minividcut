@@ -1,0 +1,277 @@
+import {
+  editDuration,
+  mediaById,
+  isVisual,
+  topVisualAt,
+  trackWords,
+  type EditDocument as Doc,
+  type Item,
+} from './edit-doc.ts'
+import { recipes, styleDraft, styleGroups, type Recipe, type Group } from './edit-styles.ts'
+import { commitStep, emptyHistory } from './edit-history.ts'
+import { filters } from './edit-properties.ts'
+
+export const presetKey = 'minividcut.reference-styles.v1'
+export function presets() {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(presetKey) ?? '[]')
+    if (!Array.isArray(list)) return []
+    return list
+      .flatMap((r): Recipe[] => {
+        const template = recipes.find(
+          (b) => r?.transition === b.transition && r.caption === b.caption && r.title === b.title,
+        )
+        if (
+          !template ||
+          r.version !== 1 ||
+          typeof r.name !== 'string' ||
+          !r.name.trim() ||
+          r.name.length > 60 ||
+          typeof r.filter !== 'string' ||
+          !Object.hasOwn(filters, r.filter) ||
+          !Number.isFinite(r.shot) ||
+          r.shot < 0.5 ||
+          r.shot > 30
+        )
+          return []
+        return [
+          {
+            ...template,
+            name: r.name.trim(),
+            category: 'Saved',
+            filter: r.filter,
+            shot: r.shot,
+            portrait: r.portrait === true,
+          },
+        ]
+      })
+      .slice(0, 30)
+  } catch {
+    return []
+  }
+}
+
+export const scenes = (d: Doc) => d.items.filter(isVisual).sort((a, b) => a.start - b.start)
+export const sceneName = (d: Doc, i: Item) =>
+  i.kind === 'text'
+    ? i.text
+    : mediaById(d, i.media)
+        ?.name.replace(/\.[^.]+$/, '')
+        .replace(/[_-]/g, ' ') || 'Scene'
+export const protections = ['Titles', 'Mix', 'Color', 'Captions'] as const
+export type Pin = (typeof protections)[number] | `scene:${string}`
+export type Request = {
+  recipe?: Recipe
+  target?: number
+  scope?: string
+  count?: number
+  pace?: number
+  hold?: number
+  quieter?: boolean
+  rhythmOnly?: boolean
+  pins: Pin[]
+}
+export type Frame = { draft: Doc; label: string; at: number; until: number }
+export function validate(base: Doc, draft: Doc, pins: Pin[]) {
+  const step = commitStep(emptyHistory(), base, draft)
+  if (step && 'refused' in step)
+    throw Error(
+      step.refused === 'locked' ? 'Unlock the affected track first.' : 'Invalid revision. Check the timeline for overlaps.',
+    )
+  for (const pin of pins) {
+    const part = (d: Doc) =>
+      d.items.flatMap((i): unknown[] => {
+        if ((pin === 'Titles' && i.kind === 'text') || (pin === 'Mix' && i.kind === 'audio') || pin === 'scene:' + i.id)
+          return [i]
+        if (isVisual(i) && pin === 'Color') return [[i.id, i.props?.filter, i.props?.intensity]]
+        if (i.kind === 'clip' && pin === 'Captions') return [[i.id, i.props?.caption]]
+        return []
+      })
+    if (JSON.stringify(part(base)) !== JSON.stringify(part(draft)))
+      throw Error('This change affects a lock. Remove the lock or narrow the request.')
+  }
+  return !!step
+}
+
+export function scopeFor(d: Doc, text: string, time: number, selected?: string) {
+  const shots = scenes(d)
+  const num = text.match(/\b(?:shot|scene|clip)\s*#?(\d+)\b/i)
+  const here = /\b(?:this|current) (?:scene|shot|clip)\b/i.test(text)
+  if (num || here) {
+    const match = num ? shots[Number(num[1]) - 1] : topVisualAt(d, time)
+    if (!match) throw Error('No matching shot. Choose a scene below the preview.')
+    return match.id
+  }
+  if (/\b(?:entire|whole) (?:video|edit|timeline)\b/i.test(text)) return
+  const match = shots.filter((i) => {
+    const name = sceneName(d, i).toLowerCase()
+    return name.length >= 3 && text.toLowerCase().includes(name)
+  })
+  if (match.length > 1 && !match.some((i) => i.id === selected))
+    throw Error('Several shots match. Select one or use its scene number.')
+  return match.find((i) => i.id === selected)?.id ?? match[0]?.id ?? selected
+}
+
+export function parseRequest(
+  text: string,
+  d: Doc,
+  time: number,
+  selected: string | undefined,
+  pins: Pin[],
+  versions: Recipe[],
+) {
+  const lower = text.toLowerCase()
+  const matches = recipes
+    .filter((r) => lower.includes(r.name.toLowerCase()))
+    .sort((a, b) => lower.indexOf(a.name.toLowerCase()) - lower.indexOf(b.name.toLowerCase()))
+  const many = /\b(?:variations?|versions?|alternatives?|different cuts|three cuts|3 cuts|3 more)\b/i.test(text)
+  const hold = text.match(/\b(?:hold|extend)\b.*?(\d+(?:\.\d+)?)\s*(?:s\b|seconds?)/i)
+  const quieter = /\b(lower|quieter|reduce|softer|turn down)\b/i.test(text) && /music|soundtrack/i.test(text)
+  const rhythm = text.match(/\b([abc])(?:['’]s)?\s+(?:faster |slower )?(?:rhythm|pacing|pace|timing)/i)
+  const from = text.match(/\b(?:keep|use|take)\s+([abc])(?:['’]s|\b(?=\s*$))/i)
+  const faster = /\b(faster|quicker|speed up)\b/i.test(text)
+  if (!matches.length && !many && !hold && !quieter && !rhythm && !from && !faster) return
+  const letter = (s: string) => s.toUpperCase().charCodeAt(0) - 65
+  const index = from ? letter(from[1]) : undefined
+  if ((index !== undefined && !versions[index]) || (rhythm && !versions[letter(rhythm[1])]))
+    throw Error('Create three variations first.')
+  const keep = new Set(pins)
+  const protectedText = lower.match(/\bkeep\b([^.!?]*)/)?.[1] ?? ''
+  if (protectedText.includes('title')) keep.add('Titles')
+  if (protectedText.includes('music')) keep.add('Mix')
+  const scope = scopeFor(d, text, time, selected)
+  const next = lower.match(/next (one|two|three|\d+) (?:shots?|scenes?|clips?)/)
+  if (next && !scope) throw Error('Choose the first shot in Scenes.')
+  const count = next ? 1 + ({ one: 1, two: 2, three: 3 }[next[1]] ?? Number(next[1])) : 1
+  const duration = !hold && text.match(/(\d+(?:\.\d+)?)[ -]*(?:s\b|seconds?)/i)
+  const target = duration ? Number(duration[1]) : undefined
+  if (target !== undefined && (target < 0.5 || target > 86400))
+    throw Error('Choose a duration between half a second and one day.')
+  const choices = many ? [...new Set([...matches, ...recipes])].slice(0, 3) : matches.slice(0, 1)
+  const options: Request = {
+    scope,
+    count,
+    pins: [...keep],
+    target,
+    hold: hold ? Number(hold[1]) : undefined,
+    quieter,
+    pace: rhythm ? versions[letter(rhythm[1])].shot : faster ? 0 : undefined,
+    rhythmOnly: !!rhythm || faster,
+  }
+  return { options, choices, index }
+}
+
+export function matchedTime(a: Doc, b: Doc, time: number) {
+  const shot = topVisualAt(a, time)
+  const other = shot && b.items.find((i) => i.id === shot.id)
+  return other && shot ? other.start + ((time - shot.start) * other.length) / shot.length : Math.min(time, editDuration(b))
+}
+
+const seconds = (n: number) => Number(n.toFixed(2)) + 's'
+export function* changes(base: Doc, q: Request): Generator<Frame> {
+  let draft = base
+  const all = scenes(base)
+  const start = q.scope ? all.findIndex((i) => i.id === q.scope) : 0
+  if (start < 0 || !all.length) throw Error('Add footage or select an available scene.')
+  const shots = q.scope ? all.slice(start, start + (q.count ?? 1)) : all.filter((i) => i.track === all[0].track)
+  if (q.scope && shots.length !== (q.count ?? 1)) throw Error('There are fewer shots left than requested.')
+  const ids = new Set(shots.map((i) => i.id))
+  const { recipe, pins } = q
+  const music = (i: Item) => i.kind === 'audio' && !mediaById(base, i.media)?.transcript.length
+  if (q.quieter && !base.items.some(music)) throw Error('Add music on an audio track first.')
+  const speech = base.tracks.flatMap((t) => trackWords(base, t.id))
+  if (recipe || q.hold !== undefined || q.rhythmOnly) {
+    for (const [n, source] of shots.entries()) {
+      const shot = draft.items.find((i) => i.id === source.id)!
+      if (!isVisual(shot)) continue
+      const weight =
+        recipe && q.target && shots.length > 1
+          ? 1 + (n % 2 === 0 && n + 1 < shots.length ? 1 : n % 2 ? -1 : 0) * Math.min(0.4, 1 / recipe.shot)
+          : 1
+      const pace =
+        q.pace === 0
+          ? shot.length * 0.8
+          : (q.pace ?? (q.target ? (q.target / shots.length) * weight : (recipe?.shot ?? shot.length)))
+      const length =
+        Math.round((q.hold !== undefined ? shot.length + q.hold : Math.min(shot.length, Math.max(0.2, pace))) * 1000) / 1000
+      const end = shot.start + shot.length
+      const delta = length - shot.length
+      if (Math.abs(delta) < 0.04) continue
+      if (
+        !Number.isFinite(length) ||
+        length > 86400 ||
+        (shot.kind === 'clip' &&
+          shot.sourceStart + length * (shot.props?.rate ?? 1) > (mediaById(base, shot.media)?.duration ?? 0) + 0.001)
+      )
+        throw Error('There is not enough source footage to hold that shot longer.')
+      if (delta < 0 && speech.some((w) => w.start < source.start + source.length && w.end > source.start + length)) continue
+      if (shot.link || draft.items.some((i) => i.track === shot.track && i.start >= end && i.link))
+        throw Error('Unlink the affected clips in Manual edit before changing timing.')
+      const next = {
+        ...draft,
+        items: draft.items.map((i) =>
+          i.id === shot.id
+            ? {
+                ...shot,
+                length,
+                ...(shot.transition
+                  ? { transition: { ...shot.transition, length: Math.min(shot.transition.length, length / 2) } }
+                  : {}),
+              }
+            : i.track === shot.track && i.start >= end - 0.00001
+              ? { ...i, start: Math.round((i.start + delta) * 1000) / 1000 }
+              : i,
+        ),
+      }
+      if (validate(draft, next, pins)) {
+        draft = next
+        yield {
+          draft,
+          label: sceneName(base, shot) + ' · ' + seconds(shot.length) + ' → ' + seconds(length),
+          at: shot.start,
+          until: shot.start + length,
+        }
+      }
+    }
+  }
+  if (recipe && !q.rhythmOnly) {
+    const groups = styleGroups(draft, recipe).filter(
+      (g: Group) =>
+        g !== 'Pacing' && !pins.includes(g as Pin) && (!q.scope || ['Color', 'Transitions', 'Captions'].includes(g)),
+    )
+    for (const g of groups) {
+      let next = styleDraft(draft, recipe, [g])
+      if (q.scope)
+        next = {
+          ...draft,
+          items: draft.items.map((i) => (ids.has(i.id) ? (next.items.find((j) => j.id === i.id) ?? i) : i)),
+        }
+      if (!validate(draft, next, pins)) continue
+      draft = next
+      const first = draft.items.find((i) => i.id === shots[0].id)!
+      yield {
+        draft,
+        label: recipe.name + ' · ' + g,
+        at: first.start,
+        until: q.scope ? first.start + first.length : editDuration(draft),
+      }
+    }
+  }
+  if (q.quieter || (recipe && !q.scope && !pins.includes('Mix'))) {
+    const finish = Math.max(0, ...draft.items.filter((i) => !music(i)).map((i) => i.start + i.length))
+    const next = {
+      ...draft,
+      items: draft.items.map((i) =>
+        !music(i)
+          ? i
+          : q.quieter
+            ? { ...i, props: { ...i.props, gain: Math.max(-60, (i.props?.gain ?? 0) - 6) } }
+            : finish - i.start >= 0.04
+              ? { ...i, length: Math.min(i.length, finish - i.start) }
+              : i,
+      ),
+    }
+    if (validate(draft, next, pins))
+      yield { draft: next, label: q.quieter ? 'Music · −6 dB' : 'Fit music to cut', at: 0, until: finish }
+  }
+}

@@ -249,3 +249,9 @@ test('splitting through a word leaves that word once, so its caption is not doub
   assert.deepEqual(words.map(item => item.text), ['hello', 'there', 'friend'])
   assert.equal(trackCaptions(doc, 't1')[0].text, 'hello there friend')
 })
+
+test('captions that only have whole-line timing are shown one at a time, never merged', () => {
+  const lines = [{ text: 'First caption.', start: 0, end: 2 }, { text: 'Second caption.', start: 2, end: 4 }, { text: 'Third one here', start: 4, end: 6 }]
+  const doc = placeMedia(addMedia(newEdit({ id: 'e2', name: 'T', now: 1 }), { ...video, transcript: lines }).doc, 'm1', { track: 't1', start: 0 }).doc
+  assert.deepEqual(trackCaptions(doc, 't1').map(item => [item.text, item.start, item.end]), [['First caption.', 0, 2], ['Second caption.', 2, 4], ['Third one here', 4, 6]])
+})

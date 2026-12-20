@@ -314,7 +314,12 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
         highlight={false} hasSource disabled={false} listening={(() => {
           const pending = items.filter(isClip).map(item => transcribing[item.media]).find(value => value !== undefined)
           return pending ?? null
-        })()} onSeek={onSeek} onListen={() => {
+        })()} onSeek={time => {
+          // A caption belongs to the footage under it, so a click selects that segment as well as moving there.
+          onSeek(time)
+          const under = items.find(item => isClip(item) && item.track === track.id && time + 1e-6 >= item.start && time < item.start + item.length - 1e-6)
+          if (under) onSelect(under.id)
+        }} onListen={() => {
           const first = items.filter(isClip).map(item => mediaById(doc, item.media)).find(media => media && !media.transcript.length)
           if (first) onTranscribe(first.id)
         }} />, <><Captions size={15} aria-hidden="true" /><span className="et-lane-name">Captions</span></>, trackHasWords(doc, track.id) ? '' : 'quiet') : []),

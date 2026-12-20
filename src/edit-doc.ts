@@ -12,7 +12,7 @@
 import type { CaptionCue, CaptionWord } from './captions'
 import type { Range } from './clip'
 import { properties, position, type Props } from './edit-properties.ts'
-import { wordsIn } from './tighten.ts'
+import { isWholeCaption, wordsIn } from './tighten.ts'
 
 export const EDIT_VERSION = 3
 export const MAX_EDIT_ITEMS = 2000
@@ -256,14 +256,27 @@ export function trackWords(doc: EditDocument, track: string): CaptionWord[] {
   return words.sort((a, b) => a.start - b.start)
 }
 
-/** The same words grouped into short caption lines. */
+/**
+ * The same words grouped into short caption lines. A caption that only has timing for
+ * the whole line already is a line, so it stands alone and two never show together.
+ */
 export function trackCaptions(doc: EditDocument, track: string, perLine = 6): CaptionCue[] {
-  const words = trackWords(doc, track)
   const lines: CaptionCue[] = []
-  for (let index = 0; index < words.length; index += perLine) {
-    const group = words.slice(index, index + perLine)
-    lines.push({ start: group[0].start, end: group[group.length - 1].end, text: group.map(word => word.text.trim()).join(' '), words: group })
+  let group: CaptionWord[] = []
+  const flush = () => {
+    if (group.length) lines.push({ start: group[0].start, end: group[group.length - 1].end, text: group.map(word => word.text.trim()).join(' '), words: group })
+    group = []
   }
+  for (const word of trackWords(doc, track)) {
+    if (isWholeCaption(word)) {
+      flush()
+      lines.push({ start: word.start, end: word.end, text: word.text.trim(), words: [word] })
+    } else {
+      group.push(word)
+      if (group.length >= perLine) flush()
+    }
+  }
+  flush()
   return lines
 }
 

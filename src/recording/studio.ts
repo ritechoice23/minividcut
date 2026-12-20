@@ -1,3 +1,4 @@
+import { readCutout, type Cutout } from './cutoutModel.ts'
 import { MIN_CLIP, type Clip } from '../clip.ts'
 import type { Look, Output, Session, Source, SourceKind, Speaker } from './types'
 import { isPicture, isScreen } from './types.ts'
@@ -157,6 +158,8 @@ export type Preferences = {
   presets: { landscape: Preset; portrait: Preset }
   /** Picture corrections and levels by device. */
   looks: Record<string, Look>
+  /** Background removal by device. */
+  cutouts: Record<string, Cutout>
   /** Looks someone saved by name, next to the built-in ones. */
   saved: SavedLook[]
   gains: Record<string, number>
@@ -181,7 +184,7 @@ export type Preferences = {
 
 export const DEFAULTS: Preferences = {
   version: 1, name: 'Recording', folder: '', portrait: false, resolution: 1080, fps: 30, quality: 'high', container: 'mp4', separateTracks: false, countdown: 3,
-  presets: { landscape: 'side', portrait: 'stacked' }, looks: {}, saved: [], gains: {}, clean: [], cancel: [], unheard: [], monitorDevice: '', monitorDelays: {}, monitorLevel: 0, matchPreview: true, master: 0, shield: true, minimize: true,
+  presets: { landscape: 'side', portrait: 'stacked' }, looks: {}, cutouts: {}, saved: [], gains: {}, clean: [], cancel: [], unheard: [], monitorDevice: '', monitorDelays: {}, monitorLevel: 0, matchPreview: true, master: 0, shield: true, minimize: true,
 }
 
 const pick = <T>(value: unknown, allowed: readonly T[], fallback: T) => allowed.includes(value as T) ? value as T : fallback
@@ -226,6 +229,7 @@ export function readPreferences(text: string | null): Preferences {
     countdown: pick(data.countdown, [0, 3, 5], 3),
     presets: { landscape: pick(presets.landscape, ids, 'side'), portrait: pick(presets.portrait, ids, 'stacked') },
     looks: Object.fromEntries(looks.slice(-30)) as Record<string, Look>,
+    cutouts: Object.fromEntries(Object.entries(record(data.cutouts)).flatMap(([id, value]) => { const cutout = readCutout(value); return cutout ? [[id, cutout] as const] : [] }).slice(-30)),
     saved: saved.slice(-MAX_SAVED_LOOKS),
     gains: Object.fromEntries(Object.entries(record(data.gains)).filter(([, value]) => within(value, -60, 12)).slice(-30)) as Record<string, number>,
     clean: names(data.clean),

@@ -113,12 +113,9 @@ fn real_footage() {
             for pair in shown.windows(2) {
                 let (a, b) = (&pair[0], &pair[1]);
                 for i in (0..1920 * 1080).step_by(7) {
-                    if a.data[i] == 16 || true {
-                        let right = i % 1920 > 1500;
-                        if right {
-                            total += 1;
-                            moved += u64::from(a.data[i].abs_diff(b.data[i]) > 12);
-                        }
+                    if i % 1920 > 1500 {
+                        total += 1;
+                        moved += u64::from(a.data[i].abs_diff(b.data[i]) > 12);
                     }
                 }
             }

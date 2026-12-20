@@ -426,7 +426,7 @@
 .rec-compare small { display: block; margin-top: 3px; }
 .rec-compare .tag { display: inline-block; margin: 0 0 6px; padding: 2px 8px; border-radius: 999px; background: #cefa7222; color: var(--lime); font-size: 11px; font-weight: 600; }
 .rec-compare .tag.optional { background: #ffffff12; color: var(--soft); }
-.rec-compare .tag:empty, .rec-compare .tag:blank { visibility: hidden; }
+.rec-compare .tag.none { visibility: hidden; }
 .rec-compare .tone-good { color: #a6e36e; }
 .rec-compare .tone-fair { color: #f2c76b; }
 .rec-compare .tone-poor { color: #ff9a8f; }

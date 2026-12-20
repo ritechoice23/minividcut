@@ -68,7 +68,7 @@ export function ModelPicker({ models, value, onChoose, onClose }: {
       : <>
         <table className="rec-compare">
           <thead><tr><td />{shown.map((model, at) => <th key={model.id} scope="col" className={at === 0 ? 'first' : undefined}>
-            <small className={model.copyleft ? 'tag optional' : 'tag'}>{model.id === overview.recommended ? 'Recommended' : model.copyleft ? 'Optional download' : ' '}</small>
+            <small className={`tag${model.copyleft ? ' optional' : ''}${model.id !== overview.recommended && !model.copyleft ? ' none' : ''}`}>{model.id === overview.recommended ? 'Recommended' : model.copyleft ? 'Optional download' : 'Other'}</small>
             <b>{model.name}</b><span>{model.tagline}</span></th>)}</tr></thead>
           <tbody>
             <tr><th scope="row">Speed on this PC</th>{shown.map((model, at) => {

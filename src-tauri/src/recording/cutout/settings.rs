@@ -91,11 +91,6 @@ impl Cutout {
             && self.model.len() <= 32;
         valid.then_some(()).ok_or_else(|| "That background setting is out of range.".into())
     }
-
-    /// True when a change leaves the running work as it was: only how the result looks moved.
-    pub fn same_engine(&self, other: &Self) -> bool {
-        self.mode == other.mode && self.model == other.model && self.effort == other.effort
-    }
 }
 
 #[cfg(test)]
@@ -124,11 +119,4 @@ mod tests {
         assert_eq!(back, parsed);
     }
 
-    #[test]
-    fn only_look_changes_leave_the_engine_alone() {
-        let base = Cutout { mode: Mode::Ai, ..Cutout::default() };
-        assert!(base.same_engine(&Cutout { edge: 0.5, ..base.clone() }));
-        assert!(!base.same_engine(&Cutout { model: "fast".into(), ..base.clone() }));
-        assert!(!base.same_engine(&Cutout { mode: Mode::Key, ..base.clone() }));
-    }
 }

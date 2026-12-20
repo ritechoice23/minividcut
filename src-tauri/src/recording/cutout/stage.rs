@@ -145,6 +145,43 @@ impl Drop for Stage {
     }
 }
 
+/// What the governor does next.
+#[derive(Debug, PartialEq, Eq)]
+enum Step {
+    Keep,
+    /// A smaller model input.
+    Smaller,
+    /// Outlines less often.
+    Rarer,
+    /// Outlines more often again.
+    Quicker,
+    GiveUp,
+}
+
+/// Decides from how long an outline takes (`ms`), the time between outlines (`period`, in
+/// ten-thousandths of a second), the size level (0 is the model's best) and how long things
+/// have been calm. Gives the step to take and the new calm count. It always lowers the size
+/// first, then the rate, and only then gives up, so the recording itself is never slowed.
+fn judge(ms: f32, period: i64, level: u8, calm: u32) -> (Step, u32) {
+    let spare = period as f32 / 10_000.0;
+    if ms > spare * 1.15 {
+        let step = if level < 2 {
+            Step::Smaller
+        } else if period < SLOWEST {
+            Step::Rarer
+        } else if ms > 300.0 {
+            Step::GiveUp
+        } else {
+            Step::Keep
+        };
+        (step, 0)
+    } else if ms < spare * 0.4 {
+        if calm + 1 > 60 && period > FASTEST { (Step::Quicker, 0) } else { (Step::Keep, calm + 1) }
+    } else {
+        (Step::Keep, 0)
+    }
+}
+
 /// A model that is open, and how.
 struct Loaded {
     matter: Matter,
@@ -358,12 +395,12 @@ impl Worker {
         if settings.mode != Mode::Ai || settings.effort != Effort::Auto || self.seen % 8 != 0 {
             return;
         }
-        let spare = self.period as f32 / 10_000.0;
-        if self.ms > spare * 1.15 {
-            self.calm = 0;
-            self.last_change = now();
-            let lowest = self.level >= 2;
-            if !lowest {
+        let (step, calm) = judge(self.ms, self.period, self.level, self.calm);
+        self.calm = calm;
+        match step {
+            Step::Keep => {}
+            Step::Smaller => {
+                self.last_change = now();
                 self.level += 1;
                 if let Some(model) = self.loaded.as_ref().map(|loaded| loaded.model) {
                     if self.open(model, self.level).is_err() {
@@ -371,20 +408,17 @@ impl Worker {
                     }
                     self.ms = 0.0;
                 }
-            } else if self.period < SLOWEST {
+            }
+            Step::Rarer => {
+                self.last_change = now();
                 self.period = (self.period * 3 / 2).min(SLOWEST);
-            } else if self.ms > 300.0 {
+            }
+            Step::Quicker => self.period = (self.period * 2 / 3).max(FASTEST),
+            Step::GiveUp => {
+                self.last_change = now();
                 self.say(State::Slow, "This computer is too slow for background removal. Try the small model, or turn it off.");
                 self.given_up = true;
             }
-        } else if self.ms < spare * 0.4 {
-            self.calm += 1;
-            if self.calm > 60 && self.period > FASTEST {
-                self.period = (self.period * 2 / 3).max(FASTEST);
-                self.calm = 0;
-            }
-        } else {
-            self.calm = 0;
         }
     }
 
@@ -568,5 +602,36 @@ mod tests {
         let chroma = 64 * 32;
         let right = &out.data[chroma + 16 * 64 / 2 - 64 / 2..][..64];
         assert!(right[60] < 120 && right[61] > 180, "{:?}", &right[56..64]);
+    }
+
+    #[test]
+    fn the_governor_lowers_the_size_then_the_rate_and_only_then_gives_up() {
+        let period = FASTEST;
+        let slow = period as f32 / 10_000.0 * 2.0;
+        assert_eq!(judge(slow, period, 0, 0).0, Step::Smaller);
+        assert_eq!(judge(slow, period, 1, 0).0, Step::Smaller);
+        assert_eq!(judge(slow, period, 2, 0).0, Step::Rarer);
+        assert_eq!(judge(400.0, SLOWEST, 2, 0).0, Step::GiveUp);
+        // Slow but not hopeless at the slowest rate is left alone.
+        assert_eq!(judge(120.0, SLOWEST, 2, 0).0, Step::Keep);
+    }
+
+    #[test]
+    fn the_governor_speeds_up_only_after_a_long_calm_and_never_past_the_fastest_rate() {
+        let period = FASTEST * 2;
+        let quick = 1.0;
+        let mut calm = 0;
+        let mut step = Step::Keep;
+        for _ in 0..61 {
+            (step, calm) = judge(quick, period, 0, calm);
+            if step == Step::Quicker {
+                break;
+            }
+        }
+        assert_eq!(step, Step::Quicker);
+        assert_eq!(calm, 0);
+        assert_eq!(judge(quick, FASTEST, 0, 500).0, Step::Keep);
+        // A busy moment starts the calm count again.
+        assert_eq!(judge(period as f32 / 10_000.0, period, 0, 30), (Step::Keep, 0));
     }
 }

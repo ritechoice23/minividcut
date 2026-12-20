@@ -283,6 +283,8 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     const look = preferences.looks[added.deviceId]
     const gain = preferences.gains[added.deviceId]
     if (look) void run(recorder.look(added.id, look))
+    const cutout = preferences.cutouts[added.deviceId]
+    if (cutout && (added.kind === 'camera' || added.kind === 'phone')) { patchSource(added.id, { cutout }); void run(recorder.cutout(added.id, cutout)) }
     if (gain) void run(recorder.mix(added.id, gain, false))
     if (added.kind === 'microphone' && preferences.clean.includes(added.deviceId)) void run(recorder.clean(added.id, true))
     if (added.kind === 'microphone' && preferences.cancel.includes(added.deviceId)) void run(recorder.cancel(added.id, true))
@@ -578,6 +580,8 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
       void run(recorder.look(id, look))
     },
     cutout: (id, cutout) => {
+      const deviceId = before.find(source => source.id === id)?.deviceId
+      if (deviceId) remember({ cutouts: { ...preferences.cutouts, [deviceId]: cutout } })
       patchSource(id, { cutout })
       void run(recorder.cutout(id, cutout))
     },

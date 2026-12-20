@@ -1,3 +1,4 @@
+import type { Cutout } from './cutout'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type { Input, LiveQuality, Look, Output, Session, Speaker, Tile } from './types'
@@ -20,6 +21,7 @@ export const recorder = {
   rename: (id: string, label: string) => call('rename', { id, label }),
   scene: (revision: number, tiles: Tile[]) => call('scene', { scene: { revision, tiles } }),
   look: (id: string, look: Look) => call('look', { id, look }),
+  cutout: (id: string, cutout: Cutout) => call('cutout', { id, cutout }),
   mix: (id: string, gain: number, muted: boolean) => call('mix', { id, gain, muted }),
   master: (gain: number) => call('master', { gain }),
   monitorLevel: (gain: number) => call('monitor_level', { gain }),

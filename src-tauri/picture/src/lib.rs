@@ -4,3 +4,6 @@ pub mod compositor;
 pub mod painters;
 pub mod scene;
 pub mod shrink;
+pub mod blend;
+pub mod matte;
+pub mod pixels;

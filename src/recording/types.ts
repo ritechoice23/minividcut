@@ -1,3 +1,4 @@
+import type { Cutout, CutoutStatus } from './cutout'
 /** What the native recording session reports. It owns this state, the window only shows it. */
 export type Phase = 'setup' | 'preparing' | 'countdown' | 'recording' | 'paused' | 'finalizing'
 export type SourceKind = 'camera' | 'phone' | 'window' | 'display' | 'microphone' | 'system'
@@ -33,7 +34,7 @@ export type Source = {
   failure: { reason: 'denied' | 'busy' | 'lost' | 'failed'; message: string } | null
   /** A phone that says it is working hard. */
   strained: boolean
-  mode: string; controls: Control[]; look: Look; gain: number; muted: boolean; clean: boolean; cancel: boolean; heard: boolean; cursor: boolean
+  mode: string; controls: Control[]; look: Look; cutout: Cutout; cutoutStatus: CutoutStatus | null; gain: number; muted: boolean; clean: boolean; cancel: boolean; heard: boolean; cursor: boolean
   /** A window chosen in Windows mode that is minimized, holding its last picture. */
   minimized?: boolean
   /** Pixels it delivers, or zero before the first picture. */

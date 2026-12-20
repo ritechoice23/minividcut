@@ -42,7 +42,13 @@ pub(crate) fn install(app: &AppHandle) {
             Event::Focus(focused) => window.emit("recording-focus", focused),
         };
     };
-    app.manage(Engine::new(folder, index, Box::new(notify)));
+    let engine = Engine::new(folder, index, Box::new(notify));
+    // Models are large, so they live in the folder that does not travel with the account.
+    let root = app.path().app_local_data_dir().unwrap_or_default().join("cutout");
+    let hub = super::cutout::Hub::new(root);
+    engine.attach_cutout(hub.clone());
+    app.manage(hub);
+    app.manage(engine);
 }
 
 /// Keeps the window open while a take is running. The Record tab then asks what to do.
@@ -236,6 +242,11 @@ pub(crate) async fn recording_scene(engine: Shared<'_>, scene: Scene) -> Reply {
 #[tauri::command]
 pub(crate) async fn recording_look(engine: Shared<'_>, id: String, look: Look) -> Reply {
     engine.set_look(&id, look)
+}
+
+#[tauri::command]
+pub(crate) async fn recording_cutout(engine: Shared<'_>, id: String, cutout: super::cutout::Cutout) -> Reply {
+    engine.set_cutout(&id, cutout)
 }
 
 #[tauri::command]

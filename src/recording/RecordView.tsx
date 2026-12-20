@@ -577,6 +577,10 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
       patchSource(id, { look })
       void run(recorder.look(id, look))
     },
+    cutout: (id, cutout) => {
+      patchSource(id, { cutout })
+      void run(recorder.cutout(id, cutout))
+    },
     control: (id, control, value) => {
       const source = before.find(item => item.id === id)
       if (source) patchSource(id, { controls: source.controls.map(item => item.id === control ? { ...item, auto: value === null, value: value ?? item.value } : item) })

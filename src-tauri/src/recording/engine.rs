@@ -4,7 +4,8 @@ use super::{
     audio::{default_speaker, listen},
     camera,
     clock::{now, tick, RATE, SECOND},
-    compositor::{compose, frame_bytes, neutralize, Layer, Painters},
+    compositor::{compose, frame_bytes, neutralize, Frame, Layer, Painters},
+    cutout::{self, Cutout},
     feed::{lock, AudioFeed, Control, Failure, Status, VideoFeed},
     echo::{self, Canceller},
     live::{Live, LiveView},
@@ -167,6 +168,24 @@ impl Input {
     }
 }
 
+impl Source {
+    /// Starts the background work when the camera needs it, stops it when it does not, and
+    /// starts it afresh when the camera has been replaced by another feed.
+    fn tend_stage(&mut self, hub: &Arc<cutout::Hub>) {
+        let feed = match &self.input {
+            Some(Input::Video(feed)) if self.cutout.on() => feed,
+            _ => {
+                self.stage = None;
+                return;
+            }
+        };
+        if self.stage.as_ref().is_some_and(|stage| stage.uses(feed)) {
+            return;
+        }
+        self.stage = Some(cutout::Stage::start(feed.clone(), self.cutout.clone(), hub.root.clone(), hub.library.clone()));
+    }
+}
+
 struct Source {
     id: String,
     label: String,
@@ -176,6 +195,11 @@ struct Source {
     /// `None` while the Record tab is closed and its devices are released.
     input: Option<Input>,
     look: Look,
+    /// What to do with the background behind the person. Cameras only.
+    cutout: Cutout,
+    /// Works while `cutout` is on. Made when the frame loop first needs it, and again if the
+    /// camera is replaced, so it always belongs to the picture that is showing.
+    stage: Option<Arc<cutout::Stage>>,
     gain: f64,
     muted: bool,
     /// Removes background noise and evens out the level. Microphones only.
@@ -284,6 +308,8 @@ pub(crate) struct SourceView {
     mode: String,
     controls: Vec<Control>,
     look: Look,
+    cutout: Cutout,
+    cutout_status: Option<cutout::Status>,
     gain: f64,
     muted: bool,
     clean: bool,
@@ -357,6 +383,8 @@ impl State {
                 mode: video.map(|feed| lock(&feed.mode).clone()).unwrap_or_default(),
                 controls: video.map(|feed| lock(&feed.controls).clone()).unwrap_or_default(),
                 look: source.look,
+                cutout: source.cutout.clone(),
+                cutout_status: source.stage.as_ref().map(|stage| stage.status()),
                 gain: source.gain,
                 muted: source.muted,
                 clean: source.clean,
@@ -575,6 +603,8 @@ pub(crate) struct Engine {
     pub preview: Preview,
     /// Streaming has its own lock: it never waits on the session, and the session never on it.
     pub live: Live,
+    /// Where background removal keeps its files. Set once the app knows its folders.
+    hub: std::sync::OnceLock<Arc<cutout::Hub>>,
     notify: Box<dyn Fn(Event) + Send + Sync>,
     /// Remembers which folders hold takes, so recovery finds them after a crash.
     index: PathBuf,
@@ -604,7 +634,7 @@ struct Plan {
     phone_visible: bool,
     phase: Phase,
     profile: Option<Profile>,
-    layers: Vec<(Tile, Arc<VideoFeed>, Look)>,
+    layers: Vec<(Tile, Arc<VideoFeed>, Look, Option<Arc<cutout::Stage>>)>,
     sounds: Vec<Taken>,
     spares: Vec<Spare>,
     master: f32,
@@ -664,7 +694,7 @@ impl Engine {
         #[cfg(test)]
         let vault: Box<dyn super::live::Vault> = Box::new(super::live::MemoryVault::default());
         let live = Live::new(index.with_file_name("live.json"), vault);
-        Arc::new(Self { state: Mutex::new(state), preview: Preview::default(), live, notify, index, marking: Mutex::new(()), #[cfg(test)] crash: Default::default(), #[cfg(test)] slow: Default::default() })
+        Arc::new(Self { state: Mutex::new(state), preview: Preview::default(), live, hub: Default::default(), notify, index, marking: Mutex::new(()), #[cfg(test)] crash: Default::default(), #[cfg(test)] slow: Default::default() })
     }
 
     /// Applies one change and reports the result to the window. Nothing is reported on failure.
@@ -740,7 +770,7 @@ impl Engine {
             let id = format!("s{}", state.next);
             state.next += 1;
             let input = Some(origin.open(&state.output, true, state.shield));
-            state.sources.push(Source { id, label: short(&label, 40), device, device_id, origin, input, look: Look::default(), gain: 0.0, muted: false, clean: false, cancel: false, heard: true, cursor: true });
+            state.sources.push(Source { id, label: short(&label, 40), device, device_id, origin, input, look: Look::default(), cutout: Cutout::default(), stage: None, gain: 0.0, muted: false, clean: false, cancel: false, heard: true, cursor: true });
             if state.echoes(state.monitor_path.as_deref()) {
                 state.monitor = None;
             }
@@ -939,6 +969,30 @@ impl Engine {
             }
             scene.validate(|id| state.sources.iter().any(|source| source.id == id && source.origin.kind().is_video()))?;
             state.scene = scene;
+            Ok(())
+        })
+    }
+
+    pub fn attach_cutout(&self, hub: Arc<cutout::Hub>) {
+        let _ = self.hub.set(hub);
+    }
+
+    pub fn set_cutout(&self, id: &str, cutout: Cutout) -> Result<Snapshot, String> {
+        cutout.validate()?;
+        if cutout.on() && self.hub.get().is_none() {
+            return Err("Background removal is not available here.".into());
+        }
+        self.change(|state| {
+            let source = state.source(id)?;
+            if !matches!(source.origin.kind(), Kind::Camera | Kind::Phone) {
+                return Err("Background removal works on cameras.".into());
+            }
+            match (&source.stage, cutout.on()) {
+                (Some(stage), true) => stage.update(cutout.clone()),
+                (_, false) => source.stage = None,
+                _ => {}
+            }
+            source.cutout = cutout;
             Ok(())
         })
     }
@@ -1487,6 +1541,11 @@ impl Engine {
             state.looping = false;
             return None;
         }
+        if let Some(hub) = self.hub.get() {
+            for source in &mut state.sources {
+                source.tend_stage(hub);
+            }
+        }
         // Every phone in the scene, because one frame holds all of them and the moment it is
         // written has to be late enough for the slowest.
         let phones: Vec<_> = state.sources.iter().filter_map(|source| match &source.origin {
@@ -1501,7 +1560,7 @@ impl Engine {
             match &source.input {
                 Some(Input::Video(feed)) => {
                     feed.hold(delay);
-                    Some((tile.clone(), feed.clone(), source.look))
+                    Some((tile.clone(), feed.clone(), source.look, source.stage.clone()))
                 },
                 _ => None,
             }
@@ -1652,7 +1711,7 @@ impl Engine {
             };
             if active.is_none() { continue }
             let samples = (RATE / fps) as usize;
-            let blank = !plan.phone_visible && !plan.layers.is_empty() && plan.layers.iter().all(|(_, feed, _)| feed.line.status(feed.steady) == Status::Lost);
+            let blank = !plan.phone_visible && !plan.layers.is_empty() && plan.layers.iter().all(|(_, feed, _, _)| feed.line.status(feed.steady) == Status::Lost);
             if blank {
                 let _ = self.change(|state| {
                     state.pause(Some("Every picture was lost. Reconnect one or finish the recording.".into()));
@@ -2045,12 +2104,24 @@ impl Pool {
 }
 
 fn draw(plan: &Plan, time: Option<i64>, out: &mut [u8], width: usize, height: usize, painters: &Painters) {
-    let frames: Vec<_> = plan.layers.iter().map(|(_, feed, _)| feed.frame(time)).collect();
+    // A camera with its background removed is made into one picture first, so everything
+    // below treats it like any other camera.
+    let frames: Vec<Option<Arc<Frame>>> = plan
+        .layers
+        .iter()
+        .map(|(tile, feed, _, stage)| {
+            let frame = feed.frame(time)?;
+            Some(match stage {
+                Some(stage) => stage.render(&frame, tile.mirror),
+                None => frame,
+            })
+        })
+        .collect();
     let layers: Vec<_> = plan
         .layers
         .iter()
         .zip(&frames)
-        .filter_map(|((tile, _, look), frame)| Some(Layer { frame: frame.as_ref()?.view(), tile, look: *look }))
+        .filter_map(|((tile, _, look, _), frame)| Some(Layer { frame: frame.as_ref()?.view(), tile, look: *look }))
         .collect();
     compose(out, width, height, &layers, painters);
 }

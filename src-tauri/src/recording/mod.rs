@@ -13,6 +13,7 @@ mod focus;
 mod fixtures;
 pub(crate) mod live;
 mod check;
+pub(crate) mod cutout;
 mod mixer;
 mod phone;
 mod preview;

@@ -206,6 +206,34 @@ service. Paste as many as you like; each has its own switch.
   on Linux), shown only as their last four characters, and never written to a log or a take.
 - Recording at 4K while live is a lot for one computer. At 1080p both run without strain.
 
+## Replace the background
+
+Select a camera or a phone and open its **Background** tab.
+
+- **Smart (AI)** finds the person with a small model that runs on your PC. The first time, you
+  download a model (about 0.5 to 26 MB) and the engine that runs it (about 12 to 39 MB). Nothing is
+  uploaded, and nothing is sent while you record.
+- **Colour key** removes a plain wall of one colour, such as a green screen, and needs no download.
+
+Put yourself in front of a blur, a flat colour, a picture or a short video. Pictures and videos are
+copied into MiniVidCut, so moving the originals later changes nothing. A video plays on a loop,
+without sound.
+
+**Models.** *Compare models* shows how each one does on a plain wall, a busy room and a slow
+computer, and *Test on this PC* times them here. *Fast* is the lightest. *Balanced* is the
+recommended one on most computers. *Steady* is the calmest picture. Steady is released under the
+GPL-3.0, so it is an optional download from its authors and is never part of MiniVidCut or chosen
+for you.
+
+**For the cleanest edge.** Light the wall evenly, keep the camera still and lock its exposure
+(the tab offers a button), and keep the person a little away from the wall. Turn on
+*Show the cut-out outline* to see what the model sees.
+
+**Slow computers.** In Automatic quality MiniVidCut lowers the model's size first, then how often
+it looks, and tells you when the computer cannot keep up. The recording is never slowed down by
+this. On a Mac with an Intel processor the smart mode is not available yet; Colour key still is.
+Windows and macOS (Apple silicon) use the graphics hardware when it works. Linux uses the processor.
+
 ## Afterwards
 
 The take lands in the folder shown at the bottom left, as one MP4 or MKV. Open it in Clips

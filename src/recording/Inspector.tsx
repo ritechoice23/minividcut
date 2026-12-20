@@ -1,15 +1,18 @@
 import { useCapture } from './capabilities'
 import { useEffect, useState } from 'react'
 import { ChevronRight, Crop, Ellipsis, Expand, HardDrive, Lock, Monitor, Move, Pencil, RotateCw, Settings2, ShieldCheck, SlidersHorizontal, Trash2, Video } from 'lucide-react'
+import { Background } from './Background'
 import { Colour } from './Colour'
 import { canPan, defaultFraming, framingSlack, isFull, type Framing, type Slack } from './layout'
 import { Choice, Menu, PanelTabs, NameInput, Slider, Switch } from './parts'
 import { adjustmentLabel, hourlySize, megabits, QUALITY_LABEL, type SavedLook } from './studio'
+import type { Cutout } from './cutout'
 import { isScreen, type Input, type Look, type Output, type Session, type Source } from './types'
 
 export type InspectorActions = {
   replace: (id: string, device: string) => void; pickScreen: (id: string) => void; reconnect: (id: string) => void
   remove: (id: string) => void; rename: (id: string, label: string) => void; look: (id: string, look: Look) => void
+  cutout: (id: string, cutout: Cutout) => void
   /** An empty value means automatic. */
   control: (id: string, control: string, value: number | null) => void
   cursor: (id: string, shown: boolean) => void; frame: (id: string, change: Partial<Framing>) => void
@@ -89,7 +92,7 @@ export function Inspector({ session, source, inputs, visible, framing, minimize,
   const [panel, setPanel] = useState('Source')
   useEffect(() => { setPanel('Source') }, [source?.id])
   useEffect(() => { if (naming && naming === source?.id) setPanel('Source') }, [naming, source?.id])
-  const tabs = source?.kind === 'camera' || source?.kind === 'phone' ? ['Source', 'Color', 'Output'] : ['Source', 'Output']
+  const tabs = source?.kind === 'camera' || source?.kind === 'phone' ? ['Source', 'Color', 'Background', 'Output'] : ['Source', 'Output']
   const current = !source ? 'Output' : tabs.includes(panel) ? panel : 'Source'
   const codec = output.resolution === 4320 ? 'HEVC' : 'H.264'
   const locked = session.phase !== 'setup'
@@ -111,6 +114,7 @@ export function Inspector({ session, source, inputs, visible, framing, minimize,
   return <aside className="rec-side right" aria-label="Source and recording settings">
     {source && <PanelTabs label="Inspector tools" tabs={tabs} value={current} onSelect={setPanel} />}
     {source && current === 'Color' && <Colour source={source} saved={actions.saved} onSave={actions.saveLook} onDelete={actions.deleteLook} onLook={look => actions.look(source.id, look)} onAuto={() => actions.auto(source.id)} onControl={(control, value) => actions.control(source.id, control, value)} />}
+    {source && current === 'Background' && <Background source={source} onCutout={cutout => actions.cutout(source.id, cutout)} onControl={(control, value) => actions.control(source.id, control, value)} />}
     {source && current === 'Source' && <SourcePanel key={source.id} source={source} spare={spare} visible={visible} framing={framing} slack={slack}
       naming={naming === source.id} setNaming={setNaming} showColour={() => setPanel('Color')} actions={actions} />}
     <section data-menu="settings" hidden={current !== 'Output'}>

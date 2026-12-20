@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
 import { getVersion } from '@tauri-apps/api/app'
 import { confirm } from '@tauri-apps/plugin-dialog'
-import { ArrowDownToLine, ArrowLeft, AudioLines, Clapperboard, Film, Info, Keyboard, LoaderCircle, Monitor, Music2, RefreshCw, Scissors, Search, Share2, Smartphone, Sparkles } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, AudioLines, Clapperboard, Film, Info, Keyboard, LoaderCircle, Monitor, Music2, RefreshCw, Scissors, Search, Share2, Smartphone, Sparkles, Video } from 'lucide-react'
 import type { AppUpdate } from './useAppUpdate'
 import { fileNameExample, QUALITY_OPTIONS } from './preferences'
 import type { FileNameParts, Preferences } from './preferences'
@@ -14,6 +14,8 @@ import { YouTubeSetup } from './YouTubeSetup'
 import { TikTokSetup } from './TikTokSetup'
 import { MetaSetup } from './MetaSetup'
 import { agentMeta } from './agents'
+import { megabytes as modelBytes, useCutoutModels } from './recording/cutout'
+import { ModelPicker } from './recording/ModelPicker'
 
 const MODEL_INFO = {
   speech: { name: 'Speech · Parakeet TDT 0.6B', description: 'Transcript, captions and the timeline Words lane', icon: AudioLines },
@@ -83,6 +85,8 @@ export function Settings({
   const [models, setModels] = useState<LocalModel[]>([])
   const [version, setVersion] = useState('')
   const [pending, setPending] = useState<{ id: LocalModel['id']; install: boolean } | null>(null)
+  const cutout = useCutoutModels(open)
+  const [comparing, setComparing] = useState(false)
   const [progress, setProgress] = useState<number | null>(null)
   const [status, setStatus] = useState('')
   /** Size of the saved transcripts that spare the speech model from listening twice. */
@@ -290,6 +294,15 @@ export function Settings({
                     onClick={() => void changeModel(model)}><ArrowDownToLine size={14} /> Download</button>}
               </div>
             })}
+            {show.models && cutout.overview?.supported && <div className="model-card">
+              <span className="model-icon"><Video size={19} /></span>
+              <div className="settings-row-text"><b>Background removal</b>
+                <small>Replace the wall behind a camera while recording · {cutout.overview.models.filter(model => model.installed).length
+                  ? `${cutout.overview.models.filter(model => model.installed).map(model => model.name).join(', ')} · ${modelBytes(cutout.overview.models.filter(model => model.installed).reduce((sum, model) => sum + model.bytes, 0) + cutout.overview.runtimeBytes)}`
+                  : 'Not downloaded'}</small></div>
+              <button className="button outline small" onClick={() => setComparing(true)}>{cutout.overview.models.some(model => model.installed) ? 'Manage' : 'Choose'}</button>
+            </div>}
+            {comparing && <ModelPicker models={cutout} value="" onChoose={() => setComparing(false)} onClose={() => setComparing(false)} />}
             {show.models && status && !pending && <p className="settings-status" role="status">{status}</p>}
             <Row hidden={!show.models} title="Saved transcripts"
               detail={`${savedBytes ? kilobytes(savedBytes) : 'Nothing saved yet'} · videos are only listened to once, so searches, captions and titles reuse them`}>

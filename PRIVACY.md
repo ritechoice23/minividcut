@@ -35,6 +35,7 @@ The phone downloads the camera page from our website and can cache the page for 
 | You publish a clip | The exported video, its title, description and publishing options | YouTube (Google), TikTok, or Facebook and Instagram (Meta), for the account you connected |
 | You connect an account | A standard sign-in request, and your account's name and picture are read back | Google, TikTok or Meta (Facebook) |
 | First use of a speech or clip-finding model | A one-time download of the model file to your PC. No personal data is sent | The model's download host |
+| First use of background removal | A one-time download of a small model file and the engine that runs it. No personal data is sent. The camera picture is processed on your PC only | The model's download host (Hugging Face or GitHub) and Microsoft's package host or GitHub for the engine |
 | Checking for app updates | A request for the latest release | GitHub |
 | You choose an AI assistant (Claude Code, Codex or OpenCode) in Settings | The **transcript text only**, never your video or audio, and only after you agree in Settings | The assistant you chose, under your own plan or key |
 

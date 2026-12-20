@@ -389,3 +389,58 @@
 .rec-go-live, .rec-end-live { justify-content: center; }
 .rec-end-live { border-color: #e5383b; color: #ff8a80; }
 .rec-hint.warn { color: #f5c26b; }
+
+/* Background removal */
+.rec-background { display: grid; gap: 4px; }
+.rec-background .rec-hint.warn { color: #ffb86b; }
+.rec-callout { display: grid; gap: 8px; margin-top: 12px; padding: 12px; border: 1px solid #3a4128; border-radius: 10px; background: #1a1d12; }
+.rec-callout small { margin: 0; }
+.rec-callout .thin-bar { margin: 6px 0; }
+.rec-swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.rec-swatch { position: relative; width: 28px; height: 28px; padding: 0; border: 2px solid var(--line); border-radius: 50%; }
+.rec-swatch.on { border-color: var(--lime); box-shadow: 0 0 0 2px #0d0c0b inset; }
+.rec-swatch.custom { overflow: hidden; background: conic-gradient(#f43f5e, #f59e0b, #84cc16, #06b6d4, #6366f1, #f43f5e); cursor: pointer; }
+.rec-swatch.custom input { position: absolute; inset: -6px; width: 44px; height: 44px; opacity: 0; cursor: pointer; }
+.rec-backdrops { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.rec-backdrops li { position: relative; }
+.rec-backdrops li .ui-icon { position: absolute; top: 3px; right: 3px; width: 22px; height: 22px; border-radius: 6px; background: #000a; opacity: 0; transition: opacity .12s; }
+.rec-backdrops li:hover .ui-icon, .rec-backdrops li:focus-within .ui-icon { opacity: 1; }
+.rec-backdrop { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 10; padding: 0; overflow: hidden; border: 2px solid var(--line); border-radius: 8px; background: #23211c; color: var(--soft); }
+.rec-backdrop img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.rec-backdrop svg { position: absolute; left: 5px; bottom: 5px; padding: 2px; border-radius: 4px; background: #000a; color: #fff; }
+.rec-backdrop.on { border-color: var(--lime); }
+.rec-backdrop.add { border-style: dashed; }
+.rec-backdrop.add:hover { border-color: #6b7a44; color: var(--lime); }
+
+/* The model comparison */
+.rec-picker { width: min(900px, calc(100vw - 40px)); max-height: calc(100vh - 40px); overflow: auto; }
+.rec-picker header { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.rec-picker header i { flex: 1; }
+.rec-compare { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13px; }
+.rec-compare th, .rec-compare td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; font-weight: 400; }
+.rec-compare tbody th { width: 150px; color: var(--soft); }
+.rec-compare thead th { border-bottom: 1px solid var(--line); vertical-align: bottom; }
+.rec-compare thead th b, .rec-compare thead th span { display: block; }
+.rec-compare thead th span { margin-top: 3px; color: var(--soft); font-size: 12px; }
+.rec-compare .first { background: #1c2014; }
+.rec-compare small { display: block; margin-top: 3px; }
+.rec-compare .tag { display: inline-block; margin: 0 0 6px; padding: 2px 8px; border-radius: 999px; background: #cefa7222; color: var(--lime); font-size: 11px; font-weight: 600; }
+.rec-compare .tag.optional { background: #ffffff12; color: var(--soft); }
+.rec-compare .tag:empty, .rec-compare .tag:blank { visibility: hidden; }
+.rec-compare .tone-good { color: #a6e36e; }
+.rec-compare .tone-fair { color: #f2c76b; }
+.rec-compare .tone-poor { color: #ff9a8f; }
+.rec-compare .actions td { border: 0; }
+.rec-dots { display: inline-flex; gap: 4px; }
+.rec-dots i { width: 9px; height: 9px; border-radius: 50%; background: #3a362f; }
+.rec-dots i.on { background: var(--lime); }
+.rec-pick-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.rec-pick-use { display: inline-flex; align-items: center; gap: 7px; color: var(--lime); }
+.rec-pick-use i { width: 8px; height: 8px; border-radius: 50%; background: var(--lime); }
+.rec-pick-progress { display: grid; gap: 6px; }
+.rec-pick-more { display: inline-flex; align-items: center; gap: 6px; margin: 12px 0 0; padding: 6px 0; border: 0; background: none; color: var(--soft); font-size: 13px; }
+.rec-pick-more:hover { color: var(--ink); }
+.rec-pick-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+.rec-picker footer { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 14px; }
+.rec-picker footer small { margin: 0; text-align: right; }
+.rec-pick-problem { margin: 12px 0 0; color: #ff9a8f; }

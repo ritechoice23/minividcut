@@ -20,6 +20,13 @@ const tabs = {
   Filters: SlidersHorizontal,
   Stickers: Sticker,
 }
+// Favorites were stored by display name before these styles were renamed.
+const oldStyleNames = new Map([
+  ['Podcast highlights', 'Podcast studio'],
+  ['Social reels', 'Vertical pop'],
+  ['Gaming highlights', 'Gameplay montage'],
+  ['Motivational shorts', 'Motivational speech'],
+])
 export type Shelf = keyof typeof tabs
 export type PickAsset = (tab: Shelf, label: string) => void
 export function EditRail({ tab, choose, hide = [], chat }: { chat?:()=>void; tab?: Shelf; choose: (name: Shelf) => void; hide?: readonly Shelf[] }) {
@@ -63,7 +70,8 @@ export function EditShelf({
   const [saved, setSaved] = useState<string[]>(() => {
     try {
       const list = JSON.parse(localStorage.getItem('minividcut.saved.' + tab) ?? '[]')
-      return Array.isArray(list) ? list : []
+      if (!Array.isArray(list)) return []
+      return tab === 'Styles' ? list.map(name => oldStyleNames.get(name) ?? name) : list
     } catch {
       return []
     }

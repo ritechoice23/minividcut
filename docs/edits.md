@@ -44,7 +44,7 @@ A preset supplies pacing, titles, transitions, color and mix settings. Target du
 
 Transcribe the source in **Media** before asking for speech edits. The first transcription may need a model download. Click a word to seek and Shift-click another word to select a range.
 
-Open **AI editor** for quick actions. To create a separate highlights edit, ask for a short and include a duration. For example, try “Make a 60-second vertical short with captions, music and B-roll.” Local ranking uses transcript wording. A configured assistant can choose excerpts from transcript lines. The editor looks for matching unused footage by name and transcript and can mix an imported audio track. Review the chosen shots and soundtrack before saving.
+Open **Quick edits** to refine the current timeline. Use **Tighten speech** to remove pauses and fillers or **Find B-roll** to match unused footage to the transcript. Review the preview before applying changes.
 
 General chat, translation and assistant-designed sticker labels require a supported assistant enabled in Settings. These requests can send text to that provider. Review individual suggestions and select **Preview** or **Apply**. If the underlying edit changes, run the request again.
 

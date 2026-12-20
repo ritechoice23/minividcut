@@ -170,7 +170,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   }
   const peaksAsked = useRef(new Set<string>())
 
-  const [proposal,setProposal]=useState<{base:EditDocument;draft:EditDocument;name:string;note?:string;copy?:boolean;recipe?:Recipe;picks?:Group[];groups?:Group[];target?:number}|null>(null)
+  const [proposal,setProposal]=useState<{base:EditDocument;draft:EditDocument;name:string;note?:string;recipe?:Recipe;picks?:Group[];groups?:Group[];target?:number}|null>(null)
   const [before,setBefore]=useState(false)
   const savingCopy=useRef(false)
   const review=proposal?.base===doc?proposal:null
@@ -638,7 +638,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const applyProposal=async()=>{
     if(!proposal||proposal.base!==docRef.current||savingCopy.current)return
     const {draft,recipe}=proposal
-    if(!recipe&&!proposal.copy){commit(draft);setProposal(null);return}
+    if(!recipe){commit(draft);setProposal(null);return}
     savingCopy.current=true
     const name=uniqueName(recipe?.name??proposal.name,list.map(m=>m.name))
     const copy=draftCopy(draft,name,crypto.randomUUID(),Date.now())
@@ -949,8 +949,8 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
               onChange={e=>previewStyle(review.recipe!,review.picks,Math.max(0,Math.min(3600,Number(e.target.value)))||undefined)}/> s</label></>}
             {review.groups?.map(g=><Toggle key={g} label={g} on={!!review.picks?.includes(g)} onChange={on=>previewStyle(review.recipe!,on?[...review.picks!,g]:review.picks!.filter(x=>x!==g),review.target)} />)}
             <div className="edit-actions"><button className="button outline small" onClick={()=>setBefore(!before)}>{before?'Show draft':'Compare original'}</button>
-            <button className="button primary small" disabled={review.picks?.length===0} onClick={()=>void applyProposal()}>{review.recipe?'Apply style':review.copy?'Create edit':'Apply changes'}</button></div>
-            {(review.recipe||review.copy)&&<small>Creates a new editable copy.</small>}
+            <button className="button primary small" disabled={review.picks?.length===0} onClick={()=>void applyProposal()}>{review.recipe?'Apply style':'Apply changes'}</button></div>
+            {review.recipe&&<small>Creates a new editable copy.</small>}
             <button className="text-button" onClick={()=>setProposal(null)}>Dismiss preview</button>
           </div>}
           {able.assistant.on&&<div className="assistant-body" hidden={inspecting||!!review}>
@@ -962,7 +962,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             ask:requestEdit,
             chat:<Conversation d={director} doc={doc} scope={scope} keep={keep} styles={able.styles.on} add={()=>void addFiles()}/>,
             scope:<Scope d={director} doc={screen??doc} scope={scope} select={select} styles={able.styles.on}/>
-          }:undefined} seed={seed} key={doc.id} onSequence={(draft,name,note)=>{pause();setBefore(false);seek(0);setProposal({base:doc,draft,name,note,copy:true})}} onPreview={(draft,name)=>{pause();setBefore(false);setProposal({base:doc,draft,name})}} onStyle={previewStyle} doc={doc} selected={selected} time={time} selection={aiSelection} focusSignal={askSignal}
+          }:undefined} seed={seed} key={doc.id} onPreview={(draft,name)=>{pause();setBefore(false);setProposal({base:doc,draft,name})}} onStyle={previewStyle} doc={doc} selected={selected} time={time} selection={aiSelection} focusSignal={askSignal}
             preferences={preferences} onPreferences={onPreferences} onOpenAiSettings={onOpenAiSettings}
             onClearSelection={() => setWordSelection(null)} onApply={next => commit(next)} />
           </div>}

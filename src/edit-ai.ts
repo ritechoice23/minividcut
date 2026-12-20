@@ -128,7 +128,7 @@ export function buildEditPrompt({ cues, focus }: { cues: readonly CaptionCue[]; 
       '"start" is the line number of the first line to remove and "end" the line number of the last line to remove (inclusive).',
     ]
     : [
-      'Pick the one line that would make the strongest opening for a short video: a surprising claim, a result, a bold promise or a sharp question.',
+      'Pick the one line that would make the strongest opening for this edit: a surprising claim, a result, a bold promise or a sharp question.',
       'It must make sense on its own, without the lines before it, and be finished (not cut off mid-thought).',
       'Skip greetings and "today we are going to" lines. If no line is strong enough, use line -1.',
       'Return it as "hook": {"line": the line number, "score": 1 to 10 for how strong an opening it is, "reason": one short sentence}.',
@@ -254,7 +254,7 @@ export function buildAssistPrompt({ request, cues, context }: { request: string;
   if (context.item) pointers.push(`The person selected ${context.item}.`)
   if (context.playhead !== undefined) pointers.push(`The playhead is at ${context.playhead.toFixed(1)} s, around line ${lineAt(context.playhead)}.`)
   return [
-    'You are the editing assistant of a small video editor. The person types a request about their video and you answer with a short reply and a list of operations.',
+    'You are the editing assistant of a small video editor. The person types a request about their video and you answer with a short reply and a list of operations. Work only on the current timeline. Do not extract standalone clips or create a new video.',
     'You only see a transcript, so you can only do things that depend on what is said. If a request needs something else (picture, colour grading of a face, music), say so in "reply" and return no operations.',
     'Operations (every field is required; use -1 for a number and "" for text a kind of operation does not use):',
     '- {"op":"cut","start":N,"end":M} remove lines N to M inclusive;',

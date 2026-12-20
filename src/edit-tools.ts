@@ -6,8 +6,8 @@ import { tightenChanges, applyChanges } from './edit-ai.ts'
 /** The tool shelf, in the order the design lists it. `popular` is the front page. */
 export const tools = [
   { name: 'Tighten speech', group: 'Audio', icon: 'scissors', popular: 1, hint: 'Cut fillers, retakes and long pauses' },
-  { name: 'Create a rough cut', group: 'Video', icon: 'clapper', popular: 2, hint: 'Pick a hook and build a story' },
-  { name: 'Reframe for social', group: 'Video', icon: 'frame', popular: 3, hint: 'Follow the speaker in 9:16' },
+  { name: 'Create a rough cut', group: 'Video', icon: 'clapper', popular: 2, hint: 'Adjust pacing and transitions on the timeline' },
+  { name: 'Reframe for social', group: 'Video', icon: 'frame', popular: 3, hint: 'Switch the current edit to 9:16' },
   { name: 'Clean up dialogue', group: 'Audio', icon: 'waves', popular: 4, hint: 'Reduce noise, echo and uneven volume' },
   { name: 'Highlight captions', group: 'Text', icon: 'captions', popular: 5, hint: 'Time words and fit lines to the frame' },
   { name: 'Write a title', group: 'Text', icon: 'type', hint: 'Use the opening words of the selected shot' },

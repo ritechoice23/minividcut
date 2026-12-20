@@ -1,14 +1,13 @@
 import { Choice } from './ui/controls'
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { ArrowUp, ArrowUpRight, AudioLines, Captions, ChevronDown, Clapperboard, Film, Images, ListFilter, LoaderCircle, Mic, Music2, Palette, Plus, Scan, ScanLine, Scissors, Search, Send, Sparkles, Square, Type, Wand2, X } from 'lucide-react'
+import { ArrowUp, ArrowUpRight, AudioLines, Captions, ChevronDown, Clapperboard, Images, ListFilter, LoaderCircle, Mic, Music2, Palette, Plus, Scan, ScanLine, Scissors, Search, Send, Sparkles, Square, Type, Wand2, X } from 'lucide-react'
 import { AGENT_CANCELED, AGENT_CHUNK_SECONDS, AGENT_SIGNED_OUT, AgentFormatError, agentMessage, agentMeta, AGENTS, windowCues } from './agents.ts'
 import {
   applyChanges, buildAssistPrompt, buildEditPrompt, changeEffect, mayDispatch, mergePlans, MAX_REQUEST, parseAssist, parseEditPlan, planToChanges,
   targetMedia, tightenChanges, type AssistContext, type Change, type EditFocus, type EditPlan,
 } from './edit-ai.ts'
-import {buildAgentPrompt,parseAgentClips,pickBest} from './agents.ts'
-import {assembleShort,localHighlights,shortRequest,bRoll,type Selection} from './edit-sequence'
+import {bRoll} from './edit-sequence'
 import {badgeReply,badgeDraft,badgePrompt,type Badge} from './edit-sticker'
 import {translatedCues,translationPrompt,withTranslation} from './edit-translation'
 import {recipes,type Recipe} from './edit-styles'
@@ -43,11 +42,10 @@ export type AssistSelection = { media: string; range: Range; text: string }
 
 type Payload =
   | {kind:'sticker';agent:AgentId;request:string;at:number}
-  | {kind:'sequence';agent:AgentId;media:string;cues:CaptionCue[];request:string}
   | {kind:'translate';agent:AgentId;media:string;cues:CaptionCue[];language:string}
   | { kind: 'cleanup' | 'hook'; agent: AgentId; media: string; cues: CaptionCue[] }
   | { kind: 'ask'; agent: AgentId; media: string; cues: CaptionCue[]; request: string; context: AssistContext }
-type Result = {badge?:Badge;highlights?:Selection[];translation?:{media:string;language:string;cues:CaptionCue[]}; reply: string; changes: Change[]; note?: string }
+type Result = {badge?:Badge;translation?:{media:string;language:string;cues:CaptionCue[]}; reply: string; changes: Change[]; note?: string }
 type Entry = { id: number; who: 'me' | 'ai'; text: string } | { id: number; job: number }
 
 const clock = (seconds: number) => {
@@ -56,8 +54,7 @@ const clock = (seconds: number) => {
 }
 const wait = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms))
 
-export function EditAssistant({ director,seed,onPreview,onStyle,onSequence,doc, selected, time, selection, focusSignal, preferences, onPreferences, onOpenAiSettings, onClearSelection, onApply }: {
-  onSequence:(draft:EditDocument,name:string,note:string)=>void
+export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, time, selection, focusSignal, preferences, onPreferences, onOpenAiSettings, onClearSelection, onApply }: {
   director?:{panel?:ReactElement;ask:(text:string)=>boolean;chat:ReactElement;scope:ReactElement;tools:boolean;busy:boolean;revision:unknown;reset:number}
   seed:string
   onPreview:(draft:EditDocument,label:string)=>void
@@ -103,7 +100,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,onSequence,doc, 
     queue.current = new JobQueue<Result, Payload>(async (job, signal) => {
       const payload = job.payload
       const { preferences: current } = latest.current
-      const ask = async (prompt: string, task: 'edit' | 'assist' | 'clips') => {
+      const ask = async (prompt: string, task: 'edit' | 'assist') => {
         for (let attempt = 0; ; attempt++) {
           try {
             if(signal.stopped||!mayDispatch(latest.current.preferences,payload.agent))throw Error('Assistant permission changed.')
@@ -117,7 +114,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,onSequence,doc, 
           }
         }
       }
-      const attempts = async <T,>(prompt: string, task: 'edit' | 'assist' | 'clips', read: (raw: string) => T): Promise<T> => {
+      const attempts = async <T,>(prompt: string, task: 'edit' | 'assist', read: (raw: string) => T): Promise<T> => {
         // An assistant that answers in the wrong shape gets one more try.
         for (let attempt = 0; ; attempt++) {
           const raw = await ask(prompt, task)
@@ -128,16 +125,6 @@ export function EditAssistant({ director,seed,onPreview,onStyle,onSequence,doc, 
       if(payload.kind==='sticker'){
         const badge=await attempts(badgePrompt(payload.request),'assist',badgeReply)
         return {changes:[],reply:'Sticker ready',badge}
-      }
-      if(payload.kind==='sequence'){
-        const limit=shortRequest(payload.request).limit
-        const moments:ReturnType<typeof parseAgentClips>=[]
-        const windows=windowCues(payload.cues,AGENT_CHUNK_SECONDS)
-        for(const cues of windows.slice(0,MAX_WINDOWS)){
-          const prompt=buildAgentPrompt({request:payload.request,cues,limit,count:5})
-          moments.push(...await attempts(prompt,'clips',raw=>parseAgentClips(raw,cues,limit,5)))
-        }
-        return {changes:[],reply:'Review highlights from your transcript.',highlights:pickBest(moments,30),note:windows.length>MAX_WINDOWS?'Only the first 80 minutes were analyzed.':undefined}
       }
       if(payload.kind==='translate'){
         const cues:CaptionCue[]=[]
@@ -237,19 +224,6 @@ export function EditAssistant({ director,seed,onPreview,onStyle,onSequence,doc, 
     if(!media?.transcript.length){say('ai','Transcribe the selected media first.');return}
     track(queue.current!.add(doc.id,'Translate to '+language,{kind:'translate',agent:agentId!,media:media.id,cues:media.transcript,language:language.trim()}))
   }
-  const sequence=(request:string)=>{
-    const media=aim()
-    if(!media||!doc)return
-    if(!agentId){
-      try{
-        const picks=localHighlights(media.transcript,shortRequest(request).limit)
-        const {draft,note}=assembleShort(doc,media,picks,request,recipes.find(r=>request.toLowerCase().includes(r.name.toLowerCase())))
-        onSequence(draft,'Highlights',note+' · Local transcript ranking')
-      }catch(e){say('ai',String(e))}
-      return
-    }
-    track(queue.current!.add(doc.id,'Build highlights',{kind:'sequence',agent:agentId,media:media.id,cues:media.transcript,request}))
-  }
   const send = () => {
     const request = text.trim().slice(0, MAX_REQUEST)
     if (!request) return
@@ -259,9 +233,6 @@ export function EditAssistant({ director,seed,onPreview,onStyle,onSequence,doc, 
     if(/^sticker\s*[:\-]/i.test(request)){
       if(doc&&needAgent()&&agentId){track(queue.current!.add(doc.id,'Design a sticker',{kind:'sticker',agent:agentId,request,at:time}));setText('')}
       return
-    }
-    if(/\b(highlights?|shorts?|reel|teaser|summary)\b/i.test(request)&&!request.toLowerCase().startsWith('highlight captions')){
-      setText('');sequence(request);return
     }
     // Tightening is built in and needs no assistant, so it never takes the assistant route.
     if(isTightenRequest(request)){setText('');tighten();return}
@@ -316,16 +287,6 @@ export function EditAssistant({ director,seed,onPreview,onStyle,onSequence,doc, 
         if(job.payload.kind!=='sticker'||bases.current.get(job.id)!==doc)return
         try{onPreview(badgeDraft(doc,job.result!.badge!,job.payload.at),job.label)}catch(e){say('ai',String(e))}
       }}><span style={{background:job.result.badge.color,color:'white',padding:6,borderRadius:10}}>{job.result.badge.symbol} {job.result.badge.label}</span> Preview</button>}
-      {job.result.highlights&&doc&&<button className="button small primary" disabled={bases.current.get(job.id)!==doc} onClick={()=>{
-        if(job.payload.kind!=='sequence'||bases.current.get(job.id)!==doc)return
-        const {media:id,request}=job.payload
-        const media=doc.media.find(m=>m.id===id)
-        if(!media)return
-        try{
-          const {draft,note}=assembleShort(doc,media,job.result!.highlights!,request,recipes.find(r=>request.toLowerCase().includes(r.name.toLowerCase())))
-          onSequence(draft,'Highlights',note)
-        }catch(e){say('ai',String(e))}
-      }}>Preview highlights</button>}
       {job.result.translation&&doc&&<button type="button" className="button outline small" disabled={bases.current.get(job.id)!==doc} onClick={()=>{
         const t=job.result!.translation!
         if(bases.current.get(job.id)===doc)onPreview(withTranslation(doc,t.media,t.language,t.cues),job.label)
@@ -403,13 +364,6 @@ export function EditAssistant({ director,seed,onPreview,onStyle,onSequence,doc, 
               <ArrowUpRight size={15} className="tool-go" aria-hidden="true" />
             </button>
             <input maxLength={48} aria-label="Translation language" placeholder="Language" value={language} onChange={e=>setLanguage(e.target.value)} />
-          </li>}
-          {(category==='Popular'||category==='Video') && match('Make a 60-second short') && <li>
-            <button type="button" onClick={()=>sequence('Make a 60-second vertical short with captions, cleanup, music and B-roll')}>
-              <span className="tool-icon"><Film size={16} aria-hidden="true" /></span>
-              <span className="tool-text"><b>Make a 60-second short</b><small>Pick highlights, add captions and mix music</small></span>
-              <ArrowUpRight size={15} className="tool-go" aria-hidden="true" />
-            </button>
           </li>}
         </ul>
       </div>}

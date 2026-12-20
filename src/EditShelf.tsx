@@ -166,7 +166,7 @@ export function EditShelf({
                   <button
                     aria-pressed={!!selected}
                     onClick={() => pick(tab, label)}
-                    title={tileAction(tab, label).title}
+                    title={tileAction(tab, label, item?.kind === 'clip').title}
                   >
                     <span className={'studio-sample ' + (effect ?? '')} style={{ filter: css }}>
                       {usePhoto &&
@@ -193,7 +193,7 @@ export function EditShelf({
                       ) : !usePhoto ? (
                         <Blend size={24} />
                       ) : null}
-                      <small className="tlabel">{tileAction(tab, label).commits ? <Plus size={9} aria-hidden="true" /> : <Play size={9} aria-hidden="true" />} {tileAction(tab, label).verb}</small>
+                      <small className="tlabel">{tileAction(tab, label, item?.kind === 'clip').commits ? <Plus size={9} aria-hidden="true" /> : <Play size={9} aria-hidden="true" />} {tileAction(tab, label, item?.kind === 'clip').verb}</small>
                     </span>
                     <span className="studio-tile-name">{label}{selected && <b className="accent"><Check size={14} aria-hidden="true" /></b>}</span>
                   </button>

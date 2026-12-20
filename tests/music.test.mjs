@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { effectiveMusic, mixStorageKey, musicGain, musicPosition, musicTrackKey } from '../src/music.ts'
+import { effectiveMusic, normalizeMusicStart, mixStorageKey, musicGain, musicPosition, musicTrackKey } from '../src/music.ts'
 
 const project = { track: { kind: 'library', id: 'winter-dust' }, volume: 20 }
 const custom = { track: { kind: 'file', path: 'C:/Music/track.mp3', name: 'track.mp3' }, volume: 35 }
@@ -88,4 +88,10 @@ test('musicGain fade stays in [0,1], is monotonic on fade-in and hits endpoints'
   assert.ok(Math.abs(musicGain(40.4, start, end, true) - 0.5) < 1e-6)
   assert.ok(Math.abs(musicGain(40.2, start, end, true) - 0.25) < 1e-6)
   assert.ok(Math.abs(musicGain(43.8, start, end, true) - 0.25) < 1e-6)
+})
+
+test('a typed music offset is made safe and a huge one is capped and reported', () => {
+  assert.deepEqual(normalizeMusicStart(12.5), { start: 12.5, capped: false })
+  assert.deepEqual(normalizeMusicStart(10000), { start: 3600, capped: true })
+  for (const value of [0, -3, NaN]) assert.deepEqual(normalizeMusicStart(value), { start: undefined, capped: false })
 })

@@ -30,6 +30,8 @@ export type Clip = Range & {
   bookends?: Bookends
 }
 export const MIN_CLIP = 0.05
+/** The shortest range a person can mark. MIN_CLIP stays as the floor for ranges cut or loaded by the app. */
+export const MIN_RANGE = 0.5
 export const MAX_CLIPS = 100
 
 export function stamp(seconds: number, precision = false) {
@@ -69,10 +71,20 @@ export function moveBoundary(range: Range, side: keyof Range, value: number, dur
   const mark = boundary(value, duration)
   if (!Number.isFinite(mark) || mark < 0 || mark > duration) return null
 
-  if (side === 'start') {
-    return { start: mark, end: Math.min(duration, Math.max(range.end, mark + MIN_CLIP)) }
+  // The handle being edited stops short of the other one; the other never moves to make room.
+  const least = Math.min(MIN_RANGE, duration)
+  // An empty or tiny range has no real length to protect, so the first mark just places it.
+  if (range.end - range.start < least - 0.000001) {
+    return side === 'start'
+      ? { start: mark, end: Math.min(duration, Math.max(range.end, mark + least)) }
+      : { start: Math.max(0, Math.min(range.start, mark - least)), end: mark }
   }
-  return { start: Math.max(0, Math.min(range.start, mark - MIN_CLIP)), end: mark }
+  if (side === 'start') {
+    const start = Math.max(0, Math.min(mark, range.end - least))
+    return { start, end: Math.min(duration, Math.max(range.end, start + least)) }
+  }
+  const end = Math.min(duration, Math.max(mark, range.start + least))
+  return { start: Math.max(0, Math.min(range.start, end - least)), end }
 }
 
 export function splitRange(range: Range, seconds: number) {

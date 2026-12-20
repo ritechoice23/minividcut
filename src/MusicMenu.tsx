@@ -5,7 +5,7 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { Music2, Pause, Play, Trash2, Upload, X } from 'lucide-react'
 import { Waveform } from './Waveform'
 import { PercentInput } from './PercentInput'
-import { DEFAULT_MUSIC_VOLUME, effectiveMusic } from './music'
+import { DEFAULT_MUSIC_VOLUME, effectiveMusic, MAX_MUSIC_START, normalizeMusicStart } from './music'
 import type { KainoCollection, Music, MusicTrack } from './music'
 import { KainoLibrary, MusicLoading } from './KainoLibrary'
 import type { KainoTrack } from './KainoLibrary'
@@ -37,6 +37,7 @@ export const MusicMenu = memo(function MusicMenu({ project, clip, disabled, canP
   onClose, onPreview, onChange, onMixChange, onKainoCacheChange, imports, musicPath, dropActive, onImport, onRemoveImport }: Props) {
   const [scope, setScope] = useState<'project' | 'clip'>('clip')
   const [panelTab, setPanelTab] = useState<'own' | 'library'>('own')
+  const [startNote, setStartNote] = useState('')
   const [pending, setPending] = useState(false)
   const [importing, setImporting] = useState(false)
   const [error, setError] = useState('')
@@ -183,13 +184,15 @@ export const MusicMenu = memo(function MusicMenu({ project, clip, disabled, canP
             onCommit={value => onMixChange(target, { ...current, volume: value })} />
         </label>}
         {current && <div className="music-tuning">
-          <label>Start at (seconds)
-            <input type="number" aria-label="Music start offset in seconds" min={0} max={3600} step={0.1}
+          <label>Begin track at (seconds)
+            <input type="number" aria-label="Where in the track the music begins, in seconds" min={0} max={MAX_MUSIC_START} step={0.1}
               value={current.start ?? 0} disabled={busy}
               onChange={event => {
-                const value = event.target.valueAsNumber
-                onMixChange(target, { ...current, start: Number.isFinite(value) && value > 0 ? value : undefined })
+                const { start, capped } = normalizeMusicStart(event.target.valueAsNumber)
+                setStartNote(capped ? `Limited to ${MAX_MUSIC_START} s.` : '')
+                onMixChange(target, { ...current, start })
               }} />
+            <small className="edit-hint" role="status">{startNote || 'Skips this far into the song. Past its end it starts over.'}</small>
           </label>
           <label className="music-fade">
             <input type="checkbox" aria-label="Fade music in and out" checked={current.fade ?? false}

@@ -27,6 +27,14 @@ export function effectiveMusic(project: Music | null, clip?: Music | null): Musi
   return clip === undefined ? project : clip
 }
 
+export const MAX_MUSIC_START = 3600
+
+/** A typed "start at" offset made safe: blank, negative and non-numbers mean none, and a huge one is capped. */
+export function normalizeMusicStart(value: number): { start: number | undefined; capped: boolean } {
+  if (!Number.isFinite(value) || value <= 0) return { start: undefined, capped: false }
+  return value > MAX_MUSIC_START ? { start: MAX_MUSIC_START, capped: true } : { start: value, capped: false }
+}
+
 export function musicPosition(time: number, start: number, duration: number, offset = 0): number {
   const within = Math.max(0, time - start)
   const from = Math.max(0, offset)

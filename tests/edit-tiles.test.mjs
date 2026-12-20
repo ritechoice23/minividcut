@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { tileAction } from '../src/edit-tiles.ts'
+import { captionTargets, tileAction } from '../src/edit-tiles.ts'
 
 test('only Styles say Preview; the tiles that change the edit say so', () => {
   assert.deepEqual(tileAction('Styles', 'Bold'), { verb: 'Preview', title: 'Preview Bold without changing the edit', commits: false })
@@ -16,4 +16,12 @@ test('the Captions tile says it reaches every clip, and SRT only exports', () =>
   assert.equal(tileAction('Captions', 'SRT').commits, false)
   assert.equal(tileAction('Captions', 'SRT').verb, 'Export')
   assert.equal(tileAction('Text', 'Bold').verb, 'Add')
+})
+
+test('a caption look goes to the selected clip, or to every clip when none is selected', () => {
+  assert.deepEqual(captionTargets(['a', 'b', 'c'], 'b'), ['b'])
+  assert.deepEqual(captionTargets(['a', 'b', 'c'], null), ['a', 'b', 'c'])
+  assert.deepEqual(captionTargets(['a', 'b'], 'title-1'), ['a', 'b'])
+  assert.match(tileAction('Captions', 'Bold', true).title, /selected clip/)
+  assert.match(tileAction('Captions', 'Bold').title, /every clip/)
 })

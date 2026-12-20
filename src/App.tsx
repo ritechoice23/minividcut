@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import {
   clipDuration, clipSegments, cutRange, deleteFromRanges, keptDuration, keptParts, MAX_CLIPS,
-  moveBoundary, normalizeClip, parseTime, rangesOverlap, resizeClipEdge, segmentAt, splitRange, stamp,
+  MIN_RANGE, moveBoundary, normalizeClip, parseTime, rangesOverlap, resizeClipEdge, segmentAt, splitRange, stamp,
   trimClips, validRange, withSegments,
 } from './clip'
 import type { Clip, Range } from './clip'
@@ -2441,7 +2441,10 @@ export function App() {
       return false
     }
     setRange(next)
-    setNotice('')
+    // The handle stops short of the other one instead of pushing it, so say where it went.
+    setNotice(Math.abs(next[side] - value) > 0.0005
+      ? `${side === 'start' ? 'In' : 'Out'} can’t be closer than ${MIN_RANGE} s to ${side === 'start' ? 'Out' : 'In'}, so it was set to ${stamp(next[side], true)}.`
+      : '')
     return true
   }
 

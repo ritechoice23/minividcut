@@ -43,13 +43,14 @@ test('ripple delete removes a range from the whole video and closes the gap', ()
   )
 })
 
-test('places the requested marker at the playhead on either side of the other marker', () => {
+test('a marker stops half a second short of the other one and never pushes it', () => {
   const range = { start: 2, end: 4 }
   assert.deepEqual(moveBoundary(range, 'start', 3, 10), { start: 3, end: 4 })
-  assert.deepEqual(moveBoundary(range, 'start', 7, 10), { start: 7, end: 7.05 })
-  assert.deepEqual(moveBoundary(range, 'end', 1, 10), { start: 0.95, end: 1 })
-  assert.deepEqual(moveBoundary(range, 'start', 10, 10), { start: 10, end: 10 })
-  assert.deepEqual(moveBoundary(range, 'end', 0, 10), { start: 0, end: 0 })
+  assert.deepEqual(moveBoundary(range, 'start', 7, 10), { start: 3.5, end: 4 })
+  assert.deepEqual(moveBoundary(range, 'end', 1, 10), { start: 2, end: 2.5 })
+  assert.deepEqual(moveBoundary(range, 'end', 4.2, 10), { start: 2, end: 4.2 })
+  assert.deepEqual(moveBoundary({ start: 0, end: 0.3 }, 'end', 0.1, 0.3), { start: 0, end: 0.3 })
+  assert.deepEqual(moveBoundary({ start: 0, end: 0 }, 'start', 5, 10), { start: 5, end: 5.5 })
   assert.equal(moveBoundary(range, 'end', 10.01, 10), null)
   assert.equal(moveBoundary(range, 'start', NaN, 10), null)
 })

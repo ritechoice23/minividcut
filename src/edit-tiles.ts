@@ -3,10 +3,15 @@
 
 export type TileAction = { verb: string; title: string; commits: boolean }
 
-export function tileAction(tab: string, label: string): TileAction {
+/** Which clips a caption look goes to: the selected clip when one is selected, otherwise every clip. */
+export function captionTargets(clipIds: readonly string[], selected?: string | null): string[] {
+  return selected && clipIds.includes(selected) ? [selected] : [...clipIds]
+}
+
+export function tileAction(tab: string, label: string, selectedClip = false): TileAction {
   if (tab === 'Styles') return { verb: 'Preview', title: 'Preview ' + label + ' without changing the edit', commits: false }
   if (tab === 'Captions' && label === 'SRT') return { verb: 'Export', title: 'Export the captions as an SRT file', commits: false }
-  if (tab === 'Captions') return { verb: 'Apply', title: 'Apply ' + label + ' to every clip in this edit', commits: true }
+  if (tab === 'Captions') return { verb: 'Apply', title: 'Apply ' + label + (selectedClip ? ' to the selected clip' : ' to every clip in this edit'), commits: true }
   if (tab === 'Effects') return { verb: 'Apply', title: 'Turn ' + label + ' on or off for the selected picture', commits: true }
   if (tab === 'Transitions') return { verb: 'Apply', title: 'Use ' + label + ' where the selected shot comes in', commits: true }
   if (tab === 'Text') return { verb: 'Add', title: 'Add ' + label + ' at the playhead, or restyle the selected title', commits: true }

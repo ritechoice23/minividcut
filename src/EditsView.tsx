@@ -8,6 +8,7 @@ import { EditLibrary, type WordSelection } from './EditLibrary'
 import { EditTimeline, timelineTotal, type TimelineView } from './EditTimeline'
 import { ProjectTitle } from './ProjectTitle'
 import { ContextMenu, type MenuState } from './ContextMenu'
+import { captionTargets } from './edit-tiles'
 import {
   addMedia, addText, addTrack, DEFAULT_TRANSITION, deleteItem, EDITS_KEY, EFFECTS, editDuration, editFileId, findItem, isClip, isText, isVisual, MAX_TRANSITION,
   mediaById, metaOf, MIN_TRANSITION, moveItem, newEdit, parseEdit, parseEditList, placeMedia, relinkMedia, removeEditMeta, removeMedia, removeTrack, rippleDelete,
@@ -702,7 +703,9 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
       const entry=EFFECTS.find(x=>x.label===label)
       if(entry)commit(toggleEffect(doc,visual.id,entry.kind))
     }else if(tab==='Captions'){
-      commit({...doc,items:doc.items.map(i=>isClip(i)?{...i,props:{...i.props,caption:label}}:i)})
+      const targets=new Set(captionTargets(doc.items.filter(isClip).map(i=>i.id),item?.id))
+      commit({...doc,items:doc.items.map(i=>isClip(i)&&targets.has(i.id)?{...i,props:{...i.props,caption:label}}:i)})
+      hint(targets.size===1&&doc.items.filter(isClip).length>1?'Applied to the selected clip. Select nothing to apply it to every clip.':'')
       if(label!=='Off'&&!trackHasWords(doc,visual.track))hint('Generate a transcript for this video to see captions.')
     }else commit(setProps(doc,visual.id,{filter:label}))
   }

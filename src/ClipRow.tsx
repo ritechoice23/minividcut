@@ -51,6 +51,7 @@ export type ClipRowActions = {
   tighten: (clip: Clip) => void
   update: (clip: Clip) => void
   duplicate: (clip: Clip) => void
+  openInEdits: (clip: Clip) => void
   exportOnly: (clip: Clip) => void
   remove: (clip: Clip) => void
 }
@@ -147,6 +148,10 @@ export const ClipRow = memo(function ClipRow({
       </span>
     </button>}
     {state && <ExportBadge state={state} />}
+    {selected && !locked && !editing && <button className="icon-button compact clip-more" disabled={disabled || busy}
+      aria-label={`Open ${title} in Edits`} title="Open in Edits with captions" onClick={() => actions.openInEdits(clip)}>
+      <Layers size={15} />
+    </button>}
     {!locked && !editing && <button className="icon-button compact clip-more" aria-label={`Actions for ${title}`} title="Clip actions"
       aria-expanded={menuOpen} aria-controls={menuOpen ? `clip-actions-${clip.id}` : undefined}
       disabled={disabled} onClick={() => actions.toggleMenu(clip.id)}><Ellipsis size={17} /></button>}
@@ -165,6 +170,7 @@ export const ClipRow = memo(function ClipRow({
       <button disabled={!canUpdate} onClick={() => { actions.closeMenu(); actions.update(clip) }}>
         <Check size={14} /> Update from timeline range</button>
       <button disabled={!canDuplicate} onClick={() => actions.duplicate(clip)}><Copy size={14} /> Duplicate</button>
+      <button disabled={busy} onClick={() => { actions.closeMenu(); actions.openInEdits(clip) }}><Layers size={14} /> Open in Edits</button>
       <button disabled={busy} onClick={() => { actions.closeMenu(); actions.exportOnly(clip) }}><ArrowDownToLine size={14} /> Export only this clip</button>
       <button className="danger" disabled={!canRemove} onClick={() => actions.remove(clip)}><Trash2 size={14} /> Remove clip</button>
     </ClipActions>}

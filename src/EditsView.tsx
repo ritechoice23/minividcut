@@ -50,7 +50,7 @@ export type FromClips = { path: string; name: string; duration: number; width: n
  * Something the home screen asked for. `token` rises each time so the same
  * request can be made twice; nothing happens until it changes.
  */
-export type EditAsk = { kind: 'new' } | { kind: 'open'; id: string } | { kind: 'delete'; id: string }
+export type EditAsk = { kind: 'new' } | { kind: 'open'; id: string } | { kind: 'delete'; id: string } | { kind: 'clip'; draft: EditDocument }
 export type EditRequest = EditAsk & { token: number }
 type MediaInfo = { kind: MediaKind; path: string; name: string; duration: number; width: number; height: number; bytes: number; modified: number }
 
@@ -296,10 +296,10 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
 
   useEffect(() => { if (hidden) pause() }, [hidden, pause])
 
-  /** Starts an empty edit: no file is needed first, files are added from inside it. */
-  const startEdit = (name?: string) => {
+  const startEdit = (name?: string, draft?: EditDocument) => {
     flushPending()
-    const created = newEdit({ id: crypto.randomUUID(), name: uniqueName(name || 'Untitled edit', list.map(item => item.name)), now: Date.now() })
+    const title = uniqueName(name || 'Untitled edit', list.map(item => item.name))
+    const created = draft ? { ...draft, name: title } : newEdit({ id: crypto.randomUUID(), name: title, now: Date.now() })
     loading.current++
     history.current = emptyHistory()
     dirty.current = true
@@ -334,6 +334,14 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     if (!request || request.token <= handled.current) return
     handled.current = request.token
     if (request.kind === 'new') void startFromFiles()
+    else if (request.kind === 'clip') {
+      setNotice('')
+      inspect(false)
+      setSwitcher(false)
+      startEdit(request.draft.name, request.draft)
+      seek(0)
+      flushPending()
+    }
     else if (request.kind === 'open') { if (docRef.current?.id !== request.id) void open_(request.id) }
     else void removeEdit(request.id)
   }, [request])

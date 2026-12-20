@@ -2280,6 +2280,90 @@ pub async fn warm_encoders(app: AppHandle) {
     });
 }
 
+// Keep the short independent of the source and the user's last export folder.
+// Captions travel separately as editable cues in the edit document.
+fn render_edit_clip(
+    path: &Path,
+    mut parts: Vec<Clip>,
+    duration: f64,
+    filter: &str,
+    dir: &Path,
+    cancel: &AtomicBool,
+    progress: impl Fn(f64),
+) -> Result<(tempfile::TempPath, VideoInfo)> {
+    let path = source(path)?;
+    let partial = linked_import_group(&path).is_some()
+        && path.file_name().is_some_and(|name| name == "Ready footage.mp4");
+    let current = if partial { probe_ready_video(path.clone())? } else { probe(path.clone())? };
+    if !duration.is_finite() || (current.duration - duration).abs() > (current.duration * 0.001).max(0.05) {
+        return Err("The source video changed. Reopen it before editing.".into());
+    }
+    if parts.is_empty() || (partial && parts.iter().any(|p| p.end > current.duration)) {
+        return Err("Choose a clip with ready footage.".into());
+    }
+    for part in &mut parts {
+        validate_clips(std::slice::from_mut(part), current.duration)?;
+    }
+    let range = if parts.len() == 1 {
+        parts[0]
+    } else {
+        Clip { start: 0.0, end: parts.iter().map(|p| p.end - p.start).sum() }
+    };
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let file = tempfile::Builder::new()
+        .prefix("Clip-")
+        .suffix(".mp4")
+        .tempfile_in(dir)
+        .map_err(|e| e.to_string())?
+        .into_temp_path();
+    let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+    encode_with_threads(
+        &path, range, (parts.len() > 1).then_some(parts.as_slice()), filter,
+        Quality::Compatible.args(), &file, CaptionLayers::default(), None, None,
+        cancel, threads_per_job(cpus, 1), false, false, progress,
+    )?;
+    let info = probe(file.to_path_buf())?;
+    check_export(cancel)?;
+    Ok((file, info))
+}
+
+#[tauri::command]
+pub async fn clip_to_edit(
+    app: AppHandle,
+    path: PathBuf,
+    parts: Vec<Clip>,
+    duration: f64,
+    options: ExportOptions,
+    job_id: String,
+    progress: Channel<f64>,
+) -> Result<VideoInfo> {
+    background(move || {
+        let exports = app.state::<Exports>();
+        let cancel = Arc::new(AtomicBool::new(false));
+        {
+            let mut active = exports.batch.lock().map_err(|e| e.to_string())?;
+            if active.is_some() {
+                return Err("An export is already running.".into());
+            }
+            *active = Some(ActiveExport {
+                id: job_id,
+                all: cancel.clone(),
+                units: Arc::new(Vec::new()),
+            });
+        }
+        let _job = ExportJob(&exports.batch);
+        let _ = progress.send(0.0);
+        let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("edit-clips");
+        let frame = filter(options.format, options.framing, options.position)?;
+        let (file, info) = render_edit_clip(&path, parts, duration, &frame, &dir, &cancel, |fraction| {
+            let _ = progress.send(fraction);
+        })?;
+        allow_asset(app.clone(), file.to_path_buf())?;
+        file.keep().map_err(|e| e.to_string())?;
+        Ok(info)
+    }).await
+}
+
 #[tauri::command]
 pub async fn export_clips(
     app: AppHandle,
@@ -3321,6 +3405,28 @@ mod tests {
             .unwrap();
             assert!(audio_stream(&destination, None).unwrap(), "joined: {joined}");
         }
+    }
+
+    #[test]
+    fn edit_handoff_cuts_only_selected_footage_and_cleans_partial_files() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = joined_test_source(folder.path(), "160x90", 4, true);
+        let dir = folder.path().join("edits");
+        let render = |parts, canceled| render_edit_clip(
+            &source, parts, 4.0, "scale=320:180", &dir, &AtomicBool::new(canceled), |_| {},
+        );
+        let part = Clip { start: 1.0, end: 2.0 };
+        for parts in [vec![part], vec![part, Clip { start: 3.0, end: 3.5 }]] {
+            let expected: f64 = parts.iter().map(|p| p.end - p.start).sum();
+            let (file, info) = render(parts, false).unwrap();
+            assert_eq!(info.path, file.to_path_buf());
+            assert!((info.duration - expected).abs() < 0.1);
+            assert!(audio_stream(&file, None).unwrap());
+        }
+        assert!(render(vec![], false).is_err());
+        assert!(render(vec![Clip { start: 3.0, end: 5.0 }], false).is_err());
+        assert!(render(vec![part], true).is_err());
+        assert_eq!(std::fs::read_dir(dir).unwrap().count(), 0);
     }
 
     #[test]

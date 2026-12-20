@@ -191,6 +191,7 @@ pub fn run() {
             video::prepare_preview,
             video::warm_encoders,
             video::export_clips,
+            video::clip_to_edit,
             video::cancel_export,
             video::open_export_folder,
             youtube::youtube_status,

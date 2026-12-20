@@ -1,4 +1,5 @@
 import { Choice } from './ui/controls'
+import { editFromShort, prepareHandoff } from './edit-handoff'
 import { Fragment, memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { Channel, convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core'
@@ -563,6 +564,7 @@ export function App() {
   const nextId = useRef(1)
   const fileDialog = useRef(false)
   const exportLock = useRef(false)
+  const [handoff, setHandoff] = useState<{ name: string; jobId: string; percent?: number; stopping?: boolean } | null>(null)
   const exportRequest = useRef(0)
   const duration = source?.duration ?? 0
   const sourceSpan = source?.partial ? Math.max(duration, linkProgress?.duration ?? 0) : duration
@@ -3697,6 +3699,51 @@ export function App() {
     setMomentsOpen(false)
     setExportOpen(true)
   }
+  const openInEdits = async (clip: Clip) => {
+    if (!source || disabled || exportLock.current || busy) return
+    if (captionJob.current?.keys.has(`clip-${clip.id}`)) {
+      setNotice('Wait for captions to finish before opening this clip in Edits.')
+      return
+    }
+    const selection = prepareHandoff(clip, hasKeptEdit ? keptRanges : null, duration, heardCues)
+    if (!selection) {
+      setNotice('This clip has no footage left on the timeline.')
+      return
+    }
+    const jobId = crypto.randomUUID()
+    const name = clipName(clip)
+    const revision = sourceRequest.current
+    exportLock.current = true
+    video.current?.pause()
+    stopSequence()
+    setNotice('')
+    setHandoff({ name, jobId })
+    try {
+      const progress = new Channel<number>()
+      progress.onmessage = fraction => setHandoff(current => current?.jobId === jobId
+        ? { ...current, percent: Math.round(fraction * 100) } : current)
+      const short = await invoke<VideoInfo>('clip_to_edit', {
+        path: source.path, duration: source.duration, parts: selection.parts, progress, jobId,
+        options: { format: draftFormat, framing: draftFraming, position: positions[draftFormat], quality: 'compatible' },
+      })
+      if (revision !== sourceRequest.current) return
+      const draft = editFromShort({ id: crypto.randomUUID(), name, now: Date.now() }, draftFormat, short, selection)
+      askEdits({ kind: 'clip', draft })
+    } catch (error) {
+      if (revision === sourceRequest.current && message(error) !== 'Export canceled.') setNotice(message(error))
+    } finally {
+      exportLock.current = false
+      setHandoff(null)
+    }
+  }
+  const cancelHandoff = () => {
+    if (!handoff || handoff.stopping || handoff.percent === undefined) return
+    setHandoff({ ...handoff, stopping: true })
+    void invoke('cancel_export', { jobId: handoff.jobId }).catch(error => {
+      setHandoff(current => current?.jobId === handoff.jobId ? { ...current, stopping: false } : current)
+      setNotice(message(error))
+    })
+  }
   const exportOnly = (clip: Clip) => {
     setExportChecked(new Set([clip.id]))
     setPanel(null)
@@ -3757,6 +3804,7 @@ export function App() {
     tighten: clip => tightenClips([clip]),
     update: updateClip,
     duplicate: duplicateClip,
+    openInEdits,
     exportOnly,
     remove: removeClip,
   }
@@ -3783,6 +3831,7 @@ export function App() {
       tighten: clip => latest().tighten(clip),
       update: clip => latest().update(clip),
       duplicate: clip => latest().duplicate(clip),
+      openInEdits: clip => latest().openInEdits(clip),
       exportOnly: clip => latest().exportOnly(clip),
       remove: clip => latest().remove(clip),
     }
@@ -3808,6 +3857,7 @@ export function App() {
       'separator',
       { label: 'Update from timeline range', icon: <Check size={14} />, disabled: locked || busy || !validRange(range, duration), run: () => updateClip(clip) },
       { label: 'Duplicate', icon: <Copy size={14} />, disabled: busy || clips.length >= MAX_CLIPS, run: () => duplicateClip(clip) },
+      { label: 'Open in Edits', icon: <Layers size={14} />, disabled: locked || busy, run: () => void openInEdits(clip) },
       { label: 'Export only this clip', icon: <ArrowDownToLine size={14} />, disabled: busy, run: () => exportOnly(clip) },
       'separator',
       { label: 'Remove clip', icon: <Trash2 size={14} />, danger: true, disabled: locked || Boolean(captionJob.current?.keys.has(`clip-${clip.id}`)), run: () => removeClip(clip) },
@@ -3976,6 +4026,7 @@ export function App() {
     { id: 'framing', group: 'Output', label: framing === 'fill' ? 'Fit the whole picture' : 'Fill the frame', icon: <Crop size={16} />, disabled: selectedLocked, run: () => setFraming(framing === 'fill' ? 'fit' : 'fill') },
     { id: 'center', group: 'Output', label: 'Center picture in frame', icon: <Move size={16} />, disabled: !canPosition, run: () => setFramePosition(CENTER) },
     { id: 'export', group: 'Output', label: 'Export clips…', icon: <ArrowDownToLine size={16} />, shortcut: 'Ctrl E', disabled: noVideo, run: openExport },
+    { id: 'edit-selected', group: 'Project', label: 'Open selected clip in Edits', icon: <Layers size={16} />, disabled: noVideo || !selectedClip || busy, run: () => { if (selectedClip) void openInEdits(selectedClip) } },
     { id: 'export-selected', group: 'Output', label: 'Export only the selected clip', icon: <ArrowDownToLine size={16} />, disabled: noVideo || !selectedClip || busy, run: () => { if (selectedClip) exportOnly(selectedClip) } },
     { id: 'cancel-export', group: 'Output', label: 'Cancel export', icon: <X size={16} />, disabled: !busy || cancelingExport, run: cancelExport },
     { id: 'export-folder', group: 'Output', label: 'Open export folder', icon: <FolderOpen size={16} />, disabled: !summary?.saved, run: () => void invoke('open_export_folder').catch(error => setNotice(message(error))) },
@@ -4113,6 +4164,15 @@ export function App() {
       </section>}
       {recordOpened && <RecordView hidden={settingsOpen || appTab !== 'record'} titleHost={titleHost} exporting={busy} renameSignal={recordRename}
         onActive={setRecordingNow} onShow={showRecord} onOpenInClips={(path, marks, length) => void loadVideo(path, undefined, false, undefined, marks.length ? { projectId: newProjectId(), clips: momentClips(marks, length) } : undefined).then(opened => { if (opened) setAppTab('clips') })} />}
+      {handoff && <dialog role="dialog" className="shortcut-dialog edit-handoff" aria-label="Opening in Edits"
+        ref={node => { if (node && !node.open) node.showModal() }}
+        onKeyDown={event => event.stopPropagation()} onCancel={event => { event.preventDefault(); cancelHandoff() }}>
+        <h2 className="display-title">Opening in Edits</h2>
+        <p>Saving a separate copy of “{handoff.name}”</p>
+        <progress aria-label="Preparing short" max={100} value={handoff.percent} />
+        <button className="button outline small" disabled={handoff.stopping || handoff.percent === undefined}
+          onClick={cancelHandoff}>{handoff.stopping ? 'Canceling…' : 'Cancel'}</button>
+      </dialog>}
       <EditsView hidden={settingsOpen || appTab !== 'edits'} titleHost={titleHost} crumbHost={crumbHost} actionHost={actionHost} fromClips={source ? { path: source.path, name: source.name, duration: source.duration, width: source.width, height: source.height, previewPath, transcript } : null}
         preferences={preferences} request={editRequest} onList={setEdits} onPreferences={setPreferences} onOpenAiSettings={openAiSettings}
         onTranscribe={transcribeMedia} onCancelTranscribe={() => cancelSpeech('edits')} onOpenProjects={() => setAppTab('projects')} />

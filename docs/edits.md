@@ -4,7 +4,9 @@ title: Editing in MiniVidCut
 
 # Editing in MiniVidCut
 
-Choose **Edit a video** from Projects or open **Edits** and start an empty timeline. Import local footage or use **From Clips** to bring in the current source and its transcript. On an empty timeline, AI edit places the selected pictures and videos in order. Manual edit places the first visual. Use **+** to add other media at the playhead.
+To edit one short, open **Clips**, choose the short’s **…** menu and select **Open in Edits**. MiniVidCut saves a separate local MP4 with the kept footage, framing and original audio. A new edit starts at zero with editable captions. If the clip has no caption track, MiniVidCut uses any available transcript for that time range. Edits uses the closest caption preset and can regroup words. Music, design layers, intros and outros stay in Clips.
+
+To start from scratch, choose **Edit a video** from Home or open **Edits** and start an empty timeline. Import local footage or use **Full source** in Media to bring in the entire Clips video and its transcript. On an empty timeline, AI edit places the selected pictures and videos in order. Manual edit places the first visual. Use **+** to add other media at the playhead.
 
 ## Edit by conversation
 

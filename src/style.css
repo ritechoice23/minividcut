@@ -578,6 +578,9 @@ input[type="date"].publish-select, input[type="time"].publish-select { color-sch
 .choice.folder .mono { min-width: 0; overflow: hidden; font-size: var(--type-base); text-overflow: ellipsis; white-space: nowrap; }
 .shortcut-dialog { width: min(440px, 92%); max-height: 86vh; overflow: auto; padding: 22px; border: 1px solid #3a352d; border-radius: var(--radius-lg); background: #15130f; box-shadow: 0 30px 90px #000; }
 .shortcut-dialog .display-title { font-size: 22px; }
+.edit-handoff { margin: auto; color: inherit; overflow-wrap: anywhere; }
+.edit-handoff::backdrop { background: #0d0c0bc4; }
+.edit-handoff progress { display: block; width: 100%; margin: 14px 0; }
 .section-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .shortcut-dialog dl, .shortcut-list { margin: 10px 0 0; }
 .shortcut-dialog dl div, .shortcut-list div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--hair); color: #d8d3c8; font-size: var(--type-base); }

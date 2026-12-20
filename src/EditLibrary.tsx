@@ -121,7 +121,7 @@ export function EditLibrary({
       <div className="bin-actions">
         <button type="button" className="button primary small" disabled={adding} onClick={onAddFiles}>
           {adding ? <LoaderCircle size={13} className="spin" aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />} Import</button>
-        {fromClips && <button type="button" className="button outline small" title={`Bring in ${fromClips.name}, with its words`} onClick={onUseClips}><Film size={13} aria-hidden="true" /> From Clips</button>}
+        {fromClips && <button type="button" className="button outline small" title={`Import the full video from Clips (${fromClips.name}) and its transcript`} onClick={onUseClips}><Film size={13} aria-hidden="true" /> Full source</button>}
         <div className="titlebar-space" />
         <button type="button" className="icon-button" aria-label="Search the files" aria-pressed={searching} title="Search the files"
           onClick={() => { setSearching(open => !open); if (searching) search('') }}><Search size={16} aria-hidden="true" /></button>

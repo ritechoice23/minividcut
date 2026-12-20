@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 1.40.0
+
+- **Edit by conversation.** Describe a change to the whole timeline or a selected scene. Watch local edits take shape, pause to compare, then keep or discard the preview.
+- **Try three cuts.** Play different versions of the same footage, combine the look of one with the pacing of another and save a style as a preset.
+- **Keep the tools in reach.** The left rail stays open in AI edit. Switch to Manual edit for precise adjustments on the same timeline.
+- **Find moments in Clips and refine them in Edits.** Long-video extraction stays in Clips. Edits focuses on the footage you choose.
+- **Work faster with captions.** Click a caption to select its segment, search the transcript and apply a caption style to a single clip.
+- **Finish exports reliably.** Fixed a stall after splitting clips from the same file. You can now see when encoding is finishing and cancel during that step.
+- **Publishing starts off.** Each export opens with publishing disabled so you decide when to share.
+
 ## 1.39.0
 
 - **Devices show up the moment they are plugged in.** Record now looks for cameras and microphones every couple of seconds, so a device you plug in appears at once and one you pull out leaves the list without a gap. Nothing flickers when nothing changed.

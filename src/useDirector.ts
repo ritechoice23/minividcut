@@ -114,7 +114,9 @@ export function useDirector(
             ...(frame.recipe ? { recipe: frame.recipe, label: frame.recipe.name } : {}),
             ...(ready ? { versions: ready, index: 0, stream: undefined, prior: undefined, fast: false } : {}),
           })
-          if (!playback.playing) move(frame.at)
+          // Follow the change only when the playhead is not already inside it, so a person
+          // watching one shot is not dragged to the start of every later step.
+          if (!playback.playing && !(time >= frame.at && time <= frame.until)) move(frame.at)
         } catch (e) {
           set(run.prior)
           report(message(e))

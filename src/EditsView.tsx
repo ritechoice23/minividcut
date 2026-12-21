@@ -5,7 +5,7 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { ArrowDownToLine, ArrowUpFromLine, CheckCheck, ChevronDown, CopyPlus, Crop, DiamondPlus, Film, FoldHorizontal, Gauge, Link2, Magnet, Minus, MoreHorizontal, MousePointer2, Pause, Play, Plus, RectangleHorizontal, Redo2, Scan, Scissors, Settings2, SkipBack, SkipForward, Sparkles, SquarePen, StepBack, StepForward, Trash2, Type, Undo2, Volume2, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { EditAssistant, type AssistSelection } from './EditAssistant'
 import { EditLibrary, type WordSelection } from './EditLibrary'
-import { routeEdit } from './edit-director'
+import { routeEdit, describeChange } from './edit-director'
 import { EditTimeline, timelineTotal, type TimelineView } from './EditTimeline'
 import { ProjectTitle } from './ProjectTitle'
 import { ContextMenu, type MenuState } from './ContextMenu'
@@ -861,7 +861,6 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
         return
       }
       if (event.ctrlKey || event.metaKey || event.altKey) return
-      if(ai&&![' ','arrowleft','arrowright'].includes(key))return
       if (key === 'delete' || key === 'backspace') { event.preventDefault(); state.remove() }
       else if (key === 's' && !target?.closest('button, select')) { event.preventDefault(); state.split() }
       else if (event.key === ' ' && !target?.closest('button, select, a, [role="tab"]')) { event.preventDefault(); if (!event.repeat) state.toggle() }
@@ -931,6 +930,13 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     if(run&&!run.before) return changedItemIds(run.base,run.draft)
     return new Set<string>()
   },[review,before,run?.base,run?.draft,run?.before])
+  /** Before/after for the selected item while a preview changed it: read-only, applies nothing. */
+  const changeNotes=useMemo(()=>{
+    if(!selected||!highlight.has(selected))return []
+    const base=review&&!before?review.base:run&&!run.before?run.base:null
+    const draft=review&&!before?review.draft:run&&!run.before?run.draft:null
+    return base&&draft?describeChange(base,draft,selected):[]
+  },[selected,highlight,review,before,run?.base,run?.draft,run?.before])
   const frameBand=run?.frame&&!run.before?{at:run.frame.at,until:run.frame.until}:null
   const timelinePeaks=useMemo(()=>doc?Object.fromEntries(doc.media.map(m=>[m.id,peaks[doc.id+':'+m.path]])):{},[doc,peaks])
   const toggleTrack=useCallback((id:string,key:'locked'|'hidden'|'muted')=>{
@@ -1201,8 +1207,9 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             <button type="button" className="icon-button" aria-label="Track settings" title="Settings for the track holding the playhead"
               onClick={()=>{const track = item ? item.track : doc.tracks[0]?.id; if (track) { settings(track); setSelected(null); inspect(true) }}}><Settings2 size={16} aria-hidden="true" /></button>
           </div>}
+          {changeNotes.length>0&&<div className="edit-diff" role="status" aria-live="polite"><strong>Changed by the preview</strong>{changeNotes.map(note=><span key={note}>{note}</span>)}</div>}
           {ai&&<button type="button" className="cut-dock-toggle" aria-expanded={dockOpen} onClick={toggleDock}>{dockOpen?'Hide scenes and styles':'Show scenes and styles'}</button>}
-          {ai&&dockOpen&&<div className="cut-dock"><Strip key={doc.id} d={director} doc={screen??doc} scope={scope} styles={able.styles.on} select={select} history={history.current.past} add={()=>void addFiles()} transcribe={id=>void transcribe(id)}/></div>}
+          {ai&&dockOpen&&<div className="cut-dock"><Strip key={doc.id} d={director} doc={screen??doc} scope={scope} styles={able.styles.on} select={select} history={history.current.past} add={()=>void addFiles()} transcribe={id=>void transcribe(id)} picked={picked&&words[Math.min(picked.anchor,picked.focus)]&&words[Math.max(picked.anchor,picked.focus)]?{start:words[Math.min(picked.anchor,picked.focus)].start,end:words[Math.max(picked.anchor,picked.focus)].end}:null} onPickWord={(start,extend)=>{const at=words.findIndex(w=>Math.abs(w.start-start)<1e-6);if(at>=0)pickWord(at,extend)}}/></div>}
           {!hidden&&<EditTimeline key="edit-timeline" changed={highlight} frame={frameBand} multi={chosenIds} snap={snap} onTrack={id=>{settings(id);setSelected(null);inspect(true)}} onToggle={toggleTrack} doc={screen??doc} time={time} view={view} selected={selected} peaks={timelinePeaks} transcribing={transcribing}
             onView={setView} onSeek={seek} onSelect={select} onMove={moveItem_} onResize={resizeItem_} onDropMedia={dropMedia}
             onAddTrack={addTrack_} onRemoveTrack={removeTrack_} onTranscribe={id => void transcribe(id)} />}

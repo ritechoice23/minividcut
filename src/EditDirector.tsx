@@ -254,7 +254,16 @@ export function Strip({
   history,
   add,
   transcribe,
-}: { history: readonly Doc[]; add: () => void; transcribe: (id: string) => void } & Props) {
+  picked,
+  onPickWord,
+}: {
+  history: readonly Doc[]
+  add: () => void
+  transcribe: (id: string) => void
+  /** Words picked on the timeline's word track, as a time range; shown selected here too. */
+  picked?: { start: number; end: number } | null
+  onPickWord?: (start: number, extend: boolean) => void
+} & Props) {
   const { tab, open, playback: p, run } = d
   const shots = useMemo(() => scenes(doc), [doc])
   const [expanded, expand] = useState(false)
@@ -344,7 +353,15 @@ export function Strip({
           <div className="cut-words">
             {words.length
               ? words.map((w, i) => (
-                  <button key={i} aria-pressed={p.time >= w.start && p.time < w.end} onClick={() => p.seek(w.start)}>
+                  <button
+                    key={i}
+                    className={picked && w.start >= picked.start - 1e-6 && w.end <= picked.end + 1e-6 ? 'picked' : undefined}
+                    aria-pressed={p.time >= w.start && p.time < w.end}
+                    onClick={(e) => {
+                      onPickWord?.(w.start, e.shiftKey)
+                      p.seek(w.start)
+                    }}
+                  >
                     {w.text}
                   </button>
                 ))

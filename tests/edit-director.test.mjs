@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { newEdit, placeMedia, addMedia, editDuration, parseEdit, serializeEdit } from '../src/edit-doc.ts'
 import { recipes } from '../src/edit-styles.ts'
-import { changes, scenes, scopeFor, validate, parseRequest, matchedTime, presets, routeEdit } from '../src/edit-director.ts'
+import { changes, scenes, scopeFor, validate, parseRequest, matchedTime, presets, routeEdit, describeChange } from '../src/edit-director.ts'
 import { commitStep, emptyHistory, stepBack, stepForward } from '../src/edit-history.ts'
 
 function fixture() {
@@ -246,4 +246,15 @@ test('matchedTime keeps the same source moment through compare, choose and revis
   const shorter = { ...a, items: a.items.slice(0, 2) }
   assert.ok(matchedTime(a, shorter, editDuration(a)) <= editDuration(shorter))
   assert.ok(matchedTime(shorter, a, 0.5) >= 0)
+})
+
+test('describeChange says what a preview did to one item', () => {
+  const a = fixture()
+  const first = a.items[0]
+  const shorter = { ...a, items: a.items.map((i) => (i.id === first.id ? { ...i, length: i.length / 2 } : i)) }
+  assert.deepEqual(describeChange(a, shorter, first.id), [`Length ${first.length.toFixed(2)} s → ${(first.length / 2).toFixed(2)} s`])
+  assert.deepEqual(describeChange(a, a, first.id), ['Unchanged.'])
+  assert.deepEqual(describeChange(a, { ...a, items: a.items.slice(1) }, first.id), ['Removed by the preview.'])
+  assert.deepEqual(describeChange({ ...a, items: a.items.slice(1) }, a, first.id), ['Added by the preview.'])
+  assert.deepEqual(describeChange(a, a, 'nope'), [])
 })

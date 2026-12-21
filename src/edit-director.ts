@@ -460,3 +460,26 @@ export function routeEdit(state: { review: boolean; run?: { stream?: unknown; be
   if (run.stream) return 'settle'
   return 'amend'
 }
+
+/** Plain-language differences for one item between two documents, for the before/after readout. */
+export function describeChange(base: Doc, draft: Doc, id: string): string[] {
+  const a = base.items.find((i) => i.id === id)
+  const b = draft.items.find((i) => i.id === id)
+  if (!a && !b) return []
+  if (!a) return ['Added by the preview.']
+  if (!b) return ['Removed by the preview.']
+  const s = (n: number) => n.toFixed(2) + ' s'
+  const out: string[] = []
+  if (Math.abs(a.start - b.start) > 0.0005) out.push(`Starts at ${s(a.start)} → ${s(b.start)}`)
+  if (Math.abs(a.length - b.length) > 0.0005) out.push(`Length ${s(a.length)} → ${s(b.length)}`)
+  if (a.track !== b.track) out.push('Moved to another track')
+  if ('sourceStart' in a && 'sourceStart' in b && Math.abs(a.sourceStart - b.sourceStart) > 0.0005)
+    out.push(`Source from ${s(a.sourceStart)} → ${s(b.sourceStart)}`)
+  const list = (i: typeof a) => ('effects' in i && i.effects ? i.effects.map((e) => String(e)).sort().join(', ') : '')
+  if (list(a) !== list(b)) out.push(`Effects: ${list(a) || 'none'} → ${list(b) || 'none'}`)
+  const t = (i: typeof a) => ('transition' in i && i.transition ? i.transition.kind : 'none')
+  if (t(a) !== t(b)) out.push(`Transition: ${t(a)} → ${t(b)}`)
+  if (a.kind === 'text' && b.kind === 'text' && a.text !== b.text) out.push(`Text “${a.text}” → “${b.text}”`)
+  if (JSON.stringify(a.props ?? {}) !== JSON.stringify(b.props ?? {})) out.push('Look or sound adjusted')
+  return out.length ? out : ['Unchanged.']
+}

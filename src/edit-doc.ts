@@ -72,6 +72,8 @@ export type Media = {
   language?:string
   /** A copy the app can play smoothly, when one was made. */
   previewPath?: string
+  /** How to credit the author, for a sound that needs it. Written next to every export that uses it. */
+  credit?: string
   /** Size and last-changed time of the file as it was read. Derived analysis is
    * keyed on these, so a source replaced in place is measured again. */
   bytes?: number
@@ -587,6 +589,7 @@ function parseMedia(value: unknown): Media | null {
     id: item.id, kind: item.kind as MediaKind, path: item.path, name: text(item.name, 260), duration: item.duration,
     width: finite(item.width) ? item.width : 0, height: finite(item.height) ? item.height : 0, transcript: cues,
     ...(typeof item.previewPath === 'string' && item.previewPath ? { previewPath: item.previewPath } : {}),
+    ...(typeof item.credit === 'string' && item.credit.trim() ? { credit: text(item.credit, 300) } : {}),
     ...(finite(item.bytes) && item.bytes >= 0 ? { bytes: item.bytes } : {}),
     ...(finite(item.modified) && item.modified >= 0 ? { modified: item.modified } : {}),
   }

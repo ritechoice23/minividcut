@@ -30,6 +30,9 @@ export const ranges = {
   rate: [0.25, 4, 1],
   crop: [0, 45, 0],
   duckLevel: [-40, 0, -12],
+  tracking: [-10, 50, 0],
+  outline: [0, 30, 0],
+  boxOpacity: [0, 100, 0],
 }
 export type Numeric = keyof typeof ranges
 /** A cubic Bézier easing for the stretch from one keyframe to the next: the two inner control points, as in CSS. */
@@ -78,6 +81,11 @@ export type Props = Partial<Record<Numeric, number>> & {
   badgeOrigin?:string
   color?: string
   font?: string
+  weight?: string
+  align?: string
+  italic?: boolean
+  outlineColor?: string
+  boxColor?: string
   fit?: boolean
   muted?: boolean
   /** Plays the picture and its sound backwards. */
@@ -98,13 +106,18 @@ export type Props = Partial<Record<Numeric, number>> & {
   /** Look effects kept on the item but switched off. */
   fxOff?: string[]
 }
+export const FONTS = ['Arial', 'Georgia', 'Open Sans', 'Consolas', 'Impact', 'Segoe UI', 'Verdana', 'Trebuchet MS', 'Courier New']
+export const WEIGHTS = ['Light', 'Regular', 'Bold', 'Black']
+export const ALIGNS = ['Left', 'Center', 'Right']
 const choices = {
   filter: Object.keys(filters),
   title: titles,
   caption: captions,
   sticker: [...stickers,'Badge'],
   badgeOrigin:['assistant','manual'],
-  font: ['Arial', 'Georgia', 'Open Sans', 'Consolas'],
+  font: FONTS,
+  weight: WEIGHTS,
+  align: ALIGNS,
   easing: ['Linear', 'Smooth', 'Hold'],
   direction: ['Left', 'Right', 'Up', 'Down'],
   animation: ['None', 'Fade', 'Pop', 'Rise'],
@@ -137,8 +150,8 @@ export function properties(raw: unknown): Props {
       out.fx = Object.fromEntries(entries) as Record<string, number>
     } else if (k === 'fxOff' && Array.isArray(v) && v.length <= 16 && v.every(name => typeof name === 'string' && /^[a-z-]{1,24}$/.test(name))) {
       out.fxOff = [...new Set(v as string[])]
-    } else if (k === 'color' && typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) out.color = v
-    else if ((k === 'muted' || k === 'duck' || k === 'enhance' || k === 'fit' || k === 'reverse' || k === 'freeze') && typeof v === 'boolean') out[k] = v
+    } else if ((k === 'color' || k === 'outlineColor' || k === 'boxColor') && typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) out[k] = v
+    else if ((k === 'muted' || k === 'duck' || k === 'enhance' || k === 'fit' || k === 'reverse' || k === 'freeze' || k === 'italic') && typeof v === 'boolean') out[k] = v
     else if (k === 'motion' && Array.isArray(v) && v.length <= 2000) {
       out.motion = v
         .map(({ at, x, y, scale, rotation, opacity, curve }) => {

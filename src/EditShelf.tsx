@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { AudioLines, Blend, Layers, Shapes, Captions, Check, FolderOpen, Heart, ListFilter, Music2, PanelLeftClose, PanelsTopLeft, Pause, Play, Plus, Search, SlidersHorizontal, Sparkles, Sticker, Type, WandSparkles } from 'lucide-react'
 import { captions, filters, stickers, symbols, titles } from './edit-properties'
 import { EditMusic } from './EditMusic'
+import { EditFreesound } from './EditFreesound'
 import {EditCaptions} from './EditCaptions'
 import {EditVoice} from './EditVoice'
 import {ReferenceStyle} from './EditAnalysis'
@@ -59,7 +60,7 @@ export function EditShelf({
 }: {
   close?:()=>void
   onStyle:(recipe:Recipe)=>void
-  onTake:(path:string)=>void
+  onTake:(path:string,credit?:string)=>void
   commit:(doc:EditDocument)=>void
   tab: Shelf
   doc: EditDocument
@@ -140,6 +141,7 @@ export function EditShelf({
             <EditVoice onTake={onTake}/>
           </div>
           <EditMusic onUse={onTake}/>
+          <EditFreesound onTake={onTake}/>
           {!sound.length && (
             <p className="edit-hint">Import music, sound effects or a voiceover. Preview a track here before adding it.</p>
           )}

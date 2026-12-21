@@ -56,6 +56,8 @@ export type Preferences = {
   editResolution: number
   /** Frames per second of an exported edit: 24, 30 or 60. */
   editFps: number
+  /** Loudness the exported sound is levelled to, in LUFS; 0 keeps the mix as it is. */
+  editLoudness: number
   /** The person's own keys for editor actions, by action id, over the defaults. */
   editKeys: Record<string, string[]>
   /** The connected YouTube channel exports are published to. Empty until one is chosen. */
@@ -115,6 +117,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   editSwitches: DEFAULT_SWITCHES,
   editResolution: 1080,
   editFps: 30,
+  editLoudness: 0,
   editKeys: {},
   youtubeChannelId: '',
   publishTargets: [],
@@ -206,6 +209,7 @@ export function parsePreferences(raw: string | null): Preferences {
     editSwitches: parseSwitches(saved.editSwitches),
     editResolution: pick(saved.editResolution, [720, 1080, 1440, 2160], base.editResolution),
     editFps: pick(saved.editFps, [24, 30, 60], base.editFps),
+    editLoudness: pick(saved.editLoudness, [0, -14, -16, -23], base.editLoudness),
     editKeys: parseEditKeys(saved.editKeys),
     defaultFormat: pick(saved.defaultFormat, FORMATS, base.defaultFormat),
     defaultQuality: pick(saved.defaultQuality, QUALITIES, base.defaultQuality),

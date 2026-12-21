@@ -15,7 +15,7 @@ import { lockedChange, setProps } from './edit-render.ts'
 import { DEFAULT_FREEZE, freezeFrame, MAX_FREEZE } from './edit-retime.ts'
 import { addLayer, addShape, effectAmount, enableEffect, moveEffect, separateAudio, updateLayer, updateShape, SHAPE_DEFAULTS } from './edit-elements.ts'
 import { addMarker, clearMarkers, markerNear, markersOf, removeMarker, rippleRemove, updateMarker } from './edit-markers.ts'
-import { captions, CURVE_PRESETS, filters, MASK_SHAPES, parseCurve, position, ranges, titles, type Curve, type Mask, type MaskShape, type Numeric, type Props } from './edit-properties.ts'
+import { ALIGNS, captions, CURVE_PRESETS, FONTS, WEIGHTS, filters, MASK_SHAPES, parseCurve, position, ranges, titles, type Curve, type Mask, type MaskShape, type Numeric, type Props } from './edit-properties.ts'
 
 export type Value = number | string | boolean
 export type Args = Record<string, Value>
@@ -378,6 +378,33 @@ export const ACTIONS: readonly ActionDef[] = [
     run: (ctx, args) => {
       const item = targetItem(ctx, args)
       return isText(item) ? setProps(ctx.doc, item.id, { title: oneOf(args, 'style', titles) }) : fail('That works on a text item.')
+    },
+  },
+  {
+    id: 'set-typography', label: 'Style the lettering', group: 'Text', needs: 'text', keywords: 'font weight italic spacing align outline box background stroke',
+    description: 'Change how a text looks: font, weight, italic, alignment, letter spacing, an outline, and a box behind the words. Only what is given changes. Use boxOpacity 0 for no box and outline 0 for no outline.',
+    params: [...itemParams, choose('font', 'Font', FONTS, true), choose('weight', 'Weight', WEIGHTS, true), choose('align', 'Alignment', ALIGNS, true), { name: 'italic', type: 'flag', hint: 'Slanted letters', optional: true },
+      { name: 'tracking', type: 'number', hint: 'Letter spacing, -10 to 50', optional: true, min: -10, max: 50 }, { name: 'outline', type: 'number', hint: 'Outline width, 0 to 30', optional: true, min: 0, max: 30 },
+      { name: 'outlineColor', type: 'text', hint: 'Outline colour (#rrggbb or a name)', optional: true }, { name: 'boxOpacity', type: 'number', hint: 'How solid the box behind the words is, 0 to 100', optional: true, min: 0, max: 100 },
+      { name: 'boxColor', type: 'text', hint: 'Box colour (#rrggbb or a name)', optional: true }, { name: 'color', type: 'text', hint: 'Letter colour (#rrggbb or a name)', optional: true }],
+    run: (ctx, args) => {
+      const item = targetItem(ctx, args)
+      if (!isText(item)) fail('That works on a text item.')
+      const next: Record<string, unknown> = {}
+      if (has(args, 'font')) next.font = oneOf(args, 'font', FONTS)
+      if (has(args, 'weight')) next.weight = oneOf(args, 'weight', WEIGHTS)
+      if (has(args, 'align')) next.align = oneOf(args, 'align', ALIGNS)
+      if (has(args, 'italic')) next.italic = flag(args, 'italic', false) || undefined
+      for (const name of ['tracking', 'outline', 'boxOpacity'] as const) {
+        if (!has(args, name)) continue
+        const [min, max] = ranges[name]
+        const value = num(args, name)
+        next[name] = value < min || value > max ? fail(`“${name}” goes from ${min} to ${max}.`) : value || undefined
+      }
+      for (const name of ['outlineColor', 'boxColor', 'color'] as const) if (has(args, name)) next[name] = colour(args, name)
+      if (next.boxOpacity && !has(args, 'boxColor') && !item.props?.boxColor) next.boxColor = '#000000'
+      if (!Object.keys(next).length) fail('Say what to change: font, weight, align, italic, tracking, outline or a box.')
+      return setProps(ctx.doc, item.id, next as Props)
     },
   },
   {

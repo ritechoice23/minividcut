@@ -165,15 +165,33 @@ fn write_voice(dir: PathBuf, data: &[u8]) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+/// Reads a subtitle file the person chose (SRT, VTT, ASS or SSA), at most 4 MB of text.
+#[tauri::command]
+pub fn edit_read_subtitles(path: PathBuf) -> Result<String, String> {
+    let known = path
+        .extension()
+        .and_then(|v| v.to_str())
+        .is_some_and(|v| ["srt", "vtt", "ass", "ssa"].iter().any(|k| v.eq_ignore_ascii_case(k)));
+    if !known || !path.is_absolute() {
+        return Err("Choose an SRT, VTT, ASS or SSA subtitle file.".into());
+    }
+    let meta = std::fs::metadata(&path).map_err(|_| "Could not open that file.".to_string())?;
+    if !meta.is_file() || meta.len() > 4 * 1024 * 1024 {
+        return Err("That subtitle file is too large.".into());
+    }
+    let bytes = std::fs::read(&path).map_err(|_| "Could not read that file.".to_string())?;
+    String::from_utf8(bytes).map_err(|_| "That file is not UTF-8 text. Save it as UTF-8 and try again.".to_string())
+}
+
 #[tauri::command]
 pub fn edit_subtitles(path: PathBuf, text: String) -> Result<(), String> {
     if text.len() > 8 * 1024 * 1024
         || !path.is_absolute()
         || !path
             .extension()
-            .is_some_and(|v| v.eq_ignore_ascii_case("srt"))
+            .is_some_and(|v| v.eq_ignore_ascii_case("srt") || v.eq_ignore_ascii_case("ass"))
     {
-        return Err("Choose a new SRT file.".into());
+        return Err("Choose a new SRT or ASS file.".into());
     }
     let mut file = tempfile::NamedTempFile::new_in(path.parent().ok_or("Missing destination")?)
         .map_err(|e| e.to_string())?;

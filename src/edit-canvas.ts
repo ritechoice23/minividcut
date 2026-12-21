@@ -95,8 +95,11 @@ function drawTitle(ctx: Context, item: Extract<Item, { kind: 'text' }>, time: nu
   if (style === 'Motion') ctx.translate(0, Math.max(0, 0.4 - t) * size)
   const font =
     p.font ?? (style === 'Editorial' || style === 'Journal' ? 'Georgia' : style === 'Typewriter' ? 'Consolas' : 'Arial')
-  ctx.font = (style === 'Journal' ? 'italic ' : '') + (style === 'Editorial' ? '400 ' : '900 ') + size + 'px "' + font + '"'
-  ctx.textAlign = 'center'
+  const weight = p.weight ? { Light: '300', Regular: '400', Bold: '700', Black: '900' }[p.weight] : style === 'Editorial' ? '400' : '900'
+  ctx.font = (p.italic ?? style === 'Journal' ? 'italic ' : '') + weight + ' ' + size + 'px "' + font + '"'
+  if ('letterSpacing' in ctx) (ctx as CanvasRenderingContext2D).letterSpacing = ((p.tracking ?? 0) / 100) * size + 'px'
+  const anchor = p.align === 'Left' ? -ctx.canvas.width * 0.42 : p.align === 'Right' ? ctx.canvas.width * 0.42 : 0
+  ctx.textAlign = p.align === 'Left' ? 'left' : p.align === 'Right' ? 'right' : 'center'
   ctx.textBaseline = 'middle'
   ctx.shadowColor = '#0008'
   ctx.shadowBlur = 8
@@ -122,8 +125,29 @@ function drawTitle(ctx: Context, item: Extract<Item, { kind: 'text' }>, time: nu
         ctx.fillStyle = style === 'Highlight' ? '#cefa72' : '#161715'
         ctx.fillRect(-w / 2, y - 0.6 * size, w, size * 1.2)
       }
+      if (p.boxOpacity) {
+        const w = Math.min(limit, ctx.measureText(line).width) + size * 0.6
+        const left = p.align === 'Left' ? anchor - size * 0.3 : p.align === 'Right' ? anchor + size * 0.3 - w : anchor - w / 2
+        ctx.save()
+        ctx.shadowBlur = 0
+        ctx.globalAlpha *= p.boxOpacity / 100
+        ctx.fillStyle = p.boxColor ?? '#000000'
+        ctx.beginPath()
+        ctx.roundRect(left, y - 0.62 * size, w, size * 1.24, size * 0.2)
+        ctx.fill()
+        ctx.restore()
+      }
+      if (p.outline) {
+        ctx.save()
+        ctx.shadowBlur = 0
+        ctx.lineJoin = 'round'
+        ctx.lineWidth = (p.outline / 50) * size
+        ctx.strokeStyle = p.outlineColor ?? '#000000'
+        ctx.strokeText(line, anchor, y, limit)
+        ctx.restore()
+      }
       ctx.fillStyle = p.color ?? (style === 'Highlight' ? '#161715' : 'white')
-      ctx.fillText(line, 0, y, limit)
+      ctx.fillText(line, anchor, y, limit)
     })
   }
   ctx.restore()

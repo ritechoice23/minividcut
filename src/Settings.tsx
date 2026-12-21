@@ -342,6 +342,10 @@ export function Settings({
               <Choice label="Export frame rate" value={preferences.editFps} options={[24, 30, 60].map(value => ({ value, label: value + ' fps' }))}
                 onChange={value => set('editFps', value)} />
             </Row>
+            <Row title="Export loudness" detail="Levels the whole mix of an exported edit to one volume, so a quiet voice and a loud song sit together. 14 LUFS suits TikTok, Reels and YouTube; 23 LUFS suits TV.">
+              <Choice label="Export loudness" value={preferences.editLoudness} options={[{ value: 0, label: 'Keep as mixed' }, { value: -14, label: '-14 LUFS (online video)' }, { value: -16, label: '-16 LUFS (podcast)' }, { value: -23, label: '-23 LUFS (broadcast)' }]}
+                onChange={value => set('editLoudness', value)} />
+            </Row>
           </section>}
           {shown.shortcuts && <section className="settings-card" id="settings-shortcuts">
             <h2>Shortcuts</h2>

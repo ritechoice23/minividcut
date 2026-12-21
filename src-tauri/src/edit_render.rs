@@ -118,15 +118,29 @@ impl Drop for Render {
 pub struct EditRender(Mutex<Option<Render>>);
 
 fn begin(destination: PathBuf, expected: u32, sounds: Vec<Sound>) -> Result<Render, String> {
-    begin_at(destination, expected, 30, sounds)
+    begin_at(destination, expected, 30, None, sounds)
+}
+
+/// The last stage of the mix. With a loudness target (in LUFS) the whole mix is levelled to it first,
+/// so a quiet interview and a loud song end up at the same volume; the limiter then catches peaks.
+fn master_filter(loudness: Option<f64>) -> Result<String, String> {
+    match loudness {
+        None => Ok("alimiter=limit=0.98:level=false:latency=true".into()),
+        Some(target) if (-30.0..=-9.0).contains(&target) => Ok(format!(
+            "loudnorm=I={target:.1}:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.98:level=false:latency=true"
+        )),
+        Some(_) => Err("Choose a loudness between -30 and -9 LUFS.".into()),
+    }
 }
 
 fn begin_at(
     destination: PathBuf,
     expected: u32,
     fps: u32,
+    loudness: Option<f64>,
     sounds: Vec<Sound>,
 ) -> Result<Render, String> {
+    let master = master_filter(loudness)?;
     if !matches!(fps, 24 | 25 | 30 | 50 | 60) {
         return Err("Choose a frame rate of 24, 30 or 60.".into());
     }
@@ -231,7 +245,7 @@ fn begin_at(
     let length = expected as f64 / fps as f64;
     if !labels.is_empty() {
         let count = labels.matches('[').count();
-        graph+=&format!("{labels}amix=inputs={count}:normalize=0,alimiter=limit=0.98:level=false:latency=true,apad,atrim=duration={length}[mix]");
+        graph+=&format!("{labels}amix=inputs={count}:normalize=0,{master},apad,atrim=duration={length}[mix]");
         filter
             .write_all(graph.as_bytes())
             .map_err(|e| e.to_string())?;
@@ -318,6 +332,7 @@ pub async fn edit_export_start(
     destination: PathBuf,
     frames: u32,
     fps: Option<u32>,
+    loudness: Option<f64>,
     sounds: Vec<Sound>,
 ) -> Result<(), String> {
     for s in &sounds {
@@ -331,7 +346,7 @@ pub async fn edit_export_start(
         if slot.is_some() {
             return Err("Another edit is exporting.".into());
         }
-        *slot = Some(begin_at(destination, frames, fps.unwrap_or(30), sounds)?);
+        *slot = Some(begin_at(destination, frames, fps.unwrap_or(30), loudness, sounds)?);
         Ok(())
     })
     .await
@@ -390,6 +405,17 @@ pub async fn edit_export_end(app: tauri::AppHandle, cancel: bool) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn loudness_targets_are_levelled_then_limited() {
+        assert_eq!(master_filter(None).unwrap(), "alimiter=limit=0.98:level=false:latency=true");
+        let social = master_filter(Some(-14.0)).unwrap();
+        assert!(social.starts_with("loudnorm=I=-14.0:TP=-1.5"), "{social}");
+        assert!(social.ends_with("alimiter=limit=0.98:level=false:latency=true"));
+        assert!(master_filter(Some(-5.0)).is_err());
+        assert!(master_filter(Some(-60.0)).is_err());
+        assert!(master_filter(Some(f64::NAN)).is_err());
+    }
+
     #[test]
     fn tempo_changes_beyond_one_step_are_chained() {
         assert_eq!(tempo_filters(1.), "");
@@ -801,14 +827,14 @@ mod tests {
             .unwrap()
             .stdout;
         let out = dir.path().join("sixty.mp4");
-        let mut render = begin_at(out.clone(), 60, 60, vec![]).unwrap();
+        let mut render = begin_at(out.clone(), 60, 60, None, vec![]).unwrap();
         for _ in 0..60 {
             render.push(&frame).unwrap();
         }
         render.finish().unwrap();
         let info = video::probe(out.clone()).unwrap();
         assert!((info.duration - 1.0).abs() < 0.05, "lasted {}", info.duration);
-        assert!(begin_at(dir.path().join("odd.mp4"), 10, 29, vec![]).is_err());
+        assert!(begin_at(dir.path().join("odd.mp4"), 10, 29, None, vec![]).is_err());
     }
 
     /// A long talk gives hundreds of speech regions. The volume expression for all of

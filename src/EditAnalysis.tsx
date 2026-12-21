@@ -9,6 +9,7 @@ import {setProps} from './edit-render'
 import {filters} from './edit-properties'
 import {Sparkles} from 'lucide-react'
 import {cacheKey,cached} from './edit-cache'
+import {toAss,toSrt} from './subtitles'
 
 import {presets as saved,presetKey as storage} from './edit-director'
 export function ReferenceStyle({preview}:{preview:(r:Recipe)=>void}){
@@ -110,14 +111,11 @@ export function AnalyzeItem({doc,item,preview}:{doc:EditDocument;item:Item;previ
  </div>:null
 }
 
-function stamp(t:number){
- const ms=Math.round(t*1000)
- return [Math.floor(ms/3600000),Math.floor(ms/60000)%60,Math.floor(ms/1000)%60].map(n=>String(n).padStart(2,'0')).join(':')+','+String(ms%1000).padStart(3,'0')
-}
-export async function exportSrt(doc:EditDocument,track:string){
+
+export async function exportSrt(doc:EditDocument,track:string,format:'srt'|'ass'='srt'){
  const lines=trackCaptions(doc,track)
  if(!lines.length)throw Error('Transcribe the selected track first.')
  if(!isTauri())throw Error('Use the desktop app to save subtitles.')
- const path=await save({title:'Save subtitles',defaultPath:'captions.srt',filters:[{name:'SubRip',extensions:['srt']}]})
- if(path)await invoke('edit_subtitles',{path,text:lines.map((cue,j)=>[j+1,stamp(cue.start)+' --> '+stamp(cue.end),cue.text,''].join('\n')).join('\n')})
+ const path=await save({title:'Save subtitles',defaultPath:'captions.'+format,filters:format==='ass'?[{name:'Advanced SubStation',extensions:['ass']}]:[{name:'SubRip',extensions:['srt']}]})
+ if(path)await invoke('edit_subtitles',{path,text:format==='ass'?toAss(lines,doc.format==='landscape'?'landscape':'portrait'):toSrt(lines)})
 }

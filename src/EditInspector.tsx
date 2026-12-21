@@ -4,7 +4,7 @@ import { DiamondPlus, RotateCcw } from 'lucide-react'
 import { isTimed, isVisual, type Item } from './edit-doc'
 import { SPEED_PRESETS } from './edit-retime'
 import { EditCurve } from './EditCurve'
-import { captions, filters, MASK_SHAPES, position, ranges, titles, type Chroma, type Mask, type Numeric, type Props } from './edit-properties'
+import { ALIGNS, captions, filters, FONTS, MASK_SHAPES, WEIGHTS, position, ranges, titles, type Chroma, type Mask, type Numeric, type Props } from './edit-properties'
 
 export function EditInspector({
   item,
@@ -128,8 +128,19 @@ export function EditInspector({
       {item.kind === 'text' && (
         <>
           {!p.sticker && choice('title', 'Style', titles)}
-          {choice('font', 'Font', ['Arial', 'Georgia', 'Open Sans', 'Consolas'])}
+          {choice('font', 'Font', FONTS)}
           {slider('size', 'Size')}
+          {!p.sticker && <details open={!!(p.weight || p.align || p.italic || p.tracking || p.outline || p.boxOpacity)}>
+            <summary>Typography and box</summary>
+            {choice('weight', 'Weight', WEIGHTS)}
+            {choice('align', 'Alignment', ALIGNS)}
+            <Toggle label="Italic" on={!!p.italic} onChange={on => update({ italic: on || undefined }, item.id + 'italic')} />
+            {slider('tracking', 'Letter spacing')}
+            {slider('outline', 'Outline')}
+            {!!p.outline && <label className="studio-choice">Outline colour<input type="color" value={p.outlineColor ?? '#000000'} onChange={e => update({ outlineColor: e.target.value }, item.id + 'outlinecolor')} /></label>}
+            {slider('boxOpacity', 'Box behind text')}
+            {!!p.boxOpacity && <label className="studio-choice">Box colour<input type="color" value={p.boxColor ?? '#000000'} onChange={e => update({ boxColor: e.target.value }, item.id + 'boxcolor')} /></label>}
+          </details>}
           <label className="studio-choice">
             Color
             <input type="color" value={p.color ?? '#ffffff'} onChange={(e) => update({ color: e.target.value })} />

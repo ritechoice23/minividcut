@@ -71,7 +71,7 @@ export async function exportEdit(doc: EditDocument, signal: AbortSignal, report:
       }
     }
     signal.throwIfAborted()
-    await invoke('edit_export_start', { destination, frames: spec.frames, fps: spec.fps, sounds: spec.sounds })
+    await invoke('edit_export_start', { destination, frames: spec.frames, fps: spec.fps, loudness: options?.loudness ?? null, sounds: spec.sounds })
     started = true
     // Report only when the integer percent moves: reporting every frame re-rendered the
     // whole Edits tree at frame rate on top of the export loop.

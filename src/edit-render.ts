@@ -148,7 +148,7 @@ export function mixLevel(sound: ReturnType<typeof compileMix>[number], time: num
   )
 }
 /** How an edit is exported. The shape (wide or tall) comes from the edit; these set its size and smoothness. */
-export type ExportOptions = { height: number; fps: number }
+export type ExportOptions = { height: number; fps: number; /** Target loudness in LUFS, or leave out to keep levels as mixed. */ loudness?: number }
 export const EXPORT_DEFAULT: ExportOptions = { height: 1080, fps: 30 }
 export const EXPORT_HEIGHTS = [720, 1080, 1440, 2160]
 export const EXPORT_RATES = [24, 30, 60]

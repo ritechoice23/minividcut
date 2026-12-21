@@ -34,7 +34,7 @@ export function EditLibrary({
   hideShelves?: readonly Shelf[]
   onRelink:(media:Media)=>void
   commit:(doc:EditDocument)=>void
-  onTake:(path:string)=>void
+  onTake:(path:string,credit?:string)=>void
   onStyle:(recipe:import("./edit-styles").Recipe)=>void
   selectedItem: Item | undefined
   /** The video open in Clips, offered as a quick way to bring it in. */

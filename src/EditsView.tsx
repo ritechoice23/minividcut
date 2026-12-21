@@ -26,6 +26,7 @@ import {badgeDraft} from './edit-sticker'
 import {EditInspector} from './EditInspector'
 import {ACTIONS,actionForKey,keyOf,runAction,type Args} from './edit-actions'
 import {effectStack} from './edit-elements'
+import {creditsText} from './edit-credits'
 import {setEditHost} from './edit-bridge'
 import { EditDesign } from './EditDesign'
 import {EditRail,type Shelf,type PickAsset} from './EditShelf'
@@ -197,8 +198,13 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     controller.current=job
     setExporting({stage:'rendering',percent:0})
     try{
-      const path=await exportEdit(doc,job.signal,stage=>{if(!job.signal.aborted)setExporting(stage)},{height:preferences.editResolution,fps:preferences.editFps})
-      if(path)setNotice('Exported to '+path)
+      const path=await exportEdit(doc,job.signal,stage=>{if(!job.signal.aborted)setExporting(stage)},{height:preferences.editResolution,fps:preferences.editFps,...(preferences.editLoudness?{loudness:preferences.editLoudness}:{})})
+      if(path){
+        const credits=creditsText(doc)
+        let saved=false
+        if(credits){try{await invoke('write_credits',{video:path,text:credits});saved=true}catch{/* the export itself is done */}}
+        setNotice('Exported to '+path+(saved?'. Credits for the sounds used are saved beside it.':credits?'. Some sounds in this edit need a credit; use Copy credits in the Audio shelf.':''))
+      }
     }catch(error){setNotice(job.signal.aborted?'Export cancelled.':message(error))}
     finally{controller.current=null;setExporting(null)}
   }
@@ -775,13 +781,13 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     }catch{setNotice('Could not save the new edit. Your original is unchanged.')}
     finally{savingCopy.current=false}
   }
-  const placeTake=async(path:string)=>{
+  const placeTake=async(path:string,credit?:string)=>{
     if(runRef.current){setNotice('Keep or discard the preview before adding a voiceover.');return}
     if(!doc||docRef.current!==doc)return
     try{
       const info=await invoke<MediaInfo>('probe_media',{path})
       if(docRef.current!==doc)throw Error('The active edit changed.')
-      const media=addMedia(doc,info)
+      const media=addMedia(doc,credit?{...info,credit}:info)
       if(!media)throw Error('The media bin is full.')
       const track=addTrack(media.doc)
       if(!track)throw Error('Remove a track before placing narration.')
@@ -1048,7 +1054,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   }
   const panelDoc=run?.draft??doc
   const panelBlocked=!!(run?.stream||run?.before||((run||director.pins.length)&&(library==='Audio'||library==='Media'))||(!run&&director.pins.length&&library!=='Styles'))
-  const bin=panelDoc?<EditLibrary panel={shelf} close={()=>setLibrary(undefined)} hideShelves={able.styles.on?[]:['Styles']} onRelink={media=>void relink(media)} commit={next=>{applyEdit(next,'Captions')}} key={panelDoc.id+String(hidden)} onTake={path=>void placeTake(path)} onStyle={able.assistant.on?recipe=>{setLibrary(undefined);director.style(recipe,scope)}:previewStyle} pick={pickAsset} doc={panelDoc} selectedItem={findItem(panelDoc,selected)??(shelf!=='Captions'?topVisualAt(panelDoc,time):undefined)} fromClips={fromClipsInfo} transcribing={transcribing} words={words} wordSelection={picked} time={time} adding={adding}
+  const bin=panelDoc?<EditLibrary panel={shelf} close={()=>setLibrary(undefined)} hideShelves={able.styles.on?[]:['Styles']} onRelink={media=>void relink(media)} commit={next=>{applyEdit(next,'Captions')}} key={panelDoc.id+String(hidden)} onTake={(path,credit)=>void placeTake(path,credit)} onStyle={able.assistant.on?recipe=>{setLibrary(undefined);director.style(recipe,scope)}:previewStyle} pick={pickAsset} doc={panelDoc} selectedItem={findItem(panelDoc,selected)??(shelf!=='Captions'?topVisualAt(panelDoc,time):undefined)} fromClips={fromClipsInfo} transcribing={transcribing} words={words} wordSelection={picked} time={time} adding={adding}
           onAddFiles={() => void addFiles()} onUseClips={() => void useClips()} onPlace={place}
           onRemoveMedia={id => {const current=targetDoc(); if(current)applyEdit(removeMedia(current, id), 'Remove media')}} onTranscribe={id => {if(run){setLibrary(undefined);director.report('Keep or discard this preview before transcribing.')}else void transcribe(id)}} onCancelTranscribe={cancelTranscribe}
           onEffect={effect} onTransition={transition} onWordClick={(idx,extend)=>{pickWord(idx,extend);seek(words[idx].start)}} onCutWords={cutWords}

@@ -6,6 +6,7 @@ mod captions;
 mod edit_assets;
 mod edit_render;
 mod export_batch;
+mod freesound;
 mod import_link;
 mod kaino;
 mod library;
@@ -161,6 +162,7 @@ pub fn run() {
             edit_assets::edit_audition,
             edit_assets::edit_voice,
             edit_assets::edit_subtitles,
+            edit_assets::edit_read_subtitles,
             edit_assets::edit_missing_media,
             edit_render::edit_export_start,
             edit_render::edit_export_frame,
@@ -182,6 +184,12 @@ pub fn run() {
             video::remove_imported_music,
             bookends::inspect_bookend,
             bookends::bookend_thumbnail,
+            freesound::freesound_has_key,
+            freesound::freesound_save_key,
+            freesound::freesound_remove_key,
+            freesound::freesound_search,
+            freesound::freesound_fetch,
+            freesound::write_credits,
             kaino::search_kaino,
             kaino::local_kaino_tracks,
             kaino::preview_kaino,

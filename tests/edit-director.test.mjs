@@ -258,3 +258,20 @@ test('describeChange says what a preview did to one item', () => {
   assert.deepEqual(describeChange({ ...a, items: a.items.slice(1) }, a, first.id), ['Added by the preview.'])
   assert.deepEqual(describeChange(a, a, 'nope'), [])
 })
+
+test('the example requests in the docs are understood or refused with a reason', () => {
+  const d = fixture()
+  const versions = recipes.slice(0, 3)
+  const ok = [
+    'Three 30-second cuts, a travel film, a music video and a documentary',
+    'Keep A’s title and music. Give scene 2 and the next two shots B’s pacing',
+    'Try 3 more cuts',
+    'Make scene 2 faster',
+    'Hold scene 1 for two more seconds',
+    'Lower the music',
+  ]
+  for (const text of ok) assert.ok(parseRequest(text, d, 0, undefined, [], versions), text)
+  // Unrelated text is not claimed, so the caller can say what does work instead of failing silently.
+  assert.equal(parseRequest('what is the weather', d, 0, undefined, [], versions), undefined)
+  assert.throws(() => parseRequest('Keep A’s title and music', d, 0, undefined, [], []), /variations first/)
+})

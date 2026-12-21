@@ -36,7 +36,7 @@ import { setProps } from './edit-render'
 import { exportEdit } from './edit-export'
 import { exportButton, type ExportStage } from './export-state'
 import { useDirector } from './useDirector'
-import { Conversation, Scope, Strip, PreviewActions } from './EditDirector'
+import { Conversation, Scope, Strip, PreviewActions, PinChips } from './EditDirector'
 import { Choice, Figure, Menu, Range, Slider, Toggle } from './ui/controls'
 import { isTextEditing } from './playback-shortcut.ts'
 import { nameFromVideo, uniqueName } from './projects.ts'
@@ -1229,6 +1229,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             <button type="button" className="icon-button" aria-label="Trim the end to the playhead" title="Trim the end to the playhead" disabled={!item}
               onClick={()=>{const current=targetDoc();if(item&&current)applyEdit(trimAt(current,item.id,time,'out'),'Trim')}}><Gauge size={16} aria-hidden="true" /></button>
             <button type="button" className="icon-button" aria-label="Add text at the playhead" title="Add text at the playhead" onClick={insertText}><DiamondPlus size={16} aria-hidden="true" /></button>
+            <PinChips d={director} doc={screen??doc} />
             <span className="edit-head-bar" aria-hidden="true" />
             <button type="button" className="tool-ai" onClick={()=>{seedPrompt('Tighten this edit');inspect(false);setAskSignal(v=>v+1)}} title="Ask the AI to tighten this edit"><Sparkles size={16} aria-hidden="true" /> <b>Tighten</b></button>
             <div className="titlebar-space" />

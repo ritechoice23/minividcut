@@ -174,15 +174,32 @@ export function Conversation({
     </div>
   )
 }
+/** How a lock is named to the person: the same words in both modes. */
+export const pinName = (doc: Doc, pin: Pin) =>
+  pin === 'Mix'
+    ? 'Music'
+    : pin.startsWith('scene:')
+      ? 'Scene ' + (scenes(doc).findIndex((i) => i.id === pin.slice(6)) + 1)
+      : pin
+
+/** Locks set in AI edit, shown and removable in Manual edit too, so nothing is protected invisibly. */
+export function PinChips({ d, doc }: { d: Director; doc: Doc }) {
+  if (!d.pins.length) return null
+  return (
+    <span className="edit-pins" role="group" aria-label="Locked from AI changes">
+      {d.pins.map((pin) => (
+        <button key={pin} type="button" title="Remove this lock" onClick={() => d.lock(d.pins.filter((v) => v !== pin))}>
+          <Lock size={11} /> {pinName(doc, pin)} <X size={11} />
+        </button>
+      ))}
+    </span>
+  )
+}
+
 export function Scope({ d, doc, scope, styles, select }: Props) {
   const shot = doc.items.find((i) => i.id === scope)
   const options: Pin[] = scope ? [...protections, ('scene:' + scope) as Pin] : [...protections]
-  const name = (pin: Pin) =>
-    pin === 'Mix'
-      ? 'Music'
-      : pin.startsWith('scene:')
-        ? 'Scene ' + (scenes(doc).findIndex((i) => i.id === pin.slice(6)) + 1)
-        : pin
+  const name = (pin: Pin) => pinName(doc, pin)
   return (
     <div className="cut-row cut-scope">
       {shot && (

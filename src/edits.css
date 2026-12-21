@@ -1800,3 +1800,6 @@ body.media-dragging { cursor: grabbing; user-select: none; }
 .edit-help dt { font-family: var(--mono, monospace); color: var(--lime); }
 .edit-help dd { margin: 0; }
 .edits-view .edit-bottom { position: relative; }
+
+.edit-pins { display: inline-flex; gap: 4px; align-items: center; }
+.edit-pins button { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 2px 6px; border: 1px solid var(--hair); border-radius: 10px; background: none; color: inherit; cursor: pointer; }

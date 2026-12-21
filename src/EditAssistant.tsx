@@ -19,6 +19,7 @@ import type { CaptionCue } from './captions'
 import type { Range } from './clip'
 import type { AgentId, Preferences } from './preferences'
 import { isTightenRequest } from './tighten'
+import { capabilityHint } from './edit-shotops'
 
 /** At most this many stretches of ten minutes are read, so a very long talk cannot run for ever. */
 const MAX_WINDOWS = 8
@@ -152,7 +153,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
       }
       const changes = planToChanges(mergePlans(plans), payload.media)
       const reply = changes.length ? '' : focus === 'cleanup' ? 'I found nothing worth cutting.' : 'I didn’t find an opening line that beats yours.'
-      return { reply, changes, ...(windows.length > MAX_WINDOWS ? { note: 'It only read the first 80 minutes.' } : {}) }
+      return { reply, changes, ...(windows.length > MAX_WINDOWS ? { note: `It read the first ${Math.round(MAX_WINDOWS * AGENT_CHUNK_SECONDS / 60)} minutes of ${Math.round((payload.cues[payload.cues.length - 1]?.end ?? 0) / 60)}. To work on later parts, pick their words and ask again.` } : {}) }
     }, list => {
       setJobs(list)
       // A finished job starts with every change ticked.
@@ -241,7 +242,8 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     say('me', request)
     setText('')
     const media = aim()
-    if (!media || !needAgent() || !doc) return
+    if (!media) { say('ai', 'No video with speech to ask about yet. ' + capabilityHint); return }
+    if (!needAgent() || !doc) return
     const item = doc.items.find(entry => entry.id === selected)
     const context: AssistContext = {
       playhead: undefined,
@@ -256,7 +258,12 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
 
   const apply = (job: Job<Result, Payload>,preview=false) => {
     if (!doc || !job.result) return
-    if(bases.current.get(job.id)!==doc){say("ai","This edit has changed. Run the request again.");return}
+    if(bases.current.get(job.id)!==doc){
+      // The timeline moved on since this was asked: run the same request on what is there now, instead of a dead end.
+      say('ai','This edit changed since you asked, so I am running the request again on the current timeline.')
+      track(queue.current!.add(doc.id,job.label,job.payload))
+      return
+    }
     const chosen = job.result.changes.filter(change => picks[job.id]?.has(change.id))
     if (!chosen.length) return
     const before = editDuration(doc)

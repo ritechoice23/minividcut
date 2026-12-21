@@ -13,6 +13,7 @@ import { recipes, type Recipe } from './edit-styles'
 import { type EditDocument as Doc } from './edit-doc'
 import { toolDraft, tools as quickTools } from './edit-tools'
 import { presets } from './edit-director'
+import { shotCommand } from './edit-shotops'
 import { useEditPlayback } from './useEditPlayback'
 
 type Version = { draft: Doc; recipe: Recipe }
@@ -299,6 +300,13 @@ export function useDirector(
       }
       if (/^try (3|three) more/i.test(text)) {
         more(scope)
+        return true
+      }
+      const op = shotCommand(run?.draft ?? doc, text, time, scope)
+      if (op) {
+        if (run?.stream || run?.before) throw Error('Finish the preview and return to the edited view first.')
+        if (run) amend(op.draft, op.label)
+        else if (!present(op.draft, op.label)) return true
         return true
       }
       const request = parseRequest(text, run?.draft ?? doc, time, scope, pins, run?.versions.map((v) => v.recipe) ?? [])

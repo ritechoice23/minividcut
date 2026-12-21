@@ -1814,3 +1814,9 @@ body.media-dragging { cursor: grabbing; user-select: none; }
 }
 
 .et-missing { position: absolute; left: 4px; bottom: 3px; z-index: 3; font-size: 10px; padding: 1px 6px; border-radius: 8px; border: 1px solid #ffb4a8; background: #2a1512; color: #ffb4a8; cursor: pointer; }
+.guide-zone{position:absolute;pointer-events:none;background:#ff3b5c33;border:1px dashed #ff3b5ccc;display:grid;place-items:center;font-size:10px;color:#fff;overflow:hidden}
+.guide-zone span{background:#0008;padding:2px 6px;border-radius:4px}
+.guide-line{position:absolute;pointer-events:none;background:#ffffff66}
+.guide-line.v{top:0;bottom:0;width:1px}
+.guide-line.h{left:0;right:0;height:1px}
+.guide-line.hit{background:var(--lime);box-shadow:0 0 0 1px #0006}

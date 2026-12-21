@@ -17,6 +17,8 @@ import { MetaSetup } from './MetaSetup'
 import { agentMeta } from './agents'
 import { megabytes as modelBytes, useCutoutModels } from './recording/cutout'
 import { ModelPicker } from './recording/ModelPicker'
+import { EditKeysSettings } from './EditKeysSettings'
+import { EXPORT_PRESETS, presetFor } from './edit-presets'
 
 const MODEL_INFO = {
   speech: { name: 'Speech · Parakeet TDT 0.6B', description: 'Transcript, captions and the timeline Words lane', icon: AudioLines },
@@ -334,6 +336,10 @@ export function Settings({
                 <span className="settings-row-text"><b>{label}</b><small>{blocked ? able[name].why : hint}</small></span>
               </label>
             })}
+            <Row title="Export preset" detail="Sets the size, frame rate and loudness together for where the video is going. You can still change each one below.">
+              <Choice label="Export preset" value={presetFor(preferences)?.id ?? 'custom'} options={[...EXPORT_PRESETS.map(preset => ({ value: preset.id, label: preset.label })), { value: 'custom', label: 'Custom' }]}
+                onChange={value => { const preset = EXPORT_PRESETS.find(entry => entry.id === value); if (preset) onPreferences({ ...preferences, editResolution: preset.height, editFps: preset.fps, editLoudness: preset.loudness }) }} />
+            </Row>
             <Row title="Export size" detail="The height of an exported edit. A wide edit is as wide as it is for 16:9, a tall one the other way around. Larger takes longer.">
               <Choice label="Export size" value={preferences.editResolution} options={[720, 1080, 1440, 2160].map(value => ({ value, label: value === 2160 ? '4K (2160p)' : value + 'p' }))}
                 onChange={value => set('editResolution', value)} />
@@ -351,6 +357,7 @@ export function Settings({
             <h2>Shortcuts</h2>
             <dl className="shortcut-list">{SHORTCUTS.filter(([label, key]) => match(label, key, 'shortcuts keyboard keys')).map(([label, key]) =>
               <div key={label}><dt>{label}</dt><dd><kbd>{key}</kbd></dd></div>)}</dl>
+            <EditKeysSettings keys={preferences.editKeys} onChange={next => set('editKeys', next)} query={query} />
           </section>}
           {shown.about && <section className="settings-card" id="settings-about">
             <h2>About</h2>

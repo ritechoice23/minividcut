@@ -27,6 +27,7 @@ import {EditInspector} from './EditInspector'
 import {ACTIONS,actionForKey,keyOf,runAction,type Args} from './edit-actions'
 import {effectStack} from './edit-elements'
 import {creditsText} from './edit-credits'
+import {GUIDES,GUIDE_LABELS,type Guide} from './edit-guides'
 import {setEditHost} from './edit-bridge'
 import { EditDesign } from './EditDesign'
 import {EditRail,type Shelf,type PickAsset} from './EditShelf'
@@ -180,7 +181,8 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const lastSaved = useRef<EditDocument | null>(null)
   const loading = useRef(0)
   const listening = useRef(new Map<string, { canceled: boolean }>())
-  const [safe,guides]=useState(false)
+  const [guide,setGuide]=useState<Guide>(()=>{try{const saved=localStorage.getItem('edits-guide');return (GUIDES as readonly string[]).includes(saved??'')?saved as Guide:'off'}catch{return 'off'}})
+  const guides=(next:Guide)=>{setGuide(next);try{localStorage.setItem('edits-guide',next)}catch{/* a preference only */}}
   const [original,compare]=useState(false)
   const [exporting,setExporting]=useState<ExportStage|null>(null)
   const able = useMemo(() => editCapabilities(preferences, { desktop: isTauri() }), [preferences])
@@ -1096,20 +1098,20 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             {!run&&!review&&<Choice inline label="Shape" icon={<RectangleHorizontal size={16} aria-hidden="true" />} value={doc.format}
               options={[{ value: 'landscape', label: '16:9' }, { value: 'portrait', label: '9:16' }]}
               onChange={format => { const current=targetDoc(); if(current)applyEdit(setFormat(current, format),'Shape') } } />}
-            <Choice inline label="Fit" title="How the preview fits the stage" value={original ? 'compare' : safe ? 'safe' : 'fit'}
-              options={[{ value: 'fit', label: 'Fit' }, { value: 'safe', label: 'Safe area' }, { value: 'compare', label: 'Compare' }]}
-              onChange={v => { guides(v === 'safe'); compare(v === 'compare') }} />
+            <Choice inline label="Guides" title="Guides on the preview" value={original ? 'compare' : guide}
+              options={[...GUIDES.map(value => ({ value: value as string, label: GUIDE_LABELS[value] })), { value: 'compare', label: 'Compare' }]}
+              onChange={v => { compare(v === 'compare'); if (v !== 'compare') guides(v as Guide) }} />
             <span className="edit-head-bar" aria-hidden="true" />
             <button type="button" className="icon-button" aria-label="Fullscreen" title="Fullscreen"
               onClick={e => void e.currentTarget.closest('.edit-viewer')?.querySelector('.edit-stage')?.requestFullscreen()}><Scan size={16} aria-hidden="true" /></button>
             <Menu label="More preview settings" className="ui-icon" items={[
-              { label: safe ? 'Hide the safe area' : 'Show the safe area', run: () => guides(!safe) },
+              { label: guide === 'off' ? 'Show the safe area' : 'Hide the guides', run: () => guides(guide === 'off' ? 'safe' : 'off') },
               { label: original ? 'Stop comparing' : 'Compare with the original', run: () => compare(!original) },
             ]}><MoreHorizontal size={16} aria-hidden="true" /></Menu>
           </div>
           <div className={`edit-stage ${stage}`}>
             {!hidden&&screen&&<EditCanvas doc={screen} playback={playback} selected={review?undefined:item} original={original} onError={setNotice}
-              safe={safe} resize={(scale,done)=>adjustCanvas({scale},done)} onChange={(x,y,done)=>adjustCanvas({x,y},done)}/>}
+              guide={guide} resize={(scale,done)=>adjustCanvas({scale},done)} onChange={(x,y,done)=>adjustCanvas({x,y},done)}/>}
             {run?.frame&&!run.before&&<span className="cut-overlay">{run.frame.label}</span>}
           </div>
           <div className="cut-scrub">

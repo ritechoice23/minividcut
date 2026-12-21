@@ -1,4 +1,6 @@
 import { useMemo, useRef, useLayoutEffect, useState } from 'react'
+import { EditGuides } from './EditGuides'
+import { snapToCentre, type Guide } from './edit-guides'
 import { captionMap, paint } from './edit-canvas'
 import { useDesignImages } from './DesignPreview'
 import { isOverlay, isText, mediaById, type EditDocument, type Item } from './edit-doc'
@@ -13,7 +15,7 @@ export function EditCanvas({
   selected,
   onChange,
   onError,
-  original, safe, resize,
+  original, guide, resize,
 }: {
   doc: EditDocument
   playback: ReturnType<typeof useEditPlayback>
@@ -21,7 +23,7 @@ export function EditCanvas({
   onChange: (x: number, y: number, done: boolean) => void
   onError: (s: string) => void
   original: boolean
-  safe:boolean
+  guide:Guide
   resize:(value:number,done:boolean)=>void
 }) {
   const [division,divide]=useState(50)
@@ -33,6 +35,7 @@ export function EditCanvas({
   const [loaded, refresh] = useState(0)
   const { time, playing, align, players, register } = playback
   const drag = useRef<{ x: number; y: number } | null>(null)
+  const [centre, setCentre] = useState({ x: false, y: false })
   const props=selected?.props??{}
   const pos=position(props,time-(selected?.start??0))
   const portrait = doc.format === 'portrait'
@@ -111,18 +114,19 @@ export function EditCanvas({
           if (!drag.current) return
           const rect = e.currentTarget.getBoundingClientRect()
           const clamp = (v: number) => Math.max(-100, Math.min(100, Math.round(v * 100)))
-          onChange(
-            clamp((e.clientX - drag.current.x) / rect.width),
-            clamp((e.clientY - drag.current.y) / rect.height),
-            false,
-          )
+          const snapped = e.altKey
+            ? { x: clamp((e.clientX - drag.current.x) / rect.width), y: clamp((e.clientY - drag.current.y) / rect.height), onX: false, onY: false }
+            : snapToCentre(clamp((e.clientX - drag.current.x) / rect.width), clamp((e.clientY - drag.current.y) / rect.height))
+          setCentre({ x: snapped.onX, y: snapped.onY })
+          onChange(snapped.x, snapped.y, false)
         }}
         onLostPointerCapture={() => {
           drag.current = null
+          setCentre({ x: false, y: false })
           onChange(0, 0, true)
         }}
       />
-      {safe&&<div className="studio-safe"/>}
+      <EditGuides guide={guide} portrait={portrait} centre={centre}/>
       {selected&&isText(selected)&&active(selected,time)&&!original&&<div className="studio-bounds" style={{
         left:50+pos.x+'%',top:50+pos.y+(props.title==='Lower third'?30:0)+'%',
         width:Math.min(92,(props.sticker?2.2:selected.text.length*.7)*(props.size??56)/480*(portrait?16/9:9/16)*100)+'%',

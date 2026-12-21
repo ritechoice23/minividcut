@@ -136,6 +136,16 @@ export function useDirector(
     if (tab === 'Save') open('Scenes')
     add('✓ Preview discarded')
   }
+  /**
+   * Ends a stream at the draft already shown, keeping it as an editable preview.
+   * Used when the person grabs the timeline or switches mode mid-stream: the steps
+   * already applied stay, the rest are dropped, and nothing is silently lost.
+   */
+  const settle = () => {
+    if (!run || (!run.stream && !run.before)) return
+    set({ ...run, stream: undefined, prior: undefined, paused: false, before: false, frame: undefined })
+    add('✓ Preview paused at the current changes')
+  }
   const choose = (index: number) => {
     if (!run || !screen || run.stream) return false
     const v = run.versions[index]
@@ -327,6 +337,7 @@ export function useDirector(
     more,
     choose,
     stop,
+    settle,
     compare,
     log,
     add,

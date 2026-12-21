@@ -73,6 +73,9 @@ export async function exportEdit(doc: EditDocument, signal: AbortSignal, report:
     signal.throwIfAborted()
     await invoke('edit_export_start', { destination, frames: spec.frames, fps: spec.fps, sounds: spec.sounds })
     started = true
+    // Report only when the integer percent moves: reporting every frame re-rendered the
+    // whole Edits tree at frame rate on top of the export loop.
+    let lastPercent = -1
     for (let n = 0; n < spec.frames; n++) {
       signal.throwIfAborted()
       const t = n / spec.fps
@@ -109,7 +112,8 @@ export async function exportEdit(doc: EditDocument, signal: AbortSignal, report:
         canvas.toBlob((b) => (b ? resolve(b) : reject(Error('Frame encoding failed'))), 'image/jpeg', 0.95),
       )
       await invoke('edit_export_frame', new Uint8Array(await jpeg.arrayBuffer()))
-      report(renderingPercent(n + 1, spec.frames))
+      const stage = renderingPercent(n + 1, spec.frames)
+      if (stage.stage === 'rendering' && stage.percent !== lastPercent) { lastPercent = stage.percent; report(stage) }
     }
     signal.throwIfAborted()
     report({ stage: 'finishing' })

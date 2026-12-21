@@ -29,8 +29,18 @@ export function isFiller(text: string) {
 /** Every word heard in `range`, in order. A cue without word timings counts as one word. */
 export function wordsIn(cues: readonly CaptionCue[], range: Range): CaptionWord[] {
   const words: CaptionWord[] = []
-  for (const cue of cues) {
-    if (cue.end <= range.start || cue.start >= range.end) continue
+  // Cues arrive in time order, so jump straight to the first one that can overlap the
+  // range instead of scanning a whole transcript for every clip on the timeline.
+  let lo = 0, hi = cues.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (cues[mid].end <= range.start) lo = mid + 1
+    else hi = mid
+  }
+  let i = lo
+  while (i > 0 && cues[i - 1].end > range.start) i--
+  for (; i < cues.length && cues[i].start < range.end; i++) {
+    const cue = cues[i]
     for (const word of cue.words?.length ? cue.words : [cue]) {
       if (word.text.trim() && word.end > range.start && word.start < range.end) words.push(word)
     }

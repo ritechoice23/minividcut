@@ -255,3 +255,59 @@ test('captions that only have whole-line timing are shown one at a time, never m
   const doc = placeMedia(addMedia(newEdit({ id: 'e2', name: 'T', now: 1 }), { ...video, transcript: lines }).doc, 'm1', { track: 't1', start: 0 }).doc
   assert.deepEqual(trackCaptions(doc, 't1').map(item => [item.text, item.start, item.end]), [['First caption.', 0, 2], ['Second caption.', 2, 4], ['Third one here', 4, 6]])
 })
+
+const parseReport = async raw => (await import('../src/edit-doc.ts')).parseEditReport(raw)
+
+test('parseEditReport reports no drops for a valid saved edit and matches parseEdit', async () => {
+  const raw = serializeEdit(base())
+  const report = await parseReport(raw)
+  assert.equal(report.dropped, 0)
+  assert.deepEqual(report.doc, parseEdit(raw))
+})
+
+test('parseEditReport counts a same-lane overlap as dropped and keeps the parseEdit doc', async () => {
+  const doc = splitAt(base(), 'i1', 40)
+  const overlap = { ...doc, items: doc.items.map(item => item.id === 'i2' ? { ...item, start: 10 } : item) }
+  const raw = JSON.stringify(overlap)
+  const report = await parseReport(raw)
+  assert.equal(report.dropped, 1)
+  assert.deepEqual(report.doc, parseEdit(raw))
+  assert.equal(report.doc.items.some(item => item.id === 'i2'), false, 'the overlapping item is the one dropped')
+})
+
+test('parseEditReport counts a duplicate id, an item with unknown media, and a non-object entry', async () => {
+  const saved = JSON.parse(serializeEdit(base()))
+  const duplicate = { ...saved, items: [...saved.items, { ...saved.items[0], start: 100, length: 10, sourceStart: 0 }] }
+  const duplicateReport = await parseReport(JSON.stringify(duplicate))
+  assert.equal(duplicateReport.dropped, 1)
+  assert.deepEqual(duplicateReport.doc.items.map(item => item.id), ['i1'])
+  const unknownMedia = { ...saved, items: [...saved.items, { ...saved.items[0], id: 'i2', start: 100, length: 10, sourceStart: 0, media: 'm9' }] }
+  const unknownReport = await parseReport(JSON.stringify(unknownMedia))
+  assert.equal(unknownReport.dropped, 1)
+  assert.deepEqual(unknownReport.doc.items.map(item => item.id), ['i1'])
+  const combined = { ...saved, items: [...saved.items, { ...saved.items[0], start: 100, length: 10, sourceStart: 0 }, { ...saved.items[0], id: 'i2', start: 110, length: 10, sourceStart: 0, media: 'm9' }, 42, null] }
+  const combinedReport = await parseReport(JSON.stringify(combined))
+  assert.equal(combinedReport.dropped, 4)
+  assert.deepEqual(combinedReport.doc, parseEdit(JSON.stringify(combined)))
+})
+
+test('parseEditReport returns doc null and dropped 0 for garbage, null, a wrong version, and outright rejections', async () => {
+  assert.deepEqual(await parseReport('{'), { doc: null, dropped: 0 })
+  assert.deepEqual(await parseReport(null), { doc: null, dropped: 0 })
+  const doc = base()
+  assert.deepEqual(await parseReport(JSON.stringify({ ...doc, version: 9 })), { doc: null, dropped: 0 })
+  assert.deepEqual(await parseReport(JSON.stringify({ ...doc, tracks: [] })), { doc: null, dropped: 0 }, 'a track parse failure is not an item drop')
+  const tooMany = { ...doc, items: Array.from({ length: 2001 }, () => doc.items[0]) }
+  assert.deepEqual(await parseReport(JSON.stringify(tooMany)), { doc: null, dropped: 0 }, 'over MAX_EDIT_ITEMS is an outright rejection')
+})
+
+test('parseEditReport still returns a doc when its only item is dropped', async () => {
+  const doc = base()
+  const droppedOnly = { ...doc, items: doc.items.map(item => ({ ...item, media: 'm9' })) }
+  const raw = JSON.stringify(droppedOnly)
+  const report = await parseReport(raw)
+  assert.ok(report.doc)
+  assert.equal(report.dropped, 1)
+  assert.deepEqual(report.doc.items, [])
+  assert.deepEqual(report.doc, parseEdit(raw))
+})

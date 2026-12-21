@@ -1,7 +1,10 @@
 import {
   editDuration,
   mediaById,
+  isClip,
   isVisual,
+  sourceToTimeline,
+  timelineToSource,
   topVisualAt,
   trackWords,
   type EditDocument as Doc,
@@ -205,10 +208,34 @@ export function parseRequest(
   return { options, choices, index }
 }
 
+/**
+ * Where a playhead moment in `a` sits in `b`, by source time — never by shot proportion.
+ * A shot shortened from 10s to 5s keeps the same source moment under the playhead
+ * (clamped to the piece's end when that moment was cut away), so transfers between
+ * versions, modes and previews do not shift what is being watched.
+ */
 export function matchedTime(a: Doc, b: Doc, time: number) {
+  const fallback = Math.min(Math.max(0, time), editDuration(b))
   const shot = topVisualAt(a, time)
-  const other = shot && b.items.find((i) => i.id === shot.id)
-  return other && shot ? other.start + ((time - shot.start) * other.length) / shot.length : Math.min(time, editDuration(b))
+  if (!shot) return fallback
+  const dest = b.items.find((i) => i.id === shot.id)
+  if (shot.kind === 'clip') {
+    const source = timelineToSource(shot, time)
+    // The same occurrence, wherever it moved or was trimmed to.
+    if (dest && isClip(dest)) {
+      const rate = dest.props?.rate ?? 1
+      const destEnd = dest.sourceStart + dest.length * rate
+      if (source >= dest.sourceStart && source < destEnd) return dest.start + (source - dest.sourceStart) / rate
+      if (source >= destEnd) return dest.start + dest.length
+      return dest.start
+    }
+    // The occurrence is gone; the same source moment elsewhere (a repeat) still matches.
+    const spot = sourceToTimeline(b, shot.media, { start: source, end: source + 0.02 })[0]
+    return spot ? spot.start : fallback
+  }
+  // Pictures have no source time, so relative position inside the picture is preserved.
+  if (dest && isVisual(dest)) return dest.start + ((time - shot.start) * dest.length) / shot.length
+  return fallback
 }
 
 const seconds = (n: number) => Number(n.toFixed(2)) + 's'

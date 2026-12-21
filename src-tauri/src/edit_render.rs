@@ -320,6 +320,7 @@ pub async fn edit_export_frame(app: tauri::AppHandle, request: Request<'_>) -> R
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("Expected image bytes".into());
     };
+    // Tauri's Request only borrows its body, so the frame must be copied out of it.
     let frame = bytes.clone();
     video::background(move || {
         let state = app.state::<EditRender>();

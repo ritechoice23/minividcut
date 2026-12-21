@@ -1,4 +1,5 @@
-import {isTimed,isVisual,laneOf,findItem,freshId,MAX_EDIT_ITEMS,MIN_ITEM,type EditDocument,type Item} from './edit-doc.ts'
+import {isTimed,isVisual,laneOf,findItem,freshId,mediaById,MAX_EDIT_ITEMS,MIN_ITEM,type EditDocument,type Item} from './edit-doc.ts'
+const round3=(v:number)=>Math.round(v*1000)/1000
 import {lockedChange} from './edit-render.ts'
 import {position} from './edit-properties.ts'
 
@@ -31,6 +32,52 @@ export function trimAt(doc:EditDocument,id:string,at:number,edge:'in'|'out'){
    if(isVisual(item))delete item.transition
    if(item.props?.motion?.length)item.props={...item.props,motion:[{...position(item.props,cut),at:0},...item.props.motion.filter(k=>k.at>cut).map(k=>({...k,at:k.at-cut}))]}
  }
+ return checked(doc,doc.items.map(i=>i===target?item:i))
+}
+/**
+ * Drags one edge of an item to `at`, extending into earlier/later source footage where
+ * there is any. Shortening is trimAt; extension is clamped by the media bounds (or the
+ * timeline start for pictures/text), so a resized item always reloads and exports.
+ */
+export function resizeItem(doc:EditDocument,id:string,edge:'in'|'out',at:number){
+ const target=findItem(doc,id)
+ if(!target||!Number.isFinite(at))return doc
+ if(edge==='in'&&at>target.start)return trimAt(doc,id,at,'in')
+ if(edge==='out'&&at<target.start+target.length)return trimAt(doc,id,at,'out')
+ const rate=target.props?.rate??1
+ const item={...target}
+ if(edge==='in'){
+  let ext=target.start-at
+  if(ext<=0)return doc
+  if(isTimed(item)){
+   if(item.kind==='audio'&&item.loop){
+    // Looping music can start earlier freely; its source position wraps at render.
+   }else{
+    ext=Math.min(ext,item.sourceStart/rate)
+    if(ext<=0)return doc
+    item.sourceStart=round3(item.sourceStart-ext*rate)
+   }
+  }else{
+   ext=Math.min(ext,item.start)
+   if(ext<=0)return doc
+  }
+  item.start=round3(item.start-ext)
+  item.length=round3(item.length+ext)
+  if(isTimed(item)&&!(item.kind==='audio'&&item.loop))item.sourceStart=round3(item.sourceStart)
+  if(item.props?.motion?.length)item.props={...item.props,motion:[{...position(item.props,0),at:0},...item.props.motion.map(k=>({...k,at:round3(k.at+ext)}))]}
+ }else{
+  let ext=at-(target.start+target.length)
+  if(ext<=0)return doc
+  if(isTimed(item)&&!(item.kind==='audio'&&item.loop)){
+   const media=mediaById(doc,item.media)
+   if(!media)return doc
+   const room=(media.duration-(item.sourceStart+item.length*rate))/rate
+   ext=Math.min(ext,room)
+   if(ext<=0)return doc
+  }
+  item.length=round3(item.length+ext)
+ }
+ if(item.length<MIN_ITEM)return doc
  return checked(doc,doc.items.map(i=>i===target?item:i))
 }
 export function selectionIds(doc:EditDocument,ids:string[]){

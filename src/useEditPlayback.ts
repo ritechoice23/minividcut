@@ -1,5 +1,6 @@
 import { useMemo, useCallback, useEffect, useRef, useState } from 'react'
 import { editDuration, timelineToSource, isTimed, type EditDocument } from './edit-doc.ts'
+import { matchedTime } from './edit-director.ts'
 
 /** How far a player may drift from the clock before it is moved, while playing and while still. */
 import { compileMix, mixLevel, frameLayers } from './edit-render.ts'
@@ -117,14 +118,25 @@ export function useEditPlayback(doc: EditDocument | null) {
     return () => cancelAnimationFrame(frame.current)
   }, [playing, align, pause, speed])
 
-  // After an edit the picture must show what is now under the playhead.
+  // After an edit the picture must show what is now under the playhead. While paused,
+  // the playhead follows its source moment into the new document (Phase 0 of the unified
+  // workspace plan) instead of keeping a raw timestamp that may now point elsewhere.
   const items = doc?.items
+  const previousDoc = useRef(doc)
   useEffect(() => {
     const current = docRef.current
+    const prior = previousDoc.current
+    previousDoc.current = current
     if (!current) return
     const total = editDuration(current)
-    if (timeRef.current > total) moveTo(total)
-    else if (!playing) align(timeRef.current, false)
+    if (playing) return
+    if (prior && prior !== current && prior.id === current.id) {
+      const mapped = matchedTime(prior, current, timeRef.current)
+      const at = Math.min(total, Math.max(0, mapped))
+      if (Math.abs(at - timeRef.current) > 0.001) moveTo(at)
+      else align(timeRef.current, false)
+    } else if (timeRef.current > total) moveTo(total)
+    else align(timeRef.current, false)
     // Only a change to the edit re-aligns; playing and seeking handle themselves.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, mix, volume, speed])

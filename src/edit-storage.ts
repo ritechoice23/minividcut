@@ -1,4 +1,4 @@
-import { parseEdit, type EditDocument } from './edit-doc.ts'
+import { parseEdit, parseEditReport, type EditDocument } from './edit-doc.ts'
 
 // Never auto-save a partially recovered file. The permissive parser is also used for imports.
 export function openSavedEdit(raw: string | null, id: string) {
@@ -10,6 +10,19 @@ export function openSavedEdit(raw: string | null, id: string) {
   }
   if (doc.media.some((media, i) => media.transcript.length !== (data.media[i].transcript?.length ?? 0))) return null
   return doc
+}
+
+/**
+ * Like openSavedEdit, but reports how many saved items would be skipped, so a failed
+ * open can say exactly what is wrong instead of a generic "unable to read".
+ * Loading stays strict (partial docs are never auto-saved over the original).
+ */
+export function openSavedEditReport(raw: string | null, id: string): { doc: EditDocument | null; dropped: number } {
+  const doc = openSavedEdit(raw, id)
+  if (doc) return { doc, dropped: 0 }
+  const report = parseEditReport(raw)
+  if (report.doc?.id === id) return { doc: report.doc, dropped: report.dropped }
+  return { doc: null, dropped: 0 }
 }
 
 export function editStorage(io: {
@@ -28,6 +41,7 @@ export function editStorage(io: {
   }
   return {
     load: (id: string) => run(id, async () => openSavedEdit(await io.read(id), id)),
+    inspect: (id: string) => run(id, async () => openSavedEditReport(await io.read(id), id)),
     save: (doc: EditDocument) => run(doc.id, async () => {
       const raw = JSON.stringify(doc)
       if (!openSavedEdit(raw, doc.id)) throw new Error('Invalid edit')

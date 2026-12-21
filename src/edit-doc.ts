@@ -237,6 +237,13 @@ export function sourceToTimeline(doc: EditDocument, mediaId: string, range: Rang
   return found.sort((a, b) => a.start - b.start)
 }
 
+/**
+ * Per-clip word cache: edits are immutable, so an unchanged clip object keeps its words
+ * across drags and keystrokes. Keyed also on the cue array identity, because a clip's
+ * object survives its media gaining a transcript or a translation.
+ */
+const clipWordCache = new WeakMap<object, { cues: readonly CaptionCue[]; language?: string; words: CaptionWord[] }>()
+
 /** The words of a track's footage as they sit on the edited timeline. */
 export function trackWords(doc: EditDocument, track: string): CaptionWord[] {
   const words: CaptionWord[] = []
@@ -244,16 +251,21 @@ export function trackWords(doc: EditDocument, track: string): CaptionWord[] {
     if (clip.track !== track) continue
     const media = mediaById(doc, clip.media)
     if (!media) continue
-    const range = { start: clip.sourceStart, end: clip.sourceStart + clip.length * (clip.props?.rate ?? 1) }
     const cues=media.translations?.find(t=>t.language===media.language)?.cues??media.transcript
+    const cached = clipWordCache.get(clip)
+    if (cached && cached.cues === cues && cached.language === media.language) { words.push(...cached.words); continue }
+    const mine: CaptionWord[] = []
+    const range = { start: clip.sourceStart, end: clip.sourceStart + clip.length * (clip.props?.rate ?? 1) }
     for (const word of wordsIn(cues, range)) {
       // A word that a cut runs through belongs to the half holding most of it, so it shows once.
       const middle = (word.start + word.end) / 2
       if (middle < range.start || middle >= range.end) continue
       const start = clip.start + (Math.max(word.start, range.start) - range.start) / (clip.props?.rate ?? 1)
       const finish = clip.start + (Math.min(word.end, range.end) - range.start) / (clip.props?.rate ?? 1)
-      if (finish - start >= 0.02) words.push({ text: word.text, start, end: finish })
+      if (finish - start >= 0.02) mine.push({ text: word.text, start, end: finish })
     }
+    clipWordCache.set(clip, { cues, language: media.language, words: mine })
+    words.push(...mine)
   }
   return words.sort((a, b) => a.start - b.start)
 }
@@ -576,12 +588,20 @@ function parseItem(value: unknown, media: ReadonlyMap<string, Media>, tracks: Re
   return source.kind === 'video' ? { ...base, kind: 'clip', media: source.id, sourceStart: item.sourceStart, ...parseVisualExtras(item), ...(design.length ? { design } : {}) } : null
 }
 
-/** Reads a saved edit, or returns null when it is not a usable one. An item that overlaps another on its lane is dropped. */
-export function parseEdit(raw: string | null): EditDocument | null {
+export type ParsedEdit = { doc: EditDocument | null; dropped: number }
+
+/**
+ * Reads a saved edit, or returns null when it is not a usable one. An item that
+ * overlaps another on its lane is dropped. `dropped` counts the saved items that
+ * are not in the returned doc because they did not parse, duplicated an id, or
+ * clashed on their lane; a doc rejected outright (bad version, media, tracks, or
+ * over MAX_EDIT_ITEMS items) reports dropped 0.
+ */
+export function parseEditReport(raw: string | null): ParsedEdit {
   try {
     const data = JSON.parse(raw ?? 'null') as Record<string, unknown> | null
-    if (!data || (data.version !== EDIT_VERSION && data.version !== 2) || typeof data.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(data.id)) return null
-    if (!Array.isArray(data.media) || !Array.isArray(data.tracks) || !Array.isArray(data.items) || data.items.length > MAX_EDIT_ITEMS) return null
+    if (!data || (data.version !== EDIT_VERSION && data.version !== 2) || typeof data.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(data.id)) return { doc: null, dropped: 0 }
+    if (!Array.isArray(data.media) || !Array.isArray(data.tracks) || !Array.isArray(data.items) || data.items.length > MAX_EDIT_ITEMS) return { doc: null, dropped: 0 }
     const media = new Map<string, Media>()
     for (const entry of data.media.slice(0, MAX_EDIT_MEDIA)) { const parsed = parseMedia(entry); if (parsed && !media.has(parsed.id)) media.set(parsed.id, parsed) }
     const tracks: Track[] = []
@@ -591,26 +611,34 @@ export function parseEdit(raw: string | null): EditDocument | null {
         tracks.push({ ...(track.locked === true && {locked:true}), ...(track.muted === true && {muted:true}), ...(track.hidden === true && {hidden:true}), id: track.id, name: cleanEditName(text(track.name, 200)) || `Track ${tracks.length + 1}` })
       }
     }
-    if (!tracks.length) return null
+    if (!tracks.length) return { doc: null, dropped: 0 }
     const known = new Set(tracks.map(track => track.id))
     const items: Item[] = []
     const seen = new Set<string>()
+    let dropped = 0
     for (const entry of data.items) {
       const item = parseItem(entry, media, known)
-      if (!item || seen.has(item.id)) continue
+      if (!item || seen.has(item.id)) { dropped++; continue }
       const clash = items.some(other => other.track === item.track && laneOf(other) === laneOf(item) && item.start < end(other) - 0.001 && end(item) > other.start + 0.001)
-      if (clash) continue
+      if (clash) { dropped++; continue }
       seen.add(item.id)
       items.push(item)
     }
     return {
-      version: EDIT_VERSION, id: data.id, name: cleanEditName(text(data.name, 400)) || 'Untitled edit',
-      format: data.format === 'landscape' ? 'landscape' : 'portrait', media: [...media.values()], tracks, items,
-      createdAt: finite(data.createdAt) ? data.createdAt : 0, updatedAt: finite(data.updatedAt) ? data.updatedAt : 0,
+      doc: {
+        version: EDIT_VERSION, id: data.id, name: cleanEditName(text(data.name, 400)) || 'Untitled edit',
+        format: data.format === 'landscape' ? 'landscape' : 'portrait', media: [...media.values()], tracks, items,
+        createdAt: finite(data.createdAt) ? data.createdAt : 0, updatedAt: finite(data.updatedAt) ? data.updatedAt : 0,
+      },
+      dropped,
     }
   } catch {
-    return null
+    return { doc: null, dropped: 0 }
   }
+}
+
+export function parseEdit(raw: string | null): EditDocument | null {
+  return parseEditReport(raw).doc
 }
 
 export const serializeEdit = (doc: EditDocument) => JSON.stringify(doc)

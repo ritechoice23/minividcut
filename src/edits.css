@@ -1768,3 +1768,17 @@
 .media-drag-ghost { position: fixed; left: 0; top: 0; z-index: 9999; pointer-events: none; padding: 4px 10px; border-radius: 6px; background: var(--ui-pop, #1b1916); border: 1px solid var(--lime-ink, #92af52); color: #eee; font-size: 12px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body.media-dragging { cursor: grabbing; user-select: none; }
 .et-lane.drop-target { outline: 2px dashed var(--lime-ink, #92af52); outline-offset: -2px; }
+
+/* Unified workspace: one timeline in both modes. In AI mode the dock holds the scene
+   strip above the timeline instead of replacing it, so the row needs timeline height. */
+.edits-view.cut-mode-on { grid-template-rows: minmax(0, 1fr) clamp(300px, 38vh, 470px); }
+.edits-view .edit-bottom > .cut-dock { position: relative; grid-area: auto; flex: none; height: 118px; }
+.edits-view .edit-bottom > .cut-dock .cut-strip { border-top: 0; }
+.et-block.changed { border-color: var(--lime); box-shadow: inset 0 0 0 1px var(--lime), 0 0 8px #cefa7240; }
+.et-frameband { position: absolute; bottom: 0; height: 4px; border-radius: 2px; background: var(--lime); opacity: .85; pointer-events: none; }
+.edit-preview-bar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--hair); font-size: 12px; flex: none; }
+.edit-preview-error { color: #ffb4a8; }
+.et-trim { position: absolute; top: 0; bottom: 0; width: 9px; cursor: ew-resize; opacity: 0; z-index: 2; touch-action: none; }
+.et-trim.in { left: 0; border-left: 2px solid var(--lime); }
+.et-trim.out { right: 0; border-right: 2px solid var(--lime); }
+.et-block:hover .et-trim, .et-block.on .et-trim, .et-block:focus-visible .et-trim { opacity: 1; }

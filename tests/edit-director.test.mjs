@@ -179,6 +179,40 @@ test('shorter edits do not leave a soundtrack or closing title over blank frames
   assert.equal(editDuration(revised), 8)
 })
 
+test('matchedTime follows source time through trim, move, rate and removal', () => {
+  const video = (name, duration) =>
+    addMedia(newEdit({ id: 'e', name: 'T', now: 1 }), { kind: 'video', name, path: name + '.mp4', width: 640, height: 360, duration })
+  // One 20s clip: a trimmed piece keeps the same source moment, and clamps at its end.
+  const m = video('a', 20)
+  const a = placeMedia(m.doc, m.id, { track: 't1', start: 0 }).doc
+  const trimmed = { ...a, items: a.items.map((i) => ({ ...i, length: 5 })) }
+  assert.equal(matchedTime(a, trimmed, 3), 3)
+  assert.equal(matchedTime(a, trimmed, 12), 5)
+  assert.equal(matchedTime(a, trimmed, 20), 5)
+  // Moved and played at double speed: timeline 15 in `a` is source 15,
+  // which is (15-10)/2 = 2.5s into the moved piece.
+  const moved = {
+    ...a,
+    items: a.items.map((i) => ({ ...i, start: 50, sourceStart: 10, length: 10, props: { rate: 2 } })),
+  }
+  assert.equal(matchedTime(a, moved, 15), 52.5)
+  // Reordered shots follow their own shot, not their old timestamp.
+  const m2 = addMedia(a, { kind: 'video', name: 'b', path: 'b.mp4', width: 640, height: 360, duration: 10 })
+  const two = placeMedia(m2.doc, m2.id, { track: 't1', start: 20 }).doc
+  const swapped = {
+    ...two,
+    items: two.items.map((i) => (i.id === 'i1' ? { ...i, start: 10 } : { ...i, start: 0 })),
+  }
+  assert.equal(matchedTime(two, swapped, 25), 5)
+  assert.equal(matchedTime(two, swapped, 3), 13)
+  // Removed shot: the playhead falls back to the same timestamp clamped to the new end.
+  const removed = { ...two, items: two.items.filter((i) => i.id !== 'i2') }
+  assert.equal(matchedTime(two, removed, 25), 20)
+  assert.equal(matchedTime(two, removed, 3), 3)
+  // No shot under the playhead in the old doc: clamp only.
+  assert.equal(matchedTime(two, trimmed, 999), 5)
+})
+
 test('caption locks include the original transcript, translations and language selection', () => {
   const m = addMedia(newEdit({ id: 'a', name: 'Interview', now: 1 }), {
     kind: 'video',

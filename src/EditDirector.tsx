@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { BookmarkPlus, History, Lock, Play, Sparkles, X } from 'lucide-react'
 import { mediaUrl } from './edit-url'
 import { editDuration, isVisual, mediaById, trackWords, type EditDocument as Doc, type Item } from './edit-doc'
@@ -14,19 +14,22 @@ const duration = (d: Doc) => Number(editDuration(d).toFixed(2)) + 's'
 type Props = { d: Director; doc: Doc; scope?: string; styles: boolean; select: (id: string | null) => void }
 function Thumb({ doc, item, r }: { doc: Doc; item?: Item; r?: Recipe }) {
   const media = item && isVisual(item) && mediaById(doc, item.media)
-  const [ready, show] = useState(false)
+  // Only tiles near the viewport keep a live <video>: scrolling a long scene list used
+  // to accumulate one decoder per scene for the whole session.
+  const [near, setNear] = useState(false)
   const [el, ref] = useState<HTMLSpanElement | null>(null)
   useEffect(() => {
-    if (!el || ready) return
-    const watcher = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) show(true)
-    })
+    if (!el) return
+    const watcher = new IntersectionObserver(
+      (entries) => setNear(entries.some((e) => e.isIntersecting)),
+      { rootMargin: '240px' },
+    )
     watcher.observe(el)
     return () => watcher.disconnect()
-  }, [el, ready])
+  }, [el])
   return (
     <span ref={ref} className="cut-thumb" style={{ filter: r ? filters[r.filter as keyof typeof filters] : undefined }}>
-      {ready &&
+      {near &&
         media &&
         (media.kind === 'image' ? (
           <img alt="" src={mediaUrl(media.path)} />
@@ -253,7 +256,7 @@ export function Strip({
   transcribe,
 }: { history: readonly Doc[]; add: () => void; transcribe: (id: string) => void } & Props) {
   const { tab, open, playback: p, run } = d
-  const shots = scenes(doc)
+  const shots = useMemo(() => scenes(doc), [doc])
   const [expanded, expand] = useState(false)
   const [editing, edit] = useState<Recipe>()
   const [name, rename] = useState('')
@@ -290,8 +293,10 @@ export function Strip({
     }
     store([{ ...r, name: name.trim(), category: 'Saved' }, ...saved.filter((a) => a !== editing)])
   }
-  const words =
-    tab === 'Transcript' ? doc.tracks.flatMap((t) => trackWords(doc, t.id)).sort((a, b) => a.start - b.start) : []
+  const words = useMemo(
+    () => (tab === 'Transcript' ? doc.tracks.flatMap((t) => trackWords(doc, t.id)).sort((a, b) => a.start - b.start) : []),
+    [doc, tab],
+  )
   const current = shots.find((i) => p.time >= i.start && p.time < i.start + i.length)
   const library = tab === 'My presets' ? saved : recipes
   return (

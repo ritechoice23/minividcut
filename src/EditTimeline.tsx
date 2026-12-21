@@ -36,6 +36,10 @@ type Props = {
   time: number
   view: TimelineView
   selected: string | null
+  /** Items an AI preview changed, highlighted so the person can see (and grab) them. */
+  changed?: ReadonlySet<string>
+  /** The timeline range the latest AI step touched, drawn as a band on the ruler. */
+  frame?: { at: number; until: number } | null
   /** Loudness per media id, drawn in the audio lanes. */
   peaks: Readonly<Record<string, readonly number[]>>
   /** 0 to 1 for each media being transcribed. */
@@ -46,6 +50,8 @@ type Props = {
   onTrack:(id:string)=>void
   onSelect: (id: string | null, more?:boolean) => void
   onMove: (id: string, start: number, track: string, done: boolean) => void
+  /** Drags one edge of an item to a timeline time; `done` ends the gesture. */
+  onResize?: (id: string, edge: 'in' | 'out', at: number, done: boolean) => void
   onDropMedia: (media: string, track: string, start: number) => void
   onToggle:(id:string,key:'locked'|'hidden'|'muted')=>void
   /** Off when the magnet in the toolbar is released, so an item lands exactly where it is dropped. */
@@ -56,6 +62,7 @@ type Props = {
 }
 
 type Drag = { id: string; lane: Lane; startX: number; origin: number; moved: boolean }
+type TrimDrag = { id: string; edge: 'in' | 'out' }
 
 export const EditTimeline = memo(function EditTimeline(props: Props) {
   const { doc, time, view, selected, peaks, transcribing, snap, onView, onSeek, onSelect, onMove, onDropMedia, onAddTrack, onRemoveTrack, onTranscribe } = props
@@ -63,6 +70,7 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
   const [width, setWidth] = useState(800)
   const [thumbs, setThumbs] = useState<Record<string, string>>({})
   const drag = useRef<Drag | null>(null)
+  const trimCtx = useRef<TrimDrag | null>(null)
   const scrub = useRef(false)
 
   const total = timelineTotal(doc)
@@ -215,6 +223,27 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     else onSeek(timeAt(event.clientX))
   }
 
+  // Edge handles: dragging one resizes the item (shorten, or extend into the source).
+  const startTrim = (event: ReactPointerEvent<HTMLElement>, item: Item, edge: 'in' | 'out') => {
+    if (event.button !== 0 || !props.onResize) return
+    event.stopPropagation()
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    trimCtx.current = { id: item.id, edge }
+    onSelect(item.id)
+  }
+  const moveTrim = (event: ReactPointerEvent<HTMLElement>, item: Item) => {
+    const state = trimCtx.current
+    if (!state || state.id !== item.id) return
+    props.onResize?.(item.id, state.edge, timeAt(event.clientX), false)
+  }
+  const endTrim = (item: Item) => {
+    const state = trimCtx.current
+    trimCtx.current = null
+    if (!state || state.id !== item.id) return
+    props.onResize?.(item.id, state.edge, 0, true)
+  }
+
   // A file dragged in from the library by pointer lands here as an event on the lane it was dropped on.
   const root = useRef<HTMLDivElement>(null)
   const landing = useRef({ timeAt, onDropMedia })
@@ -254,9 +283,9 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     const slice = to - from
     const count = Math.max(1, Math.min(40, Math.round(slice / span * width / TILE_WIDTH)))
     return <div key={`${item.id}:${lane}`} data-item-id={item.id} role="button" tabIndex={0}
-      aria-label={isText(item) ? `Text ${item.text}` : `${media?.name ?? 'Item'}, ${clock(item.start)} to ${clock(item.start + item.length)}`}
+      aria-label={`${isText(item) ? `Text ${item.text}` : `${media?.name ?? 'Item'}, ${clock(item.start)} to ${clock(item.start + item.length)}`}${props.changed?.has(item.id) ? ', changed by the AI preview' : ''}`}
       aria-pressed={(selected === item.id||props.multi.includes(item.id))}
-      className={`et-block ${item.kind}${(selected === item.id||props.multi.includes(item.id)) ? ' on' : ''}${from > item.start ? ' cut-left' : ''}${to < item.start + item.length ? ' cut-right' : ''}`}
+      className={`et-block ${item.kind}${(selected === item.id||props.multi.includes(item.id)) ? ' on' : ''}${props.changed?.has(item.id) ? ' changed' : ''}${from > item.start ? ' cut-left' : ''}${to < item.start + item.length ? ' cut-right' : ''}`}
       style={{ left: `${pct(from)}%`, width: `${100 * slice / span}%` }}
       onPointerDown={event => startDrag(event, item)} onPointerMove={event => moveDrag(event, item)}
       onPointerUp={event => endDrag(event, item)} onPointerCancel={() => { drag.current = null }}
@@ -271,6 +300,8 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
       {lane === 'video' && item.kind === 'image' && media && <div className="et-film" aria-hidden="true"><span style={{ width: '100%' }}><img draggable={false} alt="" src={mediaUrl(media.path)} /></span></div>}
       {lane === 'audio' && media && peaks[media.id] && <SoundLane peaks={peaks[media.id]} duration={media.duration}
         view={{ start: sourceStart, end: sourceStart + slice*(item.props?.rate??1) }} range={{ start: 0, end: 0 }} highlight={false} />}
+      {props.onResize&&from<=item.start+0.001&&<span className="et-trim in" aria-hidden="true" onPointerDown={e=>startTrim(e,item,'in')} onPointerMove={e=>moveTrim(e,item)} onPointerUp={()=>endTrim(item)} onPointerCancel={()=>endTrim(item)} />}
+      {props.onResize&&to>=item.start+item.length-0.001&&<span className="et-trim out" aria-hidden="true" onPointerDown={e=>startTrim(e,item,'out')} onPointerMove={e=>moveTrim(e,item)} onPointerUp={()=>endTrim(item)} onPointerCancel={()=>endTrim(item)} />}
       <span className="et-name">
         {isText(item) ? item.text : lane === 'audio' && isVisual(item) ? '' : media?.name}
         {isVisual(item) && item.transition && <em title="Transition into this picture">{TRANSITIONS.find(entry => entry.kind === item.transition!.kind)?.label}</em>}
@@ -336,6 +367,8 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
       </div>
       <div className="ruler seekable et-ruler" ref={body} onPointerDown={startScrub} onPointerMove={moveScrub} onPointerUp={endScrub} onPointerCancel={endScrub}
         aria-label="Timeline ruler. Click or drag to move the playhead.">
+        {props.frame && props.frame.until > Math.max(props.frame.at, win.start) && props.frame.at < win.end &&
+          <span className="et-frameband" aria-hidden="true" style={{ left: `${pct(Math.max(props.frame.at, win.start))}%`, width: `${100 * (Math.min(props.frame.until, win.end) - Math.max(props.frame.at, win.start)) / span}%` }} />}
         {marks.map(at => <span key={at} className="et-mark" style={{ left: `${pct(at)}%` }}>{rulerLabel(at, step)}</span>)}
       </div>
       {rows}

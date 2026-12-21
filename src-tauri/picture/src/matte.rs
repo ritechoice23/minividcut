@@ -186,8 +186,10 @@ impl Temporal {
             let before = self.alpha[i];
             let change = (raw[i] - before).abs();
             let moved = (i16::from(luma[i]) - i16::from(self.luma[i])).abs();
-            let follow = if moved < 7 && change < 0.2 {
-                // Nothing here changed: let a model's noise through only very slowly.
+            let follow = if moved < 7 {
+                // The picture here has not changed, so the person has not either, however the
+                // model wavers: only a lasting disagreement gets through, and slowly, which
+                // averages a flicker out instead of following it.
                 0.12
             } else if change < 0.1 {
                 0.4
@@ -327,6 +329,52 @@ pub fn fill_holes(alpha: &mut [f32], w: usize, h: usize, labels: &mut Vec<u32>, 
         }
     }
     (person + filled) as f32 / (w * h) as f32
+}
+
+/// Models are trained on well-lit pictures and lose a dark shirt on a dark room. A dim picture is
+/// lifted, by a gamma that depends on how dark it is, before the model sees it; a bright one is
+/// left alone.
+pub fn lift_dark(rgb: &mut [f32]) {
+    if rgb.is_empty() {
+        return;
+    }
+    let mean = rgb.iter().sum::<f32>() / rgb.len() as f32;
+    if mean >= 0.36 {
+        return;
+    }
+    let gamma = (0.42f32.ln() / mean.max(0.02).ln()).clamp(0.4, 1.0);
+    let table: Vec<f32> = (0..=255).map(|i| (i as f32 / 255.0).powf(gamma)).collect();
+    for value in rgb {
+        *value = table[(value.clamp(0.0, 1.0) * 255.0 + 0.5) as usize];
+    }
+}
+
+/// A person who fills the picture is cut off by its bottom edge, not by the end of their body.
+/// Models tend to lose the lap and legs, which leaves a scooped hole; where a large outline
+/// ends low in the picture, each column is carried down to the bottom edge.
+pub fn reach_bottom(alpha: &mut [f32], w: usize, h: usize) {
+    let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+    for y in 0..h {
+        for x in 0..w {
+            if alpha[y * w + x] >= 0.5 {
+                x0 = x0.min(x);
+                y0 = y0.min(y);
+                x1 = x1.max(x + 1);
+                y1 = y1.max(y + 1);
+            }
+        }
+    }
+    if x1 <= x0 || (y1 - y0) * 10 < h * 6 || (x1 - x0) * 100 < w * 35 || y1 >= h {
+        return;
+    }
+    for x in x0..x1 {
+        let Some(bottom) = (0..h).rev().find(|&y| alpha[y * w + x] >= 0.5) else { continue };
+        if bottom * 2 >= h {
+            for y in bottom + 1..h {
+                alpha[y * w + x] = 1.0;
+            }
+        }
+    }
 }
 
 /// A box average of radius `r`, with the window shrunk at the borders.
@@ -479,6 +527,47 @@ pub fn key_alpha(small: &Small, key: [u8; 3], tolerance: f64, out: &mut Vec<f32>
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_model_flickering_on_a_still_part_of_the_picture_does_not_flicker_the_outline() {
+        let mut temporal = Temporal::default();
+        let luma = vec![40u8; 50];
+        let mut seen = Vec::new();
+        for step in 0..40 {
+            // The model flips its mind every time on a part where nothing moves.
+            let mut raw = vec![if step % 2 == 0 { 0.9f32 } else { 0.1 }; 50];
+            temporal.apply(&mut raw, &luma);
+            if step >= 10 {
+                seen.push(raw[0]);
+            }
+        }
+        let (low, high) = seen.iter().fold((1.0f32, 0.0f32), |(l, h), &v| (l.min(v), h.max(v)));
+        assert!(high - low < 0.2, "{low} {high}");
+    }
+
+    #[test]
+    fn a_dark_picture_is_lifted_and_a_bright_one_is_not() {
+        let mut dark = vec![0.08f32; 300];
+        lift_dark(&mut dark);
+        assert!(dark[0] > 0.2, "{}", dark[0]);
+        let mut bright = vec![0.6f32; 300];
+        lift_dark(&mut bright);
+        assert_eq!(bright[0], 0.6);
+    }
+
+    #[test]
+    fn a_big_outline_that_ends_low_is_carried_to_the_bottom_but_a_small_one_is_not() {
+        let (w, h) = (20, 20);
+        let mut big = vec![0.0f32; w * h];
+        for y in 2..14 { for x in 4..16 { big[y * w + x] = 1.0; } }
+        reach_bottom(&mut big, w, h);
+        assert_eq!(big[19 * w + 8], 1.0);
+        assert_eq!(big[19 * w + 1], 0.0, "outside the person's columns");
+        let mut small = vec![0.0f32; w * h];
+        for y in 8..13 { for x in 8..12 { small[y * w + x] = 1.0; } }
+        reach_bottom(&mut small, w, h);
+        assert_eq!(small[19 * w + 9], 0.0);
+    }
+
     #[test]
     fn a_closed_hole_in_the_person_is_filled_but_a_gap_to_the_wall_is_not() {
         let (w, h) = (20, 20);

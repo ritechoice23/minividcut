@@ -466,6 +466,7 @@ impl Worker {
                 // every so often, and at once if the person reaches the edge of the part.
                 let region = if loaded.model.kind == Kind::Rvm || self.region_runs == 0 { Region::WHOLE } else { self.region };
                 shaping::sample_rgb(frame, region, size, &mut self.rgb);
+                shaping::lift_dark(&mut self.rgb);
                 if let Err(error) = loaded.matter.infer(&self.rgb, &mut self.raw) {
                     // A card that stops working half way through is given up on.
                     if loaded.matter.on_card {
@@ -486,7 +487,9 @@ impl Worker {
         self.temporal.apply(&mut self.alpha, &self.small.y);
         shaping::keep_main(&mut self.alpha, w, h, &mut self.labels, &mut self.stack);
         if settings.mode == Mode::Ai {
-            let area = shaping::fill_holes(&mut self.alpha, w, h, &mut self.labels, &mut self.stack);
+            let _ = shaping::fill_holes(&mut self.alpha, w, h, &mut self.labels, &mut self.stack);
+            shaping::reach_bottom(&mut self.alpha, w, h);
+            let area = self.alpha.iter().filter(|&&value| value >= 0.5).count() as f32 / (w * h) as f32;
             // Nobody vanishes between two frames. A sudden near-empty answer is the model
             // failing, so the last good outline stays, and the whole picture is looked at, for
             // up to a second and a half before it is believed.

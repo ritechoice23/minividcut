@@ -110,6 +110,7 @@ fn real_footage() {
             // How much the new background changes between frames where the picture did not.
             let mut moved = 0u64;
             let mut total = 0u64;
+            let (mut low_moved, mut low_total) = (0u64, 0u64);
             for pair in shown.windows(2) {
                 let (a, b) = (&pair[0], &pair[1]);
                 for i in (0..1920 * 1080).step_by(7) {
@@ -117,8 +118,14 @@ fn real_footage() {
                         total += 1;
                         moved += u64::from(a.data[i].abs_diff(b.data[i]) > 12);
                     }
+                    // The lower part of the picture, where a dark room made a model waver.
+                    if i / 1920 > 700 {
+                        low_total += 1;
+                        low_moved += u64::from(a.data[i].abs_diff(b.data[i]) > 40);
+                    }
                 }
             }
+            eprintln!("  lower-picture jumps {:.3}%", 100.0 * low_moved as f64 / low_total.max(1) as f64);
             eprintln!(
                 "{label}: {count} frames drawn, draw mean {mean:.1} ms p95 {p95:.1} ms; cutout {:?} {} ms/outline at {} a second, level {}, card {}, took {:.1}s; right-edge flips {:.4}%",
                 status.state, status.ms.round(), status.rate, status.level, status.on_card, begin.elapsed().as_secs_f32(), 100.0 * moved as f64 / total.max(1) as f64

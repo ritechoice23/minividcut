@@ -1,8 +1,8 @@
-import { captionDimensions } from './caption-artwork'
+import { captionDimensions } from './caption-artwork.ts'
 import type { CaptionFormat } from './captions'
-import { designBounds, designVisible } from './design-layers'
+import { designBounds, designVisible } from './design-layers.ts'
 import type { DesignBox, DesignLayer } from './design-layers'
-import { drawText, textLayout } from './text-overlay'
+import { drawText, textLayout } from './text-overlay.ts'
 import type { TextLayout } from './text-overlay'
 
 export type DesignArtwork = {

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 1.42.0
+
+- **Open a short in Edits.** Send a selected short from Clips to Edits with its captions ready to edit.
+- **Smoother music ducking.** Music under speech now dips and recovers over a fifth of a second instead of switching, stays down through short pauses between sentences, and the level it drops to can be set. A long talk no longer fails to export because it has too many speech regions.
+- **Hear noise reduction before exporting.** Two buttons in the Inspector play a few seconds of a sound with and without it.
+- **Choose the export size and frame rate.** Settings → Editing offers 720p, 1080p, 1440p and 4K at 24, 30 or 60 fps.
+- **Free music inside Edits.** The Audio shelf opens the music and sound-effect library and places a chosen track at the playhead.
+- **Style presets carry their own behaviour.** Beat alignment, a closing title and a footage effect belong to the preset, so saved and reference-matched presets get them too, and some presets now add an effect.
+- **Drawn stickers and an editable stamp.** Stickers are drawn from shapes and look the same everywhere. The Alpine stamp's two lines can be changed.
+- **The Minimal caption look is now its own look:** smaller, lighter text with no highlight.
+- **Go live over SRT or RIST** as well as RTMP and RTMPS. These links are accepted and sent, but have not yet been tried against a live SRT or RIST server.
+- Edits saved with the unused blur and duration properties still open. Those properties are gone.
+
 ## 1.41.1
 
 - **Background removal keeps you in the picture.** A model that briefly lost the person no longer turns the whole camera into the new background; the last good outline holds until it sees you again. Gaps in a white shirt are filled, and the edge leans towards keeping a little of the hair and colour rather than cutting a hole.

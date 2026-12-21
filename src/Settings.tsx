@@ -7,6 +7,7 @@ import { confirm } from '@tauri-apps/plugin-dialog'
 import { ArrowDownToLine, ArrowLeft, AudioLines, Clapperboard, Film, Info, Keyboard, LoaderCircle, Monitor, Music2, RefreshCw, Scissors, Search, Share2, Smartphone, Sparkles, Video } from 'lucide-react'
 import type { AppUpdate } from './useAppUpdate'
 import { fileNameExample, QUALITY_OPTIONS } from './preferences'
+import { Choice } from './ui/controls'
 import type { FileNameParts, Preferences } from './preferences'
 import { useShortcuts } from './shortcuts'
 import { AgentSetup } from './AgentSetup'
@@ -333,6 +334,14 @@ export function Settings({
                 <span className="settings-row-text"><b>{label}</b><small>{blocked ? able[name].why : hint}</small></span>
               </label>
             })}
+            <Row title="Export size" detail="The height of an exported edit. A wide edit is as wide as it is for 16:9, a tall one the other way around. Larger takes longer.">
+              <Choice label="Export size" value={preferences.editResolution} options={[720, 1080, 1440, 2160].map(value => ({ value, label: value === 2160 ? '4K (2160p)' : value + 'p' }))}
+                onChange={value => set('editResolution', value)} />
+            </Row>
+            <Row title="Export frame rate" detail="24 for a film look, 30 for most things, 60 for fast motion and screen recordings.">
+              <Choice label="Export frame rate" value={preferences.editFps} options={[24, 30, 60].map(value => ({ value, label: value + ' fps' }))}
+                onChange={value => set('editFps', value)} />
+            </Row>
           </section>}
           {shown.shortcuts && <section className="settings-card" id="settings-shortcuts">
             <h2>Shortcuts</h2>

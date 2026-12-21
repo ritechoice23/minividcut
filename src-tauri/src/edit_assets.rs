@@ -56,6 +56,53 @@ pub async fn edit_samples(
     .await
 }
 
+/// The noise filter an export applies to a sound marked "Reduce noise". The audition
+/// uses the same text, so what is heard is what is exported.
+pub const NOISE_FILTER: &str = "highpass=f=80,afftdn=nr=10";
+
+/// A few seconds of one file as an export would play it, so a setting that only
+/// shows up in the exported file can be heard first. Returns a small WAV.
+#[tauri::command]
+pub async fn edit_audition(
+    app: AppHandle,
+    path: PathBuf,
+    start: f64,
+    seconds: f64,
+    enhance: bool,
+) -> Result<Response, String> {
+    if !app.asset_protocol_scope().is_allowed(&path)
+        || !(0.0..=172800.).contains(&start)
+        || !(0.5..=15.).contains(&seconds)
+    {
+        return Err("Choose up to fifteen seconds of a file that is open in this edit.".into());
+    }
+    video::background(move || {
+        let out = tempfile::Builder::new()
+            .suffix(".wav")
+            .tempfile()
+            .map_err(|e| e.to_string())?;
+        let mut cmd = video::ffmpeg();
+        cmd.args(["-y", "-ss", &start.to_string(), "-t", &seconds.to_string()]);
+        video::input(&mut cmd, &video::source(&path)?);
+        cmd.args(["-vn", "-ac", "1", "-ar", "32000"]);
+        if enhance {
+            cmd.args(["-af", NOISE_FILTER]);
+        }
+        let status = cmd
+            .args(["-c:a", "pcm_s16le"])
+            .arg(out.path())
+            .stderr(Stdio::null())
+            .status()
+            .map_err(|e| e.to_string())?;
+        if !status.success() {
+            return Err("This file has no sound to play.".into());
+        }
+        let bytes = std::fs::read(out.path()).map_err(|e| e.to_string())?;
+        Ok(Response::new(bytes))
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn edit_voice(app: AppHandle, request: Request<'_>) -> Result<PathBuf, String> {
     let InvokeBody::Raw(bytes) = request.body() else {
@@ -139,6 +186,23 @@ pub fn edit_subtitles(path: PathBuf, text: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The audition and the export share one filter. It must be one FFmpeg accepts,
+    /// and it must change the sound, or the audition would play nothing different.
+    #[test]
+    fn the_noise_filter_runs_and_changes_the_sound() {
+        let dir = tempfile::tempdir().unwrap();
+        let render = |filter: Option<&str>| {
+            let out = dir.path().join(if filter.is_some() { "clean.wav" } else { "raw.wav" });
+            let mut cmd = video::ffmpeg();
+            cmd.args(["-y", "-f", "lavfi", "-i", "anoisesrc=d=1:c=pink:a=0.3:r=32000"]);
+            if let Some(filter) = filter {
+                cmd.args(["-af", filter]);
+            }
+            assert!(cmd.args(["-c:a", "pcm_s16le"]).arg(&out).status().unwrap().success());
+            std::fs::read(out).unwrap()
+        };
+        assert_ne!(render(None), render(Some(NOISE_FILTER)));
+    }
     #[test]
     fn subtitles_never_overwrite_an_existing_file() {
         let dir = tempfile::tempdir().unwrap();

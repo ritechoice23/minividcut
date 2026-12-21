@@ -1,4 +1,4 @@
-import { CAPTION_ACCENT, CAPTION_STROKE, CAPTION_SYNC_MS, captionDisplayText, captionStates, captionStroke } from './captions'
+import { CAPTION_ACCENT, CAPTION_STROKE, CAPTION_SYNC_MS, captionDisplayText, captionStates, captionStroke } from './captions.ts'
 import type { CaptionCue, CaptionFormat, CaptionState, CaptionStyle } from './captions'
 
 export const captionDimensions = (format: CaptionFormat) => format === 'portrait'

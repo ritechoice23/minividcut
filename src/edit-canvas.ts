@@ -1,6 +1,9 @@
 import { active, frameLayers } from './edit-render.ts'
 import { isText, trackCaptions, type EditDocument, type Item } from './edit-doc.ts'
 import { position, filters, stickers, symbols, type Props } from './edit-properties.ts'
+import { layoutDesign, paintDesign } from './design-artwork.ts'
+import { captionDimensions } from './caption-artwork.ts'
+import { drawSticker } from './edit-stickers.ts'
 type Context = CanvasRenderingContext2D
 type Picture = HTMLVideoElement | HTMLImageElement
 
@@ -60,21 +63,8 @@ function drawTitle(ctx: Context, item: Extract<Item, { kind: 'text' }>, time: nu
     ctx.fillStyle=p.color??'#28422d'
     ctx.beginPath();ctx.roundRect(-width/2,-size*.8,width,size*1.6,size*.62);ctx.fill()
     ctx.shadowBlur=0;ctx.fillStyle='#ffffff';ctx.fillText(item.text,0,0,width-size)
-  } else if (p.sticker === 'Alpine stamp') {
-    ctx.fillStyle = '#fff4d3'
-    ctx.beginPath()
-    ctx.arc(0, 0, size, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.strokeStyle = '#254b45'
-    ctx.lineWidth = size * 0.05
-    ctx.stroke()
-    ctx.fillStyle = '#254b45'
-    ctx.font = 'bold ' + size * 0.22 + 'px Arial'
-    ctx.fillText('DOLOMITES', 0, -size * 0.53)
-    ctx.fillText('ITALIA', 0, size * 0.55)
-    ctx.font = size * 0.8 + 'px Arial'
-    ctx.fillStyle = '#cb5835'
-    ctx.fillText('⛰', 0, 0)
+  } else if (p.sticker && drawSticker(ctx, p.sticker, size, item.text)) {
+    // Drawn from shapes, not a font glyph.
   } else {
     const lines = text.split('\n')
     lines.forEach((line, n) => {
@@ -101,6 +91,7 @@ export function paint(
   source: (id: string) => Picture | undefined,
   cues: ReturnType<typeof captionMap>,
   original = false,
+  artwork: ReadonlyMap<string, ImageBitmap> = new Map(),
 ) {
   const { width: w, height: h } = ctx.canvas
   ctx.fillStyle = '#000'
@@ -148,7 +139,7 @@ export function paint(
       ctx.clip()
     }
     const zoom =
-      Math.max(w / iw, h / ih) *
+      (p.fit ? Math.min(w / iw, h / ih) : Math.max(w / iw, h / ih)) *
       (effects.includes('punch-in') ? 1 + 0.15 * strength : 1) *
       (effects.includes('slow-zoom') ? 1 + (0.15 * strength * t) / item.length : 1) *
       (kind === 'quick-zoom' ? 1 + 0.4 * (1 - f) : 1)
@@ -193,6 +184,15 @@ export function paint(
       }
     }
     ctx.restore()
+    if (item.kind === 'clip' && item.design?.length) {
+      const frame = captionDimensions(doc.format)
+      ctx.save()
+      ctx.globalAlpha *= f * (p.opacity ?? 100) / 100
+      ctx.translate((1 - f - outgoing) * w * (kind === 'push' || outgoing ? 1 : 0), 0)
+      ctx.scale(w / frame.width, h / frame.height)
+      paintDesign(ctx, layoutDesign(ctx, item.design, doc.format, artwork))
+      ctx.restore()
+    }
   }
   for (const item of doc.items.filter(isText))
     if (active(item, time) && !doc.tracks.find((t) => t.id === item.track)?.hidden) drawTitle(ctx, item, time)
@@ -203,8 +203,10 @@ export function paint(
   if (!cue?.words || mode === 'Off') return
   ctx.save()
   const words = cue.words.filter((word) => mode !== 'Word by word' || (time >= word.start && time < word.end))
-  const size = h * 0.052
-  ctx.font = 'bold ' + size + 'px ' + (mode === 'Serif' ? 'Georgia' : 'Arial')
+  // Minimal is quieter than the rest: smaller, regular weight, a thin shadow and no highlight.
+  const minimal = mode === 'Minimal'
+  const size = h * (minimal ? 0.041 : 0.052)
+  ctx.font = (minimal ? '400 ' : 'bold ') + size + 'px ' + (mode === 'Serif' ? 'Georgia' : 'Arial')
   ctx.textBaseline = 'middle'
   const width = words.reduce((sum, word) => sum + ctx.measureText(word.text.trim() + ' ').width, 0)
   ctx.translate(w / 2, h * 0.84)
@@ -217,8 +219,8 @@ export function paint(
   }
   for (const word of words) {
     const str = word.text.trim() + ' '
-    ctx.shadowColor = '#000'
-    ctx.shadowBlur = 7
+    ctx.shadowColor = minimal ? '#0009' : '#000'
+    ctx.shadowBlur = minimal ? 3 : 7
     ctx.fillStyle =
       mode === 'Bold yellow'
         ? '#ffda55'

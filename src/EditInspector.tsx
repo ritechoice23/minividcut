@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Choice, Slider, Toggle } from './ui/controls'
 import { DiamondPlus, RotateCcw } from 'lucide-react'
 import { isTimed, isVisual, type Item } from './edit-doc'
@@ -10,6 +11,7 @@ export function EditInspector({
   finish,
   seek,
   reset,
+  hear,
 }: {
   item: Item
   time: number
@@ -17,8 +19,24 @@ export function EditInspector({
   finish: () => void
   seek: (time: number) => void
   reset: () => void
+  /** Plays a few seconds of this item's sound as an export would, with or without noise reduction. */
+  hear?: (enhance: boolean) => Promise<void>
 }) {
   const p = item.props ?? {}
+  const [listening, setListening] = useState(false)
+  const [heard, setHeard] = useState('')
+  const listen = async (enhance: boolean) => {
+    if (!hear) return
+    setListening(true)
+    setHeard('')
+    try {
+      await hear(enhance)
+    } catch (error) {
+      setHeard(String(error))
+    } finally {
+      setListening(false)
+    }
+  }
   const at = Math.min(item.length, Math.max(0, time - item.start))
   const current = position(p, at)
   const motion = p.motion ?? []
@@ -119,7 +137,15 @@ export function EditInspector({
           {slider('rate', 'Speed ×', 0.05)}
           {check('muted', 'Mute')}
           {check('duck', 'Lower music under speech')}
+          {p.duck && slider('duckLevel', 'Lowered to dB')}
           {check('enhance', 'Reduce noise on export')}
+          {hear && (
+            <div className="edit-actions">
+              <button className="button small outline" disabled={listening} onClick={() => void listen(false)}>Hear original</button>
+              <button className="button small outline" disabled={listening} onClick={() => void listen(true)}>Hear with noise reduction</button>
+              {heard && <small className="edit-hint" role="status">{heard}</small>}
+            </div>
+          )}
         </details>
       )}
     </>

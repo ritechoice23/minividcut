@@ -65,3 +65,19 @@ test('local tools require evidence and do not mutate the original', () => {
   assert.equal(doc.items[0].props, undefined)
   assert.throws(() => toolDraft(sample(), 'Highlight captions', null), /Transcribe/)
 })
+
+test('presets decide their own behaviour; none of it depends on a name', () => {
+  const travel = recipes.find(r => r.name === 'Travel film')
+  const saved = { ...travel, name: 'My own cut', category: 'Saved' }
+  const doc = sample()
+  const a = styleDraft(doc, travel, ['Pacing', 'Color'])
+  const b = styleDraft(doc, saved, ['Pacing', 'Color'])
+  assert.equal(editDuration(a), editDuration(b))
+  assert.ok(a.items.some(i => i.kind === 'clip' && i.effects.includes('vignette')))
+  assert.ok(b.items.some(i => i.kind === 'clip' && i.effects.includes('vignette')))
+})
+test('a preset without an effect leaves the footage effects alone', () => {
+  const plain = recipes.find(r => r.name === 'Documentary')
+  const out = styleDraft(sample(), plain, ['Color'])
+  assert.ok(out.items.filter(i => i.kind === 'clip').every(i => i.effects.length === 0))
+})

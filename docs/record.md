@@ -127,8 +127,10 @@ picture, round it into a circle, or send it behind another.
 tile to choose what is shown, or nudge it with the arrow keys. Hold Shift while dragging
 to move it more finely. Every value beside a slider can be typed in exactly.
 
-Each camera has its own colour: a look, automatic correction, exposure and white balance,
-and colour balance for shadows, midtones and highlights.
+Each camera has its own colour: a look, automatic correction, and colour balance for shadows,
+midtones and highlights. Exposure and white balance sliders drive the camera itself, so they
+appear on Windows only. On macOS and Linux a camera keeps its automatic exposure and white
+balance, and the look and the colour balance still apply to the picture.
 
 ## Sound
 
@@ -191,6 +193,12 @@ the end, such as `rtmps://a.rtmp.youtube.com/live2/your-key`. YouTube, Twitch, F
 TikTok, X and any other RTMP or RTMPS service work the same way, and the row is named after the
 service. Paste as many as you like; each has its own switch.
 
+Services that take **SRT** or **RIST** work too. Paste `srt://host:9000?streamid=…&passphrase=…`
+or `rist://host:8000`: the server and port, with any stream id or passphrase after a `?`. There is
+no separate key, and what follows the `?` is kept in the system keyring like a stream key. Both are
+sent as an MPEG-TS stream. SRT and RIST links are checked and sent the same way as RTMP, but have not
+yet been tried against a live SRT or RIST server.
+
 - **Go live** sends to every destination that is switched on. A switch flipped while live
   starts or stops that one destination at once and leaves the others alone.
 - The stream shows what the studio shows. It runs with a take or without one: start and stop
@@ -231,8 +239,8 @@ for you.
 
 **Slow computers.** In Automatic quality MiniVidCut lowers the model's size first, then how often
 it looks, and tells you when the computer cannot keep up. The recording is never slowed down by
-this. On a Mac with an Intel processor the smart mode is not available yet; Colour key still is.
-Windows and macOS (Apple silicon) use the graphics hardware when it works. Linux uses the processor.
+this. On a Mac with an Intel processor, on Windows or Linux computers with an ARM processor, the smart mode is not available yet; Colour key still is.
+Windows and macOS (Apple silicon) use the graphics hardware when it works. Linux uses the processor, and so does *Steady* on every system.
 
 ## Afterwards
 

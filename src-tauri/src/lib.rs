@@ -158,6 +158,7 @@ pub fn run() {
             import_link::prune_link_videos,
             projects::edit_ids,
             edit_assets::edit_samples,
+            edit_assets::edit_audition,
             edit_assets::edit_voice,
             edit_assets::edit_subtitles,
             edit_render::edit_export_start,

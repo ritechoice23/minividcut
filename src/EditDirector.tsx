@@ -132,7 +132,7 @@ export function Conversation({
                 (run.step === 1 ? ' change' : ' changes')
               : run.label + ' · ' + duration(doc) + ' → ' + duration(run.draft)}
           </div>
-          {run.recipe && !run.beats && ['Travel film', 'Beat sync', 'Fast cuts'].includes(run.recipe.name) && (
+          {run.recipe && !run.beats && run.recipe.beats && (
             <small>No beat grid detected. Using shot timing.</small>
           )}
           {run.stream && <progress aria-label="Updating preview" className="cut-progress" />}

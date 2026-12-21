@@ -11,6 +11,7 @@
 
 import type { CaptionCue, CaptionWord } from './captions'
 import type { Range } from './clip'
+import { normalizeDesignLayers, DESIGN_MAX_LAYERS, type DesignLayer } from './design-layers.ts'
 import { properties, position, type Props } from './edit-properties.ts'
 import { isWholeCaption, wordsIn } from './tighten.ts'
 
@@ -81,9 +82,9 @@ export type Transition = { kind: TransitionKind; length: number }
 
 type Placed = { link?:string; props?:Props; id: string; track: string; start: number; length: number }
 /** Footage. `sourceStart` is where in the media this stretch begins. */
-export type ClipItem = Placed & { kind: 'clip'; media: string; sourceStart: number; effects: EffectKind[]; transition?: Transition }
+export type ClipItem = Placed & { kind: 'clip'; media: string; sourceStart: number; effects: EffectKind[]; transition?: Transition; design?: DesignLayer[] }
 export type ImageItem = Placed & { kind: 'image'; media: string; effects: EffectKind[]; transition?: Transition }
-export type AudioItem = Placed & { kind: 'audio'; media: string; sourceStart: number }
+export type AudioItem = Placed & { kind: 'audio'; media: string; sourceStart: number; loop?: boolean }
 export type TextItem = Placed & { kind: 'text'; text: string }
 export type Item = ClipItem | ImageItem | AudioItem | TextItem
 type Visual = ClipItem | ImageItem
@@ -169,7 +170,8 @@ export function relinkMedia(doc: EditDocument, id: string, found: Pick<Media, 'k
   if (!media) throw Error('That file is no longer in this edit.')
   if (found.kind !== media.kind) throw Error('Choose the same type of media with enough footage for every occurrence.')
   const needed = doc.items.reduce(
-    (most, item) => 'sourceStart' in item && item.media === id ? Math.max(most, item.sourceStart + item.length * (item.props?.rate ?? 1)) : most,
+    (most, item) => 'sourceStart' in item && item.media === id && !(item.kind === 'audio' && item.loop)
+      ? Math.max(most, item.sourceStart + item.length * (item.props?.rate ?? 1)) : most,
     0,
   )
   if (needed > found.duration + 0.01) throw Error('Choose the same type of media with enough footage for every occurrence.')
@@ -564,9 +566,14 @@ function parseItem(value: unknown, media: ReadonlyMap<string, Media>, tracks: Re
   const source = typeof item.media === 'string' ? media.get(item.media) : undefined
   if (!source) return null
   if (item.kind === 'image') return source.kind === 'image' ? { ...base, kind: 'image', media: source.id, ...parseVisualExtras(item) } : null
-  if ((item.kind !== 'clip' && item.kind !== 'audio') || !finite(item.sourceStart) || item.sourceStart < 0 || item.sourceStart + item.length * (base.props?.rate ?? 1) > source.duration + 0.01) return null
+  if ((item.kind !== 'clip' && item.kind !== 'audio') || !finite(item.sourceStart) || item.sourceStart < 0) return null
+  if (item.kind === 'audio' && source.kind === 'audio' && item.loop === true)
+    return { ...base, kind: 'audio', media: source.id, sourceStart: item.sourceStart % source.duration, loop: true }
+  if (item.sourceStart + item.length * (base.props?.rate ?? 1) > source.duration + 0.01) return null
   if (item.kind === 'audio') return source.kind === 'audio' ? { ...base, kind: 'audio', media: source.id, sourceStart: item.sourceStart } : null
-  return source.kind === 'video' ? { ...base, kind: 'clip', media: source.id, sourceStart: item.sourceStart, ...parseVisualExtras(item) } : null
+  // Shared and clip-specific artwork each have their own layer allowance in Clips.
+  const design = Array.isArray(item.design) ? normalizeDesignLayers(item.design, undefined, DESIGN_MAX_LAYERS * 2) : []
+  return source.kind === 'video' ? { ...base, kind: 'clip', media: source.id, sourceStart: item.sourceStart, ...parseVisualExtras(item), ...(design.length ? { design } : {}) } : null
 }
 
 /** Reads a saved edit, or returns null when it is not a usable one. An item that overlaps another on its lane is dropped. */

@@ -52,6 +52,10 @@ export type Preferences = {
   /** Parts of the Edits workspace a build can withdraw one at a time. None of
    * them gates opening, editing or saving an edit. */
   editSwitches: EditSwitches
+  /** Height in pixels of an exported edit: 720, 1080, 1440 or 2160. */
+  editResolution: number
+  /** Frames per second of an exported edit: 24, 30 or 60. */
+  editFps: number
   /** The connected YouTube channel exports are published to. Empty until one is chosen. */
   youtubeChannelId: string
   /** The accounts exports are published to, as "<destination>:<account id>", e.g. "youtube:<channel id>". Empty until chosen. */
@@ -107,6 +111,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   aiConsent: { claude: false, codex: false, opencode: false },
   aiModel: '',
   editSwitches: DEFAULT_SWITCHES,
+  editResolution: 1080,
+  editFps: 30,
   youtubeChannelId: '',
   publishTargets: [],
   youtubePrivacy: 'private',
@@ -182,6 +188,8 @@ export function parsePreferences(raw: string | null): Preferences {
     aiConsent,
     aiModel: typeof saved.aiModel === 'string' && MODEL_NAME.test(saved.aiModel.trim()) ? saved.aiModel.trim() : base.aiModel,
     editSwitches: parseSwitches(saved.editSwitches),
+    editResolution: pick(saved.editResolution, [720, 1080, 1440, 2160], base.editResolution),
+    editFps: pick(saved.editFps, [24, 30, 60], base.editFps),
     defaultFormat: pick(saved.defaultFormat, FORMATS, base.defaultFormat),
     defaultQuality: pick(saved.defaultQuality, QUALITIES, base.defaultQuality),
     fileNameParts: parseFileNameParts(saved),

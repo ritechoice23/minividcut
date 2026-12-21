@@ -52,16 +52,16 @@ General chat, translation and assistant-designed sticker labels require a suppor
 
 ## Adjust the result
 
-- **Audio** lets you audition local tracks and record a voiceover on supported devices. Choose the microphone, record, stop and select **Use take** or **Discard**. Takes are limited to ten minutes. Ducking lowers music during transcribed speech. Noise reduction runs during export.
+- **Audio** lets you audition local tracks and record a voiceover on supported devices. Choose the microphone, record, stop and select **Use take** or **Discard**. Takes are limited to ten minutes. Ducking lowers music during transcribed speech. It dips and recovers over a fifth of a second, keeps the music down through short pauses between sentences, and **Lowered to** sets how far it drops. Noise reduction is applied in the exported file. Use **Hear original** and **Hear with noise reduction** in the Inspector to play a few seconds of a sound each way first. **Free music and sound effects** in the Audio shelf opens the CC0 library: choose a track and it is added on a new track at the playhead.
 - **Text** adds titles, lower thirds or callouts. Use the Inspector to change font, size, placement and animation. Add keyframes at different times to animate position, scale, opacity or rotation.
 - **Captions** changes the caption treatment. Edit line text or switch languages. Translated word times are estimates. **Save subtitles** writes a separate SRT for the selected track.
 - **Effects** applies a treatment to the selected focus. **Transitions** applies to the incoming picture at an adjacent cut. **Filters** changes color. Use **Compare effects** to drag a divider across the preview.
-- **Stickers** offers symbols and editable badges. To track a point, place an overlay over a distinct feature at its start. Tracking samples up to 30 seconds of the underlying shot. Check the keyframes where the target disappears or crosses a cut.
+- **Stickers** offers drawn stickers and editable badges. For the Alpine stamp, type its two lines in the sticker's text: the first goes above the mountain and the second below it. To track a point, place an overlay over a distinct feature at its start. Tracking samples up to 30 seconds of the underlying shot. Check the keyframes where the target disappears or crosses a cut.
 
 ## Save and export
 
 Edits save locally. Keep source files accessible. Use **Relink media** when a source moves. Choose the matching file with enough duration for all its occurrences. If saving fails, keep the app open and choose **Retry save**. Newer edits may require the newer version of MiniVidCut.
 
-Finish or dismiss the draft preview, then choose **Export** and a new MP4 filename. The desktop renderer creates 1920 × 1080 or 1080 × 1920 video at 30 fps. Captions shown in the composition are burned in. The source must decode in the desktop player. Export renders each frame and can take longer than playback. Cancel from the export button. Existing destinations are protected.
+Finish or dismiss the draft preview, then choose **Export** and a new MP4 filename. The desktop renderer creates a 16:9 or 9:16 video. Choose its size (720p to 4K) and frame rate (24, 30 or 60) under Settings → Editing; the default is 1080p at 30 fps. Captions shown in the composition are burned in. The source must decode in the desktop player. Export renders each frame and can take longer than playback. Cancel from the export button. Existing destinations are protected.
 
 [↗](https://github.com/ritechoice23/minividcut/blob/main/docs/privacy.md) **Privacy** · [↗](https://github.com/ritechoice23/minividcut/blob/main/docs/record.md) **Recording**

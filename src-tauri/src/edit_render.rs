@@ -27,10 +27,57 @@ pub struct Sound {
     fade_out: f64,
     rate: f64,
     enhance: bool,
+    #[serde(default)]
+    repeats: u32,
     duck: Vec<[f64; 2]>,
+    /// The level the sound drops to under speech, as a multiplier.
+    #[serde(default = "default_duck_level")]
+    duck_level: f64,
+    /// Seconds to dip and to recover on each side of a speech region.
+    #[serde(default = "default_duck_fade")]
+    duck_fade: f64,
+}
+
+fn default_duck_level() -> f64 {
+    0.251189
+}
+
+fn default_duck_fade() -> f64 {
+    0.2
+}
+
+/// The volume of a sound at a moment, as expressions FFmpeg evaluates for every
+/// block of audio. Each speech region is a trapezoid: a ramp down, a flat floor,
+/// a ramp up. FFmpeg refuses one expression with a very long chain of terms, so the
+/// regions are split into groups and each group gets its own volume filter. The
+/// caller keeps regions further apart than their ramps, so at any moment only one
+/// group is off unity and the filters multiply to the same result as one.
+fn duck_filters(regions: &[[f64; 2]], level: f64, fade: f64) -> String {
+    regions
+        .chunks(24)
+        .map(|group| {
+            let terms: Vec<String> = group
+                .iter()
+                .map(|[a, b]| {
+                    format!(
+                        "clip(min((t-({}))/{fade},({}-t)/{fade}),0,1)",
+                        a - fade,
+                        b + fade
+                    )
+                })
+                .collect();
+            format!(
+                "volume=eval=frame:volume='1-{}*min(1,{})'",
+                1. - level,
+                terms.join("+")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 struct Render {
+    fps: u32,
     child: Child,
     file: NamedTempFile,
     destination: PathBuf,
@@ -50,6 +97,18 @@ impl Drop for Render {
 pub struct EditRender(Mutex<Option<Render>>);
 
 fn begin(destination: PathBuf, expected: u32, sounds: Vec<Sound>) -> Result<Render, String> {
+    begin_at(destination, expected, 30, sounds)
+}
+
+fn begin_at(
+    destination: PathBuf,
+    expected: u32,
+    fps: u32,
+    sounds: Vec<Sound>,
+) -> Result<Render, String> {
+    if !matches!(fps, 24 | 25 | 30 | 50 | 60) {
+        return Err("Choose a frame rate of 24, 30 or 60.".into());
+    }
     if !destination.is_absolute()
         || destination.exists()
         || !destination
@@ -58,7 +117,7 @@ fn begin(destination: PathBuf, expected: u32, sounds: Vec<Sound>) -> Result<Rend
     {
         return Err("Choose a new MP4 file. Existing files are protected.".into());
     }
-    if expected == 0 || expected > 30 * 86400 || sounds.len() > 2000 {
+    if expected == 0 || expected > fps * 86400 || sounds.len() > 2000 {
         return Err("Invalid export duration or sound count.".into());
     }
     let file = tempfile::Builder::new()
@@ -70,7 +129,7 @@ fn begin(destination: PathBuf, expected: u32, sounds: Vec<Sound>) -> Result<Rend
         "-f",
         "image2pipe",
         "-framerate",
-        "30",
+        &fps.to_string(),
         "-vcodec",
         "mjpeg",
         "-i",
@@ -91,6 +150,8 @@ fn begin(destination: PathBuf, expected: u32, sounds: Vec<Sound>) -> Result<Rend
             || !(0.5..=2.).contains(&s.rate)
             || s.length <= 0.
             || s.duck.len() > 1000
+            || !(0.001..=1.).contains(&s.duck_level)
+            || !(0.01..=5.).contains(&s.duck_fade)
         {
             return Err("Invalid audio envelope.".into());
         }
@@ -101,6 +162,9 @@ fn begin(destination: PathBuf, expected: u32, sounds: Vec<Sound>) -> Result<Rend
         }
         if !has_audio[&s.path] {
             continue;
+        }
+        if s.repeats > 0 {
+            cmd.args(["-stream_loop", &s.repeats.to_string()]);
         }
         video::input(&mut cmd, &s.path);
         opened += 1;
@@ -114,7 +178,7 @@ fn begin(destination: PathBuf, expected: u32, sounds: Vec<Sound>) -> Result<Rend
             graph += &format!(",atempo={}", s.rate)
         }
         if s.enhance {
-            graph += ",highpass=f=80,afftdn=nr=10"
+            graph += &format!(",{}", crate::edit_assets::NOISE_FILTER)
         }
         graph += &format!(",volume={}", s.gain);
         if s.fade_in > 0. {
@@ -128,14 +192,12 @@ fn begin(destination: PathBuf, expected: u32, sounds: Vec<Sound>) -> Result<Rend
             )
         }
         if !s.duck.is_empty() {
-            let mut times = vec![];
             for [a, b] in &s.duck {
                 if !a.is_finite() || !b.is_finite() || b <= a {
                     return Err("Invalid ducking region".into());
                 }
-                times.push(format!("between(t,{a},{b})"));
             }
-            graph += &format!(",volume=0.251189:enable='{}'", times.join("+"));
+            graph += &format!(",{}", duck_filters(&s.duck, s.duck_level, s.duck_fade));
         }
         graph += &format!(
             ",adelay={}S:all=1[a{k}];",
@@ -144,7 +206,7 @@ fn begin(destination: PathBuf, expected: u32, sounds: Vec<Sound>) -> Result<Rend
         labels += &format!("[a{k}]");
     }
     let mut filter = NamedTempFile::new().map_err(|e| e.to_string())?;
-    let length = expected as f64 / 30.;
+    let length = expected as f64 / fps as f64;
     if !labels.is_empty() {
         let count = labels.matches('[').count();
         graph+=&format!("{labels}amix=inputs={count}:normalize=0,alimiter=limit=0.98:level=false:latency=true,apad,atrim=duration={length}[mix]");
@@ -176,6 +238,7 @@ fn begin(destination: PathBuf, expected: u32, sounds: Vec<Sound>) -> Result<Rend
         .spawn()
         .map_err(|e| e.to_string())?;
     Ok(Render {
+        fps,
         child,
         file,
         destination,
@@ -213,7 +276,7 @@ impl Render {
             return Err("Could not finish encoding the edit.".into());
         }
         let info = video::probe(self.file.path().to_owned())?;
-        if (info.duration - self.frames as f64 / 30.).abs() > 0.05 {
+        if (info.duration - self.frames as f64 / self.fps as f64).abs() > 0.05 {
             return Err("The exported duration does not match the edit.".into());
         }
         std::fs::hard_link(self.file.path(), &self.destination)
@@ -232,6 +295,7 @@ pub async fn edit_export_start(
     app: tauri::AppHandle,
     destination: PathBuf,
     frames: u32,
+    fps: Option<u32>,
     sounds: Vec<Sound>,
 ) -> Result<(), String> {
     for s in &sounds {
@@ -245,7 +309,7 @@ pub async fn edit_export_start(
         if slot.is_some() {
             return Err("Another edit is exporting.".into());
         }
-        *slot = Some(begin(destination, frames, sounds)?);
+        *slot = Some(begin_at(destination, frames, fps.unwrap_or(30), sounds)?);
         Ok(())
     })
     .await
@@ -345,7 +409,10 @@ mod tests {
             fade_out: 0.1,
             rate: 1.,
             enhance: false,
+            repeats: 0,
             duck: vec![[0.25, 0.4]],
+            duck_level: 0.251189,
+            duck_fade: 0.2,
         };
         let mut second = sound.clone();
         second.start = 0.75;
@@ -384,6 +451,23 @@ mod tests {
             .position(|s| i16::from_le_bytes([s[0], s[1]]).abs() > 500)
             .unwrap();
         assert!(onset.abs_diff(24000) < 1600);
+
+        // The music starts near the end of the file and continues across the seam.
+        let looped = dir.path().join("looped.mp4");
+        let music = Sound {
+            path: dir.path().join("tone.wav"),
+            start: 0., source_start: 0.8, length: 1., gain: 1.,
+            fade_in: 0., fade_out: 0., rate: 1., enhance: false, repeats: 1, duck: vec![], duck_level: 0.251189, duck_fade: 0.2,
+        };
+        let mut session = begin(looped.clone(), 30, vec![music]).unwrap();
+        for _ in 0..30 {
+            session.push(&black).unwrap();
+        }
+        session.finish().unwrap();
+        let pcm = video::ffmpeg().arg("-i").arg(looped)
+            .args(["-vn", "-ar", "48000", "-ac", "1", "-f", "s16le", "-"])
+            .output().unwrap().stdout;
+        assert!(pcm.chunks_exact(2).skip(36000).any(|s| i16::from_le_bytes([s[0], s[1]]).abs() > 500));
         let other = dir.path().join("cancel.mp4");
         let mut session = begin(other.clone(), 30, vec![]).unwrap();
         session.push(&black).unwrap();
@@ -432,7 +516,10 @@ mod tests {
             fade_out: 0.,
             rate: 1.,
             enhance: false,
+            repeats: 0,
             duck: vec![],
+            duck_level: 0.251189,
+            duck_fade: 0.2,
         };
         let path = dir.path().join("split.mp4");
         let mut render = begin(path.clone(), 202, vec![part(0., 0., 1.8), part(1.8, 1.8, 4.93)]).unwrap();
@@ -632,7 +719,10 @@ mod tests {
             fade_out: 0.,
             rate: 1.,
             enhance: false,
+            repeats: 0,
             duck: vec![[1., 2.]],
+            duck_level: 0.251189,
+            duck_fade: 0.2,
         };
         let mut render = begin(out.clone(), 60, vec![sound]).unwrap();
         for _ in 0..60 {
@@ -663,6 +753,75 @@ mod tests {
             (ratio - 0.251189).abs() < 0.03,
             "ducking changed the level by {ratio}, the preview plays 0.251189"
         );
+    }
+
+    /// A 60 fps export holds as many frames as were promised and lasts as long as
+    /// the edit does, and an unsupported rate is refused before anything is made.
+    #[test]
+    fn a_sixty_frame_export_keeps_its_length() {
+        let dir = tempfile::tempdir().unwrap();
+        let frame = video::ffmpeg()
+            .args([
+                "-f", "lavfi", "-i", "color=c=gray:size=64x36",
+                "-frames:v", "1", "-c:v", "mjpeg", "-f", "image2pipe", "-",
+            ])
+            .output()
+            .unwrap()
+            .stdout;
+        let out = dir.path().join("sixty.mp4");
+        let mut render = begin_at(out.clone(), 60, 60, vec![]).unwrap();
+        for _ in 0..60 {
+            render.push(&frame).unwrap();
+        }
+        render.finish().unwrap();
+        let info = video::probe(out.clone()).unwrap();
+        assert!((info.duration - 1.0).abs() < 0.05, "lasted {}", info.duration);
+        assert!(begin_at(dir.path().join("odd.mp4"), 10, 29, vec![]).is_err());
+    }
+
+    /// A long talk gives hundreds of speech regions. The volume expression for all of
+    /// them must still be accepted by FFmpeg and the export must finish.
+    #[test]
+    fn four_hundred_ducking_regions_still_export() {
+        let dir = tempfile::tempdir().unwrap();
+        let tone = dir.path().join("tone.wav");
+        assert!(video::ffmpeg()
+            .args(["-f", "lavfi", "-i", "sine=frequency=440:duration=2"])
+            .arg(&tone)
+            .status()
+            .unwrap()
+            .success());
+        let frame = video::ffmpeg()
+            .args([
+                "-f", "lavfi", "-i", "color=c=gray:size=64x36",
+                "-frames:v", "1", "-c:v", "mjpeg", "-f", "image2pipe", "-",
+            ])
+            .output()
+            .unwrap()
+            .stdout;
+        let out = dir.path().join("many.mp4");
+        let regions: Vec<[f64; 2]> = (0..400).map(|k| [k as f64 * 0.005, k as f64 * 0.005 + 0.002]).collect();
+        let sound = Sound {
+            path: tone,
+            start: 0.,
+            source_start: 0.,
+            length: 2.,
+            gain: 1.,
+            fade_in: 0.,
+            fade_out: 0.,
+            rate: 1.,
+            enhance: false,
+            repeats: 0,
+            duck: regions,
+            duck_level: 0.251189,
+            duck_fade: 0.2,
+        };
+        let mut render = begin(out.clone(), 60, vec![sound]).unwrap();
+        for _ in 0..60 {
+            render.push(&frame).unwrap();
+        }
+        render.finish().unwrap();
+        assert!(out.metadata().unwrap().len() > 1000);
     }
 
     /// E12 — a half-transparent layer keeps its blend through encoding, so an

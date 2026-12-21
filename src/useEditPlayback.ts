@@ -48,7 +48,9 @@ export function useEditPlayback(doc: EditDocument | null) {
       }
       for (const item of current.items) {
         if (isTimed(item) && at >= item.start && at < item.start + item.length) {
-          wanted.set(item.id, timelineToSource(item, at))
+          const local = timelineToSource(item, at)
+          const loop = item.kind === 'audio' && item.loop && current.media.find(m => m.id === item.media)
+          wanted.set(item.id, loop ? local % loop.duration : local)
           const player=players.current.get(item.id)
           if(player){
             const sound=mixRef.current.get(item.id)

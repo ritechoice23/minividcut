@@ -88,6 +88,22 @@ const preciseClock = (seconds: number) => {
 }
 const message = (error: unknown) => typeof error === 'string' ? error : error instanceof Error ? error.message : 'Something went wrong.'
 
+/** Plays a few seconds of an item's sound the way an export would make it, so noise reduction can be heard first. */
+let audition: HTMLAudioElement | undefined
+async function hearItem(doc: EditDocument, item: { kind: string; media?: string; start: number; length: number; sourceStart?: number; props?: Props }, time: number, enhance: boolean) {
+  const media = item.media ? mediaById(doc, item.media) : undefined
+  if (!media) throw Error('The file for this item is missing. Relink it first.')
+  const rate = item.props?.rate ?? 1
+  const into = Math.min(Math.max(0, time - item.start), Math.max(0, item.length - 0.5))
+  const start = (item.sourceStart ?? 0) + into * rate
+  const seconds = Math.min(6, Math.max(0.5, (item.length - into) * rate))
+  const bytes = await invoke<ArrayBuffer>('edit_audition', { path: media.path, start, seconds, enhance })
+  audition?.pause()
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }))
+  audition = new Audio(url)
+  audition.onended = () => URL.revokeObjectURL(url)
+  await audition.play()
+}
 export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips, preferences, request, onList, onPreferences, onOpenAiSettings, onTranscribe, onCancelTranscribe, onOpenProjects }: {
   hidden: boolean
   /** Where the top bar shows the title of the open edit. */
@@ -163,7 +179,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     controller.current=job
     setExporting({stage:'rendering',percent:0})
     try{
-      const path=await exportEdit(doc,job.signal,stage=>{if(!job.signal.aborted)setExporting(stage)})
+      const path=await exportEdit(doc,job.signal,stage=>{if(!job.signal.aborted)setExporting(stage)},{height:preferences.editResolution,fps:preferences.editFps})
       if(path)setNotice('Exported to '+path)
     }catch(error){setNotice(job.signal.aborted?'Export cancelled.':message(error))}
     finally{controller.current=null;setExporting(null)}
@@ -628,7 +644,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
       let draft=styleDraft(doc,recipe,chosen,target)
       let note=''
       const music=draft.items.find(i=>i.kind==='audio'&&!mediaById(draft,i.media)?.transcript.length)
-      if(chosen.includes('Pacing')&&['Travel film','Beat sync','Fast cuts'].includes(recipe.name)){
+      if(chosen.includes('Pacing')&&recipe.beats){
         const source=music?.kind==='audio'?mediaById(draft,music.media):undefined
         const beats=source?detectBeats(peaks[doc.id+':'+source.path]??[],source.duration):[]
         if(beats.length&&music?.kind==='audio'){
@@ -993,6 +1009,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
                 pause();compare(false);inspect(false);setBefore(false);setProposal({base:doc,draft,name})
               }}/>
               <EditInspector key={item.id} item={item} time={time} update={(props,key)=>commit(setProps(doc,item.id,props),key)} seek={seek} finish={endRun}
+                hear={isTauri()&&(item.kind==='clip'||item.kind==='audio')?(enhance)=>hearItem(doc,item,time,enhance):undefined}
                 reset={()=>{const reset=setProps(doc,item.id,{rate:1});commit({...reset,items:reset.items.map(i=>i.id===item.id?{...i,props:i.props?.sticker?{sticker:i.props.sticker}:undefined}:i)})}}/>
               {isVisual(item) && <>
                 <fieldset><legend>Effects</legend>
@@ -1012,6 +1029,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
               </>}
               {isText(item) && <>
                 <label>Text<textarea rows={3} maxLength={200} value={item.text} onChange={event => commit(updateText(doc, item.id, { text: event.target.value }), `text-${item.id}`)} onBlur={endRun} /></label>
+                {item.props?.sticker==='Alpine stamp'&&<small className="edit-hint">The first line goes above the mountain and the second below it.</small>}
                 <div className="ui-field"><span>Starts at (s)</span>
                   <Figure label="Starts at, in seconds" value={item.start} min={0} decimals={1} step={0.1}
                     onChange={start => commit(updateText(doc, item.id, { start }), `start-${item.id}`)} /></div>

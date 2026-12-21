@@ -8,6 +8,7 @@ import {
   trackWords,
   type EditDocument,
   type TransitionKind,
+  type EffectKind,
 } from './edit-doc.ts'
 import { lockedChange } from './edit-render.ts'
 
@@ -21,6 +22,22 @@ export type Recipe = {
   title: string
   caption: string
   portrait?: boolean
+  /** Cuts are nudged onto the beat of the music when its beats can be found. */
+  beats?: boolean
+  /** Total length in seconds to aim for when nobody asks for one. */
+  total?: number
+  /** A second title is added near the end. */
+  closing?: boolean
+  /** An effect put on the footage with the colour. */
+  effect?: EffectKind
+}
+const extras: Record<string, Partial<Recipe>> = {
+  'Travel film': { beats: true, total: 30, closing: true, effect: 'vignette' },
+  'Beat sync': { beats: true },
+  'Fast cuts': { beats: true, effect: 'punch-in' },
+  'Quiet moments': { effect: 'slow-zoom' },
+  'Gameplay montage': { effect: 'punch-in' },
+  'Motivational speech': { effect: 'vignette' },
 }
 export const recipes: Recipe[] = [
   ['Travel film', 'Travel', 4.5, 'crossfade', 'Golden hour', 'Editorial', 'Serif'],
@@ -37,6 +54,7 @@ export const recipes: Recipe[] = [
   ['Gameplay montage', 'Social', 3, 'quick-zoom', 'Vivid', 'Motion', 'Bold yellow'],
   ['Motivational speech', 'Social', 5, 'blur', 'Amber', 'Bold', 'Highlight', true],
 ].map(([name, category, shot, transition, filter, title, caption, portrait]) => ({
+  ...extras[String(name)],
   version:1,
   name: String(name),
   category: String(category),
@@ -86,7 +104,7 @@ export function styleDraft(doc: EditDocument, recipe: Recipe, picks: readonly Gr
   const music=doc.items.filter(i=>i.kind==='audio'&&!mediaById(doc,i.media)?.transcript.length)
   if (has('Pacing') && shots.length) {
     const words = doc.tracks.flatMap((t) => trackWords(doc, t.id))
-    const desired=target??(recipe.name==='Travel film'?30:recipe.shot*shots.length)
+    const desired=target??(recipe.total??recipe.shot*shots.length)
     const length=Math.max(.5,desired/shots.length)
     for(const shot of shots) {
       const end = shot.start + shot.length
@@ -104,11 +122,12 @@ export function styleDraft(doc: EditDocument, recipe: Recipe, picks: readonly Gr
   if (has('Titles') && !next.items.some((i) => i.kind === 'text' && !i.props?.sticker) && editDuration(next) >= 0.2) {
     next = addText(next, { track: next.tracks.at(-1)!.id, start: 0 }, doc.name, Math.min(3, editDuration(next)))?.doc ?? next
   }
-  if(has('Titles')&&recipe.name==='Travel film'&&editDuration(next)>=12&&next.items.filter(i=>i.kind==='text'&&!i.props?.sticker).length===1){
+  if(has('Titles')&&recipe.closing&&editDuration(next)>=12&&next.items.filter(i=>i.kind==='text'&&!i.props?.sticker).length===1){
     const second=addText(next,{track:next.tracks.at(-1)!.id,start:editDuration(next)-2.5},doc.name,2.5)
     if(second&&editDuration(second.doc)<=editDuration(next)+.001)next=second.doc
   }
-  const items = next.items.map((i) => {
+  const items = next.items.map((item) => {
+    let i = item
     const props = { ...i.props }
     if (i.kind === 'audio' && has('Mix')&&!mediaById(doc,i.media)?.transcript.length)
       Object.assign(props, { duck: true, fadeIn: 0.4, fadeOut: Math.min(2, i.length / 2), gain: -6 })
@@ -117,6 +136,9 @@ export function styleDraft(doc: EditDocument, recipe: Recipe, picks: readonly Gr
     if (isVisual(i)) {
       if(visualIds&&!visualIds.has(i.id))return i
       if (has('Color')) Object.assign(props, { filter: recipe.filter, intensity: 80 })
+      if (has('Color') && recipe.effect && (i.kind === 'clip' || i.kind === 'image') && !i.effects.includes(recipe.effect)) {
+        i = { ...i, effects: [...i.effects, recipe.effect] }
+      }
       if (has('Captions') && isClip(i)) props.caption = recipe.caption
       if (
         has('Transitions') &&

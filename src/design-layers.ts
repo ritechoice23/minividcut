@@ -32,7 +32,7 @@ export function createDesignLayer(kind: DesignLayer['kind'], asset?: DesignAsset
   return { ...placement, kind: 'shape', shape: 'rectangle', color: SHAPE_COLOR, size: 0.6, ratio: 4, opacity: 0.7 }
 }
 
-export function normalizeDesignLayers(value: unknown, legacy?: unknown): DesignLayer[] {
+export function normalizeDesignLayers(value: unknown, legacy?: unknown, limit = DESIGN_MAX_LAYERS): DesignLayer[] {
   if (!Array.isArray(value)) {
     return normalizeTexts(legacy).map(text => ({ ...text, kind: 'text', opacity: 1 }))
   }
@@ -65,7 +65,7 @@ export function normalizeDesignLayers(value: unknown, legacy?: unknown): DesignL
       continue
     }
     ids.add(id)
-    if (result.length === DESIGN_MAX_LAYERS) break
+    if (result.length === limit) break
   }
   return result
 }

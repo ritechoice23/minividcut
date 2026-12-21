@@ -1,7 +1,7 @@
 //! Going live: the places a stream is sent to, and the one stream that goes to all of them.
 //!
-//! A destination is a single pasted link, `rtmp://` or `rtmps://` with the stream key at the
-//! end. The link is a secret, because anyone holding it can broadcast to that channel, so it
+//! A destination is a single pasted link: `rtmp://` or `rtmps://` with the stream key at the
+//! end, or `srt://` or `rist://` with the port and any passphrase or stream id in its query. The link is a secret, because anyone holding it can broadcast to that channel, so it
 //! lives in the system keyring and nowhere else. The list beside it holds only what the panel
 //! shows: a name, the host, and a masked hint of the key.
 use super::{
@@ -26,6 +26,41 @@ pub(super) struct Parsed {
     pub link: String,
     pub host: String,
     pub key: String,
+    /// `rtmp` (which includes rtmps), `srt` or `rist`.
+    pub protocol: &'static str,
+}
+
+/// The container FFmpeg sends a link in: FLV for RTMP, MPEG-TS for SRT and RIST.
+pub(super) fn container(link: &str) -> &'static str {
+    let lower = link.to_ascii_lowercase();
+    if lower.starts_with("srt://") || lower.starts_with("rist://") { "mpegts" } else { "flv" }
+}
+
+/// SRT and RIST links have no stream key. What follows `?` (a passphrase, a stream id) is the
+/// secret, and the host and port are all that is checked and shown.
+fn parse_transport(link: &str, rest: &str, protocol: &'static str) -> Result<Parsed, String> {
+    let (authority, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let authority = authority.trim_end_matches('/');
+    if authority.contains('/') {
+        return Err("A link of this kind is the server and port only, such as srt://host:9000, with any extras after a ?.".into());
+    }
+    if authority.contains('@') {
+        return Err("Links with a user name in them are not supported. Paste the link the service gives you.".into());
+    }
+    let Some((host, port)) = authority.rsplit_once(':') else {
+        return Err("That link has no port. Add it after the server name, such as :9000.".into());
+    };
+    if port.is_empty() || !port.chars().all(|c| c.is_ascii_digit()) || !port.parse::<u16>().is_ok_and(|port| port > 0) {
+        return Err("The port in that link is not a number.".into());
+    }
+    let valid_host = !host.is_empty() && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '[' | ']' | ':'));
+    if !valid_host {
+        return Err("That link has no server name in it.".into());
+    }
+    if !query.chars().all(|c| c.is_ascii_graphic()) {
+        return Err("The link has characters a link never has. Copy it again from the service.".into());
+    }
+    Ok(Parsed { link: link.to_string(), host: host.to_ascii_lowercase(), key: query.to_string(), protocol })
 }
 
 /// Checks a pasted link and says in words what is wrong with it.
@@ -47,10 +82,12 @@ pub(super) fn parse(text: &str) -> Result<Parsed, String> {
         &link[link.len() - rest.len()..]
     } else if lower.starts_with("http://") || lower.starts_with("https://") {
         return Err("That is a web page. Paste the streaming link from the service’s stream settings: it starts with rtmp:// or rtmps://.".into());
-    } else if lower.starts_with("srt://") || lower.starts_with("rist://") {
-        return Err("Only RTMP and RTMPS links work for now. Look for an RTMP link in the service’s stream settings.".into());
+    } else if let Some(rest) = lower.strip_prefix("srt://") {
+        return parse_transport(link, &link[link.len() - rest.len()..], "srt");
+    } else if let Some(rest) = lower.strip_prefix("rist://") {
+        return parse_transport(link, &link[link.len() - rest.len()..], "rist");
     } else {
-        return Err("Paste a link that starts with rtmp:// or rtmps://.".into());
+        return Err("Paste a link that starts with rtmp://, rtmps://, srt:// or rist://.".into());
     };
     let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
     if authority.contains('@') {
@@ -80,7 +117,7 @@ pub(super) fn parse(text: &str) -> Result<Parsed, String> {
     if !key.chars().all(|c| c.is_ascii_graphic()) {
         return Err("The stream key has characters a key never has. Copy it again from the service.".into());
     }
-    Ok(Parsed { link: link.to_string(), host: host.to_ascii_lowercase(), key: key.to_string() })
+    Ok(Parsed { link: link.to_string(), host: host.to_ascii_lowercase(), key: key.to_string(), protocol: "rtmp" })
 }
 
 /// What the destination is called until it is renamed: the service, or else its host.
@@ -110,6 +147,10 @@ pub(super) fn platform(host: &str, key: &str) -> String {
 
 /// Shows that a key is there without showing it.
 pub(super) fn mask(parsed: &Parsed) -> String {
+    if parsed.protocol != "rtmp" {
+        let label = parsed.protocol.to_ascii_uppercase();
+        return if parsed.key.is_empty() { format!("{} · {label}", parsed.host) } else { format!("{} · {label} · protected", parsed.host) };
+    }
     let key: Vec<char> = parsed.key.split('?').next().unwrap_or_default().chars().collect();
     // The last four of a long key tell two keys apart and are no use to anyone else.
     let tail: String = if key.len() >= 16 { key[key.len() - 4..].iter().collect() } else { String::new() };
@@ -123,7 +164,7 @@ pub(crate) fn scrub(text: &str) -> String {
     let mut rest = text;
     loop {
         let lower = rest.to_ascii_lowercase();
-        let Some(start) = ["rtmp://", "rtmps://", "rtmpt://", "rtmpe://", "rtmpts://", "rtmpte://"].iter().filter_map(|scheme| lower.find(scheme)).min() else {
+        let Some(start) = ["rtmp://", "rtmps://", "rtmpt://", "rtmpe://", "rtmpts://", "rtmpte://", "srt://", "rist://"].iter().filter_map(|scheme| lower.find(scheme)).min() else {
             out.push_str(rest);
             return out;
         };

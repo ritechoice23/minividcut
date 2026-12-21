@@ -1,5 +1,6 @@
 import { useMemo, useRef, useLayoutEffect, useState } from 'react'
 import { captionMap, paint } from './edit-canvas'
+import { useDesignImages } from './DesignPreview'
 import { isText, mediaById, type EditDocument, type Item } from './edit-doc'
 import {position} from './edit-properties'
 import {active} from './edit-render'
@@ -28,6 +29,7 @@ export function EditCanvas({
   const canvas = useRef<HTMLCanvasElement>(null)
   const images = useRef(new Map<string, HTMLImageElement>())
   const cues = useMemo(() => captionMap(doc), [doc])
+  const artwork = useDesignImages(doc.items.flatMap(i => i.kind === 'clip' ? i.design ?? [] : []))
   const [loaded, refresh] = useState(0)
   const { time, playing, align, players, register } = playback
   const drag = useRef<{ x: number; y: number } | null>(null)
@@ -42,14 +44,14 @@ export function EditCanvas({
       doc,
       time,
       (id) => images.current.get(id) ?? (players.current.get(id) as HTMLVideoElement | undefined),
-      cues,
+      cues, false, artwork.images,
     )
     if(original){
       ctx.save();ctx.beginPath();ctx.rect(0,0,ctx.canvas.width*division/100,ctx.canvas.height);ctx.clip()
-      paint(ctx,doc,time,id=>images.current.get(id)??players.current.get(id) as HTMLVideoElement|undefined,cues,true)
+      paint(ctx,doc,time,id=>images.current.get(id)??players.current.get(id) as HTMLVideoElement|undefined,cues,true,artwork.images)
       ctx.restore()
     }
-  }, [time, doc, loaded, cues, players, original,division])
+  }, [time, doc, loaded, cues, players, original,division, artwork])
   return (
     <>
       {doc.items.map((i) => {
@@ -80,6 +82,7 @@ export function EditCanvas({
             hidden
             ref={(el) => register(i.id, el)}
             src={src}
+            loop={i.kind === 'audio' && i.loop}
             playsInline
             crossOrigin="anonymous"
             preload="auto"

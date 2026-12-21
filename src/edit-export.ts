@@ -1,8 +1,9 @@
 import { invoke } from '@tauri-apps/api/core'
 import { save } from '@tauri-apps/plugin-dialog'
 import { captionMap, paint } from './edit-canvas.ts'
+import { loadDesignImage } from './design-assets.ts'
 import { mediaById, timelineToSource, type EditDocument } from './edit-doc.ts'
-import { frameLayers, renderSpec } from './edit-render.ts'
+import { frameLayers, renderSpec, type ExportOptions } from './edit-render.ts'
 import { mediaUrl } from './edit-url.ts'
 import { renderingPercent, type ExportStage } from './export-state.ts'
 
@@ -29,8 +30,8 @@ function waitFor(el: HTMLVideoElement, event: string, signal: AbortSignal) {
   })
 }
 
-export async function exportEdit(doc: EditDocument, signal: AbortSignal, report: (stage: ExportStage) => void) {
-  const spec = renderSpec(doc)
+export async function exportEdit(doc: EditDocument, signal: AbortSignal, report: (stage: ExportStage) => void, options?: ExportOptions) {
+  const spec = renderSpec(doc, options)
   const destination = await save({
     title: 'Export a new MP4',
     defaultPath: doc.name.replace(/[^\w -]/g, '_') + '.mp4',
@@ -54,11 +55,27 @@ export async function exportEdit(doc: EditDocument, signal: AbortSignal, report:
     pool.delete(id)
   }
   await document.fonts.ready
-  await invoke('edit_export_start', { destination, frames: spec.frames, sounds: spec.sounds })
+  const artwork = new Map<string, ImageBitmap>()
+  let started = false
   try {
+    for (const item of doc.items) {
+      if (item.kind !== 'clip' || doc.tracks.find(track => track.id === item.track)?.hidden) continue
+      for (const layer of item.design ?? []) {
+        if (layer.kind !== 'image' || !layer.opacity || artwork.has(layer.assetId)) continue
+        signal.throwIfAborted()
+        try {
+          artwork.set(layer.assetId, await loadDesignImage(layer.assetId))
+        } catch {
+          throw Error('Replace the missing design image “' + layer.name + '” in the Inspector before exporting.')
+        }
+      }
+    }
+    signal.throwIfAborted()
+    await invoke('edit_export_start', { destination, frames: spec.frames, fps: spec.fps, sounds: spec.sounds })
+    started = true
     for (let n = 0; n < spec.frames; n++) {
       signal.throwIfAborted()
-      const t = n / 30
+      const t = n / spec.fps
       const layers = frameLayers(doc, t)
       for (const id of pool.keys()) if (!layers.some((l) => l.item.id === id)) release(id)
       for (const { item } of layers) {
@@ -87,7 +104,7 @@ export async function exportEdit(doc: EditDocument, signal: AbortSignal, report:
           }
         }
       }
-      paint(ctx, doc, t, (id) => pool.get(id), cues)
+      paint(ctx, doc, t, (id) => pool.get(id), cues, false, artwork)
       const jpeg = await new Promise<Blob>((resolve, reject) =>
         canvas.toBlob((b) => (b ? resolve(b) : reject(Error('Frame encoding failed'))), 'image/jpeg', 0.95),
       )
@@ -107,9 +124,10 @@ export async function exportEdit(doc: EditDocument, signal: AbortSignal, report:
     signal.throwIfAborted()
     return destination
   } catch (error) {
-    await invoke('edit_export_end', { cancel: true }).catch(() => {})
+    if (started) await invoke('edit_export_end', { cancel: true }).catch(() => {})
     throw error
   } finally {
+    for (const bitmap of artwork.values()) bitmap.close()
     for (const id of pool.keys()) release(id)
   }
 }

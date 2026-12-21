@@ -29,8 +29,7 @@ export const ranges = {
   fadeOut: [0, 30, 0],
   rate: [0.5, 2, 1],
   crop: [0, 45, 0],
-  duration: [0, 30, 0],
-  blur: [0, 30, 0],
+  duckLevel: [-40, 0, -12],
 }
 export type Numeric = keyof typeof ranges
 export type Motion = { at: number; x: number; y: number; scale: number; rotation: number; opacity: number }
@@ -42,6 +41,7 @@ export type Props = Partial<Record<Numeric, number>> & {
   badgeOrigin?:string
   color?: string
   font?: string
+  fit?: boolean
   muted?: boolean
   duck?: boolean
   enhance?: boolean
@@ -67,6 +67,8 @@ export function properties(raw: unknown): Props {
   if (!raw || typeof raw !== 'object') throw Error('Invalid item properties')
   const out: Props = {}
   for (const [k, v] of Object.entries(raw)) {
+    // Edits saved before these were removed carried them. They never did anything, so they are dropped.
+    if (k === 'blur' || k === 'duration') continue
     if (Object.hasOwn(ranges, k)) {
       const [min, max] = ranges[k as Numeric]
       if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) throw Error('Invalid item value')
@@ -74,7 +76,7 @@ export function properties(raw: unknown): Props {
     } else if (Object.hasOwn(choices, k) && choices[k as keyof typeof choices].includes(v)) {
       out[k as keyof typeof choices] = v
     } else if (k === 'color' && typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) out.color = v
-    else if ((k === 'muted' || k === 'duck' || k === 'enhance') && typeof v === 'boolean') out[k] = v
+    else if ((k === 'muted' || k === 'duck' || k === 'enhance' || k === 'fit') && typeof v === 'boolean') out[k] = v
     else if (k === 'motion' && Array.isArray(v) && v.length <= 2000) {
       out.motion = v
         .map(({ at, x, y, scale, rotation, opacity }) => {

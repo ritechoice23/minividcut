@@ -11,6 +11,7 @@ import { recipes, styleDraft, styleGroups, type Recipe, type Group } from './edi
 import { commitStep, emptyHistory } from './edit-history.ts'
 import { alignCuts, detectBeats } from './edit-analysis.ts'
 import { filters } from './edit-properties.ts'
+import { EFFECTS } from './edit-doc.ts'
 
 export const presetKey = 'minividcut.reference-styles.v1'
 export function presets() {
@@ -43,6 +44,10 @@ export function presets() {
             filter: r.filter,
             shot: r.shot,
             portrait: r.portrait === true,
+            beats: typeof r.beats === 'boolean' ? r.beats : template.beats,
+            closing: typeof r.closing === 'boolean' ? r.closing : template.closing,
+            total: Number.isFinite(r.total) && r.total >= 5 && r.total <= 600 ? r.total : template.total,
+            effect: EFFECTS.some((e) => e.kind === r.effect) ? r.effect : template.effect,
           },
         ]
       })
@@ -355,7 +360,7 @@ export function* changes(base: Doc, q: Request): Generator<Frame> {
       }
     }
   }
-  if (recipe && !q.scope && q.beats?.length && ['Travel film', 'Beat sync', 'Fast cuts'].includes(recipe.name)) {
+  if (recipe && !q.scope && q.beats?.length && recipe.beats) {
     const next = alignCuts(draft, q.beats)
     if (validate(draft, next, pins)) {
       draft = next

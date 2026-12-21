@@ -38,25 +38,58 @@ export function lockedChange(doc: EditDocument, next: EditDocument) {
 }
 
 export function frameLayers(doc: EditDocument, time: number) {
-  return visualsAt(doc, time)
-    .reverse()
-    .flatMap((item) => {
-      const elapsed = time - item.start
-      const span = Math.min(item.length, item.transition?.length ?? 0)
-      const previous =
-        elapsed < span
-          ? doc.items
-              .filter(isVisual)
-              .find((i) => i.track === item.track && Math.abs(i.start + i.length - item.start) < 0.001)
-          : undefined
-      const progress = previous ? elapsed / span : 1
-      return [
-        ...(previous ? [{ item: previous, progress: 1, outgoing: item.transition?.kind === 'push' ? progress : 0 }] : []),
-        { item, progress, outgoing: 0 },
-      ]
-    })
+  const visible = visualsAt(doc, time).reverse()
+  return visible.flatMap((item, index) => {
+    const elapsed = time - item.start
+    const span = Math.min(item.length, item.transition?.length ?? 0)
+    const previous =
+      elapsed < span
+        ? doc.items.filter(isVisual).find((i) => i.track === item.track && Math.abs(i.start + i.length - item.start) < 0.001)
+        : undefined
+    const underneath = visible[index - 1]
+    const overlap = !previous && elapsed < span && underneath && underneath.start < item.start
+    const progress = previous || overlap ? elapsed / span : 1
+    return [
+      ...(previous ? [{ item: previous, progress: 1, outgoing: item.transition?.kind === 'push' ? progress : 0 }] : []),
+      { item, progress, outgoing: 0 },
+    ]
+  })
 }
 export const active = (i: Item, time: number) => time >= i.start && time < i.start + i.length
+/** How long the music takes to dip and to come back around speech, in seconds. */
+export const DUCK_FADE = 0.2
+/** The most speech regions one sound may carry. The renderer refuses more. */
+export const DUCK_REGIONS_MAX = 400
+const DEFAULT_DUCK_DB = -12
+
+/**
+ * Joins speech regions that sit close together, so the music stays down through
+ * a sentence break instead of pumping up and down, and so a long talk never
+ * produces more regions than the renderer accepts. The pause that is bridged
+ * grows only as far as it has to.
+ */
+export function mergeDuck(regions: number[][], limit = DUCK_REGIONS_MAX): number[][] {
+  const sorted = regions.filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0])
+  for (let gap = DUCK_FADE * 3; ; gap *= 2) {
+    const out: number[][] = []
+    for (const [a, b] of sorted) {
+      const last = out[out.length - 1]
+      if (last && a - last[1] <= gap) last[1] = Math.max(last[1], b)
+      else out.push([a, b])
+    }
+    if (out.length <= limit || gap > 1e6) return out
+  }
+}
+
+/** 0 outside speech, 1 inside it, and a straight ramp of DUCK_FADE on each side. */
+export function duckAmount(regions: number[][], t: number): number {
+  let amount = 0
+  for (const [a, b] of regions) {
+    if (t < a - DUCK_FADE || t > b + DUCK_FADE) continue
+    amount += Math.min(1, (t - (a - DUCK_FADE)) / DUCK_FADE, (b + DUCK_FADE - t) / DUCK_FADE)
+  }
+  return Math.max(0, Math.min(1, amount))
+}
 export function compileMix(doc: EditDocument) {
   const speech = doc.tracks.flatMap((t) => (t.muted ? [] : trackCaptions(doc, t.id)))
   return doc.items
@@ -64,13 +97,17 @@ export function compileMix(doc: EditDocument) {
     .filter((i) => !i.props?.muted && !doc.tracks.find((t) => t.id === i.track)?.muted)
     .map((i) => {
       const source = mediaById(doc, i.media)
-      if (!source) throw Error('Missing audio source')
+      if (!source) throw Error('A sound in this edit has lost its file. Use Relink media to find it, then export again.')
       const p = i.props ?? {}
+      const loop = i.kind === 'audio' && i.loop
+      const offset = loop ? i.sourceStart % source.duration : i.sourceStart
+      const repeats = loop ? Math.ceil((offset + i.length * (p.rate ?? 1)) / source.duration) - 1 : 0
       return {
         id: i.id,
         path: source.path,
         start: i.start,
-        sourceStart: i.sourceStart,
+        sourceStart: offset,
+        ...(repeats > 0 ? { repeats } : {}),
         length: i.length,
         rate: p.rate ?? 1,
         gain: p.gain === -60 ? 0 : 10 ** ((p.gain ?? 0) / 20),
@@ -78,17 +115,22 @@ export function compileMix(doc: EditDocument) {
         fadeOut: p.fadeOut ?? 0,
         enhance: !!p.enhance,
         duck: p.duck
-          ? speech
-              .filter((c) => c.end > i.start && c.start < i.start + i.length)
-              .map((c) => [Math.max(0, c.start - i.start), Math.min(i.length, c.end - i.start)])
+          ? mergeDuck(
+              speech
+                .filter((c) => c.end > i.start && c.start < i.start + i.length)
+                .map((c) => [Math.max(0, c.start - i.start), Math.min(i.length, c.end - i.start)]),
+            )
           : [],
+        duckLevel: 10 ** ((p.duckLevel ?? DEFAULT_DUCK_DB) / 20),
+        duckFade: DUCK_FADE,
       }
     })
 }
 export function mixLevel(sound: ReturnType<typeof compileMix>[number], time: number) {
   const t = time - sound.start
   if (t < 0 || t >= sound.length) return 0
-  const level = sound.duck.some(([a, b]) => t >= a && t < b) ? 0.251189 : 1
+  const dip = duckAmount(sound.duck, t)
+  const level = sound.duckLevel * dip + (1 - dip)
   return (
     sound.gain *
     level *
@@ -96,13 +138,22 @@ export function mixLevel(sound: ReturnType<typeof compileMix>[number], time: num
     Math.min(1, sound.fadeOut ? (sound.length - t) / sound.fadeOut : 1)
   )
 }
-export function renderSpec(doc: EditDocument) {
-  const frames = Math.ceil(editDuration(doc) * 30 - 1e-7)
-  if (frames < 1 || frames > 86400 * 30) throw Error('Choose an edit between one frame and 24 hours.')
+/** How an edit is exported. The shape (wide or tall) comes from the edit; these set its size and smoothness. */
+export type ExportOptions = { height: number; fps: number }
+export const EXPORT_DEFAULT: ExportOptions = { height: 1080, fps: 30 }
+export const EXPORT_HEIGHTS = [720, 1080, 1440, 2160]
+export const EXPORT_RATES = [24, 30, 60]
+export function renderSpec(doc: EditDocument, options: ExportOptions = EXPORT_DEFAULT) {
+  const { height, fps } = options
+  if (!EXPORT_HEIGHTS.includes(height) || !EXPORT_RATES.includes(fps)) throw Error('Choose a supported export size and frame rate.')
+  const frames = Math.ceil(editDuration(doc) * fps - 1e-7)
+  if (frames < 1 || frames > 86400 * fps) throw Error('Choose an edit between one frame and 24 hours.')
+  const long = (height * 16) / 9
   return {
     frames,
+    fps,
     sounds: compileMix(doc),
-    width: doc.format === 'landscape' ? 1920 : 1080,
-    height: doc.format === 'landscape' ? 1080 : 1920,
+    width: doc.format === 'landscape' ? long : height,
+    height: doc.format === 'landscape' ? height : long,
   }
 }

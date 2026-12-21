@@ -499,7 +499,10 @@ async fn attempt(link: &str, queue: &mut mpsc::Receiver<Arc<Tag>>, relay: &Relay
     let mut copy = tokio::process::Command::from(command("ffmpeg"));
     copy.kill_on_drop(true).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     copy.args(["-nostdin", "-hide_banner", "-loglevel", "warning", "-probesize", "32", "-analyzeduration", "0"]);
-    copy.args(["-f", "flv", "-i", "pipe:0", "-map", "0", "-c", "copy", "-f", "flv", "-flvflags", "no_duration_filesize"]);
+    copy.args(["-f", "flv", "-i", "pipe:0", "-map", "0", "-c", "copy", "-f", super::live::container(&link)]);
+    if super::live::container(&link) == "flv" {
+        copy.args(["-flvflags", "no_duration_filesize"]);
+    }
     copy.args(["-progress", "pipe:1", "-stats_period", "1"]);
     copy.arg(link);
     let mut child = match copy.spawn() {

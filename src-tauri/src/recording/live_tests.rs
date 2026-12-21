@@ -22,7 +22,10 @@ fn a_pasted_link_is_taken_apart_or_explained() {
     for (text, says) in [
         ("", "Paste a streaming link"),
         ("https://studio.youtube.com/channel/x/livestreaming", "web page"),
-        ("srt://host:9000?streamid=x", "Only RTMP"),
+        ("srt://host?streamid=x", "no port"),
+        ("srt://host:abc", "port"),
+        ("srt://host:9000/path", "server and port only"),
+        ("rist://u@host:9000", "user name"),
         ("live.twitch.tv/app/key", "rtmp://"),
         ("rtmp://live.twitch.tv/app/", "no stream key"),
         ("rtmp://live.twitch.tv/app", "no stream key"),
@@ -428,4 +431,20 @@ fn a_take_twice_the_size_is_shrunk_for_the_stream_instead_of_drawn_again() {
     let mut twice = vec![0; 8 * 4 * 3 / 2];
     assert!(shrink(&half, 16, 8, &mut twice, 8, 4));
     assert!(quarter.iter().zip(&twice).all(|(a, b)| a.abs_diff(*b) <= 1), "{quarter:?} {twice:?}");
+}
+
+#[test]
+fn srt_and_rist_links_are_taken_in_and_sent_as_transport_streams() {
+    let srt = parse("srt://Ingest.Example.com:9000?streamid=abc&passphrase=secretsecret").unwrap();
+    assert_eq!((srt.host.as_str(), srt.protocol), ("ingest.example.com", "srt"));
+    assert_eq!(srt.key, "streamid=abc&passphrase=secretsecret");
+    assert_eq!(container(&srt.link), "mpegts");
+    assert_eq!(mask(&srt), "ingest.example.com · SRT · protected");
+    assert!(!mask(&srt).contains("secret"));
+    let rist = parse("rist://10.0.0.5:8000").unwrap();
+    assert_eq!(rist.protocol, "rist");
+    assert_eq!(mask(&rist), "10.0.0.5 · RIST");
+    assert_eq!(container("rtmps://a.b/live/key"), "flv");
+    let scrubbed = scrub("failed to open srt://h.example:9000?passphrase=secretsecret now");
+    assert!(!scrubbed.contains("secretsecret"), "{scrubbed}");
 }

@@ -174,7 +174,7 @@ export function DesignMenu({
   </section>
 }
 
-function LayerProperties({ layer, disabled, onChange, onReplace, missing }: {
+export function LayerProperties({ layer, disabled, onChange, onReplace, missing }: {
   layer: DesignLayer; disabled: boolean; onChange: (layer: DesignLayer) => void; onReplace: () => void; missing: boolean
 }) {
   const text = layer.kind === 'text' ? layer : null

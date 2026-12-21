@@ -71,7 +71,7 @@ export function EditInspector({
       onChange={(value) => update({ [name]: value || undefined })}
     />
   )
-  const check = (name: 'duck' | 'muted' | 'enhance', label: string) => (
+  const check = (name: 'duck' | 'muted' | 'enhance' | 'fit', label: string) => (
     <Toggle label={label} on={!!p[name]} onChange={(on) => update({ [name]: on })} />
   )
   return (
@@ -126,6 +126,7 @@ export function EditInspector({
           {slider('brightness', 'Brightness')}
         </details>
       )}
+      {isVisual(item) && check('fit', 'Fit whole frame')}
       {item.kind === 'clip' && choice('caption', 'Captions', captions)}
       {isVisual(item) && item.transition?.kind === 'swipe' && choice('direction', 'Swipe', ['Left', 'Right', 'Up', 'Down'])}
       {isTimed(item) && (

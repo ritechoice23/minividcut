@@ -203,6 +203,11 @@
   padding: 14px;
   gap: 14px;
 }
+.edit-design .design-properties label { min-width: 0; display: grid; gap: 3px; }
+.edit-design .design-properties input, .edit-design .design-properties textarea { width: 100%; min-width: 0; }
+.edit-design .percent-input input { padding-right: 14px; appearance: textfield; }
+.edit-design .design-properties-main { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.edit-design .design-properties-main > :last-child { grid-column: 1 / -1; }
 .edit-fields details {
   border-bottom: 1px solid var(--hair);
   padding-bottom: 10px;

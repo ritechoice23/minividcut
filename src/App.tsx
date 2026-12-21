@@ -1,5 +1,5 @@
 import { Choice } from './ui/controls'
-import { editFromShort, prepareHandoff } from './edit-handoff'
+import { editFromShort, prepareHandoff, resolveExtras, type HandoffFile } from './edit-handoff'
 import { Fragment, memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { Channel, convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core'
@@ -3722,12 +3722,15 @@ export function App() {
       const progress = new Channel<number>()
       progress.onmessage = fraction => setHandoff(current => current?.jobId === jobId
         ? { ...current, percent: Math.round(fraction * 100) } : current)
+      const extras = await resolveExtras(source.path, designLayersFor(sharedDesign, clip.design ?? []),
+        effectiveBookends(projectBookends, clip.bookends), effectiveMusic(projectMusic, clip.music),
+        path => invoke<HandoffFile>('probe_media', { path }), mix => invoke<string>('open_music', { track: mix.track }))
       const short = await invoke<VideoInfo>('clip_to_edit', {
         path: source.path, duration: source.duration, parts: selection.parts, progress, jobId,
         options: { format: draftFormat, framing: draftFraming, position: positions[draftFormat], quality: 'compatible' },
       })
       if (revision !== sourceRequest.current) return
-      const draft = editFromShort({ id: crypto.randomUUID(), name, now: Date.now() }, draftFormat, short, selection)
+      const draft = editFromShort({ id: crypto.randomUUID(), name, now: Date.now() }, draftFormat, short, selection, extras)
       askEdits({ kind: 'clip', draft })
     } catch (error) {
       if (revision === sourceRequest.current && message(error) !== 'Export canceled.') setNotice(message(error))

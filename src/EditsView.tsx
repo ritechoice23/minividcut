@@ -23,6 +23,7 @@ import { editCapabilities } from './edit-capabilities.ts'
 import {AnalyzeItem,exportSrt} from './EditAnalysis'
 import {badgeDraft} from './edit-sticker'
 import {EditInspector} from './EditInspector'
+import { EditDesign } from './EditDesign'
 import {EditRail,type Shelf,type PickAsset} from './EditShelf'
 import {recipes,styleDraft,styleGroups,draftCopy,type Recipe,type Group} from './edit-styles'
 import {alignCuts,detectBeats} from './edit-analysis'
@@ -95,7 +96,8 @@ async function hearItem(doc: EditDocument, item: { kind: string; media?: string;
   if (!media) throw Error('The file for this item is missing. Relink it first.')
   const rate = item.props?.rate ?? 1
   const into = Math.min(Math.max(0, time - item.start), Math.max(0, item.length - 0.5))
-  const start = (item.sourceStart ?? 0) + into * rate
+  const local = (item.sourceStart ?? 0) + into * rate
+  const start = 'loop' in item && item.loop ? local % media.duration : local
   const seconds = Math.min(6, Math.max(0.5, (item.length - into) * rate))
   const bytes = await invoke<ArrayBuffer>('edit_audition', { path: media.path, start, seconds, enhance })
   audition?.pause()
@@ -1004,6 +1006,20 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
               The playhead is outside this {item.kind === 'clip' ? 'clip' : item.kind === 'image' ? 'picture' : item.kind === 'audio' ? 'sound' : 'text'}, but changes here still go to it.{' '}
               <button type="button" className="text-button" onClick={() => seek(item.start)}>Go to its start</button></p>}
             <div className="edit-fields">
+              {item.kind === 'clip' && !!item.design?.length && <EditDesign key={doc.id+':'+item.id} layers={item.design} finish={endRun}
+                change={(design,key) => {
+                  if (docRef.current === doc) commit({...doc, updatedAt:Date.now(), items:doc.items.map(i=>i===item?{...item,design}:i)},key)
+                }} />}
+              {item.kind === 'image' && <div className="ui-field"><span>Shown for (s)</span>
+                <Figure label="Image duration in seconds" value={item.length} min={0.05} decimals={2} step={0.1}
+                  max={Math.min(3600,...doc.items.filter(i=>i.track===item.track && isVisual(i) && i.start>item.start).map(i=>i.start-item.start))}
+                  onChange={length=>commit({...doc,updatedAt:Date.now(),items:doc.items.map(i=>i===item?{...item,length}:i)},'length-'+item.id)} />
+              </div>}
+              {item.kind === 'audio' && item.loop && <div className="ui-field"><span>Music starts at (s)</span>
+                <Figure label="Music offset in seconds" value={item.sourceStart % mediaById(doc,item.media)!.duration} min={0}
+                  max={mediaById(doc,item.media)!.duration} decimals={2} step={0.1}
+                  onChange={sourceStart=>commit({...doc,updatedAt:Date.now(),items:doc.items.map(i=>i===item?{...item,sourceStart}:i)},'offset-'+item.id)} />
+              </div>}
               <AnalyzeItem key={'quick'+item.id} doc={doc} item={item} preview={(draft,name)=>{
                 if(docRef.current!==doc){setNotice('Edit changed. Try again.');return}
                 pause();compare(false);inspect(false);setBefore(false);setProposal({base:doc,draft,name})

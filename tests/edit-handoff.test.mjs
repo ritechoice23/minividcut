@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { prepareHandoff, editFromShort } from '../src/edit-handoff.ts'
+import { prepareHandoff, editFromShort, resolveExtras } from '../src/edit-handoff.ts'
+import { frameLayers, compileMix } from '../src/edit-render.ts'
+import { splitAt } from '../src/edit-doc.ts'
 import { editDuration, parseEdit, serializeEdit, trackWords } from '../src/edit-doc.ts'
 
 const word = (text, start, end) => ({ text, start, end })
@@ -66,4 +68,114 @@ test('transcript fallback respects boundaries, explicit empty captions and silen
   const doc = editFromShort(input, 'portrait', short, prepareHandoff(clip, null, 100, []))
   assert.deepEqual(doc.media[0].transcript, [])
   assert.equal(doc.items[0].props, undefined)
+})
+
+const intro = { path: 'card.png', name: 'Card', transition: 'fade', duration: 2, position: { x: 0, y: 50 } }
+const outro = { path: 'closing.mp4', name: 'Closing', transition: 'slide' }
+const mix = { track: { kind: 'file', path: 'song.wav', name: 'Tune' }, start: 1.5, volume: 25, fade: true }
+const probe = async (path) => ({
+  path,
+  name: path,
+  width: 800,
+  height: 800,
+  duration: 2,
+  kind: path === intro.path ? 'image' : path === outro.path ? 'video' : 'audio',
+})
+test('editable bookends, artwork, captions and looping music survive a round trip', async () => {
+  const design = [
+    {
+      kind: 'text',
+      id: 'a',
+      text: 'First title',
+      font: 'Georgia',
+      size: 0.08,
+      x: 0.5,
+      y: 0.2,
+      color: '#553311',
+      opacity: 0.75,
+    },
+    { kind: 'shape', id: 'a', shape: 'ellipse', ratio: 2, size: 0.5, x: 0.4, y: 0.4, opacity: 0.25, color: '#114422' },
+    {
+      kind: 'image',
+      id: 'b',
+      assetId: 'e3e73579-0862-4f74-9335-04eec6519831',
+      name: 'Logo',
+      anchor: 'top-left',
+      opacity: 1,
+      size: 0.2,
+      x: 0.5,
+      y: 0.5,
+    },
+  ]
+  const extras = await resolveExtras('full.mp4', design, { intro, outro }, mix, probe, (m) => m.track.path)
+  const draft = editFromShort(input, 'landscape', short, prepareHandoff(clip, null, 100, source), extras)
+  const doc = parseEdit(serializeEdit(draft))
+  assert.equal(doc.items.length, 4)
+  assert.equal(doc.media.length, 4)
+  assert.ok(!serializeEdit(doc).includes('full.mp4'))
+  const [main, first, last, song] = doc.items
+  assert.equal(main.start, 1.5)
+  assert.equal(first.kind, 'image')
+  assert.equal(first.length, 2)
+  assert.equal(first.props.fit, true)
+  assert.ok(first.props.x < 0)
+  assert.equal(last.start, 5)
+  assert.equal(last.transition.kind, 'push')
+  assert.equal(editDuration(doc), 7)
+  assert.equal(trackWords(doc, main.track)[0].start, 2.5)
+  assert.deepEqual(
+    main.design.map((l) => l.kind),
+    ['text', 'shape', 'image'],
+  )
+  assert.equal(main.design[2].anchor, 'top-left')
+  assert.equal(new Set(main.design.map((l) => l.id)).size, 3)
+  assert.equal(frameLayers(doc, 1.75)[1].progress, 0.5)
+  assert.equal(frameLayers(doc, 5.25)[1].progress, 0.5)
+  assert.equal(frameLayers(doc, 5.25)[0].outgoing, 0.5)
+  assert.notEqual(song.track, main.track)
+  assert.equal(song.start, main.start)
+  assert.equal(song.length, 4)
+  assert.equal(song.loop, true)
+  const sound = compileMix(doc).find((s) => s.id === song.id)
+  assert.equal(sound.repeats, 2)
+  assert.equal(sound.sourceStart, 1.5)
+  assert.equal(sound.gain, 0.25)
+  assert.equal(sound.fadeOut, 0.8)
+  const split = parseEdit(serializeEdit(splitAt(doc, song.id, 4.5)))
+  assert.equal(split.items.filter((i) => i.kind === 'audio').length, 2)
+  assert.equal(split.items.find((i) => i.kind === 'audio' && i.start === 4.5).sourceStart, 0.5)
+})
+test('reused assets stay independent on the timeline, missing assets fail before rendering', async () => {
+  const extras = await resolveExtras('full.mp4', [], { intro, outro: { ...intro, duration: 3 } }, null, probe, () =>
+    assert.fail(),
+  )
+  const doc = editFromShort(input, 'portrait', short, prepareHandoff(clip, null, 100, []), extras)
+  assert.equal(doc.media.length, 2)
+  assert.deepEqual(
+    doc.items.map((i) => i.length),
+    [4, 2, 3],
+  )
+  await assert.rejects(
+    resolveExtras(
+      'full.mp4',
+      [],
+      { intro },
+      null,
+      async () => {
+        throw Error()
+      },
+      () => '',
+    ),
+    /Reconnect/,
+  )
+  await assert.rejects(
+    resolveExtras('full.mp4', [], {}, mix, probe, async () => {
+      throw Error()
+    }),
+    /music/,
+  )
+  await assert.rejects(
+    resolveExtras(outro.path, [], { outro }, null, probe, () => ''),
+    /separate/,
+  )
 })

@@ -39,7 +39,7 @@ export function lockedChange(doc: EditDocument, next: EditDocument) {
 
 export function frameLayers(doc: EditDocument, time: number) {
   const visible = visualsAt(doc, time).reverse()
-  return visible.flatMap((item, index) => {
+  const layers = visible.flatMap((item, index) => {
     const elapsed = time - item.start
     const span = Math.min(item.length, item.transition?.length ?? 0)
     const previous =
@@ -54,6 +54,13 @@ export function frameLayers(doc: EditDocument, time: number) {
       { item, progress, outgoing: 0 },
     ]
   })
+  for (let index = 1; index < layers.length; index++) {
+    const incoming = layers[index]
+    if (incoming.progress < 1 && incoming.item.transition?.kind === 'push') {
+      layers[index - 1].outgoing = incoming.progress
+    }
+  }
+  return layers
 }
 export const active = (i: Item, time: number) => time >= i.start && time < i.start + i.length
 /** How long the music takes to dip and to come back around speech, in seconds. */

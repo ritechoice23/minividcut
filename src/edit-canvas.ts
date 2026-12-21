@@ -132,6 +132,11 @@ export function paint(
         ctx.globalAlpha = Math.max(0, 2 * f - 1)
       } else ctx.globalAlpha = f
     }
+    if (p.fit && f < 1) {
+      ctx.fillStyle = '#000'
+      ctx.fillRect(0, 0, w, h)
+    }
+    ctx.save()
     transform(ctx, item, t)
     if (p.crop) {
       ctx.beginPath()
@@ -186,22 +191,27 @@ export function paint(
     ctx.restore()
     if (item.kind === 'clip' && item.design?.length) {
       const frame = captionDimensions(doc.format)
-      ctx.save()
-      ctx.globalAlpha *= f * (p.opacity ?? 100) / 100
-      ctx.translate((1 - f - outgoing) * w * (kind === 'push' || outgoing ? 1 : 0), 0)
+      ctx.globalAlpha *= (p.opacity ?? 100) / 100
       ctx.scale(w / frame.width, h / frame.height)
       paintDesign(ctx, layoutDesign(ctx, item.design, doc.format, artwork))
-      ctx.restore()
     }
+    ctx.restore()
   }
   for (const item of doc.items.filter(isText))
     if (active(item, time) && !doc.tracks.find((t) => t.id === item.track)?.hidden) drawTitle(ctx, item, time)
-  const top = layers.at(-1)?.item
-  const mode = top?.props?.caption ?? 'Highlight'
-  const cue = (top && cues.get(top.track)?.find((c) => time >= c.start && time < c.end)) ??
-    doc.tracks.filter(t=>!t.hidden).map(t=>cues.get(t.id)?.find(c=>time>=c.start&&time<c.end)).find(Boolean)
+  const activeCue = (track: string) => cues.get(track)?.find(c => time >= c.start && time < c.end)
+  const captionLayer = [...layers].reverse().find(layer => activeCue(layer.item.track))
+  const mode = (captionLayer ?? layers.at(-1))?.item.props?.caption ?? 'Highlight'
+  const cue = captionLayer ? activeCue(captionLayer.item.track) :
+    doc.tracks.filter(t=>!t.hidden).map(t=>activeCue(t.id)).find(Boolean)
   if (!cue?.words || mode === 'Off') return
   ctx.save()
+  if (captionLayer) {
+    const entering = captionLayer.item.transition?.kind === 'push'
+    const above = layers[layers.indexOf(captionLayer) + 1]
+    ctx.translate(w * ((entering ? 1 - captionLayer.progress : 0) - captionLayer.outgoing), 0)
+    ctx.globalAlpha *= (entering ? 1 : captionLayer.progress) * (above?.item.transition?.kind === 'crossfade' ? 1 - above.progress : 1)
+  }
   const words = cue.words.filter((word) => mode !== 'Word by word' || (time >= word.start && time < word.end))
   // Minimal is quieter than the rest: smaller, regular weight, a thin shadow and no highlight.
   const minimal = mode === 'Minimal'

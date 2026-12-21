@@ -4,7 +4,14 @@ title: Editing in MiniVidCut
 
 # Editing in MiniVidCut
 
-To edit one short, open **Clips**, choose the short’s **…** menu and select **Open in Edits**. MiniVidCut saves a separate local MP4 with the kept footage, framing and original audio. A new edit starts at zero with editable captions. If the clip has no caption track, MiniVidCut uses any available transcript for that time range. Edits uses the closest caption preset and can regroup words. Music, design layers, intros and outros stay in Clips.
+To edit one short, open **Clips**, choose the short’s **…** menu and select **Open in Edits**. MiniVidCut saves just the kept footage, framing and original audio as a local MP4. The new edit uses the clip’s settings, including any overrides of shared project settings.
+
+- **Captions** follow the short, including when an intro moves its start. Edits uses the closest caption preset and can regroup words. If the clip has no caption track, it uses the available transcript for that range.
+- **Design layers** stay attached to the short when you move or split it. In **Manual edit**, select the short on the timeline and expand **Inspector → Design layers** to edit text, change shapes, replace an image, reorder layers or remove one.
+- **Music** appears on the audio lane beneath the short. Select it to adjust the start offset, volume and fades. Short tracks repeat to cover the footage.
+- **Intro and outro** appear on separate tracks. Select a picture to change its duration or a video to trim it. Transition controls are on the incoming item.
+
+Keep the music and bookend files available. The edit references those files and the local design image library. Changes you make in Edits leave the original Clips project intact.
 
 To start from scratch, choose **Edit a video** from Home or open **Edits** and start an empty timeline. Import local footage or use **Full source** in Media to bring in the entire Clips video and its transcript. On an empty timeline, AI edit places the selected pictures and videos in order. Manual edit places the first visual. Use **+** to add other media at the playhead.
 

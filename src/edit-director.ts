@@ -483,3 +483,10 @@ export function describeChange(base: Doc, draft: Doc, id: string): string[] {
   if (JSON.stringify(a.props ?? {}) !== JSON.stringify(b.props ?? {})) out.push('Look or sound adjusted')
   return out.length ? out : ['Unchanged.']
 }
+
+/** What switching between AI edit and Manual edit does with a preview: never loses it. */
+export type SwitchRoute = 'switch' | 'settle' | 'review'
+export function routeSwitch(state: { review: boolean; run?: { stream?: unknown; before?: boolean } | null }): SwitchRoute {
+  if (state.review) return 'review'
+  return state.run?.stream || state.run?.before ? 'settle' : 'switch'
+}

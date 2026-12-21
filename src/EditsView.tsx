@@ -5,7 +5,7 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { ArrowDownToLine, ArrowUpFromLine, CheckCheck, ChevronDown, CopyPlus, Crop, DiamondPlus, Film, FoldHorizontal, Gauge, Link2, Magnet, Minus, MoreHorizontal, MousePointer2, Pause, Play, Plus, RectangleHorizontal, Redo2, Scan, Scissors, Settings2, SkipBack, SkipForward, Sparkles, SquarePen, StepBack, StepForward, Trash2, Type, Undo2, Volume2, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { EditAssistant, type AssistSelection } from './EditAssistant'
 import { EditLibrary, type WordSelection } from './EditLibrary'
-import { routeEdit, describeChange } from './edit-director'
+import { routeEdit, routeSwitch, describeChange } from './edit-director'
 import { EditTimeline, timelineTotal, type TimelineView } from './EditTimeline'
 import { ProjectTitle } from './ProjectTitle'
 import { ContextMenu, type MenuState } from './ContextMenu'
@@ -961,10 +961,11 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   useEffect(()=>{if(!run&&!review)setNotice(msg=>msg.startsWith('Keep or discard the preview')||msg.startsWith('Resolve this preview')?'':msg)},[!!run,!!review])
   const switchMode=(next:boolean)=>{
     if(next===manual)return
-    if(review){setNotice('Resolve this preview before switching modes.');return}
+    const route=routeSwitch({review:!!review,run})
+    if(route==='review'){setNotice('Resolve this preview before switching modes.');return}
     // The timeline is the same in both modes now: switching mid-stream settles the
     // preview at the changes already shown, and the draft stays editable either way.
-    if(run?.stream||run?.before){
+    if(route==='settle'){
       director.settle()
       setNotice('Preview paused at the current changes. Edit them here, or keep/discard from AI edit.')
     }

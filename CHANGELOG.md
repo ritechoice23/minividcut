@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **One timeline for AI and manual editing.** Switching between AI edit and Manual edit keeps your preview, playhead, zoom and position. Grab the timeline while changes stream in and they pause where they are, ready to edit by hand.
+- **See what the AI changed.** Changed items are outlined on the timeline, the latest step is marked on the ruler, and selecting an item shows what it was and what it is now.
+- **Edit the preview by hand.** Trim by dragging clip edges, use `[` and `]`, type exact start and length, and pick and cut words on the captions lane. Quick tools, badges and assistant results all preview the same way and are kept or discarded together.
+- **Local shot commands.** Type “delete scene 2”, “split this shot at 12 seconds”, “speed up scene 3” or “mute track 2” without an assistant.
+- **Clearer problems.** Missing files are flagged on the timeline with a Relink button, and edits that cannot be read say why instead of failing silently.
+
 ## 1.44.1
 
 - **Reconnect a failing AI assistant.** Claude Code, Codex and OpenCode now have a **Reconnect** button whenever they are installed, so an expired or broken sign-in can be redone without leaving the screen. If an assistant fails while finding clips, the reconnect options open right there.

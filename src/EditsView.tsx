@@ -654,7 +654,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     const current = targetDoc()
     if (!current) return
     const placed = placeMedia(current, mediaId, { track: targetTrack(current), start: time })
-    if (!placed) { setNotice('That could not be placed on the timeline.'); return }
+    if (!placed) { setNotice('There is no room for that at the playhead. Move the playhead to a gap, unlock the track, or drop it on another track.'); return }
     applyEdit(placed.doc, 'Place media')
     setSelected(placed.id)
     // Say where it went: the playhead inside footage pushes it after that footage.
@@ -1220,7 +1220,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
           </div>}
           {!ai&&<div className="edit-toolbar" role="toolbar" aria-label="Edit tools">
             <span className="tool-mode" aria-hidden="true"><MousePointer2 size={16} /><ChevronDown size={13} /></span>
-            <button type="button" className="icon-button" aria-label="Undo" title="Undo (Ctrl Z)" disabled={history.current.past.length === 0} onClick={undo}><Undo2 size={16} aria-hidden="true" /></button>
+            <button type="button" className="icon-button" aria-label="Undo" title={`Undo (Ctrl Z) · ${history.current.past.length} step${history.current.past.length === 1 ? '' : 's'} back`} disabled={history.current.past.length === 0} onClick={undo}><Undo2 size={16} aria-hidden="true" /></button>
             <button type="button" className="icon-button" aria-label="Redo" title="Redo (Ctrl Shift Z)" disabled={history.current.future.length === 0} onClick={redo}><Redo2 size={16} aria-hidden="true" /></button>
             <span className="edit-head-bar" aria-hidden="true" />
             <button type="button" className="tool-text" onClick={split} disabled={!top && !item} title="Split at the playhead (S)"><Scissors size={16} aria-hidden="true" /> Split</button>
@@ -1269,6 +1269,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             </dl>
             <button type="button" className="text-button" onClick={()=>setHelp(false)}>Close</button>
           </div>}
+          <span className="sr-only" role="status" aria-live="polite">{run?.frame&&!run.before?run.frame.label:''}</span>
           {changeNotes.length>0&&<div className="edit-diff" role="status" aria-live="polite"><strong>Changed by the preview</strong>{changeNotes.map(note=><span key={note}>{note}</span>)}</div>}
           {ai&&<button type="button" className="cut-dock-toggle" aria-expanded={dockOpen} onClick={toggleDock}>{dockOpen?'Hide scenes and styles':'Show scenes and styles'}</button>}
           {ai&&dockOpen&&<div className="cut-dock"><Strip key={doc.id} d={director} doc={screen??doc} scope={scope} styles={able.styles.on} select={select} history={history.current.past} add={()=>void addFiles()} transcribe={id=>void transcribe(id)} picked={pickedRange} onPickWord={(start,extend)=>{const at=words.findIndex(w=>Math.abs(w.start-start)<1e-6);if(at>=0)pickWord(at,extend)}}/></div>}

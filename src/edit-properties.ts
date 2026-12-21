@@ -50,6 +50,10 @@ export type Props = Partial<Record<Numeric, number>> & {
   direction?: string
   animation?: string
   blend?: string
+  /** How strongly each look effect shows, 0 to 100, where it differs from `intensity`. */
+  fx?: Record<string, number>
+  /** Look effects kept on the item but switched off. */
+  fxOff?: string[]
 }
 const choices = {
   filter: Object.keys(filters),
@@ -75,6 +79,12 @@ export function properties(raw: unknown): Props {
       out[k as Numeric] = v
     } else if (Object.hasOwn(choices, k) && choices[k as keyof typeof choices].includes(v)) {
       out[k as keyof typeof choices] = v
+    } else if (k === 'fx' && v && typeof v === 'object' && !Array.isArray(v)) {
+      const entries = Object.entries(v as Record<string, unknown>)
+      if (entries.length > 16 || entries.some(([name, amount]) => !/^[a-z-]{1,24}$/.test(name) || typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0 || amount > 100)) throw Error('Invalid item value')
+      out.fx = Object.fromEntries(entries) as Record<string, number>
+    } else if (k === 'fxOff' && Array.isArray(v) && v.length <= 16 && v.every(name => typeof name === 'string' && /^[a-z-]{1,24}$/.test(name))) {
+      out.fxOff = [...new Set(v as string[])]
     } else if (k === 'color' && typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) out.color = v
     else if ((k === 'muted' || k === 'duck' || k === 'enhance' || k === 'fit') && typeof v === 'boolean') out[k] = v
     else if (k === 'motion' && Array.isArray(v) && v.length <= 2000) {

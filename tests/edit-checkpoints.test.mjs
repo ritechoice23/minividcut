@@ -12,7 +12,7 @@ const media = (over = {}) => ({
   width: 1920, height: 1080, transcript: [], ...over,
 })
 const doc = (over = {}) => ({
-  version: 3, id: 'cp', name: 'Checkpoints', format: 'landscape',
+  version: 4, id: 'cp', name: 'Checkpoints', format: 'landscape',
   media: [media()], tracks: [{ id: 't1', name: 'Timeline' }], items: [],
   createdAt: 1, updatedAt: 1, ...over,
 })

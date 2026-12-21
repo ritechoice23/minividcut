@@ -1,5 +1,6 @@
 import { active, frameLayers } from './edit-render.ts'
-import { isText, trackCaptions, type EditDocument, type Item } from './edit-doc.ts'
+import { isLayer, isShape, isText, trackCaptions, type EditDocument, type Item, type LayerItem, type ShapeItem } from './edit-doc.ts'
+import { gradientLine, layerFilter, polygonPoints } from './edit-elements.ts'
 import { position, filters, stickers, symbols, type Props } from './edit-properties.ts'
 import { layoutDesign, paintDesign } from './design-artwork.ts'
 import { captionDimensions } from './caption-artwork.ts'
@@ -81,6 +82,48 @@ function drawTitle(ctx: Context, item: Extract<Item, { kind: 'text' }>, time: nu
   }
   ctx.restore()
 }
+function drawShape(ctx: Context, item: ShapeItem, time: number) {
+  const t = time - item.start
+  const w = (ctx.canvas.width * item.width) / 100
+  const h = (ctx.canvas.width * item.height) / 100
+  ctx.save()
+  transform(ctx, item, t)
+  ctx.beginPath()
+  if (item.shape === 'rectangle') {
+    const r = (Math.min(w, h) * item.corner) / 100
+    if (r > 0) ctx.roundRect(-w / 2, -h / 2, w, h, r)
+    else ctx.rect(-w / 2, -h / 2, w, h)
+  } else if (item.shape === 'ellipse') ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2)
+  else {
+    polygonPoints(item.sides, w, h, item.shape === 'star').forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
+    ctx.closePath()
+  }
+  if (item.fill.kind === 'solid') ctx.fillStyle = item.fill.color
+  else {
+    const [x0, y0, x1, y1] = gradientLine(item.fill.angle, w, h)
+    const g = ctx.createLinearGradient(x0, y0, x1, y1)
+    g.addColorStop(0, item.fill.from)
+    g.addColorStop(1, item.fill.to)
+    ctx.fillStyle = g
+  }
+  ctx.fill()
+  if (item.stroke && item.stroke.width > 0) {
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = (item.stroke.width * ctx.canvas.width) / 480
+    ctx.strokeStyle = item.stroke.color
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+/** An effect layer redraws everything painted so far through its filter. */
+function drawLayer(ctx: Context, item: LayerItem, time: number) {
+  const m = position(item.props ?? {}, time - item.start)
+  ctx.save()
+  ctx.globalAlpha = m.opacity / 100
+  ctx.filter = layerFilter(item.effect, item.amount, ctx.canvas.height)
+  ctx.drawImage(ctx.canvas, 0, 0)
+  ctx.restore()
+}
 export function captionMap(doc: EditDocument) {
   return new Map(doc.tracks.map((t) => [t.id, trackCaptions(doc, t.id)]))
 }
@@ -105,8 +148,9 @@ export function paint(
     if (!iw || !ih || ('readyState' in img && img.readyState < 2)) continue
     const p = item.props ?? {},
       t = time - item.start
-    const effects = original ? [] : item.effects
+    const effects = original ? [] : item.effects.filter(fx => !p.fxOff?.includes(fx))
     const strength = (p.intensity ?? 100) / 100
+    const power = (fx: string) => (p.fx?.[fx] ?? p.intensity ?? 100) / 100
     const kind = item.transition?.kind
     ctx.save()
     if (outgoing) ctx.translate(-outgoing * w, 0)
@@ -145,16 +189,16 @@ export function paint(
     }
     const zoom =
       (p.fit ? Math.min(w / iw, h / ih) : Math.max(w / iw, h / ih)) *
-      (effects.includes('punch-in') ? 1 + 0.15 * strength : 1) *
-      (effects.includes('slow-zoom') ? 1 + (0.15 * strength * t) / item.length : 1) *
+      (effects.includes('punch-in') ? 1 + 0.15 * power('punch-in') : 1) *
+      (effects.includes('slow-zoom') ? 1 + (0.15 * power('slow-zoom') * t) / item.length : 1) *
       (kind === 'quick-zoom' ? 1 + 0.4 * (1 - f) : 1)
     const filter = [
       original ? '' : colorFilter(p),
-      effects.includes('black-white') ? 'grayscale(' + strength + ')' : '',
+      effects.includes('black-white') ? 'grayscale(' + power('black-white') + ')' : '',
       effects.includes('colour-pop')
-        ? 'saturate(' + (1 + strength * 0.55) + ') contrast(' + (1 + strength * 0.15) + ')'
+        ? 'saturate(' + (1 + power('colour-pop') * 0.55) + ') contrast(' + (1 + power('colour-pop') * 0.15) + ')'
         : '',
-      effects.includes('glow') ? 'brightness(' + (1 + strength * 0.32) + ') blur(2px)' : '',
+      effects.includes('glow') ? 'brightness(' + (1 + power('glow') * 0.32) + ') blur(2px)' : '',
       kind === 'blur' && f < 1 ? 'blur(' + (1 - f) * 20 + 'px)' : '',
     ]
       .filter(Boolean)
@@ -177,14 +221,14 @@ export function paint(
         g.addColorStop(1, fx === 'leak' ? 'transparent' : '#000c')
         ctx.fillStyle = g
         ctx.save()
-        ctx.globalAlpha *= strength
+        ctx.globalAlpha *= power(fx)
         ctx.fillRect(-w / 2, -h / 2, w, h)
         ctx.restore()
       }
       if (fx === 'grain') {
         let seed = Math.floor(time * 30) + 1
         const rand = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
-        ctx.fillStyle = 'rgba(255,255,255,' + strength * 0.28 + ')'
+        ctx.fillStyle = 'rgba(255,255,255,' + power('grain') * 0.28 + ')'
         for (let j = 0; j < 5000; j++) ctx.fillRect((rand() - 0.5) * w, (rand() - 0.5) * h, 2, 2)
       }
     }
@@ -197,8 +241,10 @@ export function paint(
     }
     ctx.restore()
   }
-  for (const item of doc.items.filter(isText))
-    if (active(item, time) && !doc.tracks.find((t) => t.id === item.track)?.hidden) drawTitle(ctx, item, time)
+  const showing = (item: Item) => active(item, time) && !doc.tracks.find((t) => t.id === item.track)?.hidden
+  if (!original) for (const item of doc.items.filter(isLayer)) if (showing(item)) drawLayer(ctx, item, time)
+  for (const item of doc.items.filter(isShape)) if (showing(item)) drawShape(ctx, item, time)
+  for (const item of doc.items.filter(isText)) if (showing(item)) drawTitle(ctx, item, time)
   const activeCue = (track: string) => cues.get(track)?.find(c => time >= c.start && time < c.end)
   const captionLayer = [...layers].reverse().find(layer => activeCue(layer.item.track))
   const mode = (captionLayer ?? layers.at(-1))?.item.props?.caption ?? 'Highlight'

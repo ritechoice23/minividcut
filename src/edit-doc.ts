@@ -15,7 +15,7 @@ import { normalizeDesignLayers, DESIGN_MAX_LAYERS, type DesignLayer } from './de
 import { properties, position, type Props } from './edit-properties.ts'
 import { isWholeCaption, wordsIn } from './tighten.ts'
 
-export const EDIT_VERSION = 3
+export const EDIT_VERSION = 4
 export const MAX_EDIT_ITEMS = 2000
 export const MAX_EDIT_MEDIA = 60
 export const MAX_EDIT_TRACKS = 12
@@ -86,7 +86,28 @@ export type ClipItem = Placed & { kind: 'clip'; media: string; sourceStart: numb
 export type ImageItem = Placed & { kind: 'image'; media: string; effects: EffectKind[]; transition?: Transition }
 export type AudioItem = Placed & { kind: 'audio'; media: string; sourceStart: number; loop?: boolean }
 export type TextItem = Placed & { kind: 'text'; text: string }
-export type Item = ClipItem | ImageItem | AudioItem | TextItem
+export type ShapeKind = 'rectangle' | 'ellipse' | 'polygon' | 'star'
+export const SHAPES: readonly { kind: ShapeKind; label: string }[] = [
+  { kind: 'rectangle', label: 'Rectangle' }, { kind: 'ellipse', label: 'Ellipse' }, { kind: 'polygon', label: 'Polygon' }, { kind: 'star', label: 'Star' },
+]
+/** A flat colour, or a blend from one colour to another along an angle (degrees, 0 = left to right). */
+export type Paint = { kind: 'solid'; color: string } | { kind: 'gradient'; from: string; to: string; angle: number }
+/** A drawn shape. `width` and `height` are percentages of the frame; `sides` matters for polygons and stars. */
+export type ShapeItem = Placed & { kind: 'shape'; shape: ShapeKind; width: number; height: number; sides: number; corner: number; fill: Paint; stroke?: { color: string; width: number } }
+export type LayerEffect = 'blur' | 'black-white' | 'warm' | 'cool' | 'dim' | 'brighten' | 'vivid' | 'invert'
+export const LAYER_EFFECTS: readonly { kind: LayerEffect; label: string; hint: string }[] = [
+  { kind: 'blur', label: 'Blur', hint: 'Softens everything beneath' },
+  { kind: 'black-white', label: 'Black & white', hint: 'Removes the colour beneath' },
+  { kind: 'warm', label: 'Warm tint', hint: 'A golden cast over everything beneath' },
+  { kind: 'cool', label: 'Cool tint', hint: 'A blue cast over everything beneath' },
+  { kind: 'dim', label: 'Dim', hint: 'Darkens everything beneath' },
+  { kind: 'brighten', label: 'Brighten', hint: 'Lifts everything beneath' },
+  { kind: 'vivid', label: 'Vivid', hint: 'More contrast and colour beneath' },
+  { kind: 'invert', label: 'Invert', hint: 'Flips the colours beneath' },
+]
+/** A layer that changes the picture of everything under it, for as long as it lasts. `amount` is 0 to 100. */
+export type LayerItem = Placed & { kind: 'layer'; effect: LayerEffect; amount: number }
+export type Item = ClipItem | ImageItem | AudioItem | TextItem | ShapeItem | LayerItem
 type Visual = ClipItem | ImageItem
 type Timed = ClipItem | AudioItem
 
@@ -115,10 +136,14 @@ const touch = (doc: EditDocument, patch: Partial<EditDocument>, now = Date.now()
 export const isClip = (item: Item): item is ClipItem => item.kind === 'clip'
 export const isText = (item: Item): item is TextItem => item.kind === 'text'
 export const isVisual = (item: Item): item is Visual => item.kind === 'clip' || item.kind === 'image'
+export const isShape = (item: Item): item is ShapeItem => item.kind === 'shape'
+export const isLayer = (item: Item): item is LayerItem => item.kind === 'layer'
+/** Anything drawn over the footage that has no file behind it: titles, shapes and effect layers. */
+export const isOverlay = (item: Item): item is TextItem | ShapeItem | LayerItem => item.kind === 'text' || item.kind === 'shape' || item.kind === 'layer'
 export const isTimed = (item: Item): item is Timed => item.kind === 'clip' || item.kind === 'audio'
 
 /** The lane an item sits on. Footage's own sound is drawn in the audio lane but belongs to the clip. */
-export const laneOf = (item: Item): Lane => item.kind === 'text' ? 'text' : item.kind === 'audio' ? 'audio' : 'video'
+export const laneOf = (item: Item): Lane => isOverlay(item) ? 'text' : item.kind === 'audio' ? 'audio' : 'video'
 
 export const cleanEditName = (value: string) => value.replace(/\s+/g, ' ').trim().slice(0, MAX_EDIT_NAME)
 
@@ -255,7 +280,8 @@ export function trackWords(doc: EditDocument, track: string): CaptionWord[] {
   for (const clip of doc.items.filter(isTimed)) {
     if (clip.track !== track) continue
     const media = mediaById(doc, clip.media)
-    if (!media) continue
+    // The sound taken out of a video is not the video: its words are already drawn from the clip.
+    if (!media || (clip.kind === 'audio' && media.kind === 'video')) continue
     const cues=media.translations?.find(t=>t.language===media.language)?.cues??media.transcript
     const cached = clipWordCache.get(clip)
     if (cached && cached.cues === cues && cached.language === media.language) { words.push(...cached.words); continue }
@@ -301,7 +327,7 @@ export function trackCaptions(doc: EditDocument, track: string, perLine = 6): Ca
 
 /** Does any footage on this track have words to show? */
 export const trackHasWords = (doc: EditDocument, track: string) =>
-  doc.items.some(item => isTimed(item) && item.track === track && Boolean(mediaById(doc, item.media)?.transcript.length))
+  doc.items.some(item => isClip(item) && item.track === track && Boolean(mediaById(doc, item.media)?.transcript.length)) || doc.items.some(item => item.kind === 'audio' && item.track === track && mediaById(doc, item.media)?.kind === 'audio' && Boolean(mediaById(doc, item.media)?.transcript.length))
 
 // ----------------------------------------------------------------- placing
 
@@ -576,6 +602,15 @@ function parseVisualExtras(item: Record<string, unknown>) {
   return { effects, ...(joined ? { transition: joined } : {}) }
 }
 
+const HEX = /^#[0-9a-f]{6}$/i
+const clampNumber = (value: unknown, min: number, max: number, fallback: number) => typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback
+function parsePaint(value: unknown): Paint | null {
+  const paint = value as Record<string, unknown> | null
+  if (!paint || typeof paint !== 'object') return null
+  if (paint.kind === 'solid' && typeof paint.color === 'string' && HEX.test(paint.color)) return { kind: 'solid', color: paint.color }
+  if (paint.kind === 'gradient' && typeof paint.from === 'string' && HEX.test(paint.from) && typeof paint.to === 'string' && HEX.test(paint.to)) return { kind: 'gradient', from: paint.from, to: paint.to, angle: clampNumber(paint.angle, -360, 360, 0) }
+  return null
+}
 function parseItem(value: unknown, media: ReadonlyMap<string, Media>, tracks: ReadonlySet<string>): Item | null {
   if (!value || typeof value !== 'object') return null
   const item = value as Record<string, unknown>
@@ -583,6 +618,18 @@ function parseItem(value: unknown, media: ReadonlyMap<string, Media>, tracks: Re
   if (!finite(item.start) || !finite(item.length) || item.start < 0 || item.length < MIN_ITEM || item.start > 86_400 * 2 || item.length > 86_400 * 2) return null
   const base = { id: item.id, track: item.track, start: item.start, length: item.length, ...(typeof item.link==="string"&&/^[a-zA-Z0-9-]{1,64}$/.test(item.link)?{link:item.link}:{}), ...(item.props == null ? {} : {props: properties(item.props)}) }
   if (item.kind === 'text') return { ...base, kind: 'text', text: text(item.text, MAX_TEXT) }
+  if (item.kind === 'shape') {
+    const fill = parsePaint(item.fill)
+    const shape = SHAPES.find(entry => entry.kind === item.shape)?.kind
+    if (!fill || !shape) return null
+    const stroke = item.stroke as Record<string, unknown> | undefined
+    return { ...base, kind: 'shape', shape, width: clampNumber(item.width, 1, 200, 40), height: clampNumber(item.height, 1, 200, 40), sides: Math.round(clampNumber(item.sides, 3, 12, shape === 'star' ? 5 : 6)), corner: clampNumber(item.corner, 0, 50, 0), fill,
+      ...(stroke && typeof stroke.color === 'string' && HEX.test(stroke.color) ? { stroke: { color: stroke.color, width: clampNumber(stroke.width, 0, 40, 2) } } : {}) }
+  }
+  if (item.kind === 'layer') {
+    const effect = LAYER_EFFECTS.find(entry => entry.kind === item.effect)?.kind
+    return effect ? { ...base, kind: 'layer', effect, amount: clampNumber(item.amount, 0, 100, 100) } : null
+  }
   const source = typeof item.media === 'string' ? media.get(item.media) : undefined
   if (!source) return null
   if (item.kind === 'image') return source.kind === 'image' ? { ...base, kind: 'image', media: source.id, ...parseVisualExtras(item) } : null
@@ -590,7 +637,7 @@ function parseItem(value: unknown, media: ReadonlyMap<string, Media>, tracks: Re
   if (item.kind === 'audio' && source.kind === 'audio' && item.loop === true)
     return { ...base, kind: 'audio', media: source.id, sourceStart: item.sourceStart % source.duration, loop: true }
   if (item.sourceStart + item.length * (base.props?.rate ?? 1) > source.duration + 0.01) return null
-  if (item.kind === 'audio') return source.kind === 'audio' ? { ...base, kind: 'audio', media: source.id, sourceStart: item.sourceStart } : null
+  if (item.kind === 'audio') return source.kind === 'audio' || source.kind === 'video' ? { ...base, kind: 'audio', media: source.id, sourceStart: item.sourceStart } : null
   // Shared and clip-specific artwork each have their own layer allowance in Clips.
   const design = Array.isArray(item.design) ? normalizeDesignLayers(item.design, undefined, DESIGN_MAX_LAYERS * 2) : []
   return source.kind === 'video' ? { ...base, kind: 'clip', media: source.id, sourceStart: item.sourceStart, ...parseVisualExtras(item), ...(design.length ? { design } : {}) } : null
@@ -608,7 +655,7 @@ export type ParsedEdit = { doc: EditDocument | null; dropped: number }
 export function parseEditReport(raw: string | null): ParsedEdit {
   try {
     const data = JSON.parse(raw ?? 'null') as Record<string, unknown> | null
-    if (!data || (data.version !== EDIT_VERSION && data.version !== 2) || typeof data.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(data.id)) return { doc: null, dropped: 0 }
+    if (!data || (data.version !== EDIT_VERSION && data.version !== 3 && data.version !== 2) || typeof data.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(data.id)) return { doc: null, dropped: 0 }
     if (!Array.isArray(data.media) || !Array.isArray(data.tracks) || !Array.isArray(data.items) || data.items.length > MAX_EDIT_ITEMS) return { doc: null, dropped: 0 }
     const media = new Map<string, Media>()
     for (const entry of data.media.slice(0, MAX_EDIT_MEDIA)) { const parsed = parseMedia(entry); if (parsed && !media.has(parsed.id)) media.set(parsed.id, parsed) }

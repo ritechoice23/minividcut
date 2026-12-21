@@ -1,14 +1,15 @@
 import { useRef, useState } from 'react'
-import { AudioLines, Blend, Captions, Check, FolderOpen, Heart, ListFilter, Music2, PanelLeftClose, PanelsTopLeft, Pause, Play, Plus, Search, SlidersHorizontal, Sparkles, Sticker, Type, WandSparkles } from 'lucide-react'
+import { AudioLines, Blend, Layers, Shapes, Captions, Check, FolderOpen, Heart, ListFilter, Music2, PanelLeftClose, PanelsTopLeft, Pause, Play, Plus, Search, SlidersHorizontal, Sparkles, Sticker, Type, WandSparkles } from 'lucide-react'
 import { captions, filters, stickers, symbols, titles } from './edit-properties'
 import { EditMusic } from './EditMusic'
 import {EditCaptions} from './EditCaptions'
 import {EditVoice} from './EditVoice'
 import {ReferenceStyle} from './EditAnalysis'
 import { recipes,type Recipe } from './edit-styles'
-import { EFFECTS, TRANSITIONS, type EditDocument, type Item, isVisual, type Media } from './edit-doc'
+import { EFFECTS, LAYER_EFFECTS, SHAPES, TRANSITIONS, type EditDocument, type Item, isVisual, type Media } from './edit-doc'
 import { mediaUrl } from './edit-url'
 import { tileAction } from './edit-tiles'
+import { layerFilter, polygonPoints } from './edit-elements'
 
 const tabs = {
   Media: FolderOpen,
@@ -17,6 +18,8 @@ const tabs = {
   Text: Type,
   Captions,
   Effects: WandSparkles,
+  Shapes,
+  Layers,
   Transitions: Blend,
   Filters: SlidersHorizontal,
   Stickers: Sticker,
@@ -93,7 +96,11 @@ export function EditShelf({
               ? Object.keys(filters)
               : tab === 'Effects'
                 ? EFFECTS.map((e) => e.label)
-                : TRANSITIONS.map((t) => t.label)
+                : tab === 'Shapes'
+                  ? SHAPES.map((e) => e.label)
+                  : tab === 'Layers'
+                    ? LAYER_EFFECTS.map((e) => e.label)
+                    : TRANSITIONS.map((t) => t.label)
   const match = (name: string) => name.toLowerCase().includes(query.toLowerCase())
   const sound = doc.media.filter((m) => m.kind === 'audio' && match(m.name))
   return (
@@ -162,8 +169,8 @@ export function EditShelf({
                   : tab === 'Transitions'
                     ? visual?.transition?.kind === TRANSITIONS[j].kind
                     : [item?.props?.title, item?.props?.filter, item?.props?.sticker, item?.props?.caption].includes(label)
-              const usePhoto = source && !['Stickers', 'Text'].includes(tab)
-              const css =
+              const usePhoto = source && !['Stickers', 'Text', 'Shapes'].includes(tab)
+              const css = tab === 'Layers' ? layerFilter(LAYER_EFFECTS[j].kind, 100, 120) :
                 filters[look as keyof typeof filters] ??
                 (effect === 'black-white'
                   ? 'grayscale(1)'
@@ -188,6 +195,7 @@ export function EditShelf({
                           <video muted preload="metadata" src={url + '#t=' + (0.15 + (source.duration * (j % 7)) / 8)} />
                         ))}
                       {tab === 'Transitions' && <span className={'studio-transition ' + TRANSITIONS[j].kind} />}
+                      {tab === 'Shapes' && <ShapeSample kind={SHAPES[j].kind} />}
                       {tab === 'Stickers' ? (
                         j === 0 ? (
                           <strong className="stamp">
@@ -202,7 +210,7 @@ export function EditShelf({
                         <b className={'sample-' + (tab === 'Styles' ? recipes[j].title : label).split(' ')[0]}>
                           {tab === 'Captions' ? 'Stay wild' : tab === 'Text' ? 'Alpine' : label}
                         </b>
-                      ) : !usePhoto ? (
+                      ) : !usePhoto && tab !== 'Shapes' ? (
                         <Blend size={24} />
                       ) : null}
                       <small className="tlabel">{tileAction(tab, label, item?.kind === 'clip').commits ? <Plus size={9} aria-hidden="true" /> : <Play size={9} aria-hidden="true" />} {tileAction(tab, label, item?.kind === 'clip').verb}</small>
@@ -242,6 +250,15 @@ export function EditShelf({
     </div>
     </>
   )
+}
+
+function ShapeSample({ kind }: { kind: (typeof SHAPES)[number]['kind'] }) {
+  const points = kind === 'star' || kind === 'polygon' ? polygonPoints(kind === 'star' ? 5 : 6, 40, 40, kind === 'star').map(([x, y]) => `${(x + 24).toFixed(1)},${(y + 24).toFixed(1)}`).join(' ') : ''
+  return <svg viewBox="0 0 48 48" width="44" height="44" aria-hidden="true">
+    {kind === 'rectangle' && <rect x="5" y="11" width="38" height="26" rx="2" fill="currentColor" />}
+    {kind === 'ellipse' && <circle cx="24" cy="24" r="18" fill="currentColor" />}
+    {points && <polygon points={points} fill="currentColor" />}
+  </svg>
 }
 
 /** One track in the Audio shelf: the cover art is the play button, as the

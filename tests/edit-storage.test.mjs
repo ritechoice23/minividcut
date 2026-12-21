@@ -14,7 +14,7 @@ const v2 = { version: 2, id: 'old', name: 'Test', format: 'portrait', createdAt:
 const open = data => openSavedEdit(JSON.stringify(data),'old')
 test('v2 migrates without losing occurrence IDs, layer order, timing or missing media',()=>{
   assert.deepEqual([MAX_EDIT_MEDIA,MAX_EDIT_TRACKS,MAX_EDIT_ITEMS],[60,12,2000])
-  assert.deepEqual(open(open(v2)), {...v2,version:3})
+  assert.deepEqual(open(open(v2)), {...v2,version:4})
   for (const bad of [{version:9},{items:[...v2.items,v2.items[0]]},{media:[]},{tracks:[]},{id:'another'}]) assert.equal(open({...v2,...bad}),null)
 })
 test('mutations are ordered per edit and preserve the v2 file',async()=>{

@@ -15,6 +15,8 @@ export function tileAction(tab: string, label: string, selectedClip = false): Ti
   if (tab === 'Effects') return { verb: 'Apply', title: 'Turn ' + label + ' on or off for the selected picture', commits: true }
   if (tab === 'Transitions') return { verb: 'Apply', title: 'Use ' + label + ' where the selected shot comes in', commits: true }
   if (tab === 'Text') return { verb: 'Add', title: 'Add ' + label + ' at the playhead, or restyle the selected title', commits: true }
+  if (tab === 'Shapes') return { verb: 'Add', title: 'Draw a ' + label.toLowerCase() + ' at the playhead', commits: true }
+  if (tab === 'Layers') return { verb: 'Add', title: 'Add a ' + label.toLowerCase() + ' layer over everything beneath it, from the playhead', commits: true }
   if (tab === 'Stickers' || tab === 'Audio') return { verb: 'Add', title: 'Add ' + label + ' to the timeline', commits: true }
   return { verb: 'Apply', title: 'Apply ' + label + ' to the selected picture', commits: true }
 }

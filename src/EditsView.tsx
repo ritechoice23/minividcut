@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
-import { ArrowDownToLine, ArrowUpFromLine, CheckCheck, ChevronDown, CopyPlus, Crop, DiamondPlus, Film, Flag, FoldHorizontal, Gauge, Link2, Magnet, Minus, MoreHorizontal, MousePointer2, Pause, Play, Plus, RectangleHorizontal, Redo2, Scan, Scissors, Settings2, SkipBack, SkipForward, Sparkles, SquarePen, StepBack, StepForward, Trash2, Type, Undo2, Volume2, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { Music2, ArrowDownToLine, ArrowUpFromLine, CheckCheck, ChevronDown, CopyPlus, Crop, DiamondPlus, Film, Flag, FoldHorizontal, Gauge, Link2, Magnet, Minus, MoreHorizontal, MousePointer2, Pause, Play, Plus, RectangleHorizontal, Redo2, Scan, Scissors, Settings2, SkipBack, SkipForward, Sparkles, SquarePen, StepBack, StepForward, Trash2, Type, Undo2, Volume2, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { EditAssistant, type AssistSelection } from './EditAssistant'
 import { EditLibrary, type WordSelection } from './EditLibrary'
 import { routeEdit, describeChange } from './edit-director'
@@ -11,7 +11,7 @@ import { ProjectTitle } from './ProjectTitle'
 import { ContextMenu, type MenuState } from './ContextMenu'
 import { captionTargets } from './edit-tiles'
 import {
-  addMedia, addText, addTrack, DEFAULT_TRANSITION, deleteItem, EDITS_KEY, EFFECTS, editDuration, editFileId, findItem, isClip, isText, isVisual, MAX_TRANSITION,
+  addMedia, addText, addTrack, DEFAULT_TRANSITION, deleteItem, EDITS_KEY, EFFECTS, editDuration, editFileId, findItem, isClip, isLayer, isShape, isText, isVisual, LAYER_EFFECTS, MAX_TRANSITION, SHAPES,
   mediaById, metaOf, MIN_TRANSITION, moveItem, newEdit, parseEdit, parseEditList, placeMedia, relinkMedia, removeEditMeta, removeMedia, removeTrack, rippleDelete,
   serializeEdit, setEditName, setFormat, setMediaPreview, setMediaTranscript, setTransition, splitAt, timelineToSource, toggleEffect, topVisualAt, trackCaptions,
   trackHasWords, trackWords, TRANSITIONS, updateText, upsertEditMeta,
@@ -25,6 +25,7 @@ import {AnalyzeItem,exportSrt} from './EditAnalysis'
 import {badgeDraft} from './edit-sticker'
 import {EditInspector} from './EditInspector'
 import {ACTIONS,actionForKey,keyOf,runAction,type Args} from './edit-actions'
+import {effectStack} from './edit-elements'
 import {setEditHost} from './edit-bridge'
 import { EditDesign } from './EditDesign'
 import {EditRail,type Shelf,type PickAsset} from './EditShelf'
@@ -798,6 +799,11 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     if(tab==='Captions'&&label==='SRT'){void exportSrt(active,wordTrack).catch(e=>setNotice(message(e)));return}
     if(tab==='Styles'){const recipe=recipes.find(r=>r.name===label);if(recipe){if(able.assistant.on){setLibrary(undefined);director.style(recipe,scope)}else previewStyle(recipe)}return}
     if(tab==='Audio'){place(label);return}
+    if(tab==='Shapes'||tab==='Layers'){
+      const kind=tab==='Shapes'?SHAPES.find(x=>x.label===label)?.kind:LAYER_EFFECTS.find(x=>x.label===label)?.kind
+      if(kind)act(tab==='Shapes'?'add-shape':'add-layer',tab==='Shapes'?{shape:kind}:{effect:kind})
+      return
+    }
     if(tab==='Stickers'&&label.startsWith('assistant:')){
       if(run){setLibrary(undefined);director.report('Keep or discard the preview before requesting a custom sticker.');return}
       setLibrary(undefined);setProposal(null);seedPrompt('Sticker: '+label.slice(10));setAskSignal(v=>v+1);return
@@ -898,6 +904,8 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     try {
       const done = runAction(id, { doc: current, time, selection: chosenIds.length ? chosenIds : selected ? [selected] : [] }, args)
       const applied = applyEdit(done.doc, done.label)
+      const fresh = done.doc.items.find(entry => !current.items.some(old => old.id === entry.id))
+      if (applied && fresh && (id === 'add-shape' || id === 'add-layer' || id === 'add-text')) { setSelected(fresh.id); setMulti([]) }
       if (applied && (id === 'delete' || id === 'delete-range')) { setSelected(null); setMulti([]) }
       return applied
     } catch (error) { setNotice(message(error)); return false }
@@ -1170,7 +1178,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
           </div>}
           {!currentTrack&&!item&&<p className="edit-hint">Select a timeline item to adjust it.</p>}
           {!currentTrack&&item && <aside className="edit-inspector" aria-label="Inspector">
-            <header className="edit-panel-head"><b>{item.kind === 'clip' ? 'Clip' : item.kind === 'image' ? 'Picture' : item.kind === 'audio' ? 'Sound' : 'Text'}</b>
+            <header className="edit-panel-head"><b>{item.kind === 'clip' ? 'Clip' : item.kind === 'image' ? 'Picture' : item.kind === 'audio' ? 'Sound' : item.kind === 'shape' ? 'Shape' : item.kind === 'layer' ? 'Effect layer' : 'Text'}</b>
               <small>{clock(item.start)} to {clock(item.start + item.length)}</small></header>
             {(time < item.start || time >= item.start + item.length) && <p className="edit-hint" role="status">
               The playhead is outside this {item.kind === 'clip' ? 'clip' : item.kind === 'image' ? 'picture' : item.kind === 'audio' ? 'sound' : 'text'}, but changes here still go to it.{' '}
@@ -1208,8 +1216,19 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
                 hear={isTauri()&&(item.kind==='clip'||item.kind==='audio')?(enhance)=>hearItem(screenDoc??doc,item,time,enhance):undefined}
                 reset={()=>{const current=targetDoc();if(!current)return;const reset=setProps(current,item.id,{rate:1});applyEdit({...reset,items:reset.items.map(i=>i.id===item.id?{...i,props:i.props?.sticker?{sticker:i.props.sticker}:undefined}:i)},'Reset')}}/>
               {isVisual(item) && <>
-                <fieldset><legend>Effects</legend>
-                  {EFFECTS.map(entry => <Toggle key={entry.kind} label={entry.label} title={entry.hint} on={item.effects.includes(entry.kind)} onChange={() => effect(entry.kind)} />)}
+                <fieldset className="effect-stack"><legend>Effects</legend>
+                  {effectStack(item).map((entry, index, all) => <div key={entry.kind} className="effect-row">
+                    <Toggle label={entry.label} on={entry.on} onChange={on => act('set-effect-state', { item: item.id, kind: entry.kind, on })} />
+                    <span className="effect-tools">
+                      <button type="button" className="icon-button" aria-label={`Move ${entry.label} earlier`} title="Earlier in the stack" disabled={index === 0} onClick={() => act('move-effect', { item: item.id, kind: entry.kind, direction: 'earlier' })}><ArrowUpFromLine size={13} aria-hidden="true" /></button>
+                      <button type="button" className="icon-button" aria-label={`Move ${entry.label} later`} title="Later in the stack" disabled={index === all.length - 1} onClick={() => act('move-effect', { item: item.id, kind: entry.kind, direction: 'later' })}><ArrowDownToLine size={13} aria-hidden="true" /></button>
+                      <button type="button" className="icon-button" aria-label={`Remove ${entry.label}`} title="Remove this effect" onClick={() => act('set-effect', { item: item.id, kind: entry.kind, on: false })}><Trash2 size={13} aria-hidden="true" /></button>
+                    </span>
+                    <Slider label="Strength" shown={entry.amount + '%'} min={0} max={100} step={1} value={entry.amount} disabled={!entry.on}
+                      onChange={amount => act('set-effect-state', { item: item.id, kind: entry.kind, amount })} />
+                  </div>)}
+                  <Choice bare label="Add an effect" value="" options={[{ value: '', label: 'Add an effect…' }, ...EFFECTS.filter(entry => !item.effects.includes(entry.kind)).map(entry => ({ value: entry.kind as string, label: entry.label }))]}
+                    onChange={kind => { if (kind) act('set-effect', { item: item.id, kind, on: true }) }} />
                 </fieldset>
                 <fieldset disabled={item.start <= 0}><legend>Transition in</legend>
                   <Choice bare label="Transition" value={item.transition?.kind ?? ''}
@@ -1234,8 +1253,35 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
                     onChange={length => {const current=targetDoc();if(current)applyEdit(updateText(current, item.id, { length }),'Text',`length-${item.id}`)}} />
                   {overhang(doc, item) > 0.05 && <p className="edit-hint" role="status">This ends {overhang(doc, item).toFixed(1)} s after the last picture, so the edit runs {overhang(doc, item).toFixed(1)} s longer.</p>}</div>
               </>}
+              {isShape(item) && <fieldset><legend>Shape</legend>
+                <Choice bare label="Shape" value={item.shape} options={SHAPES.map(entry => ({ value: entry.kind as string, label: entry.label }))} onChange={shape => act('edit-shape', { item: item.id, shape })} />
+                <label className="studio-choice">Fill<input type="color" value={item.fill.kind === 'solid' ? item.fill.color : item.fill.from} onChange={event => act('edit-shape', { item: item.id, color: event.target.value })} /></label>
+                <Toggle label="Gradient" on={item.fill.kind === 'gradient'} onChange={on => act('edit-shape', { item: item.id, color2: on ? '#d28bff' : 'none' })} />
+                {item.fill.kind === 'gradient' && <>
+                  <label className="studio-choice">Second colour<input type="color" value={item.fill.to} onChange={event => act('edit-shape', { item: item.id, color2: event.target.value })} /></label>
+                  <Slider label="Angle" shown={Math.round(item.fill.angle) + '°'} min={-180} max={180} step={5} value={item.fill.angle} onChange={angle => act('edit-shape', { item: item.id, angle })} />
+                </>}
+                <Slider label="Width %" shown={String(Math.round(item.width))} min={2} max={200} step={1} value={item.width} onChange={width => act('edit-shape', { item: item.id, width })} />
+                <Slider label="Height %" shown={String(Math.round(item.height))} min={2} max={200} step={1} value={item.height} onChange={height => act('edit-shape', { item: item.id, height })} />
+                {(item.shape === 'polygon' || item.shape === 'star') && <Slider label={item.shape === 'star' ? 'Points' : 'Sides'} shown={String(item.sides)} min={3} max={12} step={1} value={item.sides} onChange={sides => act('edit-shape', { item: item.id, sides })} />}
+                {item.shape === 'rectangle' && <Slider label="Rounded corners" shown={Math.round(item.corner) + '%'} min={0} max={50} step={1} value={item.corner} onChange={corner => act('edit-shape', { item: item.id, corner })} />}
+                <Slider label="Outline" shown={String(Math.round(item.stroke?.width ?? 0))} min={0} max={40} step={1} value={item.stroke?.width ?? 0} onChange={outlineWidth => act('edit-shape', { item: item.id, outlineWidth })} />
+                {item.stroke && <label className="studio-choice">Outline colour<input type="color" value={item.stroke.color} onChange={event => act('edit-shape', { item: item.id, outline: event.target.value })} /></label>}
+              </fieldset>}
+              {isLayer(item) && <fieldset><legend>Effect layer</legend>
+                <Choice bare label="Effect" value={item.effect} options={LAYER_EFFECTS.map(entry => ({ value: entry.kind as string, label: entry.label }))} onChange={effect => act('edit-layer', { item: item.id, effect })} />
+                <Slider label="Strength" shown={Math.round(item.amount) + '%'} min={0} max={100} step={1} value={item.amount} onChange={amount => act('edit-layer', { item: item.id, amount })} />
+                <p className="edit-hint">Changes everything beneath it on the timeline for as long as it lasts.</p>
+              </fieldset>}
+              {(isShape(item) || isLayer(item)) && <>
+                <div className="ui-field"><span>Starts at (s)</span>
+                  <Figure label="Starts at, in seconds" value={item.start} min={0} decimals={1} step={0.1} onChange={start => act('move', { item: item.id, start })} /></div>
+                <div className="ui-field"><span>Lasts (s)</span>
+                  <Figure label="Lasts, in seconds" value={item.length} min={0.2} max={3600} decimals={1} step={0.1} onChange={length => act('set-length', { item: item.id, length })} /></div>
+              </>}
               {item.kind === 'audio' && <p className="edit-hint">{mediaById(doc, item.media)?.name}. Drag it on the timeline to place it; Delete removes it.</p>}
               <div className="edit-actions">
+                {isClip(item) && !item.props?.muted && <button type="button" className="button outline small" title="Put this clip's sound on its own audio item" onClick={() => act('separate-audio', { item: item.id })}><Music2 size={13} aria-hidden="true" /> Separate audio</button>}
                 {!isText(item) && <button type="button" className="button outline small" onClick={split}><Scissors size={13} aria-hidden="true" /> Split here</button>}
                 <button type="button" className="button outline small" onClick={remove}><Trash2 size={13} aria-hidden="true" /> Delete</button>
               </div>

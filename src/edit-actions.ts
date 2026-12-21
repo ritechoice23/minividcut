@@ -5,13 +5,14 @@
 // Times are in seconds.
 
 import {
-  addText, addTrack, deleteItem, EFFECTS, editDuration, findItem, isClip, isText, isVisual, mediaById, moveItem, placeMedia, removeTrack,
+  addText, addTrack, deleteItem, EFFECTS, editDuration, findItem, isClip, isLayer, isShape, isText, isVisual, laneOf, LAYER_EFFECTS, mediaById, SHAPES, moveItem, placeMedia, removeTrack,
   renameTrack, rippleDelete, setEditName, setFormat, setTransition, splitAt, toggleEffect, topVisualAt, TRANSITIONS, updateText, DEFAULT_TRANSITION,
   MAX_TRANSITION, MIN_TRANSITION,
-  type EditDocument, type EffectKind, type Item, type TransitionKind,
+  type EditDocument, type EffectKind, type Item, type LayerEffect, type Paint, type ShapeItem, type ShapeKind, type TransitionKind,
 } from './edit-doc.ts'
 import { duplicateItems, linkItems, resizeItem, trimAt } from './edit-precision.ts'
 import { lockedChange, setProps } from './edit-render.ts'
+import { addLayer, addShape, effectAmount, enableEffect, moveEffect, separateAudio, updateLayer, updateShape, SHAPE_DEFAULTS } from './edit-elements.ts'
 import { addMarker, clearMarkers, markerNear, markersOf, removeMarker, rippleRemove, updateMarker } from './edit-markers.ts'
 import { captions, filters, ranges, titles, type Numeric, type Props } from './edit-properties.ts'
 
@@ -122,6 +123,28 @@ function textSpot(doc: EditDocument, at: number, length: number, wanted?: string
   if (!clash) return { doc, track: base }
   const layer = addTrack(doc)
   return layer ? { doc: layer.doc, track: layer.id } : fail('There is no room for more text here and no more tracks can be added.')
+}
+
+const COLOURS: Record<string, string> = {
+  white: '#ffffff', black: '#000000', red: '#ff4d4d', orange: '#ff9f43', yellow: '#ffd84d', green: '#4ade80', lime: '#cefa72', teal: '#2dd4bf',
+  blue: '#4d8dff', sky: '#6cc4ff', purple: '#a66bff', pink: '#ff7ab8', gray: '#9aa0a6', grey: '#9aa0a6',
+}
+/** A colour given as #rrggbb, #rgb or a plain name such as “orange”. */
+function colour(args: Args, name: string, fallback?: string): string {
+  const raw = str(args, name, fallback).toLowerCase()
+  if (/^#[0-9a-f]{6}$/.test(raw)) return raw
+  if (/^#[0-9a-f]{3}$/.test(raw)) return '#' + [...raw.slice(1)].map(c => c + c).join('')
+  return COLOURS[raw] ?? fail(`“${name}” must be a colour such as #ff8800 or one of ${Object.keys(COLOURS).join(', ')}.`)
+}
+const has = (args: Args, name: string) => args[name] !== undefined && args[name] !== ''
+
+/** A free spot on the overlay lane (titles, shapes and layers share it) near the playhead, adding a track when it is taken. */
+function overlaySpot(doc: EditDocument, at: number, length: number, wanted?: string) {
+  const base = wanted ?? topVisualAt(doc, at)?.track ?? doc.tracks[doc.tracks.length - 1].id
+  const clash = doc.items.some(item => laneOf(item) === 'text' && item.track === base && item.start < at + length && item.start + item.length > at)
+  if (!clash) return { doc, track: base }
+  const layer = addTrack(doc)
+  return layer ? { doc: layer.doc, track: layer.id } : fail('There is no room here and no more tracks can be added.')
 }
 
 function setNumeric(ctx: ActionContext, args: Args, item: Item, name: Numeric, value: number) {
@@ -438,6 +461,116 @@ export const ACTIONS: readonly ActionDef[] = [
     run: ctx => ctx.doc.markers?.length ? clearMarkers(ctx.doc) : fail('There are no markers.'),
   },
   {
+    id: 'add-shape', label: 'Add a shape', group: 'Shapes', keywords: 'rectangle box ellipse circle star polygon graphic gradient',
+    description: 'Draw a filled shape over the picture. Width and height are percentages of the frame width.',
+    params: [choose('shape', 'Which shape', SHAPES.map(entry => entry.kind)), at(), { name: 'length', type: 'number', hint: 'Seconds on screen (default 3)', optional: true, min: 0.2 },
+      { name: 'color', type: 'text', hint: 'Fill colour: #rrggbb or a name such as orange', optional: true }, { name: 'color2', type: 'text', hint: 'A second colour makes a gradient', optional: true },
+      { name: 'angle', type: 'number', hint: 'Gradient angle in degrees', optional: true, min: -360, max: 360 },
+      { name: 'width', type: 'number', hint: 'Percent of frame width', optional: true, min: 1, max: 200 }, { name: 'height', type: 'number', hint: 'Percent of frame width', optional: true, min: 1, max: 200 },
+      { name: 'sides', type: 'number', hint: 'Corners of a polygon or points of a star, 3 to 12', optional: true, min: 3, max: 12 },
+      { name: 'x', type: 'number', hint: 'Position, -100 to 100', optional: true, min: -100, max: 100 }, { name: 'y', type: 'number', hint: 'Position, -100 to 100', optional: true, min: -100, max: 100 }],
+    run: (ctx, args) => {
+      const shape = oneOf(args, 'shape', SHAPES.map(entry => entry.kind)) as ShapeKind
+      const time = num(args, 'at', ctx.time)
+      const length = num(args, 'length', 3)
+      const spot = overlaySpot(ctx.doc, time, length)
+      const fill: Paint | undefined = has(args, 'color2') ? { kind: 'gradient', from: colour(args, 'color', (SHAPE_DEFAULTS[shape].fill as { color?: string; from?: string }).color ?? (SHAPE_DEFAULTS[shape].fill as { from: string }).from), to: colour(args, 'color2'), angle: num(args, 'angle', 45) }
+        : has(args, 'color') ? { kind: 'solid', color: colour(args, 'color') } : undefined
+      const added = addShape(spot.doc, shape, { track: spot.track, start: time, length }, {
+        ...(fill ? { fill } : {}), ...(has(args, 'width') ? { width: num(args, 'width') } : {}), ...(has(args, 'height') ? { height: num(args, 'height') } : {}), ...(has(args, 'sides') ? { sides: num(args, 'sides') } : {}),
+      }) ?? fail('This edit cannot take more items.')
+      const place: Props = { ...(has(args, 'x') ? { x: num(args, 'x') } : {}), ...(has(args, 'y') ? { y: num(args, 'y') } : {}) }
+      return Object.keys(place).length ? setProps(added.doc, added.id, place) : added.doc
+    },
+  },
+  {
+    id: 'edit-shape', label: 'Change a shape', group: 'Shapes', needs: 'item', keywords: 'fill outline stroke corner radius gradient',
+    description: 'Change the kind, size, fill, outline or corners of a shape item.',
+    params: [...itemParams, choose('shape', 'Which shape', SHAPES.map(entry => entry.kind), true),
+      { name: 'color', type: 'text', hint: 'Fill colour', optional: true }, { name: 'color2', type: 'text', hint: 'Second colour for a gradient; "none" goes back to a flat fill', optional: true },
+      { name: 'angle', type: 'number', hint: 'Gradient angle in degrees', optional: true, min: -360, max: 360 },
+      { name: 'width', type: 'number', hint: 'Percent of frame width', optional: true, min: 1, max: 200 }, { name: 'height', type: 'number', hint: 'Percent of frame width', optional: true, min: 1, max: 200 },
+      { name: 'sides', type: 'number', hint: 'Corners or points, 3 to 12', optional: true, min: 3, max: 12 }, { name: 'corner', type: 'number', hint: 'Rounded corners of a rectangle, 0 to 50', optional: true, min: 0, max: 50 },
+      { name: 'outline', type: 'text', hint: 'Outline colour; "none" removes it', optional: true }, { name: 'outlineWidth', type: 'number', hint: 'Outline thickness, 0 to 40', optional: true, min: 0, max: 40 }],
+    run: (ctx, args) => {
+      const item = targetItem(ctx, args)
+      if (!isShape(item)) fail('That works on a shape. Select one first.')
+      const shape = item as ShapeItem
+      const flat = String(args.color2 ?? '').toLowerCase() === 'none'
+      const from = has(args, 'color') ? colour(args, 'color') : shape.fill.kind === 'solid' ? shape.fill.color : shape.fill.from
+      const fill: Paint | undefined = flat ? { kind: 'solid', color: from }
+        : has(args, 'color2') ? { kind: 'gradient', from, to: colour(args, 'color2'), angle: num(args, 'angle', shape.fill.kind === 'gradient' ? shape.fill.angle : 45) }
+          : has(args, 'angle') && shape.fill.kind === 'gradient' ? { ...shape.fill, from, angle: num(args, 'angle') }
+            : has(args, 'color') ? (shape.fill.kind === 'gradient' ? { ...shape.fill, from } : { kind: 'solid', color: from }) : undefined
+      const none = String(args.outline ?? '').toLowerCase() === 'none'
+      const stroke = none ? { color: '#000000', width: 0 } : has(args, 'outline') || has(args, 'outlineWidth')
+        ? { color: has(args, 'outline') ? colour(args, 'outline') : shape.stroke?.color ?? '#ffffff', width: num(args, 'outlineWidth', shape.stroke?.width ?? 3) } : undefined
+      const next = updateShape(ctx.doc, shape.id, {
+        ...(has(args, 'shape') ? { shape: oneOf(args, 'shape', SHAPES.map(entry => entry.kind)) as ShapeKind } : {}), ...(fill ? { fill } : {}), ...(stroke ? { stroke } : {}),
+        ...(has(args, 'width') ? { width: num(args, 'width') } : {}), ...(has(args, 'height') ? { height: num(args, 'height') } : {}),
+        ...(has(args, 'sides') ? { sides: num(args, 'sides') } : {}), ...(has(args, 'corner') ? { corner: num(args, 'corner') } : {}),
+      })
+      return next === ctx.doc || JSON.stringify(next.items) === JSON.stringify(ctx.doc.items) ? fail('Nothing changed.') : next
+    },
+  },
+  {
+    id: 'add-layer', label: 'Add an effect layer', group: 'Layers', keywords: 'blur dim tint invert black white overlay adjustment',
+    description: 'Apply an effect to everything beneath it for a stretch of time, such as a blur or a warm tint.',
+    params: [choose('effect', 'Which effect', LAYER_EFFECTS.map(entry => entry.kind)), at(), { name: 'length', type: 'number', hint: 'Seconds it lasts (default 3)', optional: true, min: 0.2 },
+      { name: 'amount', type: 'number', hint: 'Strength, 0 to 100 (default 100)', optional: true, min: 0, max: 100 }],
+    run: (ctx, args) => {
+      const effect = oneOf(args, 'effect', LAYER_EFFECTS.map(entry => entry.kind)) as LayerEffect
+      const time = num(args, 'at', ctx.time)
+      const length = num(args, 'length', 3)
+      const spot = overlaySpot(ctx.doc, time, length)
+      return (addLayer(spot.doc, effect, { track: spot.track, start: time, length }, num(args, 'amount', 100)) ?? fail('This edit cannot take more items.')).doc
+    },
+  },
+  {
+    id: 'edit-layer', label: 'Change an effect layer', group: 'Layers', needs: 'item',
+    description: 'Change which effect a layer applies and how strongly.', params: [...itemParams, choose('effect', 'Which effect', LAYER_EFFECTS.map(entry => entry.kind), true), { name: 'amount', type: 'number', hint: 'Strength, 0 to 100', optional: true, min: 0, max: 100 }],
+    run: (ctx, args) => {
+      const item = targetItem(ctx, args)
+      if (!isLayer(item)) fail('That works on an effect layer. Select one first.')
+      const next = updateLayer(ctx.doc, item.id, { ...(has(args, 'effect') ? { effect: oneOf(args, 'effect', LAYER_EFFECTS.map(entry => entry.kind)) as LayerEffect } : {}), ...(has(args, 'amount') ? { amount: num(args, 'amount') } : {}) })
+      return JSON.stringify(next.items) === JSON.stringify(ctx.doc.items) ? fail('Nothing changed.') : next
+    },
+  },
+  {
+    id: 'separate-audio', label: 'Separate the sound from a video', group: 'Sound', needs: 'clip', keywords: 'detach extract split audio',
+    description: 'Move a clip\'s own sound onto its own audio item so it can be trimmed, moved or mixed separately. The clip is silenced.', params: itemParams,
+    run: (ctx, args) => {
+      const clip = clipTarget(ctx, args)
+      if (clip.props?.muted) fail('This clip is already silent.')
+      return separateAudio(ctx.doc, clip.id) ?? fail('There is no free place for its sound on this track, or this clip has no file.')
+    },
+  },
+  {
+    id: 'move-effect', label: 'Reorder an effect', group: 'Picture', needs: 'visual', keywords: 'stack order earlier later',
+    description: 'Move one of a picture\'s effects earlier or later in its stack.', params: [...itemParams, choose('kind', 'Which effect', EFFECTS.map(entry => entry.kind)), choose('direction', 'Earlier or later', ['earlier', 'later'])],
+    run: (ctx, args) => {
+      const item = visualTarget(ctx, args)
+      const kind = oneOf(args, 'kind', EFFECTS.map(entry => entry.kind)) as EffectKind
+      if (!item.effects.includes(kind)) fail('That effect is not on this picture.')
+      const next = moveEffect(ctx.doc, item.id, kind, oneOf(args, 'direction', ['earlier', 'later']) === 'earlier' ? -1 : 1)
+      return next === ctx.doc ? fail('It is already at that end of the stack.') : next
+    },
+  },
+  {
+    id: 'set-effect-state', label: 'Switch an effect on or off, or set its strength', group: 'Picture', needs: 'visual', keywords: 'toggle amount intensity disable',
+    description: 'Keep an effect on a picture but switch it off or on, or set how strongly it shows (0 to 100).', params: [...itemParams, choose('kind', 'Which effect', EFFECTS.map(entry => entry.kind)),
+      { name: 'on', type: 'flag', hint: 'true to switch on, false to switch off', optional: true }, { name: 'amount', type: 'number', hint: 'Strength, 0 to 100', optional: true, min: 0, max: 100 }],
+    run: (ctx, args) => {
+      const item = visualTarget(ctx, args)
+      const kind = oneOf(args, 'kind', EFFECTS.map(entry => entry.kind)) as EffectKind
+      if (!item.effects.includes(kind)) fail('That effect is not on this picture.')
+      let next = ctx.doc
+      if (has(args, 'on')) next = enableEffect(next, item.id, kind, flag(args, 'on', true))
+      if (has(args, 'amount')) next = effectAmount(next, item.id, kind, num(args, 'amount'))
+      return next === ctx.doc ? fail('Nothing changed.') : next
+    },
+  },
+  {
     id: 'place-media', label: 'Put media on the timeline', group: 'Media', keywords: 'insert add footage broll',
     description: 'Place a file from the media pool at a time, on a track. Name it by id (m1) or part of its filename.', params: [{ name: 'media', type: 'text', hint: 'Media id or part of its name' }, at(), trackParam],
     run: (ctx, args) => {
@@ -550,9 +683,9 @@ export function timelineSummary(ctx: ActionContext): string {
     lines.push(`Track ${index + 1} "${track.name}"${flags ? ` (${flags})` : ''}:`)
     for (const item of doc.items.filter(entry => entry.track === track.id).sort((a, b) => a.start - b.start)) {
       const media = 'media' in item ? mediaById(doc, item.media)?.name : undefined
-      const detail = item.kind === 'text' ? `"${item.text.slice(0, 60)}"` : media ?? ''
+      const detail = item.kind === 'text' ? `"${item.text.slice(0, 60)}"` : item.kind === 'shape' ? `${item.shape} ${item.fill.kind === 'solid' ? item.fill.color : `${item.fill.from}→${item.fill.to}`}` : item.kind === 'layer' ? `${item.effect} ${item.amount}%` : media ?? ''
       const scene = isVisual(item) ? ` scene ${sceneList(doc).indexOf(item) + 1}` : ''
-      const effects = isVisual(item) && item.effects.length ? ` effects ${item.effects.join('+')}` : ''
+      const effects = isVisual(item) && item.effects.length ? ` effects ${item.effects.map(kind => (item.props?.fxOff?.includes(kind) ? `${kind}(off)` : kind)).join('+')}` : ''
       lines.push(`  ${item.id} ${item.kind}${scene} ${detail} ${sec(item.start)}-${sec(item.start + item.length)}${effects}${ctx.selection.includes(item.id) ? ' [selected]' : ''}`)
     }
   })

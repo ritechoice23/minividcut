@@ -6,7 +6,7 @@ import { WordsLane } from './WordsLane'
 import { MEDIA_DRAG, mediaUrl } from './edit-url.ts'
 import { MEDIA_DROP, type MediaDrop } from './media-drag.ts'
 import {
-  editDuration, EFFECTS, isClip, isText, isVisual, laneOf, mediaById, trackHasWords, trackWords, TRANSITIONS,
+  editDuration, EFFECTS, isClip, isOverlay, isText, isVisual, LAYER_EFFECTS, SHAPES, laneOf, mediaById, trackHasWords, trackWords, TRANSITIONS,
   type EditDocument, type Item, type Lane, type Media, type Track,
 } from './edit-doc.ts'
 import { MAX_TIMELINE_ZOOM, panTimeline, snapTime, timelineWindow, zoomAround } from './timeline.ts'
@@ -26,6 +26,8 @@ const FRAME_CACHE = 300
 /** The length of the axis the timeline draws: the edit plus room to add more. */
 export const timelineTotal = (doc: EditDocument) => Math.max(MIN_SPAN, editDuration(doc) + TAIL)
 
+/** What a shape or an effect layer is called on the timeline; undefined for anything else. */
+const overlayName = (item: Item) => item.kind === 'shape' ? SHAPES.find(entry => entry.kind === item.shape)?.label : item.kind === 'layer' ? `${LAYER_EFFECTS.find(entry => entry.kind === item.effect)?.label} layer` : undefined
 const clock = (seconds: number) => {
   const whole = Math.max(0, Math.round(seconds))
   return `${String(Math.floor(whole / 60)).padStart(2, '0')}:${String(whole % 60).padStart(2, '0')}`
@@ -316,7 +318,7 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     const slice = to - from
     const count = Math.max(1, Math.min(40, Math.round(slice / span * width / TILE_WIDTH)))
     return <div key={`${item.id}:${lane}`} data-item-id={item.id} role="button" tabIndex={0}
-      aria-label={`${isText(item) ? `Text ${item.text}` : `${media?.name ?? 'Item'}, ${clock(item.start)} to ${clock(item.start + item.length)}`}${props.changed?.has(item.id) ? ', changed by the AI preview' : ''}`}
+      aria-label={`${isText(item) ? `Text ${item.text}` : overlayName(item) ? overlayName(item) : `${media?.name ?? 'Item'}, ${clock(item.start)} to ${clock(item.start + item.length)}`}${props.changed?.has(item.id) ? ', changed by the AI preview' : ''}`}
       aria-pressed={(selected === item.id||props.multi.includes(item.id))}
       className={`et-block ${item.kind}${(selected === item.id||props.multi.includes(item.id)) ? ' on' : ''}${props.changed?.has(item.id) ? ' changed' : ''}${from > item.start ? ' cut-left' : ''}${to < item.start + item.length ? ' cut-right' : ''}`}
       style={{ left: `${pct(from)}%`, width: `${100 * slice / span}%` }}
@@ -338,7 +340,7 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
       {media && props.missing?.has(media.id) && <button type="button" className="et-missing" title={`${media.name} was moved or deleted. Locate it again.`}
         onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); props.onRelink?.(media.id) }}>File missing · Relink</button>}
       <span className="et-name">
-        {isText(item) ? item.text : lane === 'audio' && isVisual(item) ? '' : media?.name}
+        {isText(item) ? item.text : overlayName(item) ?? (lane === 'audio' && isVisual(item) ? '' : media?.name)}
         {isVisual(item) && item.transition && <em title="Transition into this picture">{TRANSITIONS.find(entry => entry.kind === item.transition!.kind)?.label}</em>}
         {isVisual(item) && item.effects.map(effect => <em key={effect}>{EFFECTS.find(entry => entry.kind === effect)?.label}</em>)}
       </span>
@@ -355,7 +357,7 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     const items = doc.items.filter(item => item.track === track.id)
     const visuals = items.filter(isVisual)
     const sounds = items.filter(item => item.kind === 'clip' || item.kind === 'audio')
-    const texts = items.filter(isText)
+    const texts = items.filter(isOverlay)
     const hasClips = items.some(isClip)||trackHasWords(doc,track.id)
     const lane = (kind: Lane, content: ReactNode, label: ReactNode, className = '') => [
       <div key={`${track.id}:${kind}:h`} className={`et-head ${kind}`} data-track={track.id}>{label}</div>,

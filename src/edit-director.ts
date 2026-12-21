@@ -64,6 +64,8 @@ export const scenes = (d: Doc) => d.items.filter(isVisual).sort((a, b) => a.star
 export const sceneName = (d: Doc, i: Item) =>
   i.kind === 'text'
     ? i.text
+    : i.kind === 'shape' || i.kind === 'layer'
+      ? i.kind === 'shape' ? i.shape : i.effect
     : mediaById(d, i.media)
         ?.name.replace(/\.[^.]+$/, '')
         .replace(/[_-]/g, ' ') || 'Scene'

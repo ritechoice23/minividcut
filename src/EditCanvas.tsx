@@ -1,7 +1,7 @@
 import { useMemo, useRef, useLayoutEffect, useState } from 'react'
 import { captionMap, paint } from './edit-canvas'
 import { useDesignImages } from './DesignPreview'
-import { isText, mediaById, type EditDocument, type Item } from './edit-doc'
+import { isOverlay, isText, mediaById, type EditDocument, type Item } from './edit-doc'
 import {position} from './edit-properties'
 import {active} from './edit-render'
 import { mediaUrl } from './edit-url'
@@ -55,7 +55,7 @@ export function EditCanvas({
   return (
     <>
       {doc.items.map((i) => {
-        if (isText(i) || time < i.start - 0.5 || time > i.start + i.length + 1.55) return null
+        if (isOverlay(i) || time < i.start - 0.5 || time > i.start + i.length + 1.55) return null
         const media = mediaById(doc, i.media)!
         const src = mediaUrl(media.previewPath || media.path)
         const fail = () => onError('Unable to preview ' + media.name + '. Check its location and codec.')

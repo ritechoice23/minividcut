@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.44.1
+
+- **Reconnect a failing AI assistant.** Claude Code, Codex and OpenCode now have a **Reconnect** button whenever they are installed, so an expired or broken sign-in can be redone without leaving the screen. If an assistant fails while finding clips, the reconnect options open right there.
+
 ## 1.44.0
 
 - **See when a YouTube time is already taken.** When you schedule shorts, MiniVidCut checks the channel for videos already waiting to go public and warns you if a time you picked is one of them.

@@ -175,7 +175,7 @@ The file is larger, and to continue a recording you have to record the same soun
 
 - Press **M** to mark a good moment, or on Windows use Ctrl + Shift + F10 from any other app. Each mark
   opens afterwards as a ready-made clip.
-- On Windows, Ctrl + Shift + F9 stops the recording from any app.
+- On Windows and on a Mac, Ctrl + Shift + F9 stops the recording from any app and Ctrl + Shift + F10 marks a moment. Linux has no system-wide keys that work everywhere, so the window stays in view there and you stop from it. The Mac keys are checked only by the build, not on a Mac.
 - **Pause** holds the take; **Continue** after stopping carries on into the same file
   rather than starting a new one.
 - The activity corner shows what the recording is costing: processor and memory, and the

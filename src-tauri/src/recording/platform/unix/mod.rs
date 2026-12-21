@@ -28,11 +28,18 @@ pub(in crate::recording) use macos::{audio,camera,devices,screen,monitor};
 mod linux;
 #[cfg(target_os = "linux")]
 pub(in crate::recording) use linux::{audio,camera,devices,screen,monitor};
+#[cfg(target_os = "macos")]
+#[path = "keys.rs"]
+pub(in crate::recording) mod shortcuts;
+#[cfg(not(target_os = "macos"))]
 pub(in crate::recording) mod shortcuts {
     use super::*;
+    /// Linux has no portable system-wide key: a portal asks the person each time and Wayland
+    /// offers nothing at all. Claiming a key that might never arrive would hide the window with
+    /// no way to stop the take, so this says plainly that it cannot stop from the keyboard.
     pub(in crate::recording) struct Shortcuts;
     impl Shortcuts {
-        pub fn register() -> Self {
+        pub fn register(_window: &tauri::WebviewWindow) -> Self {
             Self
         }
         pub fn can_stop(&self) -> bool {

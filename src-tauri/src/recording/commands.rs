@@ -345,7 +345,7 @@ pub(crate) async fn recording_start(window: WebviewWindow, engine: Shared<'_>, c
 /// of a recorded display when asked to.
 fn accompany(window: WebviewWindow, engine: Arc<Engine>, minimize: bool) {
     use super::platform::{shortcuts::Shortcuts,Shortcut};
-    let mut shortcuts=Shortcuts::register();
+    let mut shortcuts=Shortcuts::register(&window);
     let minimize=minimize && shortcuts.can_stop();
     if minimize {
         let _ = window.minimize();

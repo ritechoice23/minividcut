@@ -19,7 +19,7 @@ pub(in crate::recording) struct Shortcuts {
 }
 
 impl Shortcuts {
-    pub fn register() -> Self {
+    pub fn register(_window: &tauri::WebviewWindow) -> Self {
         // SAFETY: the shortcut belongs to this thread, which registers, reads and releases it.
         let stop = unsafe { RegisterHotKey(None, STOP, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, VK_F9.0.into()) }.is_ok();
         // SAFETY: as above.

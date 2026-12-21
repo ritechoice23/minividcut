@@ -204,6 +204,9 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const [proposal,setProposal]=useState<{base:EditDocument;draft:EditDocument;name:string;note?:string;recipe?:Recipe;picks?:Group[];groups?:Group[];target?:number}|null>(null)
   const [before,setBefore]=useState(false)
   const savingCopy=useRef(false)
+  /** The scene strip above the timeline in AI mode; collapsed it gives the timeline the room. */
+  const [dockOpen,setDockOpen]=useState(()=>{try{return localStorage.getItem('edits-dock')!=='closed'}catch{return true}})
+  const toggleDock=()=>setDockOpen(open=>{const next=!open;try{localStorage.setItem('edits-dock',next?'open':'closed')}catch{/* a preference only */}return next})
   const review=proposal?.base===doc?proposal:null
   // The director stays live in Manual mode too, so a preview can be hand-edited there;
   // `ai` only decides which chrome is shown. It still pauses while a proposal is reviewed.
@@ -828,7 +831,8 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     const change=motion?.length?{motion:[...motion.filter(k=>Math.abs(k.at-at)>.015),{...position(item.props!,at),...patch}].sort((a,b)=>a.at-b.at)}:patch
     applyEdit(setProps(current,item.id,change),'Canvas','canvas-'+item.id)
   }
-  const axis = doc ? timelineTotal(doc) : 10
+  // The axis follows the document the timeline draws (the preview draft while one is open).
+  const axis = screenDoc ? timelineTotal(screenDoc) : 10
   const zoomBy = (factor: number) => setView(current => {
     const zoom = Math.min(MAX_TIMELINE_ZOOM, Math.max(1, current.zoom * factor))
     return { zoom, start: zoom === 1 ? 0 : zoomTimeline(axis, zoom, time) }
@@ -973,7 +977,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
         {state.fill === null && exporting !== null && <i className="edit-export-fill indeterminate" role="progressbar" aria-label="Export progress" style={{ width: '100%' }} />}</button> })()}
   </>, actionHost) : null
 
-  return <section className={ai&&doc?"edits-view cut-mode-on":"edits-view"} hidden={hidden} aria-label="Edits" onContextMenu={openItemMenu}>
+  return <section className={ai&&doc?(dockOpen?"edits-view cut-mode-on":"edits-view cut-mode-on dock-closed"):"edits-view"} hidden={hidden} aria-label="Edits" onContextMenu={openItemMenu}>
     {crumbs}
     {heading}
     {exportKey}
@@ -1198,7 +1202,8 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             <button type="button" className="icon-button" aria-label="Track settings" title="Settings for the track holding the playhead"
               onClick={()=>{const track = item ? item.track : doc.tracks[0]?.id; if (track) { settings(track); setSelected(null); inspect(true) }}}><Settings2 size={16} aria-hidden="true" /></button>
           </div>}
-          {ai&&<div className="cut-dock"><Strip key={doc.id} d={director} doc={screen??doc} scope={scope} styles={able.styles.on} select={select} history={history.current.past} add={()=>void addFiles()} transcribe={id=>void transcribe(id)}/></div>}
+          {ai&&<button type="button" className="cut-dock-toggle" aria-expanded={dockOpen} onClick={toggleDock}>{dockOpen?'Hide scenes and styles':'Show scenes and styles'}</button>}
+          {ai&&dockOpen&&<div className="cut-dock"><Strip key={doc.id} d={director} doc={screen??doc} scope={scope} styles={able.styles.on} select={select} history={history.current.past} add={()=>void addFiles()} transcribe={id=>void transcribe(id)}/></div>}
           {!hidden&&<EditTimeline key="edit-timeline" changed={highlight} frame={frameBand} multi={chosenIds} snap={snap} onTrack={id=>{settings(id);setSelected(null);inspect(true)}} onToggle={toggleTrack} doc={screen??doc} time={time} view={view} selected={selected} peaks={timelinePeaks} transcribing={transcribing}
             onView={setView} onSeek={seek} onSelect={select} onMove={moveItem_} onResize={resizeItem_} onDropMedia={dropMedia}
             onAddTrack={addTrack_} onRemoveTrack={removeTrack_} onTranscribe={id => void transcribe(id)} />}

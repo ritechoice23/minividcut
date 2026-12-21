@@ -1782,3 +1782,8 @@ body.media-dragging { cursor: grabbing; user-select: none; }
 .et-trim.in { left: 0; border-left: 2px solid var(--lime); }
 .et-trim.out { right: 0; border-right: 2px solid var(--lime); }
 .et-block:hover .et-trim, .et-block.on .et-trim, .et-block:focus-visible .et-trim { opacity: 1; }
+
+.edits-view.cut-mode-on.dock-closed { grid-template-rows: minmax(0, 1fr) clamp(200px, 30vh, 380px); }
+.cut-dock-toggle { flex: none; align-self: flex-start; margin: 2px 8px; padding: 2px 8px; font-size: 11px; color: var(--muted, #9aa); background: none; border: 0; cursor: pointer; }
+.cut-dock-toggle:hover, .cut-dock-toggle:focus-visible { color: var(--text, #fff); }
+@media (max-height: 760px) { .edits-view.cut-mode-on { grid-template-rows: minmax(0, 1fr) clamp(260px, 44vh, 420px); } }

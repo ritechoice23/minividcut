@@ -205,6 +205,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const [proposal,setProposal]=useState<{base:EditDocument;draft:EditDocument;name:string;note?:string;recipe?:Recipe;picks?:Group[];groups?:Group[];target?:number}|null>(null)
   const [before,setBefore]=useState(false)
   const savingCopy=useRef(false)
+  const [help,setHelp]=useState(false)
   /** The scene strip above the timeline in AI mode; collapsed it gives the timeline the room. */
   const [dockOpen,setDockOpen]=useState(()=>{try{return localStorage.getItem('edits-dock')!=='closed'}catch{return true}})
   const toggleDock=()=>setDockOpen(open=>{const next=!open;try{localStorage.setItem('edits-dock',next?'open':'closed')}catch{/* a preference only */}return next})
@@ -856,8 +857,24 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   }, [playing, time, view, axis])
 
   // -------------------------------------------------------------- keyboard
-  const keys = useRef({ undo, redo, remove, split, toggle: playback.toggle, seek, time })
-  keys.current = { undo, redo, remove, split, toggle: playback.toggle, seek, time }
+  /** `[` and `]`: trim the selected item's start or end to the playhead, like the toolbar buttons. */
+  function trimEdge(edge: 'in' | 'out') {
+    const current = targetDoc()
+    if (item && current) applyEdit(trimAt(current, item.id, time, edge), 'Trim')
+  }
+  /** A word picked on a captions lane: shift extends, and Delete then cuts the words. */
+  const pickOnLane = (track: string, start: number, extend: boolean) => {
+    const list = screenDoc ? trackWords(screenDoc, track) : []
+    const at = list.findIndex(w => Math.abs(w.start - start) < 1e-6)
+    if (at < 0) return
+    setSelected(null)
+    setWordSelection(cur => extend && cur && cur.track === track ? { track, anchor: cur.anchor, focus: at } : { track, anchor: at, focus: at })
+  }
+  const pickedRange = picked && words[Math.min(picked.anchor, picked.focus)] && words[Math.max(picked.anchor, picked.focus)]
+    ? { track: picked.track, start: words[Math.min(picked.anchor, picked.focus)].start, end: words[Math.max(picked.anchor, picked.focus)].end }
+    : null
+  const keys = useRef({ undo, redo, remove, split, toggle: playback.toggle, seek, time, trimEdge })
+  keys.current = { undo, redo, remove, split, toggle: playback.toggle, seek, time, trimEdge }
   useEffect(() => {
     if (hidden||review) return
     const onKey = (event: KeyboardEvent) => {
@@ -874,6 +891,8 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
       if (event.ctrlKey || event.metaKey || event.altKey) return
       if (key === 'delete' || key === 'backspace') { event.preventDefault(); state.remove() }
       else if (key === 's' && !target?.closest('button, select')) { event.preventDefault(); state.split() }
+      else if ((key === '[' || key === ']') && !target?.closest('select')) { event.preventDefault(); state.trimEdge(key === '[' ? 'in' : 'out') }
+      else if (key === '?' && !target?.closest('select')) { event.preventDefault(); setHelp(open => !open) }
       else if (event.key === ' ' && !target?.closest('button, select, a, [role="tab"]')) { event.preventDefault(); if (!event.repeat) state.toggle() }
       else if (key === 'arrowleft' || key === 'arrowright') {
         if (target?.closest('input, select')) return
@@ -1123,6 +1142,16 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
                 change={(design,key) => {
                   const current=targetDoc(); if(current)applyEdit({...current,updatedAt:Date.now(),items:current.items.map(i=>i.id===item.id?{...i,design}:i)},'Design',key)
                 }} />}
+              {(item.kind === 'clip' || (item.kind === 'audio' && !item.loop)) && <>
+                <div className="ui-field"><span>Starts at (s)</span>
+                  <Figure label="Starts at, in seconds" value={item.start} min={0} decimals={2} step={0.1}
+                    onChange={start=>{const current=targetDoc();if(current)applyEdit(moveItem(current,item.id,{start,track:item.track}),'Move','start-'+item.id)}} />
+                </div>
+                <div className="ui-field"><span>Length (s)</span>
+                  <Figure label="Length in seconds" value={item.length} min={0.05} decimals={2} step={0.1}
+                    onChange={length=>{const current=targetDoc();if(current)applyEdit(resizeItem(current,item.id,'out',item.start+length),'Trim','length-'+item.id)}} />
+                </div>
+              </>}
               {item.kind === 'image' && <div className="ui-field"><span>Shown for (s)</span>
                 <Figure label="Image duration in seconds" value={item.length} min={0.05} decimals={2} step={0.1}
                   max={Math.min(3600,...doc.items.filter(i=>i.track===item.track && isVisual(i) && i.start>item.start).map(i=>i.start-item.start))}
@@ -1191,6 +1220,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             <span className="edit-head-bar" aria-hidden="true" />
             <button type="button" className="tool-text" onClick={split} disabled={!top && !item} title="Split at the playhead (S)"><Scissors size={16} aria-hidden="true" /> Split</button>
             <button type="button" className="icon-button" aria-label={picked ? 'Cut the selected words' : 'Delete'} disabled={!selected && !picked} onClick={remove} title={picked ? 'Cut the selected words (Delete)' : 'Delete and close the gap (Delete)'}><Trash2 size={16} aria-hidden="true" /></button>
+            {chosenIds.length>1&&<span className="edit-count" role="status">{chosenIds.length} selected</span>}
             <button type="button" className="icon-button" aria-label="Duplicate" title="Duplicate the selection" disabled={!item}
               onClick={()=>{const current=targetDoc();if(!item||!current)return;const copy=duplicateItems(current,chosenIds);if(copy===current)setNotice('Leave space after the selection and unlock its tracks.');else applyEdit(copy,'Duplicate')}}><CopyPlus size={16} aria-hidden="true" /></button>
             <span className="edit-head-bar" aria-hidden="true" />
@@ -1214,13 +1244,29 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             <button type="button" className="icon-button" aria-label="Zoom in" title="Zoom in (Ctrl and scroll)" disabled={view.zoom >= MAX_TIMELINE_ZOOM} onClick={() => zoomBy(ZOOM_STEP)}><Plus size={16} aria-hidden="true" /></button>
             <button type="button" className="icon-button" aria-label="Fit the whole edit" title="Fit the whole edit" onClick={()=>setView({start:0,zoom:1})}><FoldHorizontal size={16} aria-hidden="true" /></button>
             <span className="edit-head-bar" aria-hidden="true" />
+            <button type="button" className="icon-button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-expanded={help} onClick={()=>setHelp(open=>!open)}>?</button>
             <button type="button" className="icon-button" aria-label="Track settings" title="Settings for the track holding the playhead"
               onClick={()=>{const track = item ? item.track : doc.tracks[0]?.id; if (track) { settings(track); setSelected(null); inspect(true) }}}><Settings2 size={16} aria-hidden="true" /></button>
           </div>}
+          {help&&<div className="edit-help" role="dialog" aria-label="Keyboard shortcuts">
+            <strong>Shortcuts</strong>
+            <dl>
+              <dt>Space</dt><dd>Play or pause</dd>
+              <dt>← →</dt><dd>Step 1 s (Shift 5 s)</dd>
+              <dt>S</dt><dd>Split at the playhead</dd>
+              <dt>[ and ]</dt><dd>Trim the start or end to the playhead</dd>
+              <dt>Delete</dt><dd>Delete the selection, or cut picked words</dd>
+              <dt>Ctrl Z / Ctrl Shift Z</dt><dd>Undo / redo (not during a preview)</dd>
+              <dt>Shift click</dt><dd>Extend a word or item selection</dd>
+              <dt>Ctrl scroll</dt><dd>Zoom the timeline</dd>
+              <dt>?</dt><dd>Show or hide this list</dd>
+            </dl>
+            <button type="button" className="text-button" onClick={()=>setHelp(false)}>Close</button>
+          </div>}
           {changeNotes.length>0&&<div className="edit-diff" role="status" aria-live="polite"><strong>Changed by the preview</strong>{changeNotes.map(note=><span key={note}>{note}</span>)}</div>}
           {ai&&<button type="button" className="cut-dock-toggle" aria-expanded={dockOpen} onClick={toggleDock}>{dockOpen?'Hide scenes and styles':'Show scenes and styles'}</button>}
-          {ai&&dockOpen&&<div className="cut-dock"><Strip key={doc.id} d={director} doc={screen??doc} scope={scope} styles={able.styles.on} select={select} history={history.current.past} add={()=>void addFiles()} transcribe={id=>void transcribe(id)} picked={picked&&words[Math.min(picked.anchor,picked.focus)]&&words[Math.max(picked.anchor,picked.focus)]?{start:words[Math.min(picked.anchor,picked.focus)].start,end:words[Math.max(picked.anchor,picked.focus)].end}:null} onPickWord={(start,extend)=>{const at=words.findIndex(w=>Math.abs(w.start-start)<1e-6);if(at>=0)pickWord(at,extend)}}/></div>}
-          {!hidden&&<EditTimeline key="edit-timeline" changed={highlight} frame={frameBand} multi={chosenIds} snap={snap} onTrack={id=>{settings(id);setSelected(null);inspect(true)}} onToggle={toggleTrack} doc={screen??doc} time={time} view={view} selected={selected} peaks={timelinePeaks} transcribing={transcribing}
+          {ai&&dockOpen&&<div className="cut-dock"><Strip key={doc.id} d={director} doc={screen??doc} scope={scope} styles={able.styles.on} select={select} history={history.current.past} add={()=>void addFiles()} transcribe={id=>void transcribe(id)} picked={pickedRange} onPickWord={(start,extend)=>{const at=words.findIndex(w=>Math.abs(w.start-start)<1e-6);if(at>=0)pickWord(at,extend)}}/></div>}
+          {!hidden&&<EditTimeline key="edit-timeline" onPickWord={pickOnLane} picked={pickedRange} changed={highlight} frame={frameBand} multi={chosenIds} snap={snap} onTrack={id=>{settings(id);setSelected(null);inspect(true)}} onToggle={toggleTrack} doc={screen??doc} time={time} view={view} selected={selected} peaks={timelinePeaks} transcribing={transcribing}
             onView={setView} onSeek={seek} onSelect={select} onMove={moveItem_} onResize={resizeItem_} onDropMedia={dropMedia}
             onAddTrack={addTrack_} onRemoveTrack={removeTrack_} onTranscribe={id => void transcribe(id)} />}
         </div>

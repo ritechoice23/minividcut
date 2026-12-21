@@ -7,7 +7,7 @@ import { MEDIA_DRAG, mediaUrl } from './edit-url.ts'
 import { MEDIA_DROP, type MediaDrop } from './media-drag.ts'
 import {
   editDuration, EFFECTS, isClip, isText, isVisual, laneOf, mediaById, trackHasWords, trackWords, TRANSITIONS,
-  type EditDocument, type Item, type Lane, type Media,
+  type EditDocument, type Item, type Lane, type Media, type Track,
 } from './edit-doc.ts'
 import { MAX_TIMELINE_ZOOM, panTimeline, snapTime, timelineWindow, zoomAround } from './timeline.ts'
 import { rulerLabel } from './timeline-axis.ts'
@@ -52,6 +52,10 @@ type Props = {
   onMove: (id: string, start: number, track: string, done: boolean) => void
   /** Drags one edge of an item to a timeline time; `done` ends the gesture. */
   onResize?: (id: string, edge: 'in' | 'out', at: number, done: boolean) => void
+  /** A word picked on the captions lane (shift extends); absent when words cannot be picked here. */
+  onPickWord?: (track: string, start: number, extend: boolean) => void
+  /** The picked words as a time range on one track, shown selected on its captions lane. */
+  picked?: { track: string; start: number; end: number } | null
   onDropMedia: (media: string, track: string, start: number) => void
   onToggle:(id:string,key:'locked'|'hidden'|'muted')=>void
   /** Off when the magnet in the toolbar is released, so an item lands exactly where it is dropped. */
@@ -310,6 +314,12 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     </div>
   }
 
+  /** The same lock / hide / mute buttons, in the same order, on every lane that offers them. */
+  const switches = (track: Track, keys: readonly ('locked' | 'hidden' | 'muted')[]) => keys.map(key => {
+    const Icon = key === 'locked' ? (track.locked ? Lock : LockOpen) : key === 'hidden' ? (track.hidden ? EyeOff : Eye) : track.muted ? VolumeX : Volume2
+    return <button key={key} className="et-x" title={key} aria-label={track.name + ' ' + key} aria-pressed={!!track[key]} onClick={() => props.onToggle(track.id, key)}><Icon size={13} /></button>
+  })
+
   const rows = [...doc.tracks].reverse().flatMap(track => {
     const items = doc.items.filter(item => item.track === track.id)
     const visuals = items.filter(isVisual)
@@ -327,33 +337,31 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     return [
       ...(texts.length ? lane('text', texts.map(item => block(item, 'text', undefined)),
         <><Type size={15} aria-hidden="true" /><span className="et-lane-name">Titles</span><div className="titlebar-space" />
-          <button className="et-x" title="hidden" aria-label={track.name+' hidden'} aria-pressed={!!track.hidden} onClick={()=>props.onToggle(track.id,'hidden')}>{track.hidden?<EyeOff size={13}/>:<Eye size={13}/>}</button></>) : []),
+          {switches(track, ['locked', 'hidden'])}</>) : []),
       ...lane('video', <>
         {visuals.map(item => block(item, 'video', mediaById(doc, 'media' in item ? item.media : '')))}
         {!visuals.length && <span className="et-hint">{emptyDrop ? 'Drop a video or picture here, or press + on a file' : 'Drop a video or picture here'}</span>}
       </>, <><Film size={15} aria-hidden="true" /><button className="studio-track" title="Track settings" onClick={()=>props.onTrack(track.id)}>{doc.tracks.length === 1 ? 'Video' : track.name}</button>
-        {(['locked','hidden','muted'] as const).map(key=>{
-          const Icon=key==='locked'?(track.locked?Lock:LockOpen):key==='hidden'?(track.hidden?EyeOff:Eye):track.muted?VolumeX:Volume2
-          return <button key={key} className="et-x" title={key} aria-label={track.name+' '+key} aria-pressed={!!track[key]} onClick={()=>props.onToggle(track.id,key)}><Icon size={13}/></button>
-        })}
+        {switches(track, ['locked', 'hidden', 'muted'])}
         {doc.tracks.length > 1 && <button type="button" className="et-x" aria-label={`Remove ${track.name}`} title="Remove this track and what is on it" onClick={() => onRemoveTrack(track.id)}><X size={11} aria-hidden="true" /></button>}</>),
       ...lane('audio', sounds.map(item => block(item, 'audio', mediaById(doc, 'media' in item ? item.media : ''))),
         <><Music2 size={15} aria-hidden="true" /><span className="et-lane-name">Music</span><div className="titlebar-space" />
-          <button className="et-x" title="locked" aria-label={track.name+' locked'} aria-pressed={!!track.locked} onClick={()=>props.onToggle(track.id,'locked')}>{track.locked?<Lock size={13}/>:<LockOpen size={13}/>}</button>
-          <button className="et-x" title="muted" aria-label={track.name+' muted'} aria-pressed={!!track.muted} onClick={()=>props.onToggle(track.id,'muted')}>{track.muted?<VolumeX size={13}/>:<Volume2 size={13}/>}</button></>),
-      ...(hasClips ? lane('captions', <WordsLane cues={words[track.id] ?? []} viewStart={win.start} viewEnd={win.end} rangeStart={0} rangeEnd={0}
-        highlight={false} hasSource disabled={false} listening={(() => {
+          {switches(track, ['locked', 'muted'])}</>),
+      ...(hasClips ? lane('captions', <WordsLane cues={words[track.id] ?? []} viewStart={win.start} viewEnd={win.end} rangeStart={props.picked?.track === track.id ? props.picked.start : 0} rangeEnd={props.picked?.track === track.id ? props.picked.end : 0}
+        highlight={props.picked?.track === track.id} hasSource disabled={false} listening={(() => {
           const pending = items.filter(isClip).map(item => transcribing[item.media]).find(value => value !== undefined)
           return pending ?? null
-        })()} onSeek={time => {
+        })()} onSeek={(time, extend) => {
           // A caption belongs to the footage under it, so a click selects that segment as well as moving there.
+          // With word picking on, a click picks the word instead (shift extends), so Delete cuts it.
+          if (props.onPickWord) { props.onPickWord(track.id, time, !!extend); onSeek(time); return }
           onSeek(time)
           const under = items.find(item => isClip(item) && item.track === track.id && time + 1e-6 >= item.start && time < item.start + item.length - 1e-6)
           if (under) onSelect(under.id)
         }} onListen={() => {
           const first = items.filter(isClip).map(item => mediaById(doc, item.media)).find(media => media && !media.transcript.length)
           if (first) onTranscribe(first.id)
-        }} />, <><Captions size={15} aria-hidden="true" /><span className="et-lane-name">Captions</span></>, trackHasWords(doc, track.id) ? '' : 'quiet') : []),
+        }} />, <><Captions size={15} aria-hidden="true" /><span className="et-lane-name">Captions</span><div className="titlebar-space" />{switches(track, ['locked'])}</>, trackHasWords(doc, track.id) ? '' : 'quiet') : []),
     ]
   })
 

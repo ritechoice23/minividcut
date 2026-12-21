@@ -17,7 +17,7 @@ type Props = {
   disabled: boolean
   /** Progress of listening to the whole video, or null when not listening. */
   listening: number | null
-  onSeek: (time: number) => void
+  onSeek: (time: number, extend?: boolean) => void
   onListen: () => void
 }
 
@@ -37,7 +37,7 @@ export const WordsLane = memo(function WordsLane({
       className={`word${cue.start < rangeEnd && cue.end > rangeStart && highlight ? ' in-range' : ''}`}
       title={`${stamp(cue.start, true)} · ${cue.text}`}
       style={{ left: `${pct(cue.start)}%`, width: `${Math.max(0.2, pct(cue.end) - pct(cue.start))}%` }}
-      onClick={() => onSeek(cue.start)}>{cue.text}</button>)
+      onClick={event => onSeek(cue.start, event.shiftKey)}>{cue.text}</button>)
       : hasSource && (listening !== null
         ? <span className="lane-empty" role="status"><LoaderCircle size={13} className="spin" /> Listening to the video… {Math.round(listening * 100)}%</span>
         : <button className="lane-empty" disabled={disabled} onClick={onListen}><AudioLines size={13} />

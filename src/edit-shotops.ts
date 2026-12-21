@@ -1,6 +1,7 @@
 import {
   deleteItem,
   isVisual,
+  moveItem,
   splitAt,
   topVisualAt,
   type EditDocument as Doc,
@@ -26,7 +27,7 @@ export const SHOT_COMMANDS = [
   'split this shot at 12 seconds',
   'trim the end of scene 1 by 2 seconds',
   'slow down scene 2 / speed up scene 4 to 1.5x',
-  'move scene 3 to the start',
+  'move scene 3 to the start / before scene 1 / to track 2',
   'mute track 2',
 ]
 
@@ -97,21 +98,50 @@ export function shotCommand(d: Doc, text: string, time: number, selected?: strin
     return { draft, label: `Scene ${shots.indexOf(shot) + 1} at ${wanted}x` }
   }
 
-  m = command.match(new RegExp(`^move ${ref} to the (start|beginning|end)$`))
-  if (m) {
-    const shot = pick(m, 1)!
-    const lane = d.items.filter((i) => i.track === shot.track && isVisual(i)).sort((a, b) => a.start - b.start)
-    const order = lane.filter((i) => i.id !== shot.id)
-    if (m[3] === 'end') order.push(shot)
-    else order.unshift(shot)
+  // Re-lays a track's pictures end to end in a new order, from where the first one began.
+  const relay = (shot: (typeof shots)[number], place: (others: typeof shots) => typeof shots) => {
+    const lane = d.items.filter(isVisual).filter((i) => i.track === shot.track).sort((a, b) => a.start - b.start)
+    const order = place(lane.filter((i) => i.id !== shot.id))
     let cursor = lane[0].start
     const starts = new Map<string, number>()
     for (const item of order) {
       starts.set(item.id, Math.round(cursor * 1000) / 1000)
       cursor += item.length
     }
-    const draft = { ...d, updatedAt: Date.now(), items: d.items.map((i) => (starts.has(i.id) ? { ...i, start: starts.get(i.id)! } : i)) }
-    return { draft, label: `Move scene ${shots.indexOf(shot) + 1} to the ${m[3] === 'end' ? 'end' : 'start'}` }
+    return { ...d, updatedAt: Date.now(), items: d.items.map((i) => (starts.has(i.id) ? { ...i, start: starts.get(i.id)! } : i)) }
+  }
+
+  m = command.match(new RegExp(`^move ${ref} to the (start|beginning|end)$`))
+  if (m) {
+    const shot = pick(m, 1)!
+    const atEnd = m[3] === 'end'
+    const draft = relay(shot, (others) => (atEnd ? [...others, shot] : [shot, ...others]))
+    return { draft, label: `Move scene ${shots.indexOf(shot) + 1} to the ${atEnd ? 'end' : 'start'}` }
+  }
+
+  m = command.match(new RegExp(`^move ${ref} (before|after) (?:the )?(?:shot|scene|clip) #?(\\d+)$`))
+  if (m) {
+    const shot = pick(m, 1)!
+    const other = shots[Number(m[4]) - 1]
+    if (!other) throw Error(`There is no scene ${m[4]}. This edit has ${shots.length}.`)
+    if (other.id === shot.id) throw Error('Choose a different scene to move it next to.')
+    if (other.track !== shot.track) throw Error('Those scenes are on different tracks. Move one to the other track first.')
+    const draft = relay(shot, (others) => {
+      const at = others.findIndex((i) => i.id === other.id)
+      return [...others.slice(0, m![3] === 'before' ? at : at + 1), shot, ...others.slice(m![3] === 'before' ? at : at + 1)]
+    })
+    return { draft, label: `Move scene ${shots.indexOf(shot) + 1} ${m[3]} scene ${m[4]}` }
+  }
+
+  m = command.match(new RegExp(`^move ${ref} to track (\\d+)$`))
+  if (m) {
+    const shot = pick(m, 1)!
+    const track = d.tracks[Number(m[3]) - 1]
+    if (!track) throw Error(`There is no track ${m[3]}. This edit has ${d.tracks.length}.`)
+    if (track.id === shot.track) throw Error(`Scene ${shots.indexOf(shot) + 1} is already on ${track.name}.`)
+    const draft = moveItem(d, shot.id, { start: shot.start, track: track.id })
+    if (draft === d) throw Error(`There is no room on ${track.name} at ${shot.start.toFixed(1)} s. Free that spot first.`)
+    return { draft, label: `Move scene ${shots.indexOf(shot) + 1} to ${track.name}` }
   }
 
   m = command.match(/^(mute|unmute|hide|show|lock|unlock) track (\d+)$/)

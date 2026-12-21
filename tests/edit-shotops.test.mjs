@@ -56,3 +56,16 @@ test('a selected shot answers to "this", and other text is left alone', () => {
   assert.equal(shotCommand(d, 'Three 30-second cuts', 0), null)
   assert.equal(shotCommand(d, 'make it faster', 0), null)
 })
+
+test('move a scene next to another, or to another track', () => {
+  const d = fixture()
+  const ids = names(d)
+  const before = shotCommand(d, 'move scene 3 before scene 1', 0)
+  assert.deepEqual(names(before.draft), [ids[2], ids[0], ids[1]])
+  const after = shotCommand(d, 'move scene 1 after scene 2', 0)
+  assert.deepEqual(names(after.draft), [ids[1], ids[0], ids[2]])
+  assert.equal(scenes(after.draft)[0].start, 0)
+  assert.throws(() => shotCommand(d, 'move scene 1 after scene 1', 0), /different scene/)
+  assert.throws(() => shotCommand(d, 'move scene 1 to track 4', 0), /no track 4/)
+  assert.throws(() => shotCommand(d, 'move scene 1 to track 1', 0), /already on/)
+})

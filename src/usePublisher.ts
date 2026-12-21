@@ -318,6 +318,12 @@ export function usePublisher({ active, preferences, onPreferences }: {
     dispatch({ type: 'retry', indices: batch.owners.flatMap((owner, index) => owner === clip ? [index] : []) })
   }, [batch])
 
+  /** Tries every failed or canceled upload again, for all clips and accounts at once. */
+  const retryAll = useCallback(() => {
+    if (!batch) return
+    dispatch({ type: 'retry', indices: batch.units.map((_, index) => index) })
+  }, [batch])
+
   const byClip = useMemo(() => clipPublishStates(batch), [batch])
   const counts = publishCounts(batch)
   /** How each account's uploads are going, when the batch goes to several. */
@@ -333,6 +339,6 @@ export function usePublisher({ active, preferences, onPreferences }: {
     setWhen, setFirstDate, changePerDay, changeTime, setShuffle, shuffleAgain: () => setSeed(current => current + 1), scheduleIssue,
     interrupted: interrupted ? { count: interruptedCount(interrupted), accounts: accountsOf(interrupted.targets) } : null,
     resume, discardInterrupted,
-    begin, saved, streamReady, exportEnded, reset, cancel, cancelClip, retry,
+    begin, saved, streamReady, exportEnded, reset, cancel, cancelClip, retry, retryAll,
   }
 }

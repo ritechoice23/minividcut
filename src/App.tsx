@@ -1871,6 +1871,15 @@ export function App() {
     if (!updated) throw new Error('The original design target is unavailable. Choose an image again.')
     if (editorState.current.selectedId === selectedId) setSelectedDesignId(replacing?.id ?? layer.id)
   }
+  /** Moves a layer made for one clip to "All clips", so it shows on every clip and edits to it update them all. */
+  const shareDesign = (entry: DesignEntry) => {
+    if (entry.scope !== 'local') return
+    if (sharedDesign.length >= DESIGN_MAX_LAYERS) { setEditStatus('All clips already have the most design layers allowed.'); return }
+    const moved = updateDesign('local', selectedId, layers => layers.filter(layer => layer.id !== entry.layer.id))
+    if (!moved) return
+    setSharedDesign(layers => layers.some(layer => layer.id === entry.layer.id) ? layers : [...layers, entry.layer])
+    setEditStatus('Applied to all clips.')
+  }
   const copyTextDesign = (entry: DesignEntry) => {
     const layer = entry.layer
     if (layer.kind !== 'text' || exportLock.current || importLock.current) return
@@ -4648,7 +4657,7 @@ export function App() {
           onSelect={setSelectedDesignId} onJump={jumpToDesign} onAdd={addDesign} onImport={importImageDesign} onChange={changeDesign}
           onRemove={entry => updateDesign(entry.scope, selectedId, layers => layers.filter(layer => layer.id !== entry.layer.id))}
           onReorder={(entry, offset) => updateDesign(entry.scope, selectedId, layers => reorderDesignLayer(layers, entry.layer.id, offset))}
-          onCopyText={copyTextDesign} hasClips={clips.length > 0} />
+          onCopyText={copyTextDesign} onShare={shareDesign} hasClips={clips.length > 0} />
 
         <section className="timeline" aria-label="Timeline">
           <div className="timeline-heading">
@@ -4878,7 +4887,7 @@ export function App() {
           onEnabled: publisher.setEnabled, onPrivacy: publisher.selectPrivacy,
           onDescription: publisher.setDescription, onMadeForKids: publisher.setMadeForKids,
           interrupted: publisher.interrupted, onResume: publisher.resume, onDiscardInterrupted: publisher.discardInterrupted,
-          onRetry: publisher.retry, onCancelClip: publisher.cancelClip, onCancelUploads: publisher.cancel,
+          onRetry: publisher.retry, onCancelClip: publisher.cancelClip, onCancelUploads: publisher.cancel, onRetryAll: publisher.retryAll,
           keepCopy: publisher.keepCopy, onKeepCopy: publisher.setKeepCopy, publishOnly: publisher.publishOnly,
           schedule: {
             when: publisher.when, settings: publisher.settings, taken: publisher.taken, onWhen: publisher.setWhen, onFirstDate: publisher.setFirstDate,

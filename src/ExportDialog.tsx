@@ -85,6 +85,7 @@ export type PublishPanel = {
   /** Stops one clip's upload, leaving the others going. */
   onCancelClip: (clipId: number) => void
   onCancelUploads: () => void
+  onRetryAll: () => void
   onOpenSettings: () => void
 }
 
@@ -556,6 +557,7 @@ export function ExportDialog({
         <div className="xd-actions">
           {running && <button className="button outline" disabled={canceling} onClick={onCancel}>{canceling ? 'Canceling…' : 'Cancel'}</button>}
           {!running && uploading && <button className="button outline" onClick={publish.onCancelUploads}>Cancel uploads</button>}
+          {!running && sent.failed > 0 && <button className="button outline" onClick={publish.onRetryAll}>Retry all failed ({sent.failed})</button>}
           {finished && (summary?.saved ?? 0) > 0 && !publish.publishOnly && <button className="button outline" onClick={onShowFolder}><FolderOpen size={15} /> Show in folder</button>}
           {finished && <button className="button outline" onClick={() => setAgain(true)}>{publish.publishOnly ? 'Publish more' : 'Export again'}</button>}
           {finished

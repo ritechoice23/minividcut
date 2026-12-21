@@ -34,6 +34,7 @@ type Props = {
   onRemove: (entry: DesignEntry) => void
   onReorder: (entry: DesignEntry, offset: -1 | 1) => void
   onCopyText: (entry: DesignEntry) => void
+  onShare: (entry: DesignEntry) => void
   hasClips: boolean
 }
 
@@ -45,7 +46,7 @@ function LayerIcon({ kind }: { kind: DesignLayer['kind'] }) {
 
 export function DesignMenu({
   open, disabled, shared, localLabel, layers, projectEntries, selectedId, missing,
-  onClose, onScope, onSelect, onJump, onAdd, onImport, onChange, onRemove, onReorder, onCopyText, hasClips,
+  onClose, onScope, onSelect, onJump, onAdd, onImport, onChange, onRemove, onReorder, onCopyText, onShare, hasClips,
 }: Props) {
   const scroll = useRef<HTMLDivElement>(null)
   const expanded = useRef<HTMLDivElement>(null)
@@ -92,7 +93,7 @@ export function DesignMenu({
       <div className="design-scope">
         <span aria-live="polite">Add to <strong>{shared ? 'All clips' : localLabel}</strong></span>
         <button type="button" className="button outline small" aria-pressed={shared} disabled={disabled}
-          title="Set the scope for new design layers" onClick={onScope}><Layers size={14} /> Apply to all</button>
+          title="New layers go on every clip. This doesn’t change layers you already added: open one and use Apply to all clips." onClick={onScope}><Layers size={14} /> Apply to all</button>
       </div>
       <div className="design-tools" aria-label="Add design layer">
         <button type="button" className="button outline" disabled={!canAdd} onClick={() => {
@@ -152,6 +153,8 @@ export function DesignMenu({
           </button>
           {selected && <div className="design-properties">
             {scope === 'shared' && <small>Edits update every clip.</small>}
+            {scope === 'local' && <button type="button" className="button outline small" disabled={disabled || pending}
+              title="Show this layer on every clip. Later edits to it update them all." onClick={() => onShare(entry)}><Layers size={14} /> Apply to all clips</button>}
             <LayerProperties layer={layer} disabled={disabled || pending} onChange={next => onChange(entry, next)}
               onReplace={() => { if (layer.kind === 'image') chooseImage(layer) }} missing={unavailable} />
             <div className="design-layer-actions">

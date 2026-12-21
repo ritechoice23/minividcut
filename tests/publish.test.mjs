@@ -591,3 +591,14 @@ test('resuming an old scheduled batch never posts Facebook or Instagram', () => 
   assert.deepEqual(restored.targets, [{ destination: 'youtube', channelId: 'yt' }])
   assert.deepEqual(nextUploads(restored), [2, 5])
 })
+
+test('retrying every file restarts only the failed ones and leaves finished and running uploads alone', () => {
+  let batch = run([
+    { type: 'begin', plan: plan() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'saved', index: 1, path: 'b.mp4' },
+    { type: 'start', index: 0 }, { type: 'failed', index: 0, failure: uploadFailure('nope') },
+    { type: 'start', index: 1 },
+  ])
+  batch = run([{ type: 'retry', indices: batch.units.map((_, index) => index) }], batch)
+  assert.equal(batch.units[0].state.status, 'waiting')
+  assert.equal(batch.units[1].state.status, 'uploading')
+})

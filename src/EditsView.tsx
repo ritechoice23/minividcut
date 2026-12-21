@@ -24,6 +24,8 @@ import { editCapabilities } from './edit-capabilities.ts'
 import {AnalyzeItem,exportSrt} from './EditAnalysis'
 import {badgeDraft} from './edit-sticker'
 import {EditInspector} from './EditInspector'
+import {ACTIONS,actionForKey,keyOf,runAction,type Args} from './edit-actions'
+import {setEditHost} from './edit-bridge'
 import { EditDesign } from './EditDesign'
 import {EditRail,type Shelf,type PickAsset} from './EditShelf'
 import {recipes,styleDraft,styleGroups,draftCopy,type Recipe,type Group} from './edit-styles'
@@ -594,10 +596,8 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
 
   // ----------------------------------------------------------------- actions
   const split = () => {
-    const current = targetDoc()
-    if (!current) return
     const target = item && time > item.start && time < item.start + item.length ? item : top
-    if (target) applyEdit(splitAt(current, target.id, time), 'Split')
+    if (target) act('split', { item: target.id })
   }
   const cutWords = () => {
     const current = targetDoc()
@@ -873,8 +873,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   // -------------------------------------------------------------- keyboard
   /** `[` and `]`: trim the selected item's start or end to the playhead, like the toolbar buttons. */
   function trimEdge(edge: 'in' | 'out') {
-    const current = targetDoc()
-    if (item && current) applyEdit(trimAt(current, item.id, time, edge), 'Trim')
+    if (item) act(edge === 'in' ? 'trim-start' : 'trim-end', { item: item.id })
   }
   /** A word picked on a captions lane: shift extends, and Delete then cuts the words. */
   const pickOnLane = (track: string, start: number, extend: boolean) => {
@@ -887,8 +886,41 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const pickedRange = picked && words[Math.min(picked.anchor, picked.focus)] && words[Math.max(picked.anchor, picked.focus)]
     ? { track: picked.track, start: words[Math.min(picked.anchor, picked.focus)].start, end: words[Math.max(picked.anchor, picked.focus)].end }
     : null
-  const keys = useRef({ undo, redo, remove, split, toggle: playback.toggle, seek, time, trimEdge })
-  keys.current = { undo, redo, remove, split, toggle: playback.toggle, seek, time, trimEdge }
+  /** Runs an editor action on the edit the person is looking at. The one way buttons, keys, the palette and the assistant change the timeline. */
+  const act = (id: string, args: Args = {}) => {
+    const current = targetDoc()
+    if (!current) return false
+    try {
+      const done = runAction(id, { doc: current, time, selection: chosenIds.length ? chosenIds : selected ? [selected] : [] }, args)
+      const applied = applyEdit(done.doc, done.label)
+      if (applied && (id === 'delete' || id === 'delete-range')) { setSelected(null); setMulti([]) }
+      return applied
+    } catch (error) { setNotice(message(error)); return false }
+  }
+  const keymap = preferences.editKeys
+  /** The palette's way in: asks for any value an action needs that was not given. */
+  const runAsked = (id: string, args: Args = {}) => {
+    const action = ACTIONS.find(entry => entry.id === id)
+    if (!action) return false
+    const given: Args = { ...args }
+    for (const param of action.params) {
+      if (param.optional || given[param.name] !== undefined) continue
+      const answer = window.prompt(param.hint + (param.choices ? ` (${param.choices.join(', ')})` : ''))
+      if (answer === null || !answer.trim()) return false
+      given[param.name] = param.type === 'number' ? Number(answer) : param.type === 'flag' ? /^(true|on|yes)$/i.test(answer.trim()) : answer.trim()
+    }
+    return act(id, given)
+  }
+  const live = useRef({ runAsked, keymap, context: () => ({ doc: targetDoc() ?? ({ items: [], tracks: [], media: [] } as unknown as EditDocument), time, selection: chosenIds.length ? chosenIds : selected ? [selected] : [] }) })
+  live.current = { runAsked, keymap, context: () => ({ doc: targetDoc() ?? ({ items: [], tracks: [], media: [] } as unknown as EditDocument), time, selection: chosenIds.length ? chosenIds : selected ? [selected] : [] }) }
+  const hasDoc = !!doc
+  useEffect(() => {
+    if (hidden || !hasDoc) return
+    setEditHost({ context: () => live.current.context(), run: (id, args) => live.current.runAsked(id, args), get keymap() { return live.current.keymap } })
+    return () => setEditHost(null)
+  }, [hidden, hasDoc])
+  const keys = useRef({ undo, redo, remove, act, keymap, toggle: playback.toggle, seek, time })
+  keys.current = { undo, redo, remove, act, keymap, toggle: playback.toggle, seek, time }
   useEffect(() => {
     if (hidden||review) return
     const onKey = (event: KeyboardEvent) => {
@@ -902,10 +934,14 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
         if (key === 'y' || event.shiftKey) state.redo(); else state.undo()
         return
       }
+      const bound = actionForKey(keyOf(event), state.keymap)
+      if (bound && !(bound.id === 'delete' && picked) && !target?.closest(key.length === 1 && !event.ctrlKey && !event.metaKey ? 'button, select' : 'select')) {
+        event.preventDefault()
+        if (bound.id === 'delete') state.remove(); else state.act(bound.id)
+        return
+      }
       if (event.ctrlKey || event.metaKey || event.altKey) return
       if (key === 'delete' || key === 'backspace') { event.preventDefault(); state.remove() }
-      else if (key === 's' && !target?.closest('button, select')) { event.preventDefault(); state.split() }
-      else if ((key === '[' || key === ']') && !target?.closest('select')) { event.preventDefault(); state.trimEdge(key === '[' ? 'in' : 'out') }
       else if (key === '?' && !target?.closest('select')) { event.preventDefault(); setHelp(open => !open) }
       else if (event.key === ' ' && !target?.closest('button, select, a, [role="tab"]')) { event.preventDefault(); if (!event.repeat) state.toggle() }
       else if (key === 'arrowleft' || key === 'arrowright') {
@@ -916,7 +952,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [hidden,review,!!run])
+  }, [hidden,review,!!run,!!picked])
 
   // ----------------------------------------------------------------- render
   const stage = screen?.format === 'landscape' ? 'landscape' : 'portrait'
@@ -1212,12 +1248,12 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             <button type="button" className="icon-button" aria-label={picked ? 'Cut the selected words' : 'Delete'} disabled={!selected && !picked} onClick={remove} title={picked ? 'Cut the selected words (Delete)' : 'Delete and close the gap (Delete)'}><Trash2 size={16} aria-hidden="true" /></button>
             {chosenIds.length>1&&<span className="edit-count" role="status">{chosenIds.length} selected</span>}
             <button type="button" className="icon-button" aria-label="Duplicate" title="Duplicate the selection" disabled={!item}
-              onClick={()=>{const current=targetDoc();if(!item||!current)return;const copy=duplicateItems(current,chosenIds);if(copy===current)setNotice('Leave space after the selection and unlock its tracks.');else applyEdit(copy,'Duplicate')}}><CopyPlus size={16} aria-hidden="true" /></button>
+              onClick={()=>act('duplicate')}><CopyPlus size={16} aria-hidden="true" /></button>
             <span className="edit-head-bar" aria-hidden="true" />
             <button type="button" className="icon-button" aria-label="Trim to the playhead" title="Trim the start to the playhead" disabled={!item}
-              onClick={()=>{const current=targetDoc();if(item&&current)applyEdit(trimAt(current,item.id,time,'in'),'Trim')}}><Crop size={16} aria-hidden="true" /></button>
+              onClick={()=>act('trim-start',{item:item!.id})}><Crop size={16} aria-hidden="true" /></button>
             <button type="button" className="icon-button" aria-label="Trim the end to the playhead" title="Trim the end to the playhead" disabled={!item}
-              onClick={()=>{const current=targetDoc();if(item&&current)applyEdit(trimAt(current,item.id,time,'out'),'Trim')}}><Gauge size={16} aria-hidden="true" /></button>
+              onClick={()=>act('trim-end',{item:item!.id})}><Gauge size={16} aria-hidden="true" /></button>
             <button type="button" className="icon-button" aria-label="Add text at the playhead" title="Add text at the playhead" onClick={insertText}><DiamondPlus size={16} aria-hidden="true" /></button>
             <PinChips d={director} doc={screen??doc} />
             <span className="edit-head-bar" aria-hidden="true" />
@@ -1227,7 +1263,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
               title={snap ? 'Snapping is on' : 'Snapping is off'} onClick={() => setSnap(on => !on)}><Magnet size={16} aria-hidden="true" /></button>
             <button type="button" className="icon-button" aria-label={item && chosenIds.length > 1 ? (item.link ? 'Unlink the selection' : 'Link the selection') : 'Link the selection'}
               title="Link the selected clips so they move together" disabled={!item || chosenIds.length < 2}
-              onClick={()=>{const current=targetDoc();if(item&&current)applyEdit(linkItems(current,chosenIds),'Link')}}><Link2 size={16} aria-hidden="true" /></button>
+              onClick={()=>act('link')}><Link2 size={16} aria-hidden="true" /></button>
             <span className="edit-head-bar" aria-hidden="true" />
             <button type="button" className="icon-button" aria-label="Zoom out" title="Zoom out (Ctrl and scroll)" disabled={view.zoom <= 1} onClick={() => zoomBy(1 / ZOOM_STEP)}><Minus size={16} aria-hidden="true" /></button>
             <Range label="Timeline zoom" min={1} max={MAX_TIMELINE_ZOOM} step={.01} value={view.zoom}

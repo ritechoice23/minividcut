@@ -1,0 +1,555 @@
+// The editor's one list of operations. A button, a keyboard shortcut, the Ctrl K palette and the
+// AI assistant all run an action from here, so anything a person can do by hand can be asked for
+// in words, and the other way round. An action is pure: it takes the document and a small
+// context and returns the next document (or throws a message that says how to fix the request).
+// Times are in seconds.
+
+import {
+  addText, addTrack, deleteItem, EFFECTS, editDuration, findItem, isClip, isText, isVisual, mediaById, moveItem, placeMedia, removeTrack,
+  renameTrack, rippleDelete, setEditName, setFormat, setTransition, splitAt, toggleEffect, topVisualAt, TRANSITIONS, updateText, DEFAULT_TRANSITION,
+  MAX_TRANSITION, MIN_TRANSITION,
+  type EditDocument, type EffectKind, type Item, type TransitionKind,
+} from './edit-doc.ts'
+import { duplicateItems, linkItems, resizeItem, trimAt } from './edit-precision.ts'
+import { lockedChange, setProps } from './edit-render.ts'
+import { captions, filters, ranges, titles, type Numeric, type Props } from './edit-properties.ts'
+
+export type Value = number | string | boolean
+export type Args = Record<string, Value>
+export type ActionCall = { id: string; args: Args }
+export type ActionGroup = 'Cut' | 'Timing' | 'Picture' | 'Sound' | 'Text' | 'Tracks' | 'Project' | 'Media' | 'Markers' | 'Shapes' | 'Layers' | 'Motion'
+
+export type Param = {
+  name: string
+  type: 'number' | 'text' | 'choice' | 'flag'
+  hint: string
+  optional?: boolean
+  min?: number
+  max?: number
+  choices?: readonly string[]
+}
+
+/** What an action may read: the document, the playhead and the selected item ids (the first is the main one). */
+export type ActionContext = { doc: EditDocument; time: number; selection: readonly string[] }
+
+export type ActionDef = {
+  id: string
+  label: string
+  group: ActionGroup
+  description: string
+  keywords?: string
+  /** Canonical keys such as "s", "delete", "[" or "ctrl+d". */
+  keys?: readonly string[]
+  params: readonly Param[]
+  /** What the action works on, so a menu can grey it out: a picked item, or nothing in particular. */
+  needs?: 'item' | 'visual' | 'clip' | 'text' | 'selection2'
+  run: (ctx: ActionContext, args: Args) => EditDocument
+}
+
+const round = (value: number) => Math.round(value * 1000) / 1000
+const fail = (message: string): never => { throw Error(message) }
+
+// ----------------------------------------------------------------- reading arguments
+
+function num(args: Args, name: string, fallback?: number): number {
+  const raw = args[name]
+  if (raw === undefined || raw === '') {
+    if (fallback === undefined) fail(`“${name}” is missing.`)
+    return fallback!
+  }
+  const value = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : NaN
+  if (!Number.isFinite(value)) fail(`“${name}” must be a number.`)
+  return value
+}
+function str(args: Args, name: string, fallback?: string): string {
+  const raw = args[name]
+  if (typeof raw === 'string' && raw.trim()) return raw.trim()
+  if (typeof raw === 'number') return String(raw)
+  if (fallback === undefined) fail(`“${name}” is missing.`)
+  return fallback!
+}
+function flag(args: Args, name: string, fallback: boolean): boolean {
+  const raw = args[name]
+  if (typeof raw === 'boolean') return raw
+  if (raw === 'true' || raw === 'on' || raw === 'yes') return true
+  if (raw === 'false' || raw === 'off' || raw === 'no') return false
+  return fallback
+}
+function oneOf<T extends string>(args: Args, name: string, choices: readonly T[], fallback?: T): T {
+  const raw = str(args, name, fallback)
+  const found = choices.find(choice => choice.toLowerCase() === raw.toLowerCase())
+  return found ?? fail(`“${name}” must be one of ${choices.join(', ')}.`)
+}
+
+/** The visual shots in play order: what a person calls “scene 2”. */
+export const sceneList = (doc: EditDocument) => doc.items.filter(isVisual).sort((a, b) => a.start - b.start)
+
+/** The item an action is about: one named by id, one named by scene number, the selection, or the picture under the playhead. */
+export function targetItem(ctx: ActionContext, args: Args): Item {
+  if (typeof args.item === 'string' && args.item) return findItem(ctx.doc, args.item) ?? fail(`There is no item ${args.item} in this edit.`)
+  if (args.scene !== undefined && args.scene !== '') {
+    const number = num(args, 'scene')
+    const shots = sceneList(ctx.doc)
+    return shots[number - 1] ?? fail(`There is no scene ${number}. This edit has ${shots.length}.`)
+  }
+  const picked = ctx.selection.map(id => findItem(ctx.doc, id)).find(Boolean)
+  if (picked) return picked
+  return topVisualAt(ctx.doc, ctx.time) ?? fail('Select an item on the timeline first, or give its scene number.')
+}
+const visualTarget = (ctx: ActionContext, args: Args) => {
+  const item = targetItem(ctx, args)
+  return isVisual(item) ? item : fail('That works on footage and pictures. Select one first.')
+}
+const clipTarget = (ctx: ActionContext, args: Args) => {
+  const item = targetItem(ctx, args)
+  return isClip(item) ? item : fail('That works on video footage. Select a clip first.')
+}
+
+/** A track named by number (1 is the bottom track), by id, or by its name. */
+export function targetTrack(doc: EditDocument, args: Args, name = 'track') {
+  const raw = args[name]
+  if (raw === undefined || raw === '') return undefined
+  const text = String(raw).trim().toLowerCase()
+  const byNumber = /^\d+$/.test(text) ? doc.tracks[Number(text) - 1] : undefined
+  return byNumber ?? doc.tracks.find(track => track.id === text || track.name.toLowerCase() === text) ?? fail(`There is no track “${raw}”. This edit has ${doc.tracks.length}.`)
+}
+
+/** A free spot for a text on the track under the playhead, adding a track when that spot is taken. */
+function textSpot(doc: EditDocument, at: number, length: number, wanted?: string) {
+  const base = wanted ?? topVisualAt(doc, at)?.track ?? doc.tracks[doc.tracks.length - 1].id
+  const clash = doc.items.some(item => item.kind === 'text' && item.track === base && item.start < at + length && item.start + item.length > at)
+  if (!clash) return { doc, track: base }
+  const layer = addTrack(doc)
+  return layer ? { doc: layer.doc, track: layer.id } : fail('There is no room for more text here and no more tracks can be added.')
+}
+
+function setNumeric(ctx: ActionContext, args: Args, item: Item, name: Numeric, value: number) {
+  const [min, max] = ranges[name]
+  if (value < min || value > max) fail(`${name} goes from ${min} to ${max}.`)
+  return setProps(ctx.doc, item.id, { [name]: value } as Props)
+}
+
+// --------------------------------------------------------------------- the actions
+
+const choose = (name: string, hint: string, choices: readonly string[], optional = false): Param => ({ name, type: 'choice', hint, choices, optional })
+const at = (hint = 'Time in seconds on the timeline; the playhead when left out'): Param => ({ name: 'at', type: 'number', hint, optional: true, min: 0 })
+const itemParams: readonly Param[] = [
+  { name: 'item', type: 'text', hint: 'Item id such as i3; the selected item when left out', optional: true },
+  { name: 'scene', type: 'number', hint: 'Scene number (1 is the first picture on the timeline), instead of an item id', optional: true, min: 1 },
+]
+const trackParam: Param = { name: 'track', type: 'text', hint: 'Track number (1 is the bottom track) or its name', optional: true }
+const numeric = Object.keys(ranges) as Numeric[]
+
+const trackFlag = (id: string, label: string, key: 'muted' | 'locked' | 'hidden', on: boolean): ActionDef => ({
+  id, label, group: 'Tracks', description: `${label} a track`, params: [{ name: 'track', type: 'text', hint: 'Track number (1 is the bottom track) or its name' }],
+  run: ({ doc }, args) => {
+    const track = targetTrack(doc, args) ?? fail('Say which track.')
+    if (!!track![key] === on) fail(`${track!.name} is already ${on ? '' : 'not '}${key}.`)
+    return { ...doc, updatedAt: Date.now(), tracks: doc.tracks.map(entry => entry === track ? { ...entry, [key]: on } : entry) }
+  },
+})
+
+export const ACTIONS: readonly ActionDef[] = [
+  {
+    id: 'split', label: 'Split at the playhead', group: 'Cut', keys: ['s'], needs: 'item', keywords: 'cut razor divide',
+    description: 'Split an item in two at a time on the timeline.', params: [...itemParams, at()],
+    run: (ctx, args) => {
+      const item = targetItem(ctx, args)
+      const time = num(args, 'at', ctx.time)
+      const next = splitAt(ctx.doc, item.id, time)
+      return next === ctx.doc ? fail(`That item does not cross ${time.toFixed(1)} s. Choose a time inside it.`) : next
+    },
+  },
+  {
+    id: 'delete', label: 'Delete', group: 'Cut', keys: ['delete', 'backspace'], needs: 'item', keywords: 'remove ripple',
+    description: 'Delete an item. A single picture closes its gap on the track.', params: itemParams,
+    run: (ctx, args) => deleteItem(ctx.doc, targetItem(ctx, args).id),
+  },
+  {
+    id: 'delete-range', label: 'Cut out a time range', group: 'Cut', keywords: 'ripple remove section',
+    description: 'Remove a time range from every unlocked track and close the gap.',
+    params: [{ name: 'start', type: 'number', hint: 'Start in seconds', min: 0 }, { name: 'end', type: 'number', hint: 'End in seconds', min: 0 }, { name: 'track', type: 'text', hint: 'Only this track; all tracks when left out', optional: true }],
+    run: (ctx, args) => {
+      const start = num(args, 'start')
+      const end = num(args, 'end')
+      if (end <= start) fail('The end must come after the start.')
+      const track = targetTrack(ctx.doc, args)
+      return rippleDelete(ctx.doc, { start, end }, track ? [track.id] : undefined)
+    },
+  },
+  {
+    id: 'trim-start', label: 'Trim the start to the playhead', group: 'Cut', keys: ['['], needs: 'item', keywords: 'shorten head',
+    description: 'Cut away the part of an item before a time.', params: [...itemParams, at()],
+    run: (ctx, args) => {
+      const item = targetItem(ctx, args)
+      const next = trimAt(ctx.doc, item.id, num(args, 'at', ctx.time), 'in')
+      return next === ctx.doc ? fail('Choose a time inside the item, and unlock its track.') : next
+    },
+  },
+  {
+    id: 'trim-end', label: 'Trim the end to the playhead', group: 'Cut', keys: [']'], needs: 'item', keywords: 'shorten tail',
+    description: 'Cut away the part of an item after a time.', params: [...itemParams, at()],
+    run: (ctx, args) => {
+      const item = targetItem(ctx, args)
+      const next = trimAt(ctx.doc, item.id, num(args, 'at', ctx.time), 'out')
+      return next === ctx.doc ? fail('Choose a time inside the item, and unlock its track.') : next
+    },
+  },
+  {
+    id: 'set-length', label: 'Set the length', group: 'Cut', needs: 'item', keywords: 'duration longer shorter',
+    description: 'Make an item a given number of seconds long, keeping its start.', params: [...itemParams, { name: 'length', type: 'number', hint: 'Length in seconds', min: 0.05 }],
+    run: (ctx, args) => {
+      const item = targetItem(ctx, args)
+      const length = num(args, 'length')
+      const next = resizeItem(ctx.doc, item.id, 'out', item.start + length)
+      return next === ctx.doc ? fail('That length does not fit. There may be no footage left or another item in the way.') : next
+    },
+  },
+  {
+    id: 'move', label: 'Move an item', group: 'Cut', needs: 'item', keywords: 'position start track',
+    description: 'Move an item to a start time and/or another track.', params: [...itemParams, { name: 'start', type: 'number', hint: 'New start in seconds', optional: true, min: 0 }, trackParam],
+    run: (ctx, args) => {
+      const item = targetItem(ctx, args)
+      const track = targetTrack(ctx.doc, args)
+      const next = moveItem(ctx.doc, item.id, { start: num(args, 'start', item.start), track: track?.id ?? item.track })
+      return next === ctx.doc ? fail('There is no room there. Free that spot or unlock the track first.') : next
+    },
+  },
+  {
+    id: 'duplicate', label: 'Duplicate', group: 'Cut', keys: ['ctrl+d'], needs: 'item', keywords: 'copy clone',
+    description: 'Copy an item to just after itself.', params: itemParams,
+    run: (ctx, args) => {
+      const ids = ctx.selection.length > 1 && args.item === undefined && args.scene === undefined ? [...ctx.selection] : [targetItem(ctx, args).id]
+      const next = duplicateItems(ctx.doc, ids)
+      return next === ctx.doc ? fail('There is no room after it. Make space or unlock its track first.') : next
+    },
+  },
+  {
+    id: 'link', label: 'Link or unlink the selection', group: 'Cut', keys: ['ctrl+l'], needs: 'selection2', keywords: 'group together',
+    description: 'Link the selected items so they move together; selecting linked items again unlinks them.', params: [{ name: 'items', type: 'text', hint: 'Comma separated item ids; the selection when left out', optional: true }],
+    run: (ctx, args) => {
+      const ids = typeof args.items === 'string' && args.items ? args.items.split(',').map(id => id.trim()).filter(Boolean) : [...ctx.selection]
+      if (ids.length < 2) fail('Select two or more items to link.')
+      const next = linkItems(ctx.doc, ids)
+      return next === ctx.doc ? fail('Those items could not be linked.') : next
+    },
+  },
+  {
+    id: 'set-speed', label: 'Set the speed', group: 'Timing', needs: 'clip', keywords: 'slow fast rate retime',
+    description: 'Play a clip faster or slower. The clip gets shorter or longer to match and the items after it follow.', params: [...itemParams, { name: 'rate', type: 'number', hint: 'Speed from 0.5 (half) to 2 (double)', min: 0.5, max: 2 }],
+    run: (ctx, args) => {
+      const item = clipTarget(ctx, args)
+      const rate = num(args, 'rate')
+      if (rate < 0.5 || rate > 2) fail('Speed can be set from 0.5x to 2x.')
+      const next = setProps(ctx.doc, item.id, { rate })
+      return next === ctx.doc ? fail('That speed would make the shot too short.') : next
+    },
+  },
+  {
+    id: 'set-effect', label: 'Add or remove an effect', group: 'Picture', needs: 'visual', keywords: 'punch zoom glow grain vignette',
+    description: 'Turn a look effect on or off for a clip or picture.', params: [...itemParams, choose('kind', 'Which effect', EFFECTS.map(entry => entry.kind)), { name: 'on', type: 'flag', hint: 'true to add, false to remove (default true)', optional: true }],
+    run: (ctx, args) => {
+      const item = visualTarget(ctx, args)
+      const kind = oneOf(args, 'kind', EFFECTS.map(entry => entry.kind)) as EffectKind
+      const on = flag(args, 'on', true)
+      if (item.effects.includes(kind) === on) fail(`${EFFECTS.find(entry => entry.kind === kind)!.label} is already ${on ? 'on' : 'off'}.`)
+      return toggleEffect(ctx.doc, item.id, kind)
+    },
+  },
+  {
+    id: 'set-transition', label: 'Set the transition in', group: 'Picture', needs: 'visual', keywords: 'crossfade swipe wipe blend',
+    description: 'Blend into a picture from the one before it. Use kind "none" for a straight cut.', params: [...itemParams, choose('kind', 'Transition, or none', ['none', ...TRANSITIONS.map(entry => entry.kind)]), { name: 'length', type: 'number', hint: `Seconds, ${MIN_TRANSITION} to ${MAX_TRANSITION}`, optional: true, min: MIN_TRANSITION, max: MAX_TRANSITION }],
+    run: (ctx, args) => {
+      const item = visualTarget(ctx, args)
+      if (item.start <= 0) fail('Nothing comes before this picture.')
+      const kind = oneOf(args, 'kind', ['none', ...TRANSITIONS.map(entry => entry.kind)])
+      const length = Math.min(MAX_TRANSITION, Math.max(MIN_TRANSITION, num(args, 'length', item.transition?.length ?? DEFAULT_TRANSITION)))
+      return setTransition(ctx.doc, item.id, kind === 'none' ? null : { kind: kind as TransitionKind, length })
+    },
+  },
+  {
+    id: 'set-filter', label: 'Set the colour filter', group: 'Picture', needs: 'visual', keywords: 'grade look noir vivid',
+    description: 'Colour-grade a clip or picture with a named filter, or none.', params: [...itemParams, choose('name', 'Filter name, or none', ['none', ...Object.keys(filters)])],
+    run: (ctx, args) => {
+      const item = visualTarget(ctx, args)
+      const name = oneOf(args, 'name', ['none', ...Object.keys(filters)])
+      return setProps(ctx.doc, item.id, { filter: name === 'none' ? undefined : name })
+    },
+  },
+  {
+    id: 'set-adjust', label: 'Adjust a look value', group: 'Picture', needs: 'item', keywords: 'position scale rotation opacity brightness contrast saturation warmth crop',
+    description: 'Set one numeric property of an item: ' + numeric.map(name => `${name} (${ranges[name][0]} to ${ranges[name][1]})`).join(', ') + '.',
+    params: [...itemParams, choose('property', 'Which property', numeric), { name: 'value', type: 'number', hint: 'The new value' }],
+    run: (ctx, args) => {
+      const item = targetItem(ctx, args)
+      const name = oneOf(args, 'property', numeric)
+      return setNumeric(ctx, args, item, name, num(args, 'value'))
+    },
+  },
+  {
+    id: 'set-blend', label: 'Set the blend mode', group: 'Picture', needs: 'visual', keywords: 'screen multiply overlay',
+    description: 'How a picture blends with what is under it.', params: [...itemParams, choose('mode', 'Blend mode', ['source-over', 'screen', 'multiply', 'overlay'])],
+    run: (ctx, args) => setProps(ctx.doc, visualTarget(ctx, args).id, { blend: oneOf(args, 'mode', ['source-over', 'screen', 'multiply', 'overlay']) }),
+  },
+  {
+    id: 'set-volume', label: 'Set the volume', group: 'Sound', needs: 'item', keywords: 'louder quieter gain level',
+    description: 'Set an item\'s level in decibels: 0 is full, -60 is silent.', params: [...itemParams, { name: 'db', type: 'number', hint: '-60 to 0', min: -60, max: 0 }],
+    run: (ctx, args) => setNumeric(ctx, args, targetItem(ctx, args), 'gain', num(args, 'db')),
+  },
+  {
+    id: 'set-fade', label: 'Set fades', group: 'Sound', needs: 'item', keywords: 'fade in out',
+    description: 'Fade a sound in and/or out, in seconds.', params: [...itemParams, { name: 'in', type: 'number', hint: 'Fade in seconds', optional: true, min: 0, max: 30 }, { name: 'out', type: 'number', hint: 'Fade out seconds', optional: true, min: 0, max: 30 }],
+    run: (ctx, args) => {
+      const item = targetItem(ctx, args)
+      let next = ctx.doc
+      if (args.in !== undefined) next = setNumeric({ ...ctx, doc: next }, args, item, 'fadeIn', num(args, 'in'))
+      if (args.out !== undefined) next = setNumeric({ ...ctx, doc: next }, args, item, 'fadeOut', num(args, 'out'))
+      return next === ctx.doc ? fail('Give a fade “in” or “out” length.') : next
+    },
+  },
+  {
+    id: 'mute-item', label: 'Mute or unmute an item', group: 'Sound', needs: 'item', keywords: 'silence',
+    description: 'Silence the sound of a clip or sound item.', params: [...itemParams, { name: 'on', type: 'flag', hint: 'true to mute (default), false to unmute', optional: true }],
+    run: (ctx, args) => setProps(ctx.doc, targetItem(ctx, args).id, { muted: flag(args, 'on', true) }),
+  },
+  {
+    id: 'set-ducking', label: 'Lower music under speech', group: 'Sound', needs: 'item', keywords: 'duck balance',
+    description: 'Dip a music item while words are spoken.', params: [...itemParams, { name: 'on', type: 'flag', hint: 'true to turn on (default)', optional: true }, { name: 'db', type: 'number', hint: 'How far it dips, -40 to 0', optional: true, min: -40, max: 0 }],
+    run: (ctx, args) => {
+      const item = targetItem(ctx, args)
+      if (item.kind !== 'audio') fail('Ducking works on a sound item.')
+      let next = setProps(ctx.doc, item.id, { duck: flag(args, 'on', true) })
+      if (args.db !== undefined) next = setNumeric({ ...ctx, doc: next }, args, item, 'duckLevel', num(args, 'db'))
+      return next
+    },
+  },
+  {
+    id: 'set-enhance', label: 'Clean up the sound', group: 'Sound', needs: 'item', keywords: 'noise reduction dialogue',
+    description: 'Reduce noise and even out voice volume when exporting.', params: [...itemParams, { name: 'on', type: 'flag', hint: 'true to turn on (default)', optional: true }],
+    run: (ctx, args) => setProps(ctx.doc, targetItem(ctx, args).id, { enhance: flag(args, 'on', true) }),
+  },
+  {
+    id: 'add-text', label: 'Add text', group: 'Text', keys: ['t'], keywords: 'title caption lower third',
+    description: 'Show a short text on screen.', params: [{ name: 'text', type: 'text', hint: 'The words, 200 characters at most' }, at(), { name: 'length', type: 'number', hint: 'Seconds on screen (default 2.5)', optional: true, min: 0.2 }, { name: 'style', type: 'choice', hint: 'Title style', choices: titles, optional: true }],
+    run: (ctx, args) => {
+      const time = num(args, 'at', ctx.time)
+      const length = num(args, 'length', 2.5)
+      const spot = textSpot(ctx.doc, time, length)
+      const added = addText(spot.doc, { track: spot.track, start: time }, str(args, 'text', 'Your text'), length) ?? fail('This edit cannot take more text.')
+      return args.style ? setProps(added.doc, added.id, { title: oneOf(args, 'style', titles) }) : added.doc
+    },
+  },
+  {
+    id: 'edit-text', label: 'Change a text', group: 'Text', needs: 'text', keywords: 'rewrite words',
+    description: 'Replace the words of a text item.', params: [...itemParams, { name: 'text', type: 'text', hint: 'The new words' }],
+    run: (ctx, args) => {
+      const item = targetItem(ctx, args)
+      return isText(item) ? updateText(ctx.doc, item.id, { text: str(args, 'text') }) : fail('That works on a text item.')
+    },
+  },
+  {
+    id: 'set-title-style', label: 'Set the title style', group: 'Text', needs: 'text', keywords: 'font look bold',
+    description: 'Give a text item one of the title looks.', params: [...itemParams, choose('style', 'Title style', titles)],
+    run: (ctx, args) => {
+      const item = targetItem(ctx, args)
+      return isText(item) ? setProps(ctx.doc, item.id, { title: oneOf(args, 'style', titles) }) : fail('That works on a text item.')
+    },
+  },
+  {
+    id: 'set-caption-style', label: 'Set the caption style', group: 'Text', keywords: 'subtitles words highlight',
+    description: 'Change the caption look on one clip, or on every clip when none is given. “Off” hides captions.', params: [...itemParams, choose('style', 'Caption look', captions)],
+    run: (ctx, args) => {
+      const style = oneOf(args, 'style', captions)
+      const only = args.item !== undefined || args.scene !== undefined ? clipTarget(ctx, args).id : undefined
+      const clips = ctx.doc.items.filter(isClip).filter(item => !only || item.id === only)
+      if (!clips.length) fail('There are no clips to caption.')
+      return { ...ctx.doc, updatedAt: Date.now(), items: ctx.doc.items.map(item => isClip(item) && (!only || item.id === only) ? { ...item, props: { ...item.props, caption: style } } : item) }
+    },
+  },
+  {
+    id: 'add-track', label: 'Add a track', group: 'Tracks', keywords: 'layer',
+    description: 'Add a track above the others.', params: [],
+    run: ({ doc }) => addTrack(doc)?.doc ?? fail('An edit can have at most 12 tracks.'),
+  },
+  {
+    id: 'remove-track', label: 'Remove a track', group: 'Tracks', keywords: 'delete layer',
+    description: 'Remove a track and everything on it. The last track stays.', params: [{ name: 'track', type: 'text', hint: 'Track number or name' }],
+    run: ({ doc }, args) => {
+      const track = targetTrack(doc, args) ?? fail('Say which track.')
+      const next = removeTrack(doc, track!.id)
+      return next === doc ? fail('The last track cannot be removed.') : next
+    },
+  },
+  {
+    id: 'rename-track', label: 'Rename a track', group: 'Tracks',
+    description: 'Give a track a new name.', params: [{ name: 'track', type: 'text', hint: 'Track number or current name' }, { name: 'name', type: 'text', hint: 'New name' }],
+    run: ({ doc }, args) => renameTrack(doc, (targetTrack(doc, args) ?? fail('Say which track.'))!.id, str(args, 'name')),
+  },
+  trackFlag('mute-track', 'Mute a track', 'muted', true),
+  trackFlag('unmute-track', 'Unmute a track', 'muted', false),
+  trackFlag('lock-track', 'Lock a track', 'locked', true),
+  trackFlag('unlock-track', 'Unlock a track', 'locked', false),
+  trackFlag('hide-track', 'Hide a track', 'hidden', true),
+  trackFlag('show-track', 'Show a track', 'hidden', false),
+  {
+    id: 'set-format', label: 'Set the shape', group: 'Project', keywords: 'portrait landscape 9:16 16:9 aspect ratio reframe',
+    description: 'Switch the video between portrait (9:16) and landscape (16:9).', params: [choose('format', 'portrait or landscape', ['portrait', 'landscape'])],
+    run: ({ doc }, args) => setFormat(doc, oneOf(args, 'format', ['portrait', 'landscape'])),
+  },
+  {
+    id: 'rename-edit', label: 'Rename this edit', group: 'Project',
+    description: 'Give the edit a new name.', params: [{ name: 'name', type: 'text', hint: 'New name' }],
+    run: ({ doc }, args) => setEditName(doc, str(args, 'name')),
+  },
+  {
+    id: 'place-media', label: 'Put media on the timeline', group: 'Media', keywords: 'insert add footage broll',
+    description: 'Place a file from the media pool at a time, on a track. Name it by id (m1) or part of its filename.', params: [{ name: 'media', type: 'text', hint: 'Media id or part of its name' }, at(), trackParam],
+    run: (ctx, args) => {
+      const wanted = str(args, 'media').toLowerCase()
+      const media = mediaById(ctx.doc, wanted) ?? ctx.doc.media.find(entry => entry.name.toLowerCase().includes(wanted)) ?? fail(`No file in this edit matches “${wanted}”.`)
+      const track = targetTrack(ctx.doc, args)?.id ?? ctx.doc.tracks[ctx.doc.tracks.length - 1].id
+      const placed = placeMedia(ctx.doc, media!.id, { track, start: num(args, 'at', ctx.time) })
+      return placed?.doc ?? fail('There is no room for it there.')
+    },
+  },
+]
+
+const byId = new Map(ACTIONS.map(action => [action.id, action]))
+export const actionById = (id: string) => byId.get(id)
+
+/** Adds actions defined by later modules (markers, masks, retime) to the same list. */
+export function registerActions(more: readonly ActionDef[]) {
+  for (const action of more) {
+    if (byId.has(action.id)) continue
+    ;(ACTIONS as ActionDef[]).push(action)
+    byId.set(action.id, action)
+  }
+}
+
+/** Why an action cannot be used right now, or null when it can. Used to grey out menu entries. */
+export function unavailable(action: ActionDef, ctx: ActionContext): string | null {
+  if (!ctx.doc.items.length && action.needs) return 'Add something to the timeline first.'
+  if (action.needs === 'selection2') return ctx.selection.length < 2 ? 'Select two or more items.' : null
+  if (!action.needs) return null
+  let item: Item | undefined
+  try { item = targetItem(ctx, {}) } catch { return 'Select an item on the timeline.' }
+  if (action.needs === 'visual' && !isVisual(item)) return 'Select a clip or picture.'
+  if (action.needs === 'clip' && !isClip(item)) return 'Select a video clip.'
+  if (action.needs === 'text' && !isText(item)) return 'Select a text.'
+  return null
+}
+
+/** Runs one action. Throws a plain message when it cannot be done; never returns the document unchanged. */
+export function runAction(id: string, ctx: ActionContext, args: Args = {}): { doc: EditDocument; label: string } {
+  const action = byId.get(id) ?? fail(`There is no action called “${id}”.`)
+  const next = action!.run(ctx, args)
+  if (next === ctx.doc) fail(`${action!.label} changed nothing.`)
+  if (lockedChange(ctx.doc, next)) fail('This change affects a locked track. Unlock it first.')
+  return { doc: next, label: action!.label }
+}
+
+export const MAX_CALLS = 30
+
+/** Runs a list of calls in order; the next call sees the result of the last. */
+export function runCalls(doc: EditDocument, calls: readonly ActionCall[], context: { time: number; selection: readonly string[] }): { doc: EditDocument; labels: string[] } {
+  let current = doc
+  const labels: string[] = []
+  for (const call of calls.slice(0, MAX_CALLS)) {
+    const done = runAction(call.id, { doc: current, ...context }, call.args)
+    current = done.doc
+    labels.push(done.label)
+  }
+  return { doc: current, labels }
+}
+
+// ----------------------------------------------------------------------- shortcuts
+
+/** The canonical key string for a keyboard event, such as "s", "ctrl+d" or "ctrl+shift+z". */
+export function keyOf(event: { key: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }): string {
+  const key = event.key.toLowerCase()
+  if (['control', 'shift', 'alt', 'meta'].includes(key)) return ''
+  const parts: string[] = []
+  if (event.ctrlKey || event.metaKey) parts.push('ctrl')
+  if (event.altKey) parts.push('alt')
+  if (event.shiftKey && key.length > 1) parts.push('shift')
+  else if (event.shiftKey && /[a-z]/.test(key)) parts.push('shift')
+  parts.push(key === ' ' ? 'space' : key)
+  return parts.join('+')
+}
+
+export type KeyMap = Record<string, readonly string[]>
+
+/** The action a key press runs, honouring a person's own bindings over the defaults. */
+export function actionForKey(key: string, custom: KeyMap = {}): ActionDef | undefined {
+  if (!key) return undefined
+  for (const action of ACTIONS) if ((custom[action.id] ?? action.keys ?? []).includes(key)) return action
+  return undefined
+}
+
+export function keysLabel(keys: readonly string[] | undefined): string {
+  if (!keys?.length) return ''
+  return keys[0].split('+').map(part => part === 'ctrl' ? 'Ctrl' : part.length === 1 ? part.toUpperCase() : part[0].toUpperCase() + part.slice(1)).join(' ')
+}
+
+// ------------------------------------------------------------------- for the assistant
+
+const signature = (action: ActionDef) => action.params.map(param => {
+  const type = param.type === 'choice' ? param.choices!.join('|') : param.type === 'flag' ? 'true|false' : param.type
+  return `${param.name}${param.optional ? '?' : ''}: ${type}`
+}).join(', ')
+
+/** The action list as the assistant sees it: name, arguments and what it does. */
+export function actionCatalog(): string {
+  return ACTIONS.map(action => `- ${action.id}(${signature(action)}) ${action.description}`).join('\n')
+}
+
+const sec = (value: number) => round(value).toString() + 's'
+
+/** A compact picture of the timeline for the assistant: tracks, items with ids, the playhead and the selection. */
+export function timelineSummary(ctx: ActionContext): string {
+  const { doc } = ctx
+  const lines = [`Edit "${doc.name}", ${doc.format}, ${sec(editDuration(doc))} long. Playhead at ${sec(ctx.time)}.`]
+  doc.tracks.forEach((track, index) => {
+    const flags = [track.muted && 'muted', track.locked && 'locked', track.hidden && 'hidden'].filter(Boolean).join(', ')
+    lines.push(`Track ${index + 1} "${track.name}"${flags ? ` (${flags})` : ''}:`)
+    for (const item of doc.items.filter(entry => entry.track === track.id).sort((a, b) => a.start - b.start)) {
+      const media = 'media' in item ? mediaById(doc, item.media)?.name : undefined
+      const detail = item.kind === 'text' ? `"${item.text.slice(0, 60)}"` : media ?? ''
+      const scene = isVisual(item) ? ` scene ${sceneList(doc).indexOf(item) + 1}` : ''
+      const effects = isVisual(item) && item.effects.length ? ` effects ${item.effects.join('+')}` : ''
+      lines.push(`  ${item.id} ${item.kind}${scene} ${detail} ${sec(item.start)}-${sec(item.start + item.length)}${effects}${ctx.selection.includes(item.id) ? ' [selected]' : ''}`)
+    }
+  })
+  if (doc.media.length) lines.push('Media: ' + doc.media.map(entry => `${entry.id} ${entry.kind} "${entry.name}" ${sec(entry.duration)}`).join('; '))
+  return lines.join('\n')
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
+
+/** Reads the action calls an assistant returned. Unknown actions and non-plain arguments are dropped. */
+export function parseCalls(value: unknown): ActionCall[] {
+  if (!Array.isArray(value)) return []
+  const calls: ActionCall[] = []
+  for (const entry of value.slice(0, MAX_CALLS)) {
+    if (!isRecord(entry) || typeof entry.id !== 'string' || !byId.has(entry.id)) continue
+    const args: Args = {}
+    if (isRecord(entry.args)) for (const [key, raw] of Object.entries(entry.args)) {
+      if (typeof raw === 'number' ? Number.isFinite(raw) : typeof raw === 'string' || typeof raw === 'boolean') args[key] = (typeof raw === 'string' ? raw.slice(0, 400) : raw) as Value
+    }
+    calls.push({ id: entry.id, args })
+  }
+  return calls
+}
+
+/** A short readable line for a call, for the checklist the person approves. */
+export function describeCall(call: ActionCall): string {
+  const action = byId.get(call.id)
+  const args = Object.entries(call.args).map(([key, value]) => `${key} ${value}`).join(', ')
+  return `${action?.label ?? call.id}${args ? ` (${args})` : ''}`
+}
+
+/** Applies calls to a document with nothing selected, for previews that are not tied to a playhead. */
+export function applyCalls(doc: EditDocument, calls: readonly ActionCall[], time = 0): EditDocument {
+  return runCalls(doc, calls, { time, selection: [] }).doc
+}
+

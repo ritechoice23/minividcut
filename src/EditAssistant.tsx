@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { ArrowUp, ArrowUpRight, AudioLines, Captions, ChevronDown, Clapperboard, Images, ListFilter, LoaderCircle, Mic, Music2, Palette, Plus, Scan, ScanLine, Scissors, Search, Send, Sparkles, Square, Type, Wand2, X } from 'lucide-react'
 import { AGENT_CANCELED, AGENT_CHUNK_SECONDS, AGENT_SIGNED_OUT, AgentFormatError, agentMessage, agentMeta, AGENTS, windowCues } from './agents.ts'
 import {
-  applyChanges, buildAssistPrompt, buildEditPrompt, changeEffect, mayDispatch, mergePlans, MAX_REQUEST, parseAssist, parseEditPlan, planToChanges,
+  applyChanges, assistTimeline, buildAssistPrompt, buildEditPrompt, changeEffect, mayDispatch, mergePlans, MAX_REQUEST, parseAssist, parseEditPlan, planToChanges,
   targetMedia, tightenChanges, type AssistContext, type Change, type EditFocus, type EditPlan,
 } from './edit-ai.ts'
 import {bRoll} from './edit-sequence'
@@ -45,7 +45,7 @@ type Payload =
   | {kind:'sticker';agent:AgentId;request:string;at:number}
   | {kind:'translate';agent:AgentId;media:string;cues:CaptionCue[];language:string}
   | { kind: 'cleanup' | 'hook'; agent: AgentId; media: string; cues: CaptionCue[] }
-  | { kind: 'ask'; agent: AgentId; media: string; cues: CaptionCue[]; request: string; context: AssistContext }
+  | { kind: 'ask'; agent: AgentId; media: string; cues: CaptionCue[]; request: string; context: AssistContext; timeline: { doc: EditDocument; time: number; selection: string[] } }
 type Result = {badge?:Badge;translation?:{media:string;language:string;cues:CaptionCue[]}; reply: string; changes: Change[]; note?: string }
 type Entry = { id: number; who: 'me' | 'ai'; text: string } | { id: number; job: number }
 
@@ -140,8 +140,8 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
         const windows = windowCues(payload.cues, AGENT_CHUNK_SECONDS)
         const around = payload.context.selection?.start ?? payload.context.playhead ?? 0
         const part = windows.find(cues => cues[0].start <= around && cues[cues.length - 1].end >= around) ?? windows[0] ?? []
-        if (!part.length) return { reply: 'There are no words to work from yet.', changes: [] }
-        const result = await attempts(buildAssistPrompt({ request: payload.request, cues: part, context: payload.context }), 'assist', raw => parseAssist(raw, part, payload.media))
+        const { doc: base, time: at, selection: chosen } = payload.timeline
+        const result = await attempts(buildAssistPrompt({ request: payload.request, cues: part, context: payload.context, actions: { timeline: assistTimeline(base, at, chosen) } }), 'assist', raw => parseAssist(raw, part, payload.media, payload.timeline))
         return { ...result, ...(windows.length > 1 ? { note: 'It read the ten minutes around where you pointed.' } : {}) }
       }
       const focus: EditFocus = payload.kind
@@ -241,19 +241,20 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     if(tool){quick(tool.name);setText('');return}
     say('me', request)
     setText('')
-    const media = aim()
-    if (!media) { say('ai', 'No video with speech to ask about yet. ' + capabilityHint); return }
-    if (!needAgent() || !doc) return
+    if (!doc?.items.length) { say('ai', 'Add something to the timeline first. ' + capabilityHint); return }
+    if (!needAgent()) return
+    const words = targetMedia(doc, { time, selectedItem: selected ?? undefined, media: selection?.media })
+    const media = words?.transcript.length ? words : undefined
     const item = doc.items.find(entry => entry.id === selected)
     const context: AssistContext = {
       playhead: undefined,
-      ...(selection && selection.media === media.id ? { selection: { ...selection.range, text: selection.text } } : {}),
+      ...(media && selection && selection.media === media.id ? { selection: { ...selection.range, text: selection.text } } : {}),
       ...(item ? { item: `${item.kind === 'text' ? 'a text' : `a ${item.kind}`} from ${clock(item.start)} to ${clock(item.start + item.length)} on the timeline` } : {}),
     }
-    const clip = doc.items.find(entry => entry.kind === 'clip' && entry.media === media.id && time >= entry.start && time < entry.start + entry.length)
-    if (clip && clip.kind === 'clip') context.playhead = clip.sourceStart + (time - clip.start)*(clip.props?.rate??1)
+    const clip = media && doc.items.find(entry => entry.kind === 'clip' && entry.media === media.id && time >= entry.start && time < entry.start + entry.length)
+    if (media && clip && clip.kind === 'clip') context.playhead = clip.sourceStart + (time - clip.start)*(clip.props?.rate??1)
     track(queue.current!.add(doc.id, request.length > 60 ? `${request.slice(0, 57)}…` : request,
-      { kind: 'ask', agent: agentId!, media: media.id, cues: media.transcript, request, context }))
+      { kind: 'ask', agent: agentId!, media: media?.id ?? '', cues: media?.transcript ?? [], request, context, timeline: { doc, time, selection: selected ? [selected] : [] } }))
   }
 
   const apply = (job: Job<Result, Payload>,preview=false) => {

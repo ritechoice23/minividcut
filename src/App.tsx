@@ -67,6 +67,8 @@ import { WordsLane } from './WordsLane'
 import { TranscriptEditor } from './TranscriptEditor'
 import { prepareClipExport } from './clip-export'
 import { CommandPalette } from './CommandPalette'
+import { ACTIONS, keysLabel, unavailable } from './edit-actions'
+import { useEditHost } from './edit-bridge'
 import type { PaletteCommand } from './CommandPalette'
 import { ActivityPanel, EDITOR_ACTIVITY_ID } from './ActivityPanel'
 import { ProjectsHome } from './ProjectsHome'
@@ -3987,6 +3989,11 @@ export function App() {
     split: { label: 'Split', icon: <Split size={15} />, run: () => showSplit(sourceHasNoAudio ? 'time' : 'find'), disabled: loading },
     tighten: { label: 'Tighten', icon: <WandSparkles size={15} />, run: () => tightenClips(clips), disabled: loading },
   }[nextStep]
+  const editHost = useEditHost()
+  const editCommands: PaletteCommand[] = editHost ? ACTIONS.map(action => {
+    const why = unavailable(action, editHost.context())
+    return { id: 'edit:' + action.id, group: 'Edits · ' + action.group, label: action.label, detail: why ?? action.description, keywords: action.keywords, shortcut: keysLabel(editHost.keymap[action.id] ?? action.keys), disabled: !!why, run: () => { editHost.run(action.id) } }
+  }) : []
   const commands: PaletteCommand[] = [
     { id: 'open', group: 'Video', label: 'Open video…', icon: <FolderOpen size={16} />, shortcut: 'Ctrl O', keywords: 'import file new project', run: () => void chooseVideo() },
     { id: 'new-project', group: 'Project', label: 'Turn a long video into shorts…', icon: <FolderPlus size={16} />, keywords: 'start create another video new project clips', disabled: projectBusy, run: () => void chooseVideo() },
@@ -4051,7 +4058,7 @@ export function App() {
     ] : []),
     { id: 'settings', group: 'App', label: 'Settings', icon: <SettingsIcon size={16} />, keywords: 'preferences models updates', run: () => setSettingsOpen(true) },
     { id: 'shortcuts', group: 'App', label: 'Keyboard shortcuts', icon: <Keyboard size={16} />, run: () => setShortcuts(true) },
-    { id: 'updates', group: 'App', label: 'Check for updates', icon: <RotateCcw size={16} />, run: () => void updates.checkForUpdates(true) },
+    { id: 'updates', group: 'App', label: 'Check for updates', icon: <RotateCcw size={16} />, run: () => void updates.checkForUpdates(true) },    ...editCommands,
   ]
 
   // Home includes Settings opened from Home: the bar stays plain until a workspace is open.

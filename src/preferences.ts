@@ -56,6 +56,8 @@ export type Preferences = {
   editResolution: number
   /** Frames per second of an exported edit: 24, 30 or 60. */
   editFps: number
+  /** The person's own keys for editor actions, by action id, over the defaults. */
+  editKeys: Record<string, string[]>
   /** The connected YouTube channel exports are published to. Empty until one is chosen. */
   youtubeChannelId: string
   /** The accounts exports are published to, as "<destination>:<account id>", e.g. "youtube:<channel id>". Empty until chosen. */
@@ -113,6 +115,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   editSwitches: DEFAULT_SWITCHES,
   editResolution: 1080,
   editFps: 30,
+  editKeys: {},
   youtubeChannelId: '',
   publishTargets: [],
   youtubePrivacy: 'private',
@@ -165,6 +168,19 @@ function parseFileNameParts(saved: Record<string, unknown>): FileNameParts {
   return { ...base }
 }
 
+const KEY_NAME = /^(?:(?:ctrl|alt|shift)\+){0,3}(?:[a-z0-9`\-=\[\]\\;',./]|f\d{1,2}|space|enter|tab|delete|backspace|home|end|pageup|pagedown|arrow(?:up|down|left|right))$/
+/** Custom key bindings: action id to a few canonical keys. Anything that is not a plain key name is dropped. */
+export function parseEditKeys(value: unknown): Record<string, string[]> {
+  const out: Record<string, string[]> = {}
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out
+  for (const [id, keys] of Object.entries(value).slice(0, 200)) {
+    if (!/^[a-z][a-z0-9-]{0,40}$/.test(id) || !Array.isArray(keys)) continue
+    const clean = [...new Set(keys.filter((key): key is string => typeof key === 'string' && KEY_NAME.test(key)))].slice(0, 3)
+    out[id] = clean
+  }
+  return out
+}
+
 function parseConsent(saved: Record<string, unknown>): Record<AgentId, boolean> {
   const consent = saved.aiConsent && typeof saved.aiConsent === 'object' ? saved.aiConsent as Record<string, unknown> : {}
   return { claude: consent.claude === true, codex: consent.codex === true, opencode: consent.opencode === true }
@@ -190,6 +206,7 @@ export function parsePreferences(raw: string | null): Preferences {
     editSwitches: parseSwitches(saved.editSwitches),
     editResolution: pick(saved.editResolution, [720, 1080, 1440, 2160], base.editResolution),
     editFps: pick(saved.editFps, [24, 30, 60], base.editFps),
+    editKeys: parseEditKeys(saved.editKeys),
     defaultFormat: pick(saved.defaultFormat, FORMATS, base.defaultFormat),
     defaultQuality: pick(saved.defaultQuality, QUALITIES, base.defaultQuality),
     fileNameParts: parseFileNameParts(saved),

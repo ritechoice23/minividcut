@@ -28,6 +28,8 @@ import {ACTIONS,actionForKey,keyOf,runAction,type Args} from './edit-actions'
 import {effectStack} from './edit-elements'
 import {creditsText} from './edit-credits'
 import {GUIDES,GUIDE_LABELS,type Guide} from './edit-guides'
+import {EditBrief} from './EditBrief'
+import {briefPrompt,type Brief} from './edit-brief'
 import {setEditHost} from './edit-bridge'
 import { EditDesign } from './EditDesign'
 import {EditRail,type Shelf,type PickAsset} from './EditShelf'
@@ -419,7 +421,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   useEffect(() => {
     if (!request || request.token <= handled.current) return
     handled.current = request.token
-    if (request.kind === 'new') void startFromFiles()
+    if (request.kind === 'new') setBriefing(true)
     else if (request.kind === 'clip') {
       setNotice('')
       
@@ -496,7 +498,8 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   }
 
   /** "Edit a video" on the home screen: choose the files first, then open an edit holding them. */
-  const startFromFiles = async () => {
+  const [briefing,setBriefing]=useState(false)
+  const startFromFiles = async (brief: Brief | null = null) => {
     if (!isTauri()) { setNotice('Open MiniVidCut as a desktop app to choose files.'); return }
     let chosen: string | string[] | null
     try {
@@ -504,8 +507,10 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     } catch (error) { setNotice(message(error)); return }
     const paths = chosen === null ? [] : Array.isArray(chosen) ? chosen : [chosen]
     if (!paths.length) return
-    startEdit(nameFromVideo(paths[0].split(/[\\/]/).pop() ?? ''))
+    const title = nameFromVideo(paths[0].split(/[\\/]/).pop() ?? '')
+    startEdit(title, brief ? setFormat(newEdit({ id: crypto.randomUUID(), name: title, now: Date.now() }), brief.format) : undefined)
     await addPaths(paths)
+    if (brief && able.assistant.on) setFirstPass(briefPrompt(brief))
   }
 
   const useClips = async () => {
@@ -996,7 +1001,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
               <button type="button" className="edit-tab-close" aria-label={`Delete ${meta.name}`} title="Delete this edit"
                 onClick={() => setConfirmDelete(meta.id)}><X size={12} aria-hidden="true" /></button></>}
         </div>)}
-        <button type="button" className="edit-switcher-new" onClick={() => { setSwitcher(false); startEdit() }}>
+        <button type="button" className="edit-switcher-new" onClick={() => { setSwitcher(false); setBriefing(true) }}>
           <Plus size={13} aria-hidden="true" /> New edit</button>
       </div>}
     </div>, crumbHost) : null
@@ -1039,6 +1044,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     director.add('✓ Kept '+run.label+' · '+preciseClock(editDuration(run.draft)))
     director.finish()
   }
+  const [firstPass,setFirstPass]=useState<string|null>(null)
   const requestEdit=(text:string)=>{
     setLibrary(undefined)
     const command=text.toLowerCase().trim().replace(/[.!?]+$/, '')
@@ -1054,6 +1060,11 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     }
     return director.ask(text,scope)
   }
+  useEffect(()=>{
+    if(!firstPass||!doc||adding||run||review||!doc.items.some(isClip))return
+    setFirstPass(null)
+    requestEdit(firstPass)
+  })
   const panelDoc=run?.draft??doc
   const panelBlocked=!!(run?.stream||run?.before||((run||director.pins.length)&&(library==='Audio'||library==='Media'))||(!run&&director.pins.length&&library!=='Styles'))
   const bin=panelDoc?<EditLibrary panel={shelf} close={()=>setLibrary(undefined)} hideShelves={able.styles.on?[]:['Styles']} onRelink={media=>void relink(media)} commit={next=>{applyEdit(next,'Captions')}} key={panelDoc.id+String(hidden)} onTake={(path,credit)=>void placeTake(path,credit)} onStyle={able.assistant.on?recipe=>{setLibrary(undefined);director.style(recipe,scope)}:previewStyle} pick={pickAsset} doc={panelDoc} selectedItem={findItem(panelDoc,selected)??(shelf!=='Captions'?topVisualAt(panelDoc,time):undefined)} fromClips={fromClipsInfo} transcribing={transcribing} words={words} wordSelection={picked} time={time} adding={adding}
@@ -1074,15 +1085,22 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     {crumbs}
     {heading}
     {exportKey}
+    {briefing&&<div className="edit-brief-backdrop" role="dialog" aria-modal="true" aria-label="Start a new edit" onKeyDown={e=>{if(e.key==='Escape')setBriefing(false)}}>
+      <div className="edit-brief-dialog">
+        <h2>New edit</h2>
+        <p className="edit-hint">Tell the editor what you have in mind, then choose your videos. You can skip any of it.</p>
+        <EditBrief assistant={able.assistant.on} adding={adding} onStart={brief=>{setBriefing(false);void startFromFiles(brief)}} onSkip={()=>{setBriefing(false);startEdit()}} />
+        <button type="button" className="text-button" onClick={()=>setBriefing(false)}>Cancel</button>
+      </div>
+    </div>}
 
     {!doc
       ? <div className="edit-empty">
         <Film size={30} aria-hidden="true" />
         <h2>Edits</h2>
         <p>Cut, caption and polish videos on a timeline with tracks, with the AI doing the first pass. You stay in control of every change.</p>
+        <EditBrief assistant={able.assistant.on} adding={adding} onStart={brief => void startFromFiles(brief)} onSkip={() => startEdit()} />
         <div className="tab-empty-actions">
-          <button type="button" className="button primary" disabled={adding} onClick={() => void startFromFiles()}>Choose a video</button>
-          <button type="button" className="button outline" onClick={() => startEdit()}>Start empty</button>
           <button type="button" className="button outline" onClick={onOpenProjects}>Go home</button>
         </div>
       </div>

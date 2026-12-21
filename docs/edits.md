@@ -13,6 +13,8 @@ To edit one short, open **Clips**, choose the short’s **…** menu and select 
 
 Keep the music and bookend files available. The edit references those files and the local design image library. Changes you make in Edits leave the original Clips project intact.
 
+A new edit opens with a short brief: the shape (9:16 or 16:9), the pace, whether to cut dead air and add captions, and a few words about what you have in mind. Choose several videos, a rough cut in pieces, and the assistant makes a first pass as a preview you can change by hand or discard. Every part of the brief can be skipped.
+
 To start from scratch, choose **Edit a video** from Home or open **Edits** and start an empty timeline. Import local footage or use **Full source** in Media to bring in the entire Clips video and its transcript. On an empty timeline, the selected pictures and videos are placed in order (the first visual only when the assistant is off). Use **+** to add other media at the playhead.
 
 ## Edit by conversation
@@ -68,11 +70,26 @@ General chat, translation and assistant-designed sticker labels require a suppor
 - **Effects** applies a treatment to the selected focus. **Transitions** applies to the incoming picture at an adjacent cut. **Filters** changes color. Use **Compare effects** to drag a divider across the preview.
 - **Stickers** offers drawn stickers and editable badges. For the Alpine stamp, type its two lines in the sticker's text: the first goes above the mountain and the second below it. To track a point, place an overlay over a distinct feature at its start. Tracking samples up to 30 seconds of the underlying shot. Check the keyframes where the target disappears or crosses a cut.
 
+## Standard tools
+
+Everything below is also an action the assistant can run, so you can ask for it in words or use the button, and **Ctrl K** finds it. Settings → Shortcuts lists every action and lets you add, remove or reset its keys.
+
+- **Shapes and effect layers.** The **Shapes** shelf adds rectangles, ellipses, polygons and stars with a fill, a gradient and a stroke. The **Layers** shelf adds an effect layer that applies blur, a colour look or another effect to everything beneath it for as long as the layer lasts. Each item keeps its own effect stack: add, reorder, switch off or change the strength of each effect. **Separate audio** moves a video's sound onto its own track.
+- **Speed, reverse and freeze.** Speed runs from 0.25× to 4× with preset buttons. **Play backwards** reverses the picture and, in the export, the sound. **Freeze frame here** holds one frame for two seconds and moves the rest of the track later.
+- **Masks.** Show part of a picture inside a rectangle, ellipse, diamond, heart, star, split, cinematic bars or the letters of a text, with position, size, rotation, a soft edge and an invert switch.
+- **Green screen.** Pick the colour to remove, how much counts as that colour and how soft the edge is. It is applied in the preview and the export.
+- **Keyframe curves.** Between two keyframes, drag the two handles of the curve or pick a preset (ease in, ease out, back, snap) for the motion.
+- **Markers, snapping and selection.** **M** drops a marker at the playhead. Dragging snaps to markers, the playhead and other clips, with a line showing where. Shift-drag on the timeline selects everything inside the box, and **Shift+Delete** removes the selection and closes the gap.
+- **Guides.** Choose **Guides** above the preview for the safe area, the parts of TikTok, Reels and Shorts that cover a tall video, the rule of thirds or the centre lines. A dragged item snaps to the centre lines; hold Alt to drag without snapping.
+- **Lettering.** For a text, choose font, weight, italic, alignment, letter spacing, an outline and a box behind the words, each with its own colour.
+- **Subtitles.** In **Captions**, **Import subtitles** reads an SRT, VTT, ASS or SSA file onto the selected video, and **Save as SRT** or **Save as ASS** writes the captions out.
+- **Sound effects from Freesound.** In **Audio**, add your own free Freesound key once (Freesound's API page gives one). The key is kept in the system credential store and is sent only to freesound.org. Search lists sounds under 30 seconds that are CC0 or CC BY, with a preview. A CC BY sound brings its credit with it, and an export that uses one saves a credits file next to the video.
+
 ## Save and export
 
 Edits save locally. Keep source files accessible. Use **Relink media** when a source moves. Choose the matching file with enough duration for all its occurrences. If saving fails, keep the app open and choose **Retry save**. Newer edits may require the newer version of MiniVidCut.
 
-Finish or dismiss the draft preview, then choose **Export** and a new MP4 filename. The desktop renderer creates a 16:9 or 9:16 video. Choose its size (720p to 4K) and frame rate (24, 30 or 60) under Settings → Editing; the default is 1080p at 30 fps. Captions shown in the composition are burned in. The source must decode in the desktop player. Export renders each frame and can take longer than playback. Cancel from the export button. Existing destinations are protected.
+Finish or dismiss the draft preview, then choose **Export** and a new MP4 filename. The desktop renderer creates a 16:9 or 9:16 video. Choose its size (720p to 4K), frame rate (24, 30 or 60) and loudness (keep as mixed, or level to -14, -16 or -23 LUFS) under Settings → Editing, or pick an export preset such as TikTok, Reels and Shorts that sets all three; the default is 1080p at 30 fps. Captions shown in the composition are burned in. The source must decode in the desktop player. Export renders each frame and can take longer than playback. Cancel from the export button. Existing destinations are protected.
 
 [↗](https://github.com/ritechoice23/minividcut/blob/main/docs/privacy.md) **Privacy** · [↗](https://github.com/ritechoice23/minividcut/blob/main/docs/record.md) **Recording**
 

@@ -1820,3 +1820,11 @@ body.media-dragging { cursor: grabbing; user-select: none; }
 .guide-line.v{top:0;bottom:0;width:1px}
 .guide-line.h{left:0;right:0;height:1px}
 .guide-line.hit{background:var(--lime);box-shadow:0 0 0 1px #0006}
+.edit-brief{display:grid;gap:12px;max-width:460px;margin:16px auto 0;text-align:left}
+.edit-brief-notes{display:grid;gap:6px;font-size:12px;color:var(--mute)}
+.edit-brief-notes textarea{background:var(--ui-hover);color:var(--ink);border:1px solid var(--hair);border-radius:8px;padding:9px;font:inherit;resize:vertical}
+.edit-brief .tab-empty-actions{justify-content:flex-start}
+.edit-brief-backdrop{position:fixed;inset:0;z-index:60;background:#000a;display:grid;place-items:center;padding:20px}
+.edit-brief-dialog{background:var(--panel,#1c1d1b);border:1px solid var(--hair);border-radius:12px;padding:22px;max-width:520px;width:100%;max-height:90vh;overflow:auto}
+.edit-brief-dialog h2{margin:0 0 4px}
+.edit-brief-dialog .edit-brief{margin-top:12px}

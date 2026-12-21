@@ -196,8 +196,8 @@ service. Paste as many as you like; each has its own switch.
 Services that take **SRT** or **RIST** work too. Paste `srt://host:9000?streamid=…&passphrase=…`
 or `rist://host:8000`: the server and port, with any stream id or passphrase after a `?`. There is
 no separate key, and what follows the `?` is kept in the system keyring like a stream key. Both are
-sent as an MPEG-TS stream. SRT and RIST links are checked and sent the same way as RTMP, but have not
-yet been tried against a live SRT or RIST server.
+sent as an MPEG-TS stream. SRT has been tried between two FFmpeg programs on one computer and carried picture and sound. RIST has
+not been tried against a live server, so treat it as untested.
 
 - **Go live** sends to every destination that is switched on. A switch flipped while live
   starts or stops that one destination at once and leaves the others alone.

@@ -12,7 +12,7 @@
 - **Style presets carry their own behaviour.** Beat alignment, a closing title and a footage effect belong to the preset, so saved and reference-matched presets get them too, and some presets now add an effect.
 - **Drawn stickers and an editable stamp.** Stickers are drawn from shapes and look the same everywhere. The Alpine stamp's two lines can be changed.
 - **The Minimal caption look is now its own look:** smaller, lighter text with no highlight.
-- **Go live over SRT or RIST** as well as RTMP and RTMPS. These links are accepted and sent, but have not yet been tried against a live SRT or RIST server.
+- **Go live over SRT or RIST** as well as RTMP and RTMPS. SRT has been tried locally; RIST has not been tried against a live server.
 - Edits saved with the unused blur and duration properties still open. Those properties are gone.
 
 ## 1.41.1

@@ -212,7 +212,8 @@ fn smoothstep(low: f32, high: f32, value: f32) -> f32 {
 
 /// Pushes the outline in or out and sets how gradual it is.
 pub fn shape(alpha: &mut [f32], edge: f64, softness: f64) {
-    let centre = 0.5 - 0.2 * edge as f32;
+    // Leaning towards keeping: a little original colour at the hair is better than a hole.
+    let centre = 0.42 - 0.2 * edge as f32;
     let width = 0.06 + 0.3 * softness as f32;
     for value in alpha {
         *value = smoothstep(centre - width, centre + width, *value);
@@ -281,6 +282,51 @@ pub fn keep_main(alpha: &mut [f32], w: usize, h: usize, labels: &mut Vec<u32>, s
             *value = 0.0;
         }
     }
+}
+
+/// Fills the holes inside the person: a white shirt against a pale wall is the classic case, where
+/// a model lets go of the middle. A hole joined to the outside is real (an arm akimbo is open to
+/// the wall); a closed one that is small beside the person is the model's doing.
+pub fn fill_holes(alpha: &mut [f32], w: usize, h: usize, labels: &mut Vec<u32>, stack: &mut Vec<usize>) -> f32 {
+    let person = alpha.iter().filter(|&&value| value >= 0.5).count();
+    if person == 0 {
+        return 0.0;
+    }
+    labels.clear();
+    labels.resize(w * h, 0);
+    let limit = (person / 8).max(4);
+    let mut filled = 0;
+    for start in 0..w * h {
+        if alpha[start] >= 0.5 || labels[start] != 0 {
+            continue;
+        }
+        let mut cells = vec![start];
+        let mut touches = false;
+        labels[start] = 1;
+        stack.push(start);
+        while let Some(at) = stack.pop() {
+            let (x, y) = (at % w, at / w);
+            touches |= x == 0 || y == 0 || x + 1 == w || y + 1 == h;
+            let mut visit = |next: usize| {
+                if alpha[next] < 0.5 && labels[next] == 0 {
+                    labels[next] = 1;
+                    cells.push(next);
+                    stack.push(next);
+                }
+            };
+            if x > 0 { visit(at - 1); }
+            if x + 1 < w { visit(at + 1); }
+            if y > 0 { visit(at - w); }
+            if y + 1 < h { visit(at + w); }
+        }
+        if !touches && cells.len() <= limit {
+            for at in &cells {
+                alpha[*at] = 1.0;
+            }
+            filled += cells.len();
+        }
+    }
+    (person + filled) as f32 / (w * h) as f32
 }
 
 /// A box average of radius `r`, with the window shrunk at the borders.
@@ -433,6 +479,21 @@ pub fn key_alpha(small: &Small, key: [u8; 3], tolerance: f64, out: &mut Vec<f32>
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_closed_hole_in_the_person_is_filled_but_a_gap_to_the_wall_is_not() {
+        let (w, h) = (20, 20);
+        let mut alpha = vec![0.0f32; w * h];
+        for y in 2..18 { for x in 2..18 { alpha[y * w + x] = 1.0; } }
+        for y in 8..10 { for x in 8..10 { alpha[y * w + x] = 0.0; } }
+        for y in 2..6 { alpha[y * w + 10] = 0.0; }
+        for y in 2..6 { alpha[y * w + 11] = 0.0; }
+        for y in 0..2 { for x in 10..12 { alpha[y * w + x] = 0.0; } }
+        let (mut labels, mut stack) = (Vec::new(), Vec::new());
+        super::fill_holes(&mut alpha, w, h, &mut labels, &mut stack);
+        assert_eq!(alpha[8 * w + 8], 1.0, "closed hole filled");
+        assert_eq!(alpha[3 * w + 10], 0.0, "slit open to the wall kept");
+    }
+
     use super::*;
 
     fn grey(width: usize, height: usize, level: u8) -> Frame {
@@ -497,7 +558,11 @@ mod tests {
     fn shaping_snaps_the_ends_and_moves_the_edge() {
         let mut flat = vec![0.01, 0.5, 0.99];
         shape(&mut flat, 0.0, 0.0);
-        assert_eq!(flat, vec![0.0, 0.5, 1.0]);
+        // The default leans towards keeping the person: a half-sure cell stays.
+        assert_eq!(flat, vec![0.0, 1.0, 1.0]);
+        let mut unsure = vec![0.3];
+        shape(&mut unsure, 0.0, 0.0);
+        assert_eq!(unsure, vec![0.0]);
         let (mut grown, mut shrunk) = (vec![0.45; 4], vec![0.45; 4]);
         shape(&mut grown, 1.0, 0.2);
         shape(&mut shrunk, -1.0, 0.2);

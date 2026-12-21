@@ -216,6 +216,11 @@ struct Worker {
     old: Option<[f32; 3]>,
     region: Region,
     region_runs: u32,
+    /// How much of the picture the person usually fills, and how many outlines in a row were
+    /// held back because they suddenly showed almost nobody.
+    stable: f32,
+    held: u32,
+    reused: u32,
     history: VecDeque<i64>,
     chosen: (Mode, String, Effort),
     given_up: bool,
@@ -253,6 +258,9 @@ impl Worker {
             old: None,
             region: Region::WHOLE,
             region_runs: 0,
+            stable: 0.0,
+            held: 0,
+            reused: 0,
             history: VecDeque::new(),
             chosen: (Mode::Off, String::new(), Effort::Auto),
             given_up: false,
@@ -309,6 +317,8 @@ impl Worker {
         self.temporal.reset();
         self.region = Region::WHOLE;
         self.region_runs = 0;
+        self.stable = 0.0;
+        self.held = 0;
         Ok(())
     }
 
@@ -430,9 +440,12 @@ impl Worker {
         // A still picture has the same outline as a moment ago.
         let steady = self.before.len() == self.small.y.len()
             && self.small.y.iter().zip(&self.before).map(|(a, b)| u32::from(a.abs_diff(*b))).sum::<u32>() < self.small.y.len() as u32 * 9 / 10;
-        if steady && settings.mode == Mode::Ai {
+        // Reusing is only for a person who is there: an empty outline is looked at again at once,
+        // and even a still picture is looked at afresh a few times a second.
+        if steady && settings.mode == Mode::Ai && self.reused < 4 {
             let mut mattes = lock(&self.shared.mattes);
-            if let Some(last) = mattes.back().cloned().filter(|last| frame.time - last.time < SECOND) {
+            if let Some(last) = mattes.back().cloned().filter(|last| last.found && frame.time - last.time < SECOND) {
+                self.reused += 1;
                 let again = Matte { time: frame.time, w: last.w, h: last.h, class: last.class.clone(), a: last.a.clone(), b: last.b.clone(), old: last.old, found: last.found };
                 mattes.push_back(Arc::new(again));
                 while mattes.len() > 12 {
@@ -441,6 +454,7 @@ impl Worker {
                 return Ok(false);
             }
         }
+        self.reused = 0;
         self.before.clear();
         self.before.extend_from_slice(&self.small.y);
         match settings.mode {
@@ -472,6 +486,26 @@ impl Worker {
         self.temporal.apply(&mut self.alpha, &self.small.y);
         shaping::keep_main(&mut self.alpha, w, h, &mut self.labels, &mut self.stack);
         if settings.mode == Mode::Ai {
+            let area = shaping::fill_holes(&mut self.alpha, w, h, &mut self.labels, &mut self.stack);
+            // Nobody vanishes between two frames. A sudden near-empty answer is the model
+            // failing, so the last good outline stays, and the whole picture is looked at, for
+            // up to a second and a half before it is believed.
+            if self.stable > 0.02 && area < self.stable * 0.4 && self.held < 45 {
+                self.held += 1;
+                self.region = Region::WHOLE;
+                self.region_runs = 0;
+                let mut mattes = lock(&self.shared.mattes);
+                if let Some(last) = mattes.back().cloned().filter(|last| last.found) {
+                    let again = Matte { time: frame.time, w: last.w, h: last.h, class: last.class.clone(), a: last.a.clone(), b: last.b.clone(), old: last.old, found: true };
+                    mattes.push_back(Arc::new(again));
+                    while mattes.len() > 12 {
+                        mattes.pop_front();
+                    }
+                    return Ok(true);
+                }
+            }
+            self.stable = if self.held > 0 || self.stable == 0.0 { area } else { self.stable * 0.9 + area * 0.1 };
+            self.held = 0;
             self.follow_person(w, h);
         }
         shaping::shape(&mut self.alpha, settings.edge, settings.softness);
@@ -521,13 +555,15 @@ impl Worker {
         // Reaching the edge of the part just shown means the person may have more beyond it.
         let touched = |value: f32, edge: f32, limit: f32| (value - edge).abs() < 0.02 && edge != limit;
         let escaped = touched(bx0, self.region.x0, 0.0) || touched(bx1, self.region.x1, 1.0) || touched(by0, self.region.y0, 0.0) || touched(by1, self.region.y1, 1.0);
-        if next.area() > 0.7 || escaped && self.region != Region::WHOLE {
+        // A small blob is no reason to look at only a small part: it could be a fragment.
+        let filled = self.alpha.iter().filter(|&&value| value > 0.5).count() as f32 / (w * h) as f32;
+        if next.area() > 0.7 || filled < 0.06 || escaped && self.region != Region::WHOLE {
             self.region = Region::WHOLE;
             self.region_runs = 0;
         } else {
             self.region = next;
             if self.region_runs == 0 {
-                self.region_runs = 24;
+                self.region_runs = 10;
             }
         }
     }

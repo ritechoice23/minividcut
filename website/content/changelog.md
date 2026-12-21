@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.41.1
+
+- **Background removal keeps you in the picture.** A model that briefly lost the person no longer turns the whole camera into the new background; the last good outline holds until it sees you again. Gaps in a white shirt are filled, and the edge leans towards keeping a little of the hair and colour rather than cutting a hole.
+
 ## 1.41.0
 
 - **Replace the background behind your camera.** Open a camera's new Background tab, turn on Smart (AI) removal and put yourself in front of a blur, a colour, one of your own pictures or a short looping video. A Colour key mode handles a plain green or coloured wall with no download.

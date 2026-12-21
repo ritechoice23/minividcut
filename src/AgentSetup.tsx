@@ -179,6 +179,8 @@ export function AgentSetup({ preferences, onPreferences, localReady, only, onDon
 
   const action = (id: AgentId, state: RowState) => {
     const meta = agentMeta(id)
+    // An assistant that is failing, or whose sign-in has quietly expired, can always be signed in to again.
+    const reconnect = <button className="button ghost small" disabled={busy !== null} title={`Sign in to ${meta.name} again`} onClick={() => void signIn(id)}><LogIn size={13} /> Reconnect</button>
     switch (state) {
       case 'missing': return <button className="button outline small" onClick={() => open(meta.install)}>Get it <ArrowUpRight size={13} /></button>
       case 'signedout': return <button className="button primary small" disabled={busy !== null} onClick={() => void signIn(id)}><LogIn size={13} /> {entries[id].message ? 'Sign in again' : meta.terminal ? 'Connect' : 'Sign in'}</button>
@@ -187,9 +189,9 @@ export function AgentSetup({ preferences, onPreferences, localReady, only, onDon
           <button className="button ghost small" onClick={() => patch(id, { console: false })}>Cancel</button></>
         : <button className="button outline small" onClick={() => void invoke('cancel_agent_job').catch(() => {})}>Cancel</button>
       case 'verifying': return <LoaderCircle size={16} className="spin" aria-label="Checking" />
-      case 'ready': return <span className="ok-chip">✓ Ready</span>
-      case 'error': return <button className="button outline small" disabled={busy !== null} onClick={() => void select(id)}>Try again</button>
-      default: return <button className="button outline small" disabled={busy !== null} onClick={() => void select(id)}>Use</button>
+      case 'ready': return <>{reconnect}<span className="ok-chip">✓ Ready</span></>
+      case 'error': return <>{reconnect}<button className="button outline small" disabled={busy !== null} onClick={() => void select(id)}>Try again</button></>
+      default: return <>{reconnect}<button className="button outline small" disabled={busy !== null} onClick={() => void select(id)}>Use</button></>
     }
   }
 

@@ -2267,7 +2267,9 @@ export function App() {
         setAgentIssue(agentId)
         setMomentStatus(`${agentName} needs you to sign in again.`)
       } else {
-        setMomentStatus(`${agentName} couldn’t finish. ${agentMessage(error, agentName)} Try again, or switch to This device in Settings.`)
+        // The sign-in may be what broke, so offer to reconnect right here.
+        if (agentId) setAgentIssue(agentId)
+        setMomentStatus(`${agentName} couldn’t finish. ${agentMessage(error, agentName)} Try again, reconnect it below, or switch to This device in Settings.`)
       }
     }
     const publish = () => {

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 1.44.0
+
+- **See when a YouTube time is already taken.** When you schedule shorts, MiniVidCut checks the channel for videos already waiting to go public and warns you if a time you picked is one of them.
+- **Retry every failed upload at once.** A **Retry all failed** button in the export window restarts all failed uploads together.
+- **Apply a design layer to all clips.** Open a text, image or shape layer and choose **Apply to all clips** to show it on every clip. Later edits to it update them all.
+
 ## 1.43.1
 
 - **Background removal holds steady.** Parts of you that were not moving no longer flicker in and out. Dim rooms are brightened for the model, so a dark shirt is no longer lost, and when you fill the frame the cut-out now reaches the bottom edge instead of ending in a scooped hole.

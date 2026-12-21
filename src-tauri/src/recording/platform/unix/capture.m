@@ -130,10 +130,10 @@ API_AVAILABLE(macos(12.3))
 }
 @end
 
-static SCShareableContent *content(void) API_AVAILABLE(macos(12.3)) {
+static SCShareableContent *content(BOOL everything) API_AVAILABLE(macos(12.3)) {
     __block SCShareableContent *list = nil;
     dispatch_semaphore_t ready = dispatch_semaphore_create(0);
-    [SCShareableContent getShareableContentExcludingDesktopWindows:YES onScreenWindowsOnly:YES
+    [SCShareableContent getShareableContentExcludingDesktopWindows:YES onScreenWindowsOnly:!everything
         completionHandler:^(SCShareableContent *result,NSError *error) {
         list = result;
         dispatch_semaphore_signal(ready);
@@ -146,7 +146,7 @@ static SCShareableContent *content(void) API_AVAILABLE(macos(12.3)) {
 int64_t mvc_pick(void) {
     @autoreleasepool {
         if (@available(macOS 12.3,*)) {
-            SCShareableContent *list = content();
+            SCShareableContent *list = content(NO);
             if (!list) return INT64_MIN;
             __block int64_t selection = 0;
             dispatch_sync(dispatch_get_main_queue(), ^{
@@ -177,7 +177,7 @@ int64_t mvc_pick(void) {
 }
 
 static MVCInput *share(int64_t idNumber, int fps, bool cursor, bool shield) API_AVAILABLE(macos(12.3)) {
-    SCShareableContent *list = content();
+    SCShareableContent *list = content(idNumber < 0);
     if (!list) return nil;
     BOOL audio = idNumber == 0;
     SCContentFilter *filter = nil;
@@ -219,6 +219,88 @@ static MVCInput *share(int64_t idNumber, int fps, bool cursor, bool shield) API_
     input.stream = stream;
     [stream startCaptureWithCompletionHandler:^(NSError *error){ if (error) input.failed = YES; }];
     return input;
+}
+
+
+// ---- Sharing chosen windows --------------------------------------------------------------
+typedef void (*MVCWindowFound)(void *, int64_t, const char *, const char *, bool, const uint8_t *, size_t, const uint8_t *, size_t);
+
+static NSData *encoded(CGImageRef image, NSBitmapImageFileType type, NSDictionary *properties) {
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:image];
+    return [rep representationUsingType:type properties:properties];
+}
+
+// What the window shows now, small. Only macOS 14 can take one picture of a window; on
+// older systems the list shows the app's icon instead.
+static NSData *thumbnail(SCWindow *window) API_AVAILABLE(macos(14.0)) {
+    SCContentFilter *filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow:window];
+    SCStreamConfiguration *config = [SCStreamConfiguration new];
+    CGFloat scale = MIN(1.0, 320.0 / MAX(1.0, window.frame.size.width));
+    config.width = MAX(2, (size_t)(window.frame.size.width * scale));
+    config.height = MAX(2, (size_t)(window.frame.size.height * scale));
+    config.showsCursor = NO;
+    __block NSData *jpeg = nil;
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    [SCScreenshotManager captureImageWithFilter:filter configuration:config completionHandler:^(CGImageRef image, NSError *error) {
+        if (image) jpeg = encoded(image, NSBitmapImageFileTypeJPEG, @{NSImageCompressionFactor:@0.7});
+        dispatch_semaphore_signal(done);
+    }];
+    // A window that will not draw must not hold up the whole list.
+    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 1 * NSEC_PER_SEC))) return nil;
+    return jpeg;
+}
+
+static NSData *icon(pid_t process) {
+    NSImage *image = [NSRunningApplication runningApplicationWithProcessIdentifier:process].icon;
+    if (!image) return nil;
+    NSRect box = NSMakeRect(0, 0, 64, 64);
+    CGImageRef picture = [image CGImageForProposedRect:&box context:nil hints:nil];
+    return picture ? encoded(picture, NSBitmapImageFileTypePNG, @{}) : nil;
+}
+
+// The windows a person could share, each reported once. `only` names one window, or is 0 for
+// all of them; `pictures` asks for a thumbnail or, failing that, the icon. Minimized windows
+// are listed too and hold their last picture while shared.
+void mvc_windows(void *context, MVCWindowFound found, bool pictures, int64_t only) {
+    @autoreleasepool {
+        if (@available(macOS 12.3, *)) {
+            SCShareableContent *list = content(YES);
+            if (!list) return;
+            for (SCWindow *window in list.windows) {
+                if (window.windowLayer != 0 || !window.title.length || !window.owningApplication) continue;
+                if (window.owningApplication.processID == getpid()) continue;
+                if (window.frame.size.width < 80 || window.frame.size.height < 60) continue;
+                if (only && only != (int64_t)window.windowID) continue;
+                BOOL minimized = !window.onScreen;
+                NSData *jpeg = nil, *png = nil;
+                if (pictures) {
+                    if (!minimized) {
+                        if (@available(macOS 14.0, *)) jpeg = thumbnail(window);
+                    }
+                    if (!jpeg) png = icon(window.owningApplication.processID);
+                }
+                found(context, (int64_t)window.windowID, window.title.UTF8String,
+                    (window.owningApplication.applicationName ?: @"").UTF8String, minimized,
+                    jpeg.bytes, jpeg.length, png.bytes, png.length);
+            }
+        }
+    }
+}
+
+// The window in front, by the number the list gave it, and whether it is ours. This reads the
+// system's own front-to-back order, so it needs no permission and no waiting.
+int64_t mvc_front(bool *ours) {
+    @autoreleasepool {
+        NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
+        *ours = front && front.processIdentifier == getpid();
+        if (!front || *ours) return 0;
+        NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+        for (NSDictionary *window in windows) {
+            if ([window[(id)kCGWindowLayer] intValue] != 0) continue;
+            if ([window[(id)kCGWindowOwnerPID] intValue] == front.processIdentifier) return [window[(id)kCGWindowNumber] longLongValue];
+        }
+        return 0;
+    }
 }
 
 void *mvc_open(int kind, const char *key, int64_t screen, int resolution, int fps, bool cursor, bool shield) {

@@ -70,7 +70,7 @@ you land. Turn it off under Video to arrange the windows by hand.
   in the list instead of a picture.
 - Protected video, such as some streaming sites, records as black. That is Windows' rule.
 - A window that runs as administrator can only be shared when MiniVidCut runs as administrator too.
-- macOS and Linux share one window or a display for now.
+- Windows mode (several chosen windows at once, following the one in front) now works on a Mac too. It is checked only by the build, not on a Mac, and it needs Screen Recording permission. Linux still shares one window or a display, because the system portal does not let an app list or follow windows.
 
 ## A phone as a camera
 

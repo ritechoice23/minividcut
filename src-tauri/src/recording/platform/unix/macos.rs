@@ -14,6 +14,7 @@ use std::{
 };
 
 type Picture = unsafe extern "C" fn(*mut c_void, usize, usize, *const u8, usize, *const u8, usize, i64);
+type WindowCallback = unsafe extern "C" fn(*mut c_void, i64, *const c_char, *const c_char, bool, *const u8, usize, *const u8, usize);
 type Sound = unsafe extern "C" fn(*mut c_void, *const f32, *const f32, usize, i64);
 extern "C" {
     fn mvc_level() -> i32;
@@ -23,6 +24,8 @@ extern "C" {
         found: unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, bool),
     );
     fn mvc_pick() -> i64;
+    fn mvc_windows(context: *mut c_void, found: WindowCallback, pictures: bool, only: i64);
+    fn mvc_front(ours: *mut bool) -> i64;
     fn mvc_open(
         kind: i32,
         key: *const c_char,
@@ -241,20 +244,95 @@ pub(in crate::recording) mod screen {
             _ => Ok(Some((id, if id > 0 { "Display" } else { "Window" }.into()))),
         }
     }
-    /// Windows mode comes to this system after Windows. Saying so beats a dead control.
-    pub(in crate::recording) fn shareable() -> Result<Vec<crate::recording::platform::WindowFound>, String> {
-        Err(LATER.into())
+    use crate::recording::platform::WindowFound;
+    const PREFIX: &str = "window:";
+    fn key(id: i64) -> String {
+        format!("{PREFIX}{id}")
     }
-    pub(in crate::recording) fn window(_: &str) -> Result<(Target, String), String> {
-        Err(LATER.into())
+    fn number(key: &str) -> Option<i64> {
+        key.strip_prefix(PREFIX)?.parse().ok().filter(|id: &i64| *id > 0)
     }
-    pub(in crate::recording) fn minimized(_: &str) -> bool {
-        false
+    unsafe extern "C" fn listed(
+        ctx: *mut c_void,
+        id: i64,
+        title: *const c_char,
+        app: *const c_char,
+        minimized: bool,
+        picture: *const u8,
+        picture_len: usize,
+        icon: *const u8,
+        icon_len: usize,
+    ) {
+        // SAFETY: mvc_windows passes valid UTF-8 strings and byte ranges for this call only, and
+        // `ctx` is the list `windows` is filling.
+        let items = &mut *ctx.cast::<Vec<(i64, WindowFound)>>();
+        let text = |p: *const c_char| CStr::from_ptr(p).to_string_lossy().into_owned();
+        let bytes = |p: *const u8, n: usize| (!p.is_null() && n > 0).then(|| std::slice::from_raw_parts(p, n).to_vec());
+        items.push((
+            id,
+            WindowFound { key: key(id), title: text(title), app: text(app), minimized, picture: bytes(picture, picture_len), icon: bytes(icon, icon_len) },
+        ));
     }
-    pub(in crate::recording) fn follow(_: Box<dyn Fn(String, bool) + Send>) -> Result<crate::recording::platform::Following, String> {
-        Err(LATER.into())
+    fn windows(pictures: bool, only: i64) -> Vec<(i64, WindowFound)> {
+        let mut items = Vec::new();
+        // SAFETY: the call is synchronous and the callback never keeps a pointer.
+        unsafe { mvc_windows((&mut items as *mut Vec<(i64, WindowFound)>).cast(), listed, pictures, only) }
+        items
     }
-    const LATER: &str = "Sharing several chosen windows is not available on this system yet. Share one window or a display instead.";
+    /// The open windows, with a small picture of each. Needs Screen Recording permission, which
+    /// is also what the system asks for the first time a window is shared.
+    pub(in crate::recording) fn shareable() -> Result<Vec<WindowFound>, String> {
+        if !devices::screen_supported() {
+            return Err("Sharing windows requires macOS 12.3 or later.".into());
+        }
+        let found = windows(true, 0);
+        if found.is_empty() {
+            return Err(format!("{PERMISSION} If it is already allowed, open a window to share and refresh."));
+        }
+        Ok(found.into_iter().map(|(_, window)| window).collect())
+    }
+    /// One window, by the key `shareable` gave it, ready to be opened like any screen. The
+    /// number is negative to tell a window from a display.
+    pub(in crate::recording) fn window(key: &str) -> Result<(Target, String), String> {
+        let id = number(key).ok_or("That window cannot be shared any more. Refresh the list and tick it again.")?;
+        let (_, found) = windows(false, id).into_iter().next().ok_or("That window was closed or can no longer be shared. Refresh the list and tick it again.")?;
+        let title = if found.title.is_empty() { found.app } else { found.title };
+        Ok((-id, title))
+    }
+    /// Whether a window chosen in Windows mode is minimized now. It then holds its last picture.
+    pub(in crate::recording) fn minimized(key: &str) -> bool {
+        number(key).is_some_and(|id| windows(false, id).into_iter().next().is_some_and(|(_, window)| window.minimized))
+    }
+    /// Reports each window that comes to the front, as `(key, ours)`, until dropped. The system
+    /// has no call that says so for a window, so this asks a few times a second, which costs a
+    /// list of window numbers and nothing else.
+    pub(in crate::recording) fn follow(changed: Box<dyn Fn(String, bool) + Send>) -> Result<crate::recording::platform::Following, String> {
+        use std::sync::{atomic::AtomicBool, Arc};
+        let stop = Arc::new(AtomicBool::new(false));
+        let watching = stop.clone();
+        let worker = std::thread::Builder::new()
+            .name("recording-focus".into())
+            .spawn(move || {
+                let mut last = (0, false);
+                while !watching.load(Relaxed) {
+                    let mut ours = false;
+                    // SAFETY: `ours` outlives the call, which only writes it.
+                    let id = unsafe { mvc_front(&mut ours) };
+                    if (id, ours) != last && (id != 0 || ours) {
+                        changed(key(id), ours);
+                    }
+                    if id != 0 || ours {
+                        last = (id, ours);
+                    }
+                    std::thread::sleep(Duration::from_millis(150));
+                }
+            })
+            .map_err(|_| "MiniVidCut could not watch which window is in front, so the picture cannot follow it.".to_string())?;
+        Ok(crate::recording::platform::Following::new(move || {
+            stop.store(true, Relaxed);
+            let _ = worker.join();
+        }))
+    }
     pub(in crate::recording) fn open(id: Target, fps: u32, cursor: bool, shield: bool) -> Arc<VideoFeed> {
         video(String::new(), id, 0, fps, cursor, shield)
     }

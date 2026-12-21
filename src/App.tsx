@@ -4881,7 +4881,7 @@ export function App() {
           onRetry: publisher.retry, onCancelClip: publisher.cancelClip, onCancelUploads: publisher.cancel,
           keepCopy: publisher.keepCopy, onKeepCopy: publisher.setKeepCopy, publishOnly: publisher.publishOnly,
           schedule: {
-            when: publisher.when, settings: publisher.settings, onWhen: publisher.setWhen, onFirstDate: publisher.setFirstDate,
+            when: publisher.when, settings: publisher.settings, taken: publisher.taken, onWhen: publisher.setWhen, onFirstDate: publisher.setFirstDate,
             onPerDay: publisher.changePerDay, onTime: publisher.changeTime, onShuffle: publisher.setShuffle, onShuffleAgain: publisher.shuffleAgain,
           },
           onOpenSettings: () => { setSettingsSection(publisher.youtube.configured ? 'youtube' : publisher.tiktok.configured ? 'tiktok' : 'meta'); setExportOpen(false); setSettingsOpen(true) },

@@ -106,6 +106,21 @@ export function usePublisher({ active, preferences, onPreferences }: {
     times: resizeTimes(preferences.youtubeTimes, perDay === 'all' ? 1 : perDay),
   }
 
+  /**
+   * When the chosen YouTube channels already have videos waiting to go public, so the
+   * schedule can warn about a time that is taken. Read again each time scheduling is
+   * opened. If YouTube can't be asked, no warning shows and publishing is unaffected.
+   */
+  const [taken, setTaken] = useState<string[]>([])
+  const youtubeIds = selected.filter(account => account.destination === 'youtube').map(account => account.id).join(',')
+  useEffect(() => {
+    if (when !== 'schedule' || !youtubeIds) { setTaken([]); return }
+    let current = true
+    void Promise.all(youtubeIds.split(',').map(channelId => invoke<string[]>('youtube_scheduled', { channelId }).catch(() => [] as string[])))
+      .then(lists => { if (current) setTaken(lists.flat()) })
+    return () => { current = false }
+  }, [when, youtubeIds])
+
   /** Adds or removes an account. At least one always stays chosen. */
   const toggleTarget = useCallback((key: string) => {
     const next = savedKeys.includes(key) ? savedKeys.filter(item => item !== key) : [...savedKeys, key]
@@ -313,7 +328,7 @@ export function usePublisher({ active, preferences, onPreferences }: {
 
   return {
     youtube, tiktok, meta, accounts, selectedKeys, hasYouTube, hasTikTok, destinations, configured, streams, batchAccounts, privacy, enabled, ready, description, madeForKids, edits, batch, byClip, counts, targetCounts,
-    busy: publishBusy(batch), keepCopy, publishOnly, when, settings,
+    busy: publishBusy(batch), keepCopy, publishOnly, when, settings, taken,
     setEnabled, setKeepCopy, toggleTarget, selectPrivacy, setDescription, setMadeForKids, editClip,
     setWhen, setFirstDate, changePerDay, changeTime, setShuffle, shuffleAgain: () => setSeed(current => current + 1), scheduleIssue,
     interrupted: interrupted ? { count: interruptedCount(interrupted), accounts: accountsOf(interrupted.targets) } : null,

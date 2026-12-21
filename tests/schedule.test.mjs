@@ -114,3 +114,13 @@ test('two videos in a day cannot share a time', () => {
   const all = { ...base, perDay: 'all', times: ['18:00', '18:00'] }
   assert.equal(scheduleProblem(buildSchedule(4, all), all, now), null, 'only the first time matters for "all at once"')
 })
+
+test('times a channel already has a video waiting for are found to the minute', async () => {
+  const { takenSlots, takenWarning } = await import('../src/schedule.ts')
+  const mine = [new Date('2030-01-02T18:00:00Z'), new Date('2030-01-03T18:00:00Z')]
+  assert.deepEqual(takenSlots(mine, ['2030-01-02T18:00:30Z', '2030-01-09T18:00:00Z']).map(d => d.toISOString()), ['2030-01-02T18:00:00.000Z'])
+  assert.deepEqual(takenSlots(mine, []), [])
+  assert.deepEqual(takenSlots(mine, ['not a date']), [])
+  assert.equal(takenWarning([]), '')
+  assert.match(takenWarning(takenSlots(mine, ['2030-01-02T18:00:00Z'])), /already has a video going public/)
+})

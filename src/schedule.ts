@@ -124,6 +124,23 @@ export function scheduleProblem(dates: readonly Date[], settings: ScheduleSettin
   return null
 }
 
+/** The planned times a channel already has a video waiting for. YouTube works to the minute, so that is how close a clash is. */
+export function takenSlots(dates: readonly Date[], taken: readonly string[]): Date[] {
+  const minutes = new Set(taken.map(text => Math.floor(Date.parse(text) / 60_000)).filter(Number.isFinite))
+  return dates.filter(date => minutes.has(Math.floor(date.getTime() / 60_000)))
+}
+
+/** A warning for times that are already taken, or an empty string when none are. */
+export function takenWarning(clashes: readonly Date[]): string {
+  if (!clashes.length) return ''
+  const unique = [...new Map(clashes.map(date => [date.getTime(), date])).values()].sort((a, b) => a.getTime() - b.getTime())
+  const shown = unique.slice(0, 3).map(formatWhen).join(', ')
+  const more = unique.length > 3 ? ` and ${unique.length - 3} more` : ''
+  return unique.length === 1
+    ? `This channel already has a video going public at ${shown}. Pick another time if you want it to have the slot to itself.`
+    : `This channel already has videos going public at ${shown}${more}. Pick other times if you want each to have the slot to itself.`
+}
+
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 

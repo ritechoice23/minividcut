@@ -324,6 +324,18 @@ impl Drop for JobDone {
     }
 }
 
+/// When a connected channel already has videos waiting to go public (RFC 3339
+/// times), so a new schedule can avoid taking the same moments.
+#[tauri::command]
+pub async fn youtube_scheduled(state: State<'_, YouTubeState>, channel_id: String) -> Result<Vec<String>> {
+    if !valid_channel_id(&channel_id) {
+        return Err("That channel isn’t connected. Connect it in Settings first.".into());
+    }
+    let broker = &state.broker;
+    let access = broker.access_token(&channel_id).await.map_err(Failure::message)?;
+    broker.scheduled_times(&access, &channel_id).await.map_err(Failure::message)
+}
+
 /// Which of these files still exist, so uploads left over from last time are
 /// only offered again when their clips are still there.
 #[tauri::command]

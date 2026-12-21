@@ -10,7 +10,7 @@ import { fileNameExample, QUALITY_OPTIONS } from './preferences'
 import type { Destination, FileNameParts, Format, Quality } from './preferences'
 import { arrivedText, eligibleTargets, DESTINATION_NAME, PRIVACY_OPTIONS, resolveClipText, serviceNames } from './publish'
 import type { ClipEdit, ClipPublish, Privacy } from './publish'
-import { buildSchedule, dateString, describeSchedule, formatWhen, MAX_PER_DAY, scheduleProblem } from './schedule'
+import { buildSchedule, dateString, describeSchedule, formatWhen, MAX_PER_DAY, scheduleProblem, takenSlots, takenWarning } from './schedule'
 import type { ScheduleSettings } from './schedule'
 import { ChannelAvatar } from './ChannelAvatar'
 import { ChannelPicker } from './ChannelPicker'
@@ -55,6 +55,8 @@ export type PublishPanel = {
   schedule: {
     when: 'now' | 'schedule'
     settings: ScheduleSettings
+    /** Go-public times the chosen channels already have videos waiting for. */
+    taken: string[]
     onWhen: (when: 'now' | 'schedule') => void
     onFirstDate: (date: string) => void
     onPerDay: (perDay: number | 'all') => void
@@ -307,6 +309,7 @@ export function ExportDialog({
   const settings = publish.schedule.settings
   const dates = scheduling ? buildSchedule(chosen.length, settings) : []
   const problem = scheduling && !hasYouTube ? 'Select a YouTube channel to schedule.' : scheduling ? scheduleProblem(dates, settings, new Date()) : null
+  const takenNote = scheduling && !problem ? takenWarning(takenSlots(dates, publish.schedule.taken)) : ''
   const when = new Map(chosen.map((item, index) => [item.id, dates[index]]))
   const saves = !publishing || publish.keepCopy
   const plan = exportPlan({
@@ -521,6 +524,7 @@ export function ExportDialog({
                   </div>}
                   <small className="xd-hint">YouTube keeps each upload private until its scheduled time.</small>
                   {problem && <small className="xd-problem" role="alert">{problem}</small>}
+                  {takenNote && <small className="xd-problem" role="status">{takenNote}</small>}
                 </div>}
                 </>}
                 {hasYouTube && <>

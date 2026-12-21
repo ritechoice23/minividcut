@@ -421,6 +421,64 @@ impl Broker {
         Ok((channel, picture))
     }
 
+    /// When this channel's videos are already waiting to go public. Reads the 50
+    /// newest uploads (a scheduled video is always a recent one) and keeps the
+    /// private ones that carry a go-public time. Needs only the read-only permission.
+    pub async fn scheduled_times(&self, access: &str, channel: &str) -> Result<Vec<String>, Failure> {
+        // A channel's uploads are the playlist with the same id, "UC" swapped for "UU".
+        let Some(rest) = channel.strip_prefix("UC").filter(|_| super::store::valid_channel_id(channel)) else {
+            return Ok(Vec::new());
+        };
+        let listed = self
+            .get_json(
+                access,
+                &format!(
+                    "{}/youtube/v3/playlistItems?part=contentDetails&maxResults=50&playlistId=UU{rest}",
+                    self.endpoints.api
+                ),
+            )
+            .await?;
+        let ids: Vec<&str> = listed["items"]
+            .as_array()
+            .map(|items| items.iter().filter_map(|item| item["contentDetails"]["videoId"].as_str()).collect())
+            .unwrap_or_default();
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let videos = self
+            .get_json(
+                access,
+                &format!("{}/youtube/v3/videos?part=status&maxResults=50&id={}", self.endpoints.api, ids.join(",")),
+            )
+            .await?;
+        Ok(videos["items"]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter(|item| item["status"]["privacyStatus"] == "private")
+                    .filter_map(|item| item["status"]["publishAt"].as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+
+    async fn get_json(&self, access: &str, url: &str) -> Result<Value, Failure> {
+        let response = self
+            .client
+            .get(url)
+            .bearer_auth(access)
+            .send()
+            .await
+            .map_err(|_| Failure::Failed(NETWORK.into()))?;
+        let status = response.status().as_u16();
+        let body = response.bytes().await.map_err(|_| Failure::Failed(NETWORK.into()))?;
+        if status != 200 {
+            return Err(classify_error(status, &body));
+        }
+        serde_json::from_slice(&body).map_err(|_| Failure::Failed("YouTube sent an unexpected answer.".into()))
+    }
+
     /// The channel picture as a data URL. Optional: any problem means no picture.
     pub async fn fetch_avatar(&self, address: &str) -> Option<String> {
         let url = url::Url::parse(address).ok()?;
@@ -548,6 +606,36 @@ mod tests {
         let broker = broker(&server, Arc::default());
         assert_eq!(broker.access_token("UCnone").await, Err(Failure::Reconnect));
         assert!(server.logged().is_empty());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn scheduled_times_are_the_private_uploads_with_a_go_public_time() {
+        let server = serve(|request| {
+            assert_eq!(request.header("authorization"), "Bearer at");
+            if request.target.contains("/playlistItems") {
+                assert!(request.target.contains("playlistId=UUabc123"));
+                Response::new(200, r#"{"items":[{"contentDetails":{"videoId":"a"}},{"contentDetails":{"videoId":"b"}},{"contentDetails":{"videoId":"c"}}]}"#)
+            } else {
+                assert!(request.target.contains("id=a,b,c"));
+                Response::new(200, r#"{"items":[
+                    {"id":"a","status":{"privacyStatus":"private","publishAt":"2030-01-02T18:00:00Z"}},
+                    {"id":"b","status":{"privacyStatus":"private"}},
+                    {"id":"c","status":{"privacyStatus":"public"}}]}"#)
+            }
+        });
+        let broker = broker(&server, Arc::default());
+        assert_eq!(
+            broker.scheduled_times("at", "UCabc123").await.unwrap(),
+            vec!["2030-01-02T18:00:00Z".to_string()]
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_channel_with_no_uploads_has_nothing_scheduled() {
+        let server = serve(|_| Response::new(200, r#"{"items":[]}"#));
+        let broker = broker(&server, Arc::default());
+        assert!(broker.scheduled_times("at", "UCabc123").await.unwrap().is_empty());
+        assert_eq!(server.logged().len(), 1);
     }
 
     #[tokio::test(flavor = "current_thread")]

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { newEdit, placeMedia, addMedia, editDuration, parseEdit, serializeEdit } from '../src/edit-doc.ts'
 import { recipes } from '../src/edit-styles.ts'
-import { changes, scenes, scopeFor, validate, parseRequest, matchedTime, presets } from '../src/edit-director.ts'
+import { changes, scenes, scopeFor, validate, parseRequest, matchedTime, presets, routeEdit } from '../src/edit-director.ts'
 import { commitStep, emptyHistory, stepBack, stepForward } from '../src/edit-history.ts'
 
 function fixture() {
@@ -226,4 +226,24 @@ test('caption locks include the original transcript, translations and language s
   const draft = { ...base, media: base.media.map((i) => ({ ...i, language: 'fr' })) }
   assert.equal(validate(base, draft, []), true)
   for (const pin of ['Captions', 'scene:i1']) assert.throws(() => validate(base, draft, [pin]), /locked/)
+})
+
+test('every edit is routed by context, and a streaming preview is settled rather than lost', () => {
+  assert.equal(routeEdit({ review: false, run: null }), 'commit')
+  assert.equal(routeEdit({ review: false, run: { stream: undefined, before: false } }), 'amend')
+  assert.equal(routeEdit({ review: false, run: { stream: {}, before: false } }), 'settle')
+  assert.equal(routeEdit({ review: false, run: { stream: undefined, before: true } }), 'original')
+  assert.equal(routeEdit({ review: true, run: null }), 'review')
+  assert.equal(routeEdit({ review: true, run: { stream: {} } }), 'review')
+})
+
+test('matchedTime keeps the same source moment through compare, choose and revisit transfers', () => {
+  const a = fixture()
+  const b = a
+  // identical documents never move the playhead
+  for (const t of [0, 1.5, 3, editDuration(a)]) assert.equal(matchedTime(a, b, t), Math.min(t, editDuration(a)))
+  // a shorter version clamps instead of leaving the timeline
+  const shorter = { ...a, items: a.items.slice(0, 2) }
+  assert.ok(matchedTime(a, shorter, editDuration(a)) <= editDuration(shorter))
+  assert.ok(matchedTime(shorter, a, 0.5) >= 0)
 })

@@ -445,3 +445,18 @@ export function musicBeats(doc: Doc, peaks: Record<string, number[]>) {
     .map((t) => item.start + (t - item.sourceStart) / rate)
     .filter((t) => t >= item.start && t < item.start + item.length)
 }
+
+/**
+ * Where an edit goes. One rule for every gesture (timeline, inspector, library, canvas,
+ * assistant): with no preview it is a normal undoable commit; during a preview it amends
+ * the draft; a streaming preview is settled first so nothing is lost silently.
+ */
+export type EditRoute = 'commit' | 'amend' | 'settle' | 'review' | 'original'
+export function routeEdit(state: { review: boolean; run?: { stream?: unknown; before?: boolean } | null }): EditRoute {
+  if (state.review) return 'review'
+  const run = state.run
+  if (!run) return 'commit'
+  if (run.before) return 'original'
+  if (run.stream) return 'settle'
+  return 'amend'
+}

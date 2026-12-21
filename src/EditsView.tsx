@@ -5,6 +5,7 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { ArrowDownToLine, ArrowUpFromLine, CheckCheck, ChevronDown, CopyPlus, Crop, DiamondPlus, Film, FoldHorizontal, Gauge, Link2, Magnet, Minus, MoreHorizontal, MousePointer2, Pause, Play, Plus, RectangleHorizontal, Redo2, Scan, Scissors, Settings2, SkipBack, SkipForward, Sparkles, SquarePen, StepBack, StepForward, Trash2, Type, Undo2, Volume2, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { EditAssistant, type AssistSelection } from './EditAssistant'
 import { EditLibrary, type WordSelection } from './EditLibrary'
+import { routeEdit } from './edit-director'
 import { EditTimeline, timelineTotal, type TimelineView } from './EditTimeline'
 import { ProjectTitle } from './ProjectTitle'
 import { ContextMenu, type MenuState } from './ContextMenu'
@@ -245,17 +246,15 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
    * timeline mid-stream settles the stream at the current draft first (see useDirector).
    */
   const applyEdit = useCallback((next: EditDocument, label = 'Edit', runKey?: string) => {
-    const active = director.run
-    if (review) { setNotice('Resolve this preview before editing.'); return false }
-    if (active) {
-      if (active.before) { setNotice('Return to the preview before editing it.'); return false }
-      if (active.stream) {
-        director.settle()
-        setNotice('Preview paused at the current changes. Edit again to apply.')
-        return false
-      }
-      return director.amend(next, label)
+    const route = routeEdit({ review: !!review, run: director.run })
+    if (route === 'review') { setNotice('Resolve this preview before editing.'); return false }
+    if (route === 'original') { setNotice('Return to the preview before editing it.'); return false }
+    if (route === 'settle') {
+      director.settle()
+      setNotice('Preview paused at the current changes. Edit again to apply.')
+      return false
     }
+    if (route === 'amend') return director.amend(next, label)
     commit(next, runKey)
     return true
     // director.run/review are read fresh through refs below via re-render closures;
@@ -764,7 +763,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     const active=run?.draft??doc
     if(!active)return
     const focus=findItem(active,selected)
-    const apply=(draft:EditDocument)=>run?director.amend(draft,label):(commit(draft),true)
+    const apply=(draft:EditDocument)=>applyEdit(draft,label)
     if(tab==='Captions'&&label==='SRT'){void exportSrt(active,wordTrack).catch(e=>setNotice(message(e)));return}
     if(tab==='Styles'){const recipe=recipes.find(r=>r.name===label);if(recipe){if(ai){setLibrary(undefined);director.style(recipe,scope)}else previewStyle(recipe)}return}
     if(tab==='Audio'){place(label);inspect(true);return}
@@ -962,7 +961,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   }
   const panelDoc=run?.draft??doc
   const panelBlocked=!!(run?.stream||run?.before||((run||director.pins.length)&&(library==='Audio'||library==='Media'))||(!run&&director.pins.length&&library!=='Styles'))
-  const bin=panelDoc?<EditLibrary panel={ai?library:undefined} close={ai?()=>setLibrary(undefined):undefined} hideShelves={able.styles.on?[]:['Styles']} onRelink={media=>void relink(media)} commit={run?next=>{director.amend(next,'Captions')}:commit} key={panelDoc.id+String(hidden)} onTake={path=>void placeTake(path)} onStyle={ai?recipe=>{setLibrary(undefined);director.style(recipe,scope)}:previewStyle} pick={pickAsset} doc={panelDoc} selectedItem={findItem(panelDoc,selected)??(ai&&library!=='Captions'?topVisualAt(panelDoc,time):undefined)} fromClips={fromClipsInfo} transcribing={transcribing} words={words} wordSelection={picked} time={time} adding={adding}
+  const bin=panelDoc?<EditLibrary panel={ai?library:undefined} close={ai?()=>setLibrary(undefined):undefined} hideShelves={able.styles.on?[]:['Styles']} onRelink={media=>void relink(media)} commit={next=>{applyEdit(next,'Captions')}} key={panelDoc.id+String(hidden)} onTake={path=>void placeTake(path)} onStyle={ai?recipe=>{setLibrary(undefined);director.style(recipe,scope)}:previewStyle} pick={pickAsset} doc={panelDoc} selectedItem={findItem(panelDoc,selected)??(ai&&library!=='Captions'?topVisualAt(panelDoc,time):undefined)} fromClips={fromClipsInfo} transcribing={transcribing} words={words} wordSelection={picked} time={time} adding={adding}
           onAddFiles={() => void addFiles()} onUseClips={() => void useClips()} onPlace={place}
           onRemoveMedia={id => {const current=targetDoc(); if(current)applyEdit(removeMedia(current, id), 'Remove media')}} onTranscribe={id => {if(run){setLibrary(undefined);director.report('Keep or discard this preview before transcribing.')}else void transcribe(id)}} onCancelTranscribe={cancelTranscribe}
           onEffect={effect} onTransition={transition} onWordClick={(idx,extend)=>{pickWord(idx,extend);seek(words[idx].start)}} onCutWords={cutWords}
@@ -1087,7 +1086,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             scope:<Scope d={director} doc={screen??doc} scope={scope} select={select} styles={able.styles.on}/>
           }:undefined} seed={seed} key={doc.id} onPreview={(draft,name)=>{pause();setBefore(false);setProposal({base:doc,draft,name})}} onStyle={previewStyle} doc={doc} selected={selected} time={time} selection={aiSelection} focusSignal={askSignal}
             preferences={preferences} onPreferences={onPreferences} onOpenAiSettings={onOpenAiSettings}
-            onClearSelection={() => setWordSelection(null)} onApply={next => commit(next)} />
+            onClearSelection={() => setWordSelection(null)} onApply={next => { applyEdit(next, 'Assistant') }} />
           </div>}
           {inspecting&&currentTrack&&<div className="edit-panel-body">
             <b>Track settings</b>

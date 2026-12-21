@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.43.1
+
+- **Background removal holds steady.** Parts of you that were not moving no longer flicker in and out. Dim rooms are brightened for the model, so a dark shirt is no longer lost, and when you fill the frame the cut-out now reaches the bottom edge instead of ending in a scooped hole.
+
 ## 1.43.0
 
 - **Keep editing a short in Edits.** Choose **Open in Edits** from a clip’s menu to bring over just the kept footage, with editable captions, music, design layers, intro and outro. Your original Clips project stays intact.

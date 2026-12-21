@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 1.43.1
+
+- **Background removal holds steady.** Parts of you that were not moving no longer flicker in and out. Dim rooms are brightened for the model, so a dark shirt is no longer lost, and when you fill the frame the cut-out now reaches the bottom edge instead of ending in a scooped hole.
+
+## 1.43.0
+
+- **Keep editing a short in Edits.** Choose **Open in Edits** from a clip’s menu to bring over just the kept footage, with editable captions, music, design layers, intro and outro. Your original Clips project stays intact.
+- **Adjust each part separately.** Change music volume, fades and start time on its own track. Move or trim the intro and outro, or change how long a still image appears. Select the short in Manual edit and open **Inspector → Design layers** to edit text and shapes, replace images or reorder layers. Keep the music and bookend files available so Edits can load them.
+- **Control recordings from another app on Mac.** Press Ctrl + Shift + F9 to stop recording or Ctrl + Shift + F10 to mark a moment.
+
 ## 1.42.0
 
 - **Open a short in Edits.** Send a selected short from Clips to Edits with its captions ready to edit.

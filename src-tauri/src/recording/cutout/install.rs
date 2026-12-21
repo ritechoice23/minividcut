@@ -8,7 +8,6 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     sync::atomic::{AtomicBool, Ordering::Relaxed},
     time::Duration,
 };
@@ -87,32 +86,10 @@ async fn download(url: &str, size: u64, sha256: &str, path: &Path, report: impl 
     Ok(())
 }
 
-fn tar() -> Command {
-    #[cfg(windows)]
-    let mut command = {
-        use std::os::windows::process::CommandExt;
-        let system = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-        let mut command = Command::new(PathBuf::from(system).join("System32/tar.exe"));
-        command.creation_flags(0x0800_0000);
-        command
-    };
-    #[cfg(not(windows))]
-    let mut command = Command::new("/usr/bin/tar");
-    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    command
-}
-
 /// Takes only the runtime library out of its archive, and puts it where it is loaded from.
 fn unpack(archive: &Path, into: &Path) -> Result<(), String> {
     let staging = tempfile::tempdir_in(into.parent().ok_or("Missing folder.")?).map_err(|error| error.to_string())?;
-    let mut command = tar();
-    command.arg(if cfg!(windows) { "-xf" } else { "-xzf" }).arg(archive).arg("-C").arg(staging.path());
-    if runtime::STRIP {
-        command.args(["--strip-components", "1"]);
-        if cfg!(target_os = "linux") {
-            command.arg("--wildcards");
-        }
-    }
+    let mut command = crate::recording::platform::cutout::unpack_command(archive, staging.path(), runtime::STRIP);
     for (member, _) in runtime::FILES {
         command.arg(if runtime::STRIP { format!("*/{member}") } else { (*member).to_string() });
     }

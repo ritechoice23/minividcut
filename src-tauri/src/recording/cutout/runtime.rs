@@ -3,7 +3,6 @@
 use super::catalog::{Kind, Model, Size};
 use ort::{
     environment::Environment,
-    ep,
     session::{builder::GraphOptimizationLevel, Session},
     value::Tensor,
 };
@@ -21,16 +20,7 @@ static ENVIRONMENT: OnceLock<Result<Environment, String>> = OnceLock::new();
 /// later requests go straight to the processor.
 static ACCELERATED: AtomicU8 = AtomicU8::new(0);
 
-/// What the graphics path is called on this computer.
-pub(crate) const fn accelerator_name() -> &'static str {
-    if cfg!(windows) {
-        "DirectML"
-    } else if cfg!(target_os = "macos") {
-        "CoreML"
-    } else {
-        ""
-    }
-}
+pub(crate) use crate::recording::platform::cutout::accelerator_name;
 
 /// Setting `MINIVIDCUT_CUTOUT_CPU` keeps the models on the processor, for finding out
 /// whether a problem is the graphics driver's.
@@ -100,14 +90,7 @@ impl Matter {
                 .map_err(failed)?
                 .with_dimension_override("width", width as i64)
                 .map_err(failed)?;
-            #[cfg(windows)]
-            {
-                builder = builder.with_execution_providers([ep::DirectML::default().build().error_on_failure()]).map_err(failed)?;
-            }
-            #[cfg(target_os = "macos")]
-            {
-                builder = builder.with_execution_providers([ep::CoreML::default().with_static_input_shapes(true).build().error_on_failure()]).map_err(failed)?;
-            }
+            builder = crate::recording::platform::cutout::graphics(builder).map_err(failed)?;
         }
         let session = builder.commit_from_file(path).map_err(failed)?;
         let mut matter = Self {

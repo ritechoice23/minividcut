@@ -122,61 +122,7 @@ pub(crate) fn recommended(cores: usize, accelerated: bool) -> &'static str {
     if accelerated || cores >= 6 { "balanced" } else { "fast" }
 }
 
-/// The runtime library that runs the models, in the build that suits this computer.
-#[cfg(all(windows, target_arch = "x86_64"))]
-pub(crate) mod runtime {
-    pub const SUPPORTED: bool = true;
-    pub const NAME: &str = "onnxruntime-1.24.4-directml";
-    /// NuGet's Microsoft.ML.OnnxRuntime.DirectML: the processor and any DirectX 12 graphics card.
-    pub const URL: &str = "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.24.4/microsoft.ml.onnxruntime.directml.1.24.4.nupkg";
-    pub const BYTES: u64 = 12_458_649;
-    pub const SHA256: &str = "57e9f11b73437bef7a309496135d4c1f96b1a8e9ddba60013fa27bfc1d788681";
-    /// Files taken from the archive, and the library that is loaded.
-    pub const FILES: &[(&str, &str)] = &[
-        ("runtimes/win-x64/native/onnxruntime.dll", "onnxruntime.dll"),
-        ("runtimes/win-x64/native/onnxruntime_providers_shared.dll", "onnxruntime_providers_shared.dll"),
-    ];
-    pub const LIBRARY: &str = "onnxruntime.dll";
-    pub const STRIP: bool = false;
-}
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(crate) mod runtime {
-    pub const SUPPORTED: bool = true;
-    pub const NAME: &str = "onnxruntime-1.32.0-linux-x64";
-    pub const URL: &str = "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-linux-x64-1.32.0.tgz";
-    pub const BYTES: u64 = 13_425_244;
-    pub const SHA256: &str = "bb169b7e374731730d2ae406fb39de7be4b315f413a9132efe896261c31bb503";
-    pub const FILES: &[(&str, &str)] = &[("lib/libonnxruntime.so.1.32.0", "libonnxruntime.so.1.32.0")];
-    pub const LIBRARY: &str = "libonnxruntime.so.1.32.0";
-    pub const STRIP: bool = true;
-}
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-pub(crate) mod runtime {
-    pub const SUPPORTED: bool = true;
-    pub const NAME: &str = "onnxruntime-1.32.0-osx-arm64";
-    pub const URL: &str = "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-osx-arm64-1.32.0.tgz";
-    pub const BYTES: u64 = 38_721_388;
-    pub const SHA256: &str = "8ddca23f532b9d4fbb279ba9b08dab6c0ac94fdc9aec2eb44a1db7049216c043";
-    pub const FILES: &[(&str, &str)] = &[("lib/libonnxruntime.1.32.0.dylib", "libonnxruntime.1.32.0.dylib")];
-    pub const LIBRARY: &str = "libonnxruntime.1.32.0.dylib";
-    pub const STRIP: bool = true;
-}
-/// Microsoft publishes no runtime for Intel Macs any more.
-#[cfg(not(any(
-    all(windows, target_arch = "x86_64"),
-    all(target_os = "linux", target_arch = "x86_64"),
-    all(target_os = "macos", target_arch = "aarch64"),
-)))]
-pub(crate) mod runtime {
-    pub const SUPPORTED: bool = false;
-    pub const NAME: &str = "";
-    pub const URL: &str = "";
-    pub const BYTES: u64 = 0;
-    pub const SHA256: &str = "";
-    pub const FILES: &[(&str, &str)] = &[];
-    pub const LIBRARY: &str = "";
-    pub const STRIP: bool = false;
-}
+pub(crate) use crate::recording::platform::cutout::runtime;
 
 #[cfg(test)]
 mod tests {

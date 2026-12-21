@@ -37,6 +37,8 @@ mod backend;
 #[path = "unix/mod.rs"]
 mod backend;
 
+pub(super) mod cutout;
+
 pub(super) use backend::{audio, camera, clock, decode, devices, disk, machine, monitor, pipes, ready, screen, shortcuts};
 
 /// One window or display this computer will let us capture.

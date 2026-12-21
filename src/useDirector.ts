@@ -148,6 +148,24 @@ export function useDirector(
     set({ ...run, stream: undefined, prior: undefined, paused: false, before: false, frame: undefined })
     add('✓ Preview paused at the current changes')
   }
+  /**
+   * Shows a finished draft (a quick tool, badge or assistant result) as an ordinary preview:
+   * the same keep, discard, compare and hand-editing as any streamed one.
+   */
+  const present = (draft: Doc, label: string) => {
+    if (!doc || !enabled || run) return false
+    try {
+      if (!validate(doc, draft, [])) throw Error('No change was possible.')
+    } catch (e) {
+      report(message(e))
+      return false
+    }
+    pause()
+    report('')
+    add('Preview · ' + label)
+    set({ base: doc, draft, step: 1, paused: false, before: false, versions: [], index: -1, label })
+    return true
+  }
   const choose = (index: number) => {
     if (!run || !screen || run.stream) return false
     const v = run.versions[index]
@@ -340,6 +358,7 @@ export function useDirector(
     choose,
     stop,
     settle,
+    present,
     compare,
     log,
     add,

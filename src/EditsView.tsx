@@ -722,6 +722,17 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     }catch(error){setNotice(message(error))}
   }
   /** Keeps the previewed draft in this edit. The default fate of every preview (Phase 4). */
+  /**
+   * Shows a ready draft as a preview. With the assistant on it becomes an ordinary director
+   * run (one keep/discard/compare, editable by hand); without it the proposal panel is used.
+   */
+  const showDraft=(draft:EditDocument,name:string)=>{
+    if(runRef.current){setNotice('Keep or discard the current preview first.');return}
+    if(docRef.current!==doc||!doc){setNotice('Edit changed. Try again.');return}
+    pause();compare(false);setBefore(false)
+    if(able.assistant.on&&!review&&director.present(draft,name)){inspect(false);return}
+    setProposal({base:doc,draft,name});inspect(false)
+  }
   const applyProposalHere=()=>{
     if(!proposal)return
     if(proposal.base!==docRef.current){setProposal(null);setNotice('Edit changed. Preview discarded.');return}
@@ -775,7 +786,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
       try{
         const draft=badgeDraft(active,{symbol:'★',label:label.slice(6),color:'#245344',origin:'manual'},time)
         if(run){apply(draft);return}
-        setBefore(false);setProposal({base:active,draft,name:'Custom badge'});inspect(false)
+        showDraft(draft,'Custom badge')
       }catch(error){setNotice(message(error))}
       return
     }
@@ -1090,7 +1101,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             ask:requestEdit,
             chat:<Conversation d={director} doc={doc} scope={scope} keep={keep} styles={able.styles.on} add={()=>void addFiles()}/>,
             scope:<Scope d={director} doc={screen??doc} scope={scope} select={select} styles={able.styles.on}/>
-          }:undefined} seed={seed} key={doc.id} onPreview={(draft,name)=>{pause();setBefore(false);setProposal({base:doc,draft,name})}} onStyle={previewStyle} doc={doc} selected={selected} time={time} selection={aiSelection} focusSignal={askSignal}
+          }:undefined} seed={seed} key={doc.id} onPreview={showDraft} onStyle={previewStyle} doc={doc} selected={selected} time={time} selection={aiSelection} focusSignal={askSignal}
             preferences={preferences} onPreferences={onPreferences} onOpenAiSettings={onOpenAiSettings}
             onClearSelection={() => setWordSelection(null)} onApply={next => { applyEdit(next, 'Assistant') }} />
           </div>}
@@ -1124,8 +1135,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
               </div>}
               <AnalyzeItem key={'quick'+item.id} doc={screenDoc??doc} item={item} preview={(draft,name)=>{
                 if(run){director.amend(draft,name);return}
-                if(docRef.current!==doc){setNotice('Edit changed. Try again.');return}
-                pause();compare(false);inspect(false);setBefore(false);setProposal({base:doc,draft,name})
+                showDraft(draft,name)
               }}/>
               <EditInspector key={item.id} item={item} time={time} update={(props,key)=>{const current=targetDoc();if(current)applyEdit(setProps(current,item.id,props),'Inspector',key)}} seek={seek} finish={endRun}
                 hear={isTauri()&&(item.kind==='clip'||item.kind==='audio')?(enhance)=>hearItem(screenDoc??doc,item,time,enhance):undefined}

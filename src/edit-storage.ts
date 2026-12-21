@@ -1,4 +1,4 @@
-import { parseEdit, parseEditReport, type EditDocument } from './edit-doc.ts'
+import { EDIT_VERSION, parseEdit, parseEditReport, type EditDocument } from './edit-doc.ts'
 
 // Never auto-save a partially recovered file. The permissive parser is also used for imports.
 export function openSavedEdit(raw: string | null, id: string) {
@@ -17,12 +17,15 @@ export function openSavedEdit(raw: string | null, id: string) {
  * open can say exactly what is wrong instead of a generic "unable to read".
  * Loading stays strict (partial docs are never auto-saved over the original).
  */
-export function openSavedEditReport(raw: string | null, id: string): { doc: EditDocument | null; dropped: number } {
+export function openSavedEditReport(raw: string | null, id: string): { doc: EditDocument | null; dropped: number; newer: boolean } {
   const doc = openSavedEdit(raw, id)
-  if (doc) return { doc, dropped: 0 }
+  if (doc) return { doc, dropped: 0, newer: false }
   const report = parseEditReport(raw)
-  if (report.doc?.id === id) return { doc: report.doc, dropped: report.dropped }
-  return { doc: null, dropped: 0 }
+  if (report.doc?.id === id) return { doc: report.doc, dropped: report.dropped, newer: false }
+  // A file written by a later version of the app is left alone, and the person is told why.
+  let version: unknown
+  try { version = raw ? JSON.parse(raw)?.version : undefined } catch { /* not JSON: nothing to say about versions */ }
+  return { doc: null, dropped: 0, newer: typeof version === 'number' && version > EDIT_VERSION }
 }
 
 export function editStorage(io: {

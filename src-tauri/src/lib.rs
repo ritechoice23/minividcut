@@ -161,6 +161,7 @@ pub fn run() {
             edit_assets::edit_audition,
             edit_assets::edit_voice,
             edit_assets::edit_subtitles,
+            edit_assets::edit_missing_media,
             edit_render::edit_export_start,
             edit_render::edit_export_frame,
             edit_render::edit_export_end,

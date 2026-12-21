@@ -183,9 +183,31 @@ pub fn edit_subtitles(path: PathBuf, text: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Which of these media files are no longer where the edit remembers them. Only paths
+/// are read; nothing is opened, and an unreadable folder counts as missing.
+#[tauri::command]
+pub fn edit_missing_media(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    paths
+        .into_iter()
+        .take(200)
+        .filter(|path| !path.is_absolute() || !path.is_file())
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn missing_media_lists_only_files_that_are_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let here = dir.path().join("here.mp4");
+        std::fs::write(&here, b"x").unwrap();
+        let gone = dir.path().join("gone.mp4");
+        assert_eq!(
+            edit_missing_media(vec![here.clone(), gone.clone(), dir.path().to_path_buf()]),
+            vec![gone, dir.path().to_path_buf()]
+        );
+    }
     /// The audition and the export share one filter. It must be one FFmpeg accepts,
     /// and it must change the sound, or the audition would play nothing different.
     #[test]

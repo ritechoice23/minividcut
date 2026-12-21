@@ -52,6 +52,9 @@ type Props = {
   onMove: (id: string, start: number, track: string, done: boolean) => void
   /** Drags one edge of an item to a timeline time; `done` ends the gesture. */
   onResize?: (id: string, edge: 'in' | 'out', at: number, done: boolean) => void
+  /** Media whose file is no longer where the edit remembers it, and the way to point it at the file again. */
+  missing?: ReadonlySet<string>
+  onRelink?: (media: string) => void
   /** A word picked on the captions lane (shift extends); absent when words cannot be picked here. */
   onPickWord?: (track: string, start: number, extend: boolean) => void
   /** The picked words as a time range on one track, shown selected on its captions lane. */
@@ -306,6 +309,8 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
         view={{ start: sourceStart, end: sourceStart + slice*(item.props?.rate??1) }} range={{ start: 0, end: 0 }} highlight={false} />}
       {props.onResize&&from<=item.start+0.001&&<span className="et-trim in" aria-hidden="true" onPointerDown={e=>startTrim(e,item,'in')} onPointerMove={e=>moveTrim(e,item)} onPointerUp={()=>endTrim(item)} onPointerCancel={()=>endTrim(item)} />}
       {props.onResize&&to>=item.start+item.length-0.001&&<span className="et-trim out" aria-hidden="true" onPointerDown={e=>startTrim(e,item,'out')} onPointerMove={e=>moveTrim(e,item)} onPointerUp={()=>endTrim(item)} onPointerCancel={()=>endTrim(item)} />}
+      {media && props.missing?.has(media.id) && <button type="button" className="et-missing" title={`${media.name} was moved or deleted. Locate it again.`}
+        onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); props.onRelink?.(media.id) }}>File missing · Relink</button>}
       <span className="et-name">
         {isText(item) ? item.text : lane === 'audio' && isVisual(item) ? '' : media?.name}
         {isVisual(item) && item.transition && <em title="Transition into this picture">{TRANSITIONS.find(entry => entry.kind === item.transition!.kind)?.label}</em>}

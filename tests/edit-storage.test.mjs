@@ -31,7 +31,7 @@ test('mutations are ordered per edit and preserve the v2 file',async()=>{
 test('inspect reports skipped items without loosening strict loading',async()=>{
   const files=new Map([['old',JSON.stringify(v2)]])
   const io=editStorage({read:async id=>files.get(id),write:async(id,json)=>{files.set(id,json)},remove:async id=>files.delete(id)})
-  assert.deepEqual(await io.inspect('old'),{doc:await io.load('old'),dropped:0})
+  assert.deepEqual(await io.inspect('old'),{doc:await io.load('old'),dropped:0,newer:false})
   // One overlapping duplicate item: strict load refuses, inspect counts the skip.
   const clash={...v2,items:[...v2.items,{id:'i9',kind:'clip',track:'t1',start:1,length:1,media:'m1',sourceStart:0,effects:[]}]}
   files.set('old',JSON.stringify(clash))
@@ -41,4 +41,12 @@ test('inspect reports skipped items without loosening strict loading',async()=>{
   assert.equal(report.doc.items.length,3)
   assert.equal(openSavedEditReport('garbage','old').doc,null)
   assert.equal(openSavedEditReport('garbage','old').dropped,0)
+})
+
+test('a file from a newer version is refused untouched and reported as newer',async()=>{
+  const files=new Map([['old',JSON.stringify({...v2,version:99})]])
+  const io=editStorage({read:async id=>files.get(id),write:async(id,json)=>{files.set(id,json)},remove:async id=>files.delete(id)})
+  assert.equal(await io.load('old'),null)
+  assert.deepEqual(await io.inspect('old'),{doc:null,dropped:0,newer:true})
+  assert.equal(files.get('old'),JSON.stringify({...v2,version:99}))
 })

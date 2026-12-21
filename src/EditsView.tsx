@@ -208,6 +208,8 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const [before,setBefore]=useState(false)
   const savingCopy=useRef(false)
   const [help,setHelp]=useState(false)
+  /** Media ids whose file is gone from disk (desktop only), so the timeline can say so and offer a relink. */
+  const [missing,setMissing]=useState<ReadonlySet<string>>(()=>new Set())
   /** The scene strip above the timeline in AI mode; collapsed it gives the timeline the room. */
   const [dockOpen,setDockOpen]=useState(()=>{try{return localStorage.getItem('edits-dock')!=='closed'}catch{return true}})
   const toggleDock=()=>setDockOpen(open=>{const next=!open;try{localStorage.setItem('edits-dock',next?'open':'closed')}catch{/* a preference only */}return next})
@@ -310,6 +312,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     if (!opened) {
       const report = await store.inspect(id).catch(() => null)
       if (request !== loading.current) return
+      if (report?.newer) { setNotice('This edit was saved by a newer version of MiniVidCut. Update the app to open it. The file has not been changed.'); return }
       setNotice(report?.doc && report.dropped > 0
         ? `Unable to read this edit exactly: ${report.dropped} item${report.dropped === 1 ? '' : 's'} could not be read and ${report.dropped === 1 ? 'was' : 'were'} skipped. The saved file is preserved — nothing was overwritten.`
         : 'Unable to read this edit. The original file and list entry are preserved.')
@@ -456,6 +459,15 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     setNotice(failures.join(' '))
   }
 
+  useEffect(()=>{
+    if(!doc||!isTauri()||hidden){setMissing(new Set());return}
+    const media=doc.media.filter(m=>m.path)
+    let stale=false
+    invoke<string[]>('edit_missing_media',{paths:media.map(m=>m.path)}).then(gone=>{
+      if(!stale)setMissing(new Set(media.filter(m=>gone.includes(m.path)).map(m=>m.id)))
+    }).catch(()=>{if(!stale)setMissing(new Set())})
+    return()=>{stale=true}
+  },[doc?.id,doc?.media,hidden])
   const relink=async(media:Media)=>{
     if(runRef.current){setNotice('Keep or discard the preview before relinking media.');return}
     if(!doc||!isTauri()){setNotice('Relink local media in the desktop app.');return}
@@ -1273,7 +1285,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
           {changeNotes.length>0&&<div className="edit-diff" role="status" aria-live="polite"><strong>Changed by the preview</strong>{changeNotes.map(note=><span key={note}>{note}</span>)}</div>}
           {ai&&<button type="button" className="cut-dock-toggle" aria-expanded={dockOpen} onClick={toggleDock}>{dockOpen?'Hide scenes and styles':'Show scenes and styles'}</button>}
           {ai&&dockOpen&&<div className="cut-dock"><Strip key={doc.id} d={director} doc={screen??doc} scope={scope} styles={able.styles.on} select={select} history={history.current.past} add={()=>void addFiles()} transcribe={id=>void transcribe(id)} picked={pickedRange} onPickWord={(start,extend)=>{const at=words.findIndex(w=>Math.abs(w.start-start)<1e-6);if(at>=0)pickWord(at,extend)}}/></div>}
-          {!hidden&&<EditTimeline key="edit-timeline" onPickWord={pickOnLane} picked={pickedRange} changed={highlight} frame={frameBand} multi={chosenIds} snap={snap} onTrack={id=>{settings(id);setSelected(null);inspect(true)}} onToggle={toggleTrack} doc={screen??doc} time={time} view={view} selected={selected} peaks={timelinePeaks} transcribing={transcribing}
+          {!hidden&&<EditTimeline key="edit-timeline" missing={missing} onRelink={id=>{const m=doc.media.find(x=>x.id===id);if(m)void relink(m)}} onPickWord={pickOnLane} picked={pickedRange} changed={highlight} frame={frameBand} multi={chosenIds} snap={snap} onTrack={id=>{settings(id);setSelected(null);inspect(true)}} onToggle={toggleTrack} doc={screen??doc} time={time} view={view} selected={selected} peaks={timelinePeaks} transcribing={transcribing}
             onView={setView} onSeek={seek} onSelect={select} onMove={moveItem_} onResize={resizeItem_} onDropMedia={dropMedia}
             onAddTrack={addTrack_} onRemoveTrack={removeTrack_} onTranscribe={id => void transcribe(id)} />}
         </div>

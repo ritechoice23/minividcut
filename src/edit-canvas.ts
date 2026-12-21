@@ -1,6 +1,8 @@
 import { active, frameLayers } from './edit-render.ts'
 import { isLayer, isShape, isText, trackCaptions, type EditDocument, type Item, type LayerItem, type ShapeItem } from './edit-doc.ts'
 import { gradientLine, layerFilter, polygonPoints } from './edit-elements.ts'
+import { hexToRgb, keyPixels } from './edit-chroma.ts'
+import type { Mask } from './edit-properties.ts'
 import { position, filters, stickers, symbols, type Props } from './edit-properties.ts'
 import { layoutDesign, paintDesign } from './design-artwork.ts'
 import { captionDimensions } from './caption-artwork.ts'
@@ -24,6 +26,50 @@ export function colorFilter(p: Props) {
     .filter(Boolean)
     .join(' ')
 }
+let scratchA: HTMLCanvasElement | undefined
+let scratchB: HTMLCanvasElement | undefined
+/** A reusable canvas of an exact size, cleared and with no transform. */
+function scratch(which: 'a' | 'b', width: number, height: number) {
+  let canvas = which === 'a' ? scratchA : scratchB
+  if (!canvas) { canvas = document.createElement('canvas'); if (which === 'a') scratchA = canvas; else scratchB = canvas }
+  if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height }
+  const c = canvas.getContext('2d', { willReadFrequently: which === 'a' })!
+  c.setTransform(1, 0, 0, 1, 0, 0)
+  c.globalCompositeOperation = 'source-over'
+  c.globalAlpha = 1
+  c.filter = 'none'
+  c.clearRect(0, 0, width, height)
+  return { canvas, c }
+}
+
+/** The outline of a mask in the picture's own space (centred on 0, 0), w by h being the whole frame. */
+function maskPath(mask: Mask, w: number, h: number): Path2D {
+  const mw = (w * mask.size) / 100
+  const mh = (h * mask.size) / 100
+  const shape = new Path2D()
+  const poly = (points: [number, number][]) => points.forEach(([x, y], i) => (i ? shape.lineTo(x, y) : shape.moveTo(x, y))), close = () => shape.closePath()
+  switch (mask.shape) {
+    case 'rectangle': shape.rect(-mw / 2, -mh / 2, mw, mh); break
+    case 'ellipse': shape.ellipse(0, 0, mw / 2, mh / 2, 0, 0, Math.PI * 2); break
+    case 'diamond': poly([[0, -mh / 2], [mw / 2, 0], [0, mh / 2], [-mw / 2, 0]]); close(); break
+    case 'star': poly(polygonPoints(5, mw, mh, true)); close(); break
+    case 'heart':
+      shape.moveTo(0, -0.25 * mh)
+      shape.bezierCurveTo(0, -0.5 * mh, -0.5 * mw, -0.5 * mh, -0.5 * mw, -0.1 * mh)
+      shape.bezierCurveTo(-0.5 * mw, 0.2 * mh, -0.1 * mw, 0.4 * mh, 0, 0.5 * mh)
+      shape.bezierCurveTo(0.1 * mw, 0.4 * mh, 0.5 * mw, 0.2 * mh, 0.5 * mw, -0.1 * mh)
+      shape.bezierCurveTo(0.5 * mw, -0.5 * mh, 0, -0.5 * mh, 0, -0.25 * mh)
+      shape.closePath()
+      break
+    case 'split': { const big = Math.max(w, h) * 3; shape.rect(0, -big, big, big * 2); break }
+    case 'bars': shape.rect(-w * 2, -mh / 2, w * 4, mh); break
+    case 'text': break
+  }
+  const placed = new Path2D()
+  placed.addPath(shape, new DOMMatrix().translate((mask.x / 100) * w, (mask.y / 100) * h).rotate(mask.rotation))
+  return placed
+}
+
 function transform(ctx: Context, item: Item, t: number) {
   const p = item.props ?? {}
   const m = position(p, t)
@@ -124,6 +170,22 @@ function drawLayer(ctx: Context, item: LayerItem, time: number) {
   ctx.drawImage(ctx.canvas, 0, 0)
   ctx.restore()
 }
+/** The picture with its key colour made see-through, drawn at the size it will be shown. */
+function keyedPicture(img: Picture, width: number, height: number, key: NonNullable<Props['chroma']>, frameW: number, frameH: number) {
+  // Never key more pixels than the frame can show.
+  const scale = Math.min(1, (frameW * 2) / Math.max(1, width), (frameH * 2) / Math.max(1, height))
+  const sw = Math.max(1, Math.round(width * scale)), sh = Math.max(1, Math.round(height * scale))
+  const { canvas, c } = scratch('a', sw, sh)
+  c.drawImage(img, 0, 0, sw, sh)
+  try {
+    const data = c.getImageData(0, 0, sw, sh)
+    keyPixels(data.data, hexToRgb(key.color), key.tolerance, key.softness)
+    c.putImageData(data, 0, 0)
+  } catch {
+    // A picture the browser will not let us read is shown as it is.
+  }
+  return { canvas }
+}
 export function captionMap(doc: EditDocument) {
   return new Map(doc.tracks.map((t) => [t.id, trackCaptions(doc, t.id)]))
 }
@@ -203,14 +265,53 @@ export function paint(
     ]
       .filter(Boolean)
       .join(' ')
-    const draw = () => ctx.drawImage(img, (-iw * zoom) / 2, (-ih * zoom) / 2, iw * zoom, ih * zoom)
+    const key = original ? undefined : p.chroma
+    const keyed = key ? keyedPicture(img, iw * zoom, ih * zoom, key, w, h) : undefined
+    const draw = (c: Context = ctx) => {
+      if (keyed) c.drawImage(keyed.canvas, (-iw * zoom) / 2, (-ih * zoom) / 2, iw * zoom, ih * zoom)
+      else c.drawImage(img, (-iw * zoom) / 2, (-ih * zoom) / 2, iw * zoom, ih * zoom)
+    }
+    const mask = original ? undefined : p.mask
+    const hardMask = mask && mask.shape !== 'text' && !mask.feather
+    if (hardMask) {
+      const path = maskPath(mask, w, h)
+      if (mask.invert) path.rect(-w * 4, -h * 4, w * 8, h * 8)
+      ctx.clip(path, mask.invert ? 'evenodd' : 'nonzero')
+    }
     if (!original && p.filter && strength < 1) {
       draw()
       ctx.globalAlpha *= strength
     }
-    ctx.filter = filter || 'none'
-    draw()
-    ctx.filter = 'none'
+    if (mask && !hardMask) {
+      // A feathered or text mask: draw the picture aside, cut it to the mask, then lay it down.
+      const { canvas: aside, c: o } = scratch('b', w, h)
+      o.setTransform(ctx.getTransform())
+      o.filter = filter || 'none'
+      draw(o)
+      o.filter = 'none'
+      o.globalCompositeOperation = mask.invert ? 'destination-out' : 'destination-in'
+      if (mask.feather) o.filter = 'blur(' + (mask.feather / 100) * 0.08 * Math.min(w, h) + 'px)'
+      if (mask.shape === 'text') {
+        o.save()
+        o.translate((mask.x / 100) * w, (mask.y / 100) * h)
+        o.rotate((mask.rotation * Math.PI) / 180)
+        o.font = '900 ' + (h * mask.size) / 100 + 'px Arial'
+        o.textAlign = 'center'
+        o.textBaseline = 'middle'
+        o.fillStyle = '#fff'
+        o.fillText(mask.text ?? 'TEXT', 0, 0, w * 1.5)
+        o.restore()
+      } else o.fill(maskPath(mask, w, h))
+      ctx.save()
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.filter = 'none'
+      ctx.drawImage(aside, 0, 0)
+      ctx.restore()
+    } else {
+      ctx.filter = filter || 'none'
+      draw()
+      ctx.filter = 'none'
+    }
     for (const fx of effects) {
       if (fx === 'leak' || fx === 'vignette') {
         const g =

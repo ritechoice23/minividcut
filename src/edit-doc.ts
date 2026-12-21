@@ -252,7 +252,19 @@ export function visualsAt(doc: EditDocument, time: number): Visual[] {
 export const topVisualAt = (doc: EditDocument, time: number): Visual | undefined => visualsAt(doc, time)[0]
 
 export function timelineToSource(item: Timed, time: number) {
-  return item.sourceStart + (Math.min(Math.max(time, item.start), end(item)) - item.start) * (item.props?.rate ?? 1)
+  const rate = item.props?.rate ?? 1
+  const elapsed = Math.min(Math.max(time, item.start), end(item)) - item.start
+  if (item.props?.freeze) return item.sourceStart
+  // A reversed item shows the end of its source range first.
+  if (item.props?.reverse) return item.sourceStart + (item.length - elapsed) * rate
+  return item.sourceStart + elapsed * rate
+}
+/** Where in the media a piece cut from an item starts, for the piece covering timeline [from, from + length]. */
+export function pieceSource(item: Timed, from: number, length: number) {
+  const rate = item.props?.rate ?? 1
+  if (item.props?.freeze) return item.sourceStart
+  if (item.props?.reverse) return round(item.sourceStart + (end(item) - from - length) * rate)
+  return round(item.sourceStart + (from - item.start) * rate)
 }
 
 /** Every place on the timeline that shows part of the media range. A range used twice appears twice. */
@@ -281,7 +293,7 @@ export function trackWords(doc: EditDocument, track: string): CaptionWord[] {
     if (clip.track !== track) continue
     const media = mediaById(doc, clip.media)
     // The sound taken out of a video is not the video: its words are already drawn from the clip.
-    if (!media || (clip.kind === 'audio' && media.kind === 'video')) continue
+    if (!media || (clip.kind === 'audio' && media.kind === 'video') || clip.props?.freeze || clip.props?.reverse) continue
     const cues=media.translations?.find(t=>t.language===media.language)?.cues??media.transcript
     const cached = clipWordCache.get(clip)
     if (cached && cached.cues === cues && cached.language === media.language) { words.push(...cached.words); continue }
@@ -392,12 +404,13 @@ export function splitAt(doc: EditDocument, id: string, time: number): EditDocume
   if (!item || time <= item.start + MIN_ITEM || time >= end(item) - MIN_ITEM || doc.items.length >= MAX_EDIT_ITEMS) return doc
   const cut = round(time - item.start)
   const second = { ...item, id: freshId(doc), start: round(item.start + cut), length: round(item.length - cut) } as Item
-  if (isTimed(item) && isTimed(second)) second.sourceStart = timelineToSource(item, time)
+  if (isTimed(item) && isTimed(second)) second.sourceStart = pieceSource(item, time, round(item.length - cut))
   if (item.props?.motion?.length) {
     second.props = { ...item.props, motion:[{...position(item.props,cut),at:0}, ...item.props.motion.filter(k=>k.at>cut).map(k=>({...k,at:k.at-cut}))] }
   }
   if (isVisual(second)) delete second.transition
   const first: Item = { ...item, length: cut }
+  if (isTimed(item) && isTimed(first) && (item.props?.reverse || item.props?.freeze)) first.sourceStart = pieceSource(item, item.start, cut)
   return touch(doc, { items: doc.items.flatMap(other => other.id === id ? [first, second] : [other]) })
 }
 
@@ -430,9 +443,9 @@ export function rippleDelete(doc: EditDocument, range: Range, tracks?: readonly 
     const before = from - item.start
     const after = finish - to
     if (isTimed(item)) {
-      if (before > MIN_ITEM) items.push({ ...item, length: round(before) })
+      if (before > MIN_ITEM) items.push({ ...item, length: round(before), ...(item.props?.reverse ? { sourceStart: pieceSource(item, item.start, before) } : {}) })
       if (after > MIN_ITEM) {
-        const part = { ...item, id: before > MIN_ITEM ? nextId() : item.id, start: round(from), length: round(after), sourceStart: timelineToSource(item, to) }
+        const part = { ...item, id: before > MIN_ITEM ? nextId() : item.id, start: round(from), length: round(after), sourceStart: pieceSource(item, to, after) }
         // A transition belongs to the start of a clip, and this piece no longer starts where the clip did.
         if (isClip(part)) delete part.transition
         items.push(part)
@@ -636,7 +649,8 @@ function parseItem(value: unknown, media: ReadonlyMap<string, Media>, tracks: Re
   if ((item.kind !== 'clip' && item.kind !== 'audio') || !finite(item.sourceStart) || item.sourceStart < 0) return null
   if (item.kind === 'audio' && source.kind === 'audio' && item.loop === true)
     return { ...base, kind: 'audio', media: source.id, sourceStart: item.sourceStart % source.duration, loop: true }
-  if (item.sourceStart + item.length * (base.props?.rate ?? 1) > source.duration + 0.01) return null
+  if (!base.props?.freeze && item.sourceStart + item.length * (base.props?.rate ?? 1) > source.duration + 0.01) return null
+  if (base.props?.freeze && item.sourceStart > source.duration + 0.01) return null
   if (item.kind === 'audio') return source.kind === 'audio' || source.kind === 'video' ? { ...base, kind: 'audio', media: source.id, sourceStart: item.sourceStart } : null
   // Shared and clip-specific artwork each have their own layer allowance in Clips.
   const design = Array.isArray(item.design) ? normalizeDesignLayers(item.design, undefined, DESIGN_MAX_LAYERS * 2) : []

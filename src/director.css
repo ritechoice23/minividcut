@@ -456,3 +456,11 @@
 .edit-inspect .effect-stack .effect-row:last-of-type { border-bottom: 0; }
 .edit-inspect .effect-tools { display: flex; gap: 2px; justify-content: flex-end; }
 .studio-tile .studio-sample svg { color: var(--lime, #cefa72); }
+.edit-inspect .speed-presets { display: flex; flex-wrap: wrap; gap: 2px 6px; padding: 2px 0 6px; }
+.edit-inspect .speed-presets button[aria-pressed='true'] { color: var(--lime, #cefa72); font-weight: 700; }
+.edit-inspect .curve-editor { display: grid; gap: 4px; color: var(--dim, #9aa0a6); }
+.edit-inspect .curve-editor svg { background: #0003; border-radius: 6px; touch-action: none; }
+.edit-inspect .curve-handle { fill: var(--lime, #cefa72); cursor: grab; }
+.edit-inspect .curve-handle:focus-visible { outline: 2px solid #fff; }
+.edit-inspect .curve-presets { display: flex; flex-wrap: wrap; gap: 2px 8px; }
+.edit-inspect .curve-presets button[aria-pressed='true'] { color: var(--lime, #cefa72); font-weight: 700; }

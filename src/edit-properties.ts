@@ -27,12 +27,49 @@ export const ranges = {
   gain: [-60, 0, 0],
   fadeIn: [0, 30, 0],
   fadeOut: [0, 30, 0],
-  rate: [0.5, 2, 1],
+  rate: [0.25, 4, 1],
   crop: [0, 45, 0],
   duckLevel: [-40, 0, -12],
 }
 export type Numeric = keyof typeof ranges
-export type Motion = { at: number; x: number; y: number; scale: number; rotation: number; opacity: number }
+/** A cubic Bézier easing for the stretch from one keyframe to the next: the two inner control points, as in CSS. */
+export type Curve = [number, number, number, number]
+export type Motion = { at: number; x: number; y: number; scale: number; rotation: number; opacity: number; curve?: Curve }
+/** Take out a colour (usually a green or blue screen) so what is beneath shows through. */
+export type Chroma = { color: string; tolerance: number; softness: number }
+export const MASK_SHAPES = ['rectangle', 'ellipse', 'diamond', 'heart', 'star', 'split', 'bars', 'text'] as const
+export type MaskShape = (typeof MASK_SHAPES)[number]
+/** Shows only part of a picture. x and y move the mask, size is a percent of the frame. */
+export type Mask = { shape: MaskShape; x: number; y: number; size: number; rotation: number; feather: number; invert: boolean; text?: string }
+export const CURVE_PRESETS: Record<string, Curve | undefined> = {
+  linear: undefined,
+  'ease-in': [0.42, 0, 1, 1],
+  'ease-out': [0, 0, 0.58, 1],
+  'ease-in-out': [0.42, 0, 0.58, 1],
+  back: [0.34, 1.56, 0.64, 1],
+  snap: [0.9, 0, 0.1, 1],
+}
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+export function parseCurve(raw: unknown): Curve | undefined {
+  if (!Array.isArray(raw) || raw.length !== 4 || !raw.every(finite)) return undefined
+  const [x1, y1, x2, y2] = raw as number[]
+  if (x1 < 0 || x1 > 1 || x2 < 0 || x2 > 1 || y1 < -2 || y1 > 3 || y2 < -2 || y2 > 3) return undefined
+  return [x1, y1, x2, y2]
+}
+/** The eased progress (0 to 1, possibly overshooting) of a Bézier curve at linear progress `t`. */
+export function bezierEase([x1, y1, x2, y2]: Curve, t: number): number {
+  if (t <= 0) return 0
+  if (t >= 1) return 1
+  const at = (a: number, b: number, s: number) => 3 * a * (1 - s) * (1 - s) * s + 3 * b * (1 - s) * s * s + s * s * s
+  let lo = 0, hi = 1, s = t
+  for (let i = 0; i < 24; i++) {
+    const x = at(x1, x2, s)
+    if (Math.abs(x - t) < 1e-6) break
+    if (x < t) lo = s; else hi = s
+    s = (lo + hi) / 2
+  }
+  return at(y1, y2, s)
+}
 export type Props = Partial<Record<Numeric, number>> & {
   filter?: string
   title?: string
@@ -43,6 +80,10 @@ export type Props = Partial<Record<Numeric, number>> & {
   font?: string
   fit?: boolean
   muted?: boolean
+  /** Plays the picture and its sound backwards. */
+  reverse?: boolean
+  /** Holds one frame (the clip's first) for the whole item. */
+  freeze?: boolean
   duck?: boolean
   enhance?: boolean
   motion?: Motion[]
@@ -52,6 +93,8 @@ export type Props = Partial<Record<Numeric, number>> & {
   blend?: string
   /** How strongly each look effect shows, 0 to 100, where it differs from `intensity`. */
   fx?: Record<string, number>
+  chroma?: Chroma
+  mask?: Mask
   /** Look effects kept on the item but switched off. */
   fxOff?: string[]
 }
@@ -79,6 +122,15 @@ export function properties(raw: unknown): Props {
       out[k as Numeric] = v
     } else if (Object.hasOwn(choices, k) && choices[k as keyof typeof choices].includes(v)) {
       out[k as keyof typeof choices] = v
+    } else if (k === 'chroma' && v && typeof v === 'object') {
+      const { color, tolerance, softness } = v as Record<string, unknown>
+      if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color) || !finite(tolerance) || tolerance < 0 || tolerance > 100 || !finite(softness) || softness < 0 || softness > 100) throw Error('Invalid item value')
+      out.chroma = { color, tolerance, softness }
+    } else if (k === 'mask' && v && typeof v === 'object') {
+      const m = v as Record<string, unknown>
+      if (!MASK_SHAPES.includes(m.shape as MaskShape) || !finite(m.x) || !finite(m.y) || !finite(m.size) || !finite(m.rotation) || !finite(m.feather)
+        || m.x < -100 || m.x > 100 || m.y < -100 || m.y > 100 || m.size < 5 || m.size > 200 || m.rotation < -180 || m.rotation > 180 || m.feather < 0 || m.feather > 100 || typeof m.invert !== 'boolean') throw Error('Invalid item value')
+      out.mask = { shape: m.shape as MaskShape, x: m.x, y: m.y, size: m.size, rotation: m.rotation, feather: m.feather, invert: m.invert, ...(typeof m.text === 'string' && m.text.trim() ? { text: m.text.slice(0, 40) } : {}) }
     } else if (k === 'fx' && v && typeof v === 'object' && !Array.isArray(v)) {
       const entries = Object.entries(v as Record<string, unknown>)
       if (entries.length > 16 || entries.some(([name, amount]) => !/^[a-z-]{1,24}$/.test(name) || typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0 || amount > 100)) throw Error('Invalid item value')
@@ -86,13 +138,15 @@ export function properties(raw: unknown): Props {
     } else if (k === 'fxOff' && Array.isArray(v) && v.length <= 16 && v.every(name => typeof name === 'string' && /^[a-z-]{1,24}$/.test(name))) {
       out.fxOff = [...new Set(v as string[])]
     } else if (k === 'color' && typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) out.color = v
-    else if ((k === 'muted' || k === 'duck' || k === 'enhance' || k === 'fit') && typeof v === 'boolean') out[k] = v
+    else if ((k === 'muted' || k === 'duck' || k === 'enhance' || k === 'fit' || k === 'reverse' || k === 'freeze') && typeof v === 'boolean') out[k] = v
     else if (k === 'motion' && Array.isArray(v) && v.length <= 2000) {
       out.motion = v
-        .map(({ at, x, y, scale, rotation, opacity }) => {
+        .map(({ at, x, y, scale, rotation, opacity, curve }) => {
           if (!Number.isFinite(at) || at < 0) throw Error('Invalid keyframe')
           properties({ x, y, scale, rotation, opacity })
-          return { at, x, y, scale, rotation, opacity }
+          const eased = parseCurve(curve)
+          if (curve !== undefined && !eased) throw Error('Invalid keyframe')
+          return { at, x, y, scale, rotation, opacity, ...(eased ? { curve: eased } : {}) }
         })
         .sort((a, b) => a.at - b.at)
     } else throw Error('Unknown property')
@@ -104,12 +158,13 @@ export function position(p: Props, at: number): Motion {
   const base = { x, y, rotation, scale, opacity, at }
   if (!motion.length) return base
   const index = motion.findIndex((key) => key.at > at)
-  if (index < 0) return { ...motion[motion.length - 1], at }
-  if (!index) return { ...motion[0], at }
+  const held = (key: Motion): Motion => { const { curve: _curve, ...rest } = key; return { ...rest, at } }
+  if (index < 0) return held(motion[motion.length - 1])
+  if (!index) return held(motion[0])
   const a = motion[index - 1],
     b = motion[index]
   const f = (at - a.at) / (b.at - a.at)
-  const t = p.easing === 'Hold' ? 0 : p.easing === 'Smooth' ? f * f * (3 - 2 * f) : f
+  const t = a.curve ? bezierEase(a.curve, f) : p.easing === 'Hold' ? 0 : p.easing === 'Smooth' ? f * f * (3 - 2 * f) : f
   for (const key of ['x', 'y', 'rotation', 'scale', 'opacity'] as const) base[key] = a[key] + (b[key] - a[key]) * t
   return base
 }

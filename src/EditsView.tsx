@@ -1213,6 +1213,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
                 showDraft(draft,name)
               }}/>
               <EditInspector key={item.id} item={item} time={time} update={(props,key)=>{const current=targetDoc();if(current)applyEdit(setProps(current,item.id,props),'Inspector',key)}} seek={seek} finish={endRun}
+                act={act}
                 hear={isTauri()&&(item.kind==='clip'||item.kind==='audio')?(enhance)=>hearItem(screenDoc??doc,item,time,enhance):undefined}
                 reset={()=>{const current=targetDoc();if(!current)return;const reset=setProps(current,item.id,{rate:1});applyEdit({...reset,items:reset.items.map(i=>i.id===item.id?{...i,props:i.props?.sticker?{sticker:i.props.sticker}:undefined}:i)},'Reset')}}/>
               {isVisual(item) && <>

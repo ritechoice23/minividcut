@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { Choice, Slider, Toggle } from './ui/controls'
 import { DiamondPlus, RotateCcw } from 'lucide-react'
 import { isTimed, isVisual, type Item } from './edit-doc'
-import { captions, filters, position, ranges, titles, type Numeric, type Props } from './edit-properties'
+import { SPEED_PRESETS } from './edit-retime'
+import { EditCurve } from './EditCurve'
+import { captions, filters, MASK_SHAPES, position, ranges, titles, type Chroma, type Mask, type Numeric, type Props } from './edit-properties'
 
 export function EditInspector({
   item,
@@ -12,6 +14,7 @@ export function EditInspector({
   seek,
   reset,
   hear,
+  act,
 }: {
   item: Item
   time: number
@@ -21,6 +24,8 @@ export function EditInspector({
   reset: () => void
   /** Plays a few seconds of this item's sound as an export would, with or without noise reduction. */
   hear?: (enhance: boolean) => Promise<void>
+  /** Runs an editor action, so timing tools that cut the item go through the same path as the toolbar and the assistant. */
+  act?: (id: string, args?: Record<string, string | number | boolean>) => boolean
 }) {
   const p = item.props ?? {}
   const [listening, setListening] = useState(false)
@@ -42,11 +47,11 @@ export function EditInspector({
   const motion = p.motion ?? []
   const keyAt = motion.find((k) => Math.abs(k.at - at) < 0.015)
   const keys = motion.filter((k) => k !== keyAt)
-  const frame = (change: Partial<typeof current>) => [...keys, { ...current, ...change }].sort((a, b) => a.at - b.at)
+  const frame = (change: Partial<typeof current>) => [...keys, { ...current, ...change, ...(keyAt?.curve ? { curve: keyAt.curve } : {}) }].sort((a, b) => a.at - b.at)
   const slider = (name: Numeric, label: string, step = 1) => {
     const [min, max, def] = ranges[name]
     const animated = motion.length && Object.hasOwn(current, name)
-    const value = animated ? current[name as keyof typeof current] : (p[name] ?? def)
+    const value = (animated ? current[name as Exclude<keyof typeof current, 'curve'>] : (p[name] ?? def)) as number
     return (
       <Slider
         label={label}
@@ -63,6 +68,16 @@ export function EditInspector({
       />
     )
   }
+  const maskBase: Mask = { shape: 'rectangle', x: 0, y: 0, size: 60, rotation: 0, feather: 0, invert: false }
+  const chromaBase: Chroma = { color: '#00b140', tolerance: 30, softness: 20 }
+  const maskSlider = (name: 'x' | 'y' | 'size' | 'rotation' | 'feather', label: string, min: number, max: number) => (
+    <Slider label={label} shown={String(Math.round(p.mask![name]))} min={min} max={max} step={1} value={p.mask![name]} onCommit={finish}
+      onChange={value => update({ mask: { ...p.mask!, [name]: value } }, item.id + 'mask' + name)} />
+  )
+  const chromaSlider = (name: 'tolerance' | 'softness', label: string) => (
+    <Slider label={label} shown={String(Math.round(p.chroma![name]))} min={0} max={100} step={1} value={p.chroma![name]} onCommit={finish}
+      onChange={value => update({ chroma: { ...p.chroma!, [name]: value } }, item.id + 'chroma' + name)} />
+  )
   const choice = (name: keyof Props, label: string, options: string[]) => (
     <Choice
       label={label}
@@ -71,7 +86,7 @@ export function EditInspector({
       onChange={(value) => update({ [name]: value || undefined })}
     />
   )
-  const check = (name: 'duck' | 'muted' | 'enhance' | 'fit', label: string) => (
+  const check = (name: 'duck' | 'muted' | 'enhance' | 'fit' | 'reverse', label: string) => (
     <Toggle label={label} on={!!p[name]} onChange={(on) => update({ [name]: on })} />
   )
   return (
@@ -102,6 +117,12 @@ export function EditInspector({
             ))}
           </div>
           {!!motion.length && choice('easing', 'Easing', ['Linear', 'Smooth', 'Hold'])}
+          {motion.length >= 2 && act && (() => {
+            const index = Math.min(motion.length - 2, Math.max(0, motion.filter(k => k.at <= at + 1e-6).length - 1))
+            const from = motion[index]
+            return <div className="ui-field"><span>Motion curve from {from.at.toFixed(2)}s to {motion[index + 1].at.toFixed(2)}s</span>
+              <EditCurve key={index + ':' + JSON.stringify(from.curve)} curve={from.curve} onCommit={(curve, preset) => act('set-curve', { item: item.id, at: item.start + from.at, ...(preset ? { preset } : { x1: curve![0], y1: curve![1], x2: curve![2], y2: curve![3] }) })} /></div>
+          })()}
         </details>
       )}
       {item.kind === 'text' && (
@@ -127,6 +148,34 @@ export function EditInspector({
         </details>
       )}
       {isVisual(item) && check('fit', 'Fit whole frame')}
+      {isVisual(item) && (
+        <details open={!!p.mask}>
+          <summary>Mask</summary>
+          <Choice label="Shape" value={p.mask?.shape ?? 'none'} options={[{ value: 'none', label: 'None' }, ...MASK_SHAPES.map(shape => ({ value: shape as string, label: shape === 'bars' ? 'Cinematic bars' : shape[0].toUpperCase() + shape.slice(1) }))]}
+            onChange={shape => update({ mask: shape === 'none' ? undefined : { ...maskBase, ...p.mask, shape: shape as Mask['shape'], ...(shape === 'bars' && !p.mask ? { size: 70 } : {}) } }, item.id + 'mask')} />
+          {p.mask && <>
+            {maskSlider('x', 'Position X', -100, 100)}
+            {maskSlider('y', 'Position Y', -100, 100)}
+            {maskSlider('size', 'Size %', 5, 200)}
+            {p.mask.shape !== 'bars' && maskSlider('rotation', 'Rotation °', -180, 180)}
+            {maskSlider('feather', 'Soft edge', 0, 100)}
+            <Toggle label="Show the outside instead" on={p.mask.invert} onChange={invert => update({ mask: { ...p.mask!, invert } }, item.id + 'mask')} />
+            {p.mask.shape === 'text' && <label>Letters<input type="text" maxLength={40} value={p.mask.text ?? ''} placeholder="TEXT" onChange={event => update({ mask: { ...p.mask!, text: event.target.value || undefined } }, item.id + 'masktext')} /></label>}
+          </>}
+        </details>
+      )}
+      {isVisual(item) && (
+        <details open={!!p.chroma}>
+          <summary>Green screen</summary>
+          <Toggle label="Remove a colour" on={!!p.chroma} onChange={on => update({ chroma: on ? chromaBase : undefined }, item.id + 'chroma')} />
+          {p.chroma && <>
+            <label className="studio-choice">Colour<input type="color" value={p.chroma.color} onChange={event => update({ chroma: { ...p.chroma!, color: event.target.value } }, item.id + 'chroma')} /></label>
+            {chromaSlider('tolerance', 'Tolerance')}
+            {chromaSlider('softness', 'Soft edge')}
+            <p className="edit-hint">Keyed in the preview and in the export. Works best on an evenly lit green or blue screen.</p>
+          </>}
+        </details>
+      )}
       {item.kind === 'clip' && choice('caption', 'Captions', captions)}
       {isVisual(item) && item.transition?.kind === 'swipe' && choice('direction', 'Swipe', ['Left', 'Right', 'Up', 'Down'])}
       {isTimed(item) && (
@@ -136,6 +185,14 @@ export function EditInspector({
           {slider('fadeIn', 'Fade in (s)', 0.1)}
           {slider('fadeOut', 'Fade out (s)', 0.1)}
           {slider('rate', 'Speed ×', 0.05)}
+          {item.kind === 'clip' && <div className="speed-presets" role="group" aria-label="Speed presets">
+            {SPEED_PRESETS.map(rate => <button key={rate} type="button" className="text-button" aria-pressed={(p.rate ?? 1) === rate} onClick={() => update({ rate })}>{rate}×</button>)}
+          </div>}
+          {item.kind === 'clip' && !p.freeze && check('reverse', 'Play backwards')}
+          {item.kind === 'clip' && act && !p.freeze && <div className="edit-actions">
+            <button type="button" className="button small outline" title="Hold the picture at the playhead for a few seconds" onClick={() => act('freeze-frame', { item: item.id })}>Freeze frame here</button>
+          </div>}
+          {item.kind === 'clip' && p.freeze && <p className="edit-hint">A held frame: it shows one picture and has no sound.</p>}
           {check('muted', 'Mute')}
           {check('duck', 'Lower music under speech')}
           {p.duck && slider('duckLevel', 'Lowered to dB')}

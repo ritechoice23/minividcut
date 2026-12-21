@@ -26,6 +26,9 @@ pub struct Sound {
     fade_in: f64,
     fade_out: f64,
     rate: f64,
+    /// Plays the sound backwards.
+    #[serde(default)]
+    reverse: bool,
     enhance: bool,
     #[serde(default)]
     repeats: u32,
@@ -44,6 +47,24 @@ fn default_duck_level() -> f64 {
 
 fn default_duck_fade() -> f64 {
     0.2
+}
+
+/// FFmpeg's `atempo` keeps pitch and accepts 0.5 to 2 in one step, so a larger change is a chain of steps.
+fn tempo_filters(rate: f64) -> String {
+    let mut left = rate;
+    let mut out = String::new();
+    while left < 0.5 - 1e-9 {
+        out += ",atempo=0.5";
+        left /= 0.5;
+    }
+    while left > 2. + 1e-9 {
+        out += ",atempo=2";
+        left /= 2.;
+    }
+    if (left - 1.).abs() > 1e-9 {
+        out += &format!(",atempo={left}");
+    }
+    out
 }
 
 /// The volume of a sound at a moment, as expressions FFmpeg evaluates for every
@@ -147,7 +168,7 @@ fn begin_at(
             .iter()
             .any(|n| !(0.0..=172800.).contains(n))
             || !(0.0..=4.).contains(&s.gain)
-            || !(0.5..=2.).contains(&s.rate)
+            || !(0.25..=4.).contains(&s.rate)
             || s.length <= 0.
             || s.duck.len() > 1000
             || !(0.001..=1.).contains(&s.duck_level)
@@ -174,9 +195,10 @@ fn begin_at(
             "[{input}:a:0]atrim=start={}:duration={duration},asetpts=PTS-STARTPTS,aresample=48000",
             s.source_start
         );
-        if s.rate != 1. {
-            graph += &format!(",atempo={}", s.rate)
+        if s.reverse {
+            graph += ",areverse"
         }
+        graph += &tempo_filters(s.rate);
         if s.enhance {
             graph += &format!(",{}", crate::edit_assets::NOISE_FILTER)
         }
@@ -369,6 +391,15 @@ pub async fn edit_export_end(app: tauri::AppHandle, cancel: bool) -> Result<(), 
 mod tests {
     use super::*;
     #[test]
+    fn tempo_changes_beyond_one_step_are_chained() {
+        assert_eq!(tempo_filters(1.), "");
+        assert_eq!(tempo_filters(1.5), ",atempo=1.5");
+        assert_eq!(tempo_filters(4.), ",atempo=2,atempo=2");
+        assert_eq!(tempo_filters(0.25), ",atempo=0.5,atempo=0.5");
+        assert_eq!(tempo_filters(0.3), ",atempo=0.5,atempo=0.6");
+    }
+
+    #[test]
     fn encode_mix_and_cancel() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sample.mp4");
@@ -408,7 +439,7 @@ mod tests {
             gain: 1.,
             fade_in: 0.,
             fade_out: 0.1,
-            rate: 1.,
+            rate: 1., reverse: false,
             enhance: false,
             repeats: 0,
             duck: vec![[0.25, 0.4]],
@@ -458,7 +489,7 @@ mod tests {
         let music = Sound {
             path: dir.path().join("tone.wav"),
             start: 0., source_start: 0.8, length: 1., gain: 1.,
-            fade_in: 0., fade_out: 0., rate: 1., enhance: false, repeats: 1, duck: vec![], duck_level: 0.251189, duck_fade: 0.2,
+            fade_in: 0., fade_out: 0., rate: 1., reverse: false, enhance: false, repeats: 1, duck: vec![], duck_level: 0.251189, duck_fade: 0.2,
         };
         let mut session = begin(looped.clone(), 30, vec![music]).unwrap();
         for _ in 0..30 {
@@ -515,7 +546,7 @@ mod tests {
             gain: 1.,
             fade_in: 0.,
             fade_out: 0.,
-            rate: 1.,
+            rate: 1., reverse: false,
             enhance: false,
             repeats: 0,
             duck: vec![],
@@ -718,7 +749,7 @@ mod tests {
             gain: 1.,
             fade_in: 0.,
             fade_out: 0.,
-            rate: 1.,
+            rate: 1., reverse: false,
             enhance: false,
             repeats: 0,
             duck: vec![[1., 2.]],
@@ -810,7 +841,7 @@ mod tests {
             gain: 1.,
             fade_in: 0.,
             fade_out: 0.,
-            rate: 1.,
+            rate: 1., reverse: false,
             enhance: false,
             repeats: 0,
             duck: regions,

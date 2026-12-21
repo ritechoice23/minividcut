@@ -12,9 +12,10 @@ import {
 } from './edit-doc.ts'
 import { duplicateItems, linkItems, resizeItem, trimAt } from './edit-precision.ts'
 import { lockedChange, setProps } from './edit-render.ts'
+import { DEFAULT_FREEZE, freezeFrame, MAX_FREEZE } from './edit-retime.ts'
 import { addLayer, addShape, effectAmount, enableEffect, moveEffect, separateAudio, updateLayer, updateShape, SHAPE_DEFAULTS } from './edit-elements.ts'
 import { addMarker, clearMarkers, markerNear, markersOf, removeMarker, rippleRemove, updateMarker } from './edit-markers.ts'
-import { captions, filters, ranges, titles, type Numeric, type Props } from './edit-properties.ts'
+import { captions, CURVE_PRESETS, filters, MASK_SHAPES, parseCurve, position, ranges, titles, type Curve, type Mask, type MaskShape, type Numeric, type Props } from './edit-properties.ts'
 
 export type Value = number | string | boolean
 export type Args = Record<string, Value>
@@ -260,11 +261,11 @@ export const ACTIONS: readonly ActionDef[] = [
   },
   {
     id: 'set-speed', label: 'Set the speed', group: 'Timing', needs: 'clip', keywords: 'slow fast rate retime',
-    description: 'Play a clip faster or slower. The clip gets shorter or longer to match and the items after it follow.', params: [...itemParams, { name: 'rate', type: 'number', hint: 'Speed from 0.5 (half) to 2 (double)', min: 0.5, max: 2 }],
+    description: 'Play a clip faster or slower. The clip gets shorter or longer to match and the items after it follow.', params: [...itemParams, { name: 'rate', type: 'number', hint: 'Speed from 0.25 (quarter) to 4 (four times)', min: 0.25, max: 2 }],
     run: (ctx, args) => {
       const item = clipTarget(ctx, args)
       const rate = num(args, 'rate')
-      if (rate < 0.5 || rate > 2) fail('Speed can be set from 0.5x to 2x.')
+      if (rate < 0.25 || rate > 4) fail('Speed can be set from 0.25x to 4x.')
       const next = setProps(ctx.doc, item.id, { rate })
       return next === ctx.doc ? fail('That speed would make the shot too short.') : next
     },
@@ -459,6 +460,110 @@ export const ACTIONS: readonly ActionDef[] = [
     id: 'clear-markers', label: 'Remove all markers', group: 'Markers',
     description: 'Remove every marker.', params: [],
     run: ctx => ctx.doc.markers?.length ? clearMarkers(ctx.doc) : fail('There are no markers.'),
+  },
+  {
+    id: 'set-mask', label: 'Mask a picture', group: 'Picture', needs: 'visual', keywords: 'crop shape heart star circle cinematic bars cutout feather',
+    description: 'Show only part of a picture: inside a shape, a half (split), cinematic bars or the letters of a text. Use shape "none" to remove the mask. Position and size are percentages of the frame.',
+    params: [...itemParams, choose('shape', 'Mask shape, or none', ['none', ...MASK_SHAPES]), { name: 'x', type: 'number', hint: 'Position, -100 to 100', optional: true, min: -100, max: 100 }, { name: 'y', type: 'number', hint: 'Position, -100 to 100', optional: true, min: -100, max: 100 },
+      { name: 'size', type: 'number', hint: 'Percent of the frame, 5 to 200', optional: true, min: 5, max: 200 }, { name: 'rotation', type: 'number', hint: 'Degrees', optional: true, min: -180, max: 180 },
+      { name: 'feather', type: 'number', hint: 'Soft edge, 0 to 100', optional: true, min: 0, max: 100 }, { name: 'invert', type: 'flag', hint: 'Show the outside instead', optional: true }, { name: 'text', type: 'text', hint: 'The letters for a text mask', optional: true }],
+    run: (ctx, args) => {
+      const item = visualTarget(ctx, args)
+      const shape = oneOf(args, 'shape', ['none', ...MASK_SHAPES])
+      if (shape === 'none') return item.props?.mask ? setProps(ctx.doc, item.id, { mask: undefined }) : fail('This picture has no mask.')
+      const old = item.props?.mask
+      const within = (name: string, value: number, min: number, max: number) => (value < min || value > max ? fail(`“${name}” goes from ${min} to ${max}.`) : value)
+      const mask: Mask = {
+        shape: shape as MaskShape,
+        x: within('x', num(args, 'x', old?.x ?? 0), -100, 100), y: within('y', num(args, 'y', old?.y ?? 0), -100, 100),
+        size: within('size', num(args, 'size', old?.size ?? (shape === 'bars' ? 70 : shape === 'text' ? 40 : 60)), 5, 200),
+        rotation: within('rotation', num(args, 'rotation', old?.rotation ?? 0), -180, 180), feather: within('feather', num(args, 'feather', old?.feather ?? 0), 0, 100),
+        invert: flag(args, 'invert', old?.invert ?? false),
+        ...(shape === 'text' ? { text: str(args, 'text', old?.text ?? 'TEXT').slice(0, 40) } : {}),
+      }
+      return JSON.stringify(old) === JSON.stringify(mask) ? fail('Nothing changed.') : setProps(ctx.doc, item.id, { mask })
+    },
+  },
+  {
+    id: 'set-chroma', label: 'Key out a colour', group: 'Picture', needs: 'visual', keywords: 'green screen blue screen chroma key remove background',
+    description: 'Make one colour (such as a green screen) see-through so what is beneath shows. Use color "none" to turn it off.',
+    params: [...itemParams, { name: 'color', type: 'text', hint: 'The colour to remove (#rrggbb or a name such as green), or none', optional: true },
+      { name: 'tolerance', type: 'number', hint: 'How much counts as that colour, 0 to 100 (default 30)', optional: true, min: 0, max: 100 }, { name: 'softness', type: 'number', hint: 'Soft edge, 0 to 100 (default 20)', optional: true, min: 0, max: 100 }],
+    run: (ctx, args) => {
+      const item = visualTarget(ctx, args)
+      if (String(args.color ?? '').toLowerCase() === 'none') return item.props?.chroma ? setProps(ctx.doc, item.id, { chroma: undefined }) : fail('This picture has no colour key.')
+      const old = item.props?.chroma
+      const within = (name: string, value: number) => (value < 0 || value > 100 ? fail(`“${name}” goes from 0 to 100.`) : value)
+      const chroma = { color: has(args, 'color') ? colour(args, 'color') : old?.color ?? '#00b140', tolerance: within('tolerance', num(args, 'tolerance', old?.tolerance ?? 30)), softness: within('softness', num(args, 'softness', old?.softness ?? 20)) }
+      return JSON.stringify(old) === JSON.stringify(chroma) ? fail('Nothing changed.') : setProps(ctx.doc, item.id, { chroma })
+    },
+  },
+  {
+    id: 'add-keyframe', label: 'Add a keyframe', group: 'Motion', keys: ['k'], needs: 'item', keywords: 'animate motion position scale',
+    description: 'Record the item\'s position, scale, rotation and opacity at a time so they can change over time. Then change them at another time.', params: [...itemParams, at()],
+    run: (ctx, args) => {
+      const item = targetItem(ctx, args)
+      if (item.kind === 'audio') fail('Sound has no picture to animate.')
+      const local = Math.min(item.length, Math.max(0, num(args, 'at', ctx.time) - item.start))
+      const motion = item.props?.motion ?? []
+      if (motion.some(key => Math.abs(key.at - local) < 0.015)) fail('There is already a keyframe here.')
+      return setProps(ctx.doc, item.id, { motion: [...motion, { ...position(item.props ?? {}, local), at: round(local) }].sort((a, b) => a.at - b.at) })
+    },
+  },
+  {
+    id: 'remove-keyframe', label: 'Remove a keyframe', group: 'Motion', needs: 'item',
+    description: 'Remove the keyframe at a time (the playhead when left out). With none left the item stops animating.', params: [...itemParams, at()],
+    run: (ctx, args) => {
+      const item = targetItem(ctx, args)
+      const local = num(args, 'at', ctx.time) - item.start
+      const motion = item.props?.motion ?? []
+      const near = motion.find(key => Math.abs(key.at - local) < 0.05)
+      if (!near) fail('There is no keyframe there.')
+      const rest = motion.filter(key => key !== near)
+      return setProps(ctx.doc, item.id, { motion: rest.length ? rest : undefined })
+    },
+  },
+  {
+    id: 'set-curve', label: 'Shape the motion between keyframes', group: 'Motion', needs: 'item', keywords: 'ease bezier curve smooth bounce',
+    description: 'Choose how the motion eases from a keyframe to the next: a preset, or four numbers for a Bézier curve (x1, y1, x2, y2). Works on the stretch the time falls in.',
+    params: [...itemParams, at(), choose('preset', 'Easing preset', Object.keys(CURVE_PRESETS), true), { name: 'x1', type: 'number', hint: '0 to 1', optional: true, min: 0, max: 1 }, { name: 'y1', type: 'number', hint: '-2 to 3', optional: true, min: -2, max: 3 },
+      { name: 'x2', type: 'number', hint: '0 to 1', optional: true, min: 0, max: 1 }, { name: 'y2', type: 'number', hint: '-2 to 3', optional: true, min: -2, max: 3 }],
+    run: (ctx, args) => {
+      const item = targetItem(ctx, args)
+      const motion = item.props?.motion ?? []
+      if (motion.length < 2) fail('Add at least two keyframes first.')
+      const local = num(args, 'at', ctx.time) - item.start
+      const index = Math.min(motion.length - 2, Math.max(0, motion.filter(key => key.at <= local + 1e-6).length - 1))
+      const curve: Curve | undefined = has(args, 'preset') ? CURVE_PRESETS[oneOf(args, 'preset', Object.keys(CURVE_PRESETS))]
+        : parseCurve([num(args, 'x1'), num(args, 'y1'), num(args, 'x2'), num(args, 'y2')]) ?? fail('A curve needs x1 and x2 from 0 to 1 and y1 and y2 from -2 to 3.')
+      const key = motion[index]
+      if (JSON.stringify(key.curve) === JSON.stringify(curve)) fail('Nothing changed.')
+      const { curve: _old, ...rest } = key
+      return setProps(ctx.doc, item.id, { motion: motion.map((entry, i) => (i === index ? { ...rest, ...(curve ? { curve } : {}) } : entry)) })
+    },
+  },
+  {
+    id: 'freeze-frame', label: 'Freeze frame', group: 'Timing', keys: ['f'], needs: 'clip', keywords: 'hold still pause picture',
+    description: 'Hold the picture at a time for a few seconds. The clip is cut there and everything later on the track moves along.',
+    params: [...itemParams, at(), { name: 'length', type: 'number', hint: `Seconds to hold (default ${DEFAULT_FREEZE}, up to ${MAX_FREEZE})`, optional: true, min: 0.2, max: MAX_FREEZE }],
+    run: (ctx, args) => {
+      const clip = clipTarget(ctx, args)
+      const time = num(args, 'at', ctx.time)
+      if (clip.props?.freeze) fail('This is already a held frame. Pick the footage next to it.')
+      return freezeFrame(ctx.doc, clip.id, time, num(args, 'length', DEFAULT_FREEZE))?.doc ?? fail('Put the playhead on the clip first.')
+    },
+  },
+  {
+    id: 'reverse', label: 'Reverse a clip', group: 'Timing', needs: 'clip', keywords: 'backwards rewind',
+    description: 'Play a clip and its sound backwards. Use on: false to play it forwards again.', params: [...itemParams, { name: 'on', type: 'flag', hint: 'true to reverse (default), false to restore', optional: true }],
+    run: (ctx, args) => {
+      const clip = clipTarget(ctx, args)
+      if (clip.props?.freeze) fail('A held frame has nothing to reverse.')
+      const on = flag(args, 'on', !clip.props?.reverse)
+      if (!!clip.props?.reverse === on) fail(`This clip is already ${on ? 'reversed' : 'playing forwards'}.`)
+      const next = setProps(ctx.doc, clip.id, { reverse: on || undefined })
+      return next === ctx.doc ? fail('Nothing changed.') : next
+    },
   },
   {
     id: 'add-shape', label: 'Add a shape', group: 'Shapes', keywords: 'rectangle box ellipse circle star polygon graphic gradient',

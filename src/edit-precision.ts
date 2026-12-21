@@ -1,4 +1,4 @@
-import {isTimed,isVisual,laneOf,findItem,freshId,mediaById,MAX_EDIT_ITEMS,MIN_ITEM,type EditDocument,type Item} from './edit-doc.ts'
+import {isTimed,isVisual,laneOf,findItem,freshId,mediaById,pieceSource,MAX_EDIT_ITEMS,MIN_ITEM,type EditDocument,type Item} from './edit-doc.ts'
 const round3=(v:number)=>Math.round(v*1000)/1000
 import {lockedChange} from './edit-render.ts'
 import {position} from './edit-properties.ts'
@@ -24,11 +24,14 @@ export function trimAt(doc:EditDocument,id:string,at:number,edge:'in'|'out'){
  const cut=at-target.start
  if(cut<MIN_ITEM||target.length-cut<MIN_ITEM)return doc
  const item={...target}
- if(edge==='out')item.length=cut
+ if(edge==='out'){
+   item.length=cut
+   if(isTimed(item)&&isTimed(target)&&(target.props?.reverse||target.props?.freeze))item.sourceStart=pieceSource(target,target.start,cut)
+ }
  else{
    item.start=at
    item.length-=cut
-   if(isTimed(item))item.sourceStart+=cut*(item.props?.rate??1)
+   if(isTimed(item)&&isTimed(target))item.sourceStart=pieceSource(target,at,target.length-cut)
    if(isVisual(item))delete item.transition
    if(item.props?.motion?.length)item.props={...item.props,motion:[{...position(item.props,cut),at:0},...item.props.motion.filter(k=>k.at>cut).map(k=>({...k,at:k.at-cut}))]}
  }
@@ -50,7 +53,15 @@ export function resizeItem(doc:EditDocument,id:string,edge:'in'|'out',at:number)
   let ext=target.start-at
   if(ext<=0)return doc
   if(isTimed(item)){
-   if(item.kind==='audio'&&item.loop){
+   if(item.props?.freeze){
+    // A held frame can be as long as wanted.
+   }else if(item.props?.reverse){
+    // The start of a reversed item shows the end of its source, so it grows into later footage.
+    const media=mediaById(doc,item.media)
+    if(!media)return doc
+    ext=Math.min(ext,(media.duration-(item.sourceStart+item.length*rate))/rate)
+    if(ext<=0)return doc
+   }else if(item.kind==='audio'&&item.loop){
     // Looping music can start earlier freely; its source position wraps at render.
    }else{
     ext=Math.min(ext,item.sourceStart/rate)
@@ -68,7 +79,12 @@ export function resizeItem(doc:EditDocument,id:string,edge:'in'|'out',at:number)
  }else{
   let ext=at-(target.start+target.length)
   if(ext<=0)return doc
-  if(isTimed(item)&&!(item.kind==='audio'&&item.loop)){
+  if(isTimed(item)&&item.props?.reverse){
+   // The end of a reversed item shows the start of its source, so it grows into earlier footage.
+   ext=Math.min(ext,item.sourceStart/rate)
+   if(ext<=0)return doc
+   item.sourceStart=round3(item.sourceStart-ext*rate)
+  }else if(isTimed(item)&&!item.props?.freeze&&!(item.kind==='audio'&&item.loop)){
    const media=mediaById(doc,item.media)
    if(!media)return doc
    const room=(media.duration-(item.sourceStart+item.length*rate))/rate

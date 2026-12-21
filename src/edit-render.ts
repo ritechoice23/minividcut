@@ -14,6 +14,7 @@ export function setProps(doc: EditDocument, id: string, patch: Props): EditDocum
   const target = doc.items.find((i) => i.id === id)
   if (!target) return doc
   const props = { ...target.props, ...patch }
+  for (const key of Object.keys(props) as (keyof Props)[]) if (props[key] === undefined) delete props[key]
   const ratio = (target.props?.rate ?? 1) / (props.rate ?? 1)
   const length = target.length * ratio
   if (length < 0.04) return doc
@@ -101,7 +102,7 @@ export function compileMix(doc: EditDocument) {
   const speech = doc.tracks.flatMap((t) => (t.muted ? [] : trackCaptions(doc, t.id)))
   return doc.items
     .filter(isTimed)
-    .filter((i) => !i.props?.muted && !doc.tracks.find((t) => t.id === i.track)?.muted)
+    .filter((i) => !i.props?.muted && !i.props?.freeze && !doc.tracks.find((t) => t.id === i.track)?.muted)
     .map((i) => {
       const source = mediaById(doc, i.media)
       if (!source) throw Error('A sound in this edit has lost its file. Use Relink media to find it, then export again.')
@@ -117,6 +118,7 @@ export function compileMix(doc: EditDocument) {
         ...(repeats > 0 ? { repeats } : {}),
         length: i.length,
         rate: p.rate ?? 1,
+        ...(p.reverse ? { reverse: true } : {}),
         gain: p.gain === -60 ? 0 : 10 ** ((p.gain ?? 0) / 20),
         fadeIn: p.fadeIn ?? 0,
         fadeOut: p.fadeOut ?? 0,

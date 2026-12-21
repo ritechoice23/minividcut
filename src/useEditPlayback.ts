@@ -37,6 +37,8 @@ export function useEditPlayback(doc: EditDocument | null) {
   const align = useCallback((at: number, running: boolean) => {
     const current = docRef.current
     const wanted = new Map<string, number>()
+    /** Items that cannot play on their own: a held frame, or footage shown backwards. They are only ever seeked. */
+    const still = new Set<string>()
     if (current) {
       if(!running){
         for(const {item} of frameLayers(current,at)){
@@ -52,10 +54,11 @@ export function useEditPlayback(doc: EditDocument | null) {
           const local = timelineToSource(item, at)
           const loop = item.kind === 'audio' && item.loop && current.media.find(m => m.id === item.media)
           wanted.set(item.id, loop ? local % loop.duration : local)
+          if (item.props?.freeze || item.props?.reverse) still.add(item.id)
           const player=players.current.get(item.id)
           if(player){
             const sound=mixRef.current.get(item.id)
-            player.volume=sound?volume*mixLevel(sound,at):0
+            player.volume=sound&&!still.has(item.id)?volume*mixLevel(sound,at):0
             player.playbackRate=speed*(item.props?.rate??1)
           }
         }
@@ -64,6 +67,11 @@ export function useEditPlayback(doc: EditDocument | null) {
     for (const [id, player] of players.current) {
       const target = wanted.get(id)
       if (target === undefined) { if (!player.paused) player.pause(); continue }
+      if (still.has(id)) {
+        if (!player.paused) player.pause()
+        if (Math.abs(player.currentTime - target) > DRIFT_STILL) player.currentTime = target
+        continue
+      }
       if (Math.abs(player.currentTime - target) > (running ? DRIFT_PLAYING : DRIFT_STILL)) player.currentTime = target
       if (running && player.paused) void player.play().catch(() => {})
       else if (!running && !player.paused) player.pause()

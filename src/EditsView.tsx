@@ -18,7 +18,7 @@ import {
   type EditDocument, type Media, type EditMeta, type EffectKind, type MediaKind, type TransitionKind,
 } from './edit-doc.ts'
 import { editStorage } from './edit-storage.ts'
-import { closeRun, commitStep, emptyHistory, stepBack, stepForward, type History } from './edit-history.ts'
+import { closeRun, commitStep, emptyHistory, sameContent, stepBack, stepForward, type History } from './edit-history.ts'
 import { forgetMissing } from './edit-cache.ts'
 import { editCapabilities } from './edit-capabilities.ts'
 import {AnalyzeItem,exportSrt} from './EditAnalysis'
@@ -172,6 +172,8 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const docRef = useRef<EditDocument | null>(null)
   const history = useRef<History>(emptyHistory())
   const dirty = useRef(false)
+  /** The last document written to disk, so a change that only touched `updatedAt` is not rewritten. */
+  const lastSaved = useRef<EditDocument | null>(null)
   const loading = useRef(0)
   const listening = useRef(new Map<string, { canceled: boolean }>())
   const [showInspector,inspect]=useState(false)
@@ -285,9 +287,12 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     const current = docRef.current
     if (!current || !dirty.current) return
     dirty.current = false
+    const written = lastSaved.current
+    if (written && written.id === current.id && sameContent(written, current)) { saved('Saved'); return }
     unsaved.current.set(current.id,current)
     saved('Saving…')
     void store.save(current).then(() => {
+      lastSaved.current = current
       if(unsaved.current.get(current.id)===current)unsaved.current.delete(current.id)
       if(docRef.current===current)saved('Saved')
       setList(items => upsertEditMeta(items, metaOf(current)))

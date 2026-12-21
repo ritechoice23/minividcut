@@ -440,3 +440,11 @@
 .edits-view .edit-toolbar .tool-text, .edits-view .edit-toolbar .tool-ai { white-space: nowrap; }
 .edits-view .edit-toolbar .ui-range, .edits-view .edit-toolbar input[type='range'] { width: 90px; }
 .edits-view .edit-toolbar button.tool-text { display: flex; flex: none; min-width: max-content; }
+
+/* Timeline markers, the snap line and the Shift-drag box. */
+.edit-timeline .et-marker { position: absolute; bottom: 0; height: 12px; transform: translateX(-4px); display: flex; align-items: center; gap: 4px; padding: 0; background: none; border: 0; cursor: pointer; color: var(--lime); z-index: 5; }
+.edit-timeline .et-marker > span { width: 9px; height: 12px; background: currentColor; clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%); }
+.edit-timeline .et-marker > em { font: 600 10px/1 var(--mono); font-style: normal; color: var(--ink, #fff); white-space: nowrap; background: #0008; padding: 1px 4px; border-radius: 3px; }
+.edit-timeline .et-marker:hover > span, .edit-timeline .et-marker:focus-visible > span { filter: brightness(1.3); }
+.edit-timeline .et-snapline { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--lime); box-shadow: 0 0 6px var(--lime); pointer-events: none; }
+.et-marquee { position: fixed; z-index: 50; border: 1px solid var(--lime); background: #cefa7222; pointer-events: none; }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
-import { ArrowDownToLine, ArrowUpFromLine, CheckCheck, ChevronDown, CopyPlus, Crop, DiamondPlus, Film, FoldHorizontal, Gauge, Link2, Magnet, Minus, MoreHorizontal, MousePointer2, Pause, Play, Plus, RectangleHorizontal, Redo2, Scan, Scissors, Settings2, SkipBack, SkipForward, Sparkles, SquarePen, StepBack, StepForward, Trash2, Type, Undo2, Volume2, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, CheckCheck, ChevronDown, CopyPlus, Crop, DiamondPlus, Film, Flag, FoldHorizontal, Gauge, Link2, Magnet, Minus, MoreHorizontal, MousePointer2, Pause, Play, Plus, RectangleHorizontal, Redo2, Scan, Scissors, Settings2, SkipBack, SkipForward, Sparkles, SquarePen, StepBack, StepForward, Trash2, Type, Undo2, Volume2, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { EditAssistant, type AssistSelection } from './EditAssistant'
 import { EditLibrary, type WordSelection } from './EditLibrary'
 import { routeEdit, describeChange } from './edit-director'
@@ -692,6 +692,11 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   }, [])
   const wordTrackRef = useRef(wordTrack)
   wordTrackRef.current = wordTrack
+  const selectMany = useCallback((ids: string[]) => {
+    settings('')
+    setMulti(ids)
+    setSelected(ids[0] ?? null)
+  }, [])
   const select = useCallback((id: string | null,more=false) => {
     settings('')
     
@@ -1254,6 +1259,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
               onClick={()=>act('trim-start',{item:item!.id})}><Crop size={16} aria-hidden="true" /></button>
             <button type="button" className="icon-button" aria-label="Trim the end to the playhead" title="Trim the end to the playhead" disabled={!item}
               onClick={()=>act('trim-end',{item:item!.id})}><Gauge size={16} aria-hidden="true" /></button>
+            <button type="button" className="icon-button" aria-label="Add a marker at the playhead" title="Add a marker at the playhead (M)" onClick={()=>act('add-marker')}><Flag size={16} aria-hidden="true" /></button>
             <button type="button" className="icon-button" aria-label="Add text at the playhead" title="Add text at the playhead" onClick={insertText}><DiamondPlus size={16} aria-hidden="true" /></button>
             <PinChips d={director} doc={screen??doc} />
             <span className="edit-head-bar" aria-hidden="true" />
@@ -1296,7 +1302,8 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
           {dockOpen&&<div className="cut-dock"><Strip key={doc.id} d={director} doc={screen??doc} scope={scope} styles={able.styles.on} select={select} history={history.current.past} add={()=>void addFiles()} transcribe={id=>void transcribe(id)} picked={pickedRange} onPickWord={(start,extend)=>{const at=words.findIndex(w=>Math.abs(w.start-start)<1e-6);if(at>=0)pickWord(at,extend)}}/></div>}
           {!hidden&&<EditTimeline key="edit-timeline" missing={missing} onRelink={id=>{const m=doc.media.find(x=>x.id===id);if(m)void relink(m)}} onPickWord={pickOnLane} picked={pickedRange} changed={highlight} frame={frameBand} multi={chosenIds} snap={snap} onTrack={id=>{settings(id);setSelected(null)}} onToggle={toggleTrack} doc={screen??doc} time={time} view={view} selected={selected} peaks={timelinePeaks} transcribing={transcribing}
             onView={setView} onSeek={seek} onSelect={select} onMove={moveItem_} onResize={resizeItem_} onDropMedia={dropMedia}
-            onAddTrack={addTrack_} onRemoveTrack={removeTrack_} onTranscribe={id => void transcribe(id)} />}
+            onAddTrack={addTrack_} onRemoveTrack={removeTrack_} onTranscribe={id => void transcribe(id)}
+            onSelectMany={selectMany} onMarker={(id,what)=>{const marker=doc.markers?.find(m=>m.id===id);if(!marker)return;if(what==='remove')act('remove-marker',{id});else{const label=window.prompt('Marker name',marker.label);if(label!==null)act('rename-marker',{at:marker.at,label:label.trim()})}}} />}
         </div>
       </>}
     <ContextMenu menu={menu} onClose={() => setMenu(null)} />

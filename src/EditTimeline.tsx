@@ -10,6 +10,7 @@ import {
   type EditDocument, type Item, type Lane, type Media, type Track,
 } from './edit-doc.ts'
 import { MAX_TIMELINE_ZOOM, panTimeline, snapTime, timelineWindow, zoomAround } from './timeline.ts'
+import { markersOf, snapItem, snapPoints } from './edit-markers.ts'
 import { rulerLabel } from './timeline-axis.ts'
 
 export type TimelineView = { zoom: number; start: number }
@@ -66,6 +67,10 @@ type Props = {
   onAddTrack: () => void
   onRemoveTrack: (id: string) => void
   onTranscribe: (media: string) => void
+  /** A marker was double clicked (rename) or clicked with Alt (remove). */
+  onMarker?: (id: string, what: 'rename' | 'remove') => void
+  /** Items boxed in by a Shift drag across empty lane space. */
+  onSelectMany?: (ids: string[]) => void
 }
 
 type Drag = { id: string; lane: Lane; startX: number; origin: number; moved: boolean }
@@ -79,6 +84,9 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
   const drag = useRef<Drag | null>(null)
   const trimCtx = useRef<TrimDrag | null>(null)
   const scrub = useRef(false)
+  /** The time an item being dragged is snapping to, drawn as a line. */
+  const [snapLine, setSnapLine] = useState<number | null>(null)
+  const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
 
   const total = timelineTotal(doc)
   const win = timelineWindow(total, view.zoom, view.start)
@@ -125,7 +133,6 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
   }, [onView])
 
   const words = useMemo(() => Object.fromEntries(doc.tracks.map(track => [track.id, trackWords(doc, track.id)])), [doc])
-  const edges = useMemo(() => doc.items.flatMap(item => [item.start, item.start + item.length]), [doc.items])
 
   // ------------------------------------------------------------ thumbnails
   const tiles = useMemo(() => {
@@ -216,15 +223,14 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     if (!box) return
     const shifted = state.origin + (event.clientX - state.startX) / box.width * span
     const threshold = snap ? SNAP_PIXELS / box.width * span : 0
-    const others = edges.filter(edge => edge !== item.start && edge !== item.start + item.length)
-    const snapped = snapTime(shifted, others, threshold)
-    const finish = snapTime(shifted + item.length, others, threshold)
-    const start = Math.max(0, snapped !== shifted ? snapped : finish !== shifted + item.length ? finish - item.length : shifted)
-    onMove(item.id, start, trackAt(event.clientX, event.clientY, item.track), false)
+    const hit = threshold ? snapItem(Math.max(0, shifted), item.length, snapPoints(doc, new Set([item.id]), time), threshold) : { start: Math.max(0, shifted), at: null }
+    setSnapLine(hit.at)
+    onMove(item.id, hit.start, trackAt(event.clientX, event.clientY, item.track), false)
   }
   const endDrag = (event: ReactPointerEvent<HTMLElement>, item: Item) => {
     const state = drag.current
     drag.current = null
+    setSnapLine(null)
     if (!state || state.id !== item.id) return
     if (state.moved) onMove(item.id, item.start, item.track, true)
     else onSeek(timeAt(event.clientX))
@@ -242,11 +248,17 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
   const moveTrim = (event: ReactPointerEvent<HTMLElement>, item: Item) => {
     const state = trimCtx.current
     if (!state || state.id !== item.id) return
-    props.onResize?.(item.id, state.edge, timeAt(event.clientX), false)
+    const wanted = timeAt(event.clientX)
+    const box = body.current?.getBoundingClientRect()
+    const threshold = snap && box ? SNAP_PIXELS / box.width * span : 0
+    const at = threshold ? snapTime(wanted, snapPoints(doc, new Set([item.id]), time), threshold) : wanted
+    setSnapLine(at !== wanted ? at : null)
+    props.onResize?.(item.id, state.edge, at, false)
   }
   const endTrim = (item: Item) => {
     const state = trimCtx.current
     trimCtx.current = null
+    setSnapLine(null)
     if (!state || state.id !== item.id) return
     props.onResize?.(item.id, state.edge, 0, true)
   }
@@ -273,6 +285,20 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     if (!media) return
     event.preventDefault()
     onDropMedia(media, track, timeAt(event.clientX))
+  }
+
+  /** Ends a Shift drag: every block the box touches is selected. */
+  const finishBox = () => {
+    const area = box
+    setBox(null)
+    if (!area || !root.current) return
+    const left = Math.min(area.x0, area.x1), right = Math.max(area.x0, area.x1), top = Math.min(area.y0, area.y1), bottom = Math.max(area.y0, area.y1)
+    if (right - left < 4 && bottom - top < 4) return
+    const ids = [...root.current.querySelectorAll<HTMLElement>('[data-item-id]')].filter(element => {
+      const r = element.getBoundingClientRect()
+      return r.right >= left && r.left <= right && r.bottom >= top && r.top <= bottom
+    }).map(element => element.dataset.itemId!).filter((id, index, all) => all.indexOf(id) === index)
+    props.onSelectMany?.(ids)
   }
 
   // ------------------------------------------------------------------ view
@@ -334,8 +360,13 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     const lane = (kind: Lane, content: ReactNode, label: ReactNode, className = '') => [
       <div key={`${track.id}:${kind}:h`} className={`et-head ${kind}`} data-track={track.id}>{label}</div>,
       <div key={`${track.id}:${kind}`} className={`et-lane ${kind} ${className}`} data-track={track.id}
-        onPointerDown={event => { if (event.target === event.currentTarget) { onSelect(null); startScrub(event) } }}
-        onPointerMove={moveScrub} onPointerUp={endScrub} onPointerCancel={endScrub}
+        onPointerDown={event => {
+          if (event.target !== event.currentTarget) return
+          if (event.shiftKey && props.onSelectMany && event.button === 0) { event.currentTarget.setPointerCapture(event.pointerId); setBox({ x0: event.clientX, y0: event.clientY, x1: event.clientX, y1: event.clientY }); return }
+          onSelect(null); startScrub(event)
+        }}
+        onPointerMove={event => { if (box) setBox({ ...box, x1: event.clientX, y1: event.clientY }); else moveScrub(event) }}
+        onPointerUp={() => { if (box) finishBox(); endScrub() }} onPointerCancel={() => { setBox(null); endScrub() }}
         onDragOver={dropOver} onDrop={event => dropOn(event, track.id)}>{content}</div>,
     ]
     const emptyDrop = doc.items.length === 0 && track.id === doc.tracks[0].id
@@ -383,11 +414,20 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
         {props.frame && props.frame.until > Math.max(props.frame.at, win.start) && props.frame.at < win.end &&
           <span className="et-frameband" aria-hidden="true" style={{ left: `${pct(Math.max(props.frame.at, win.start))}%`, width: `${100 * (Math.min(props.frame.until, win.end) - Math.max(props.frame.at, win.start)) / span}%` }} />}
         {marks.map(at => <span key={at} className="et-mark" style={{ left: `${pct(at)}%` }}>{rulerLabel(at, step)}</span>)}
+        {markersOf(doc).filter(marker => marker.at >= win.start && marker.at <= win.end).map(marker => <button key={marker.id} type="button" className="et-marker" data-marker={marker.id}
+          style={{ left: `${pct(marker.at)}%`, ...(marker.color ? { color: marker.color } : {}) }} title={`${marker.label || 'Marker'} · ${clock(marker.at)} (double click to rename, Alt click to remove)`}
+          aria-label={`Marker ${marker.label || clock(marker.at)}`}
+          onPointerDown={event => event.stopPropagation()}
+          onClick={event => { event.stopPropagation(); if (event.altKey) props.onMarker?.(marker.id, 'remove'); else onSeek(marker.at) }}
+          onDoubleClick={event => { event.stopPropagation(); props.onMarker?.(marker.id, 'rename') }}>
+          <span aria-hidden="true" />{marker.label && <em>{marker.label}</em>}</button>)}
       </div>
       {rows}
       <div className="et-playhead-layer" aria-hidden="true">
         {time >= win.start && time <= win.end && <div className="et-playhead" style={{ left: `${pct(time)}%` }} />}
+        {snapLine !== null && snapLine >= win.start && snapLine <= win.end && <div className="et-snapline" style={{ left: `${pct(snapLine)}%` }} />}
       </div>
+      {box && <div className="et-marquee" aria-hidden="true" style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }} />}
     </div>
   </div>
 })

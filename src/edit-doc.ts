@@ -91,6 +91,10 @@ type Visual = ClipItem | ImageItem
 type Timed = ClipItem | AudioItem
 
 export type EditFormat = 'portrait' | 'landscape'
+/** A named point on the timeline, for jumping and snapping. */
+export type Marker = { id: string; at: number; label: string; color?: string }
+export const MAX_MARKERS = 200
+export const MARKER_COLORS = ['#cefa72', '#ff7a59', '#6cc4ff', '#f5c542', '#d28bff'] as const
 export type EditDocument = {
   version: typeof EDIT_VERSION
   id: string
@@ -99,6 +103,7 @@ export type EditDocument = {
   media: Media[]
   tracks: Track[]
   items: Item[]
+  markers?: Marker[]
   createdAt: number
   updatedAt: number
 }
@@ -415,7 +420,10 @@ export function rippleDelete(doc: EditDocument, range: Range, tracks?: readonly 
       }
     }
   }
-  return touch(doc, { items })
+  const markers = !tracks && doc.markers?.length
+    ? doc.markers.filter(marker => marker.at <= from + 1e-9 || marker.at >= to - 1e-9).map(marker => marker.at >= to - 1e-9 ? { ...marker, at: round(marker.at - gap) } : marker)
+    : doc.markers
+  return touch(doc, { items, ...(markers ? { markers } : {}) })
 }
 
 /** Removes an item. A clip's track closes up around it; text and sounds are just removed. */
@@ -624,8 +632,17 @@ export function parseEditReport(raw: string | null): ParsedEdit {
       seen.add(item.id)
       items.push(item)
     }
+    const markers: Marker[] = []
+    if (Array.isArray(data.markers)) {
+      for (const entry of data.markers.slice(0, MAX_MARKERS)) {
+        const m = entry as Record<string, unknown> | null
+        if (m && typeof m.id === 'string' && /^k\d{1,9}$/.test(m.id) && !markers.some(other => other.id === m.id) && finite(m.at) && m.at >= 0 && m.at < 86_400 * 2)
+          markers.push({ id: m.id, at: round(m.at), label: text(m.label, 60), ...(typeof m.color === 'string' && /^#[0-9a-f]{6}$/i.test(m.color) ? { color: m.color } : {}) })
+      }
+    }
     return {
       doc: {
+        ...(markers.length ? { markers: markers.sort((a, b) => a.at - b.at) } : {}),
         version: EDIT_VERSION, id: data.id, name: cleanEditName(text(data.name, 400)) || 'Untitled edit',
         format: data.format === 'landscape' ? 'landscape' : 'portrait', media: [...media.values()], tracks, items,
         createdAt: finite(data.createdAt) ? data.createdAt : 0, updatedAt: finite(data.updatedAt) ? data.updatedAt : 0,

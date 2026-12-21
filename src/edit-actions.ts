@@ -12,6 +12,7 @@ import {
 } from './edit-doc.ts'
 import { duplicateItems, linkItems, resizeItem, trimAt } from './edit-precision.ts'
 import { lockedChange, setProps } from './edit-render.ts'
+import { addMarker, clearMarkers, markerNear, markersOf, removeMarker, rippleRemove, updateMarker } from './edit-markers.ts'
 import { captions, filters, ranges, titles, type Numeric, type Props } from './edit-properties.ts'
 
 export type Value = number | string | boolean
@@ -402,6 +403,41 @@ export const ACTIONS: readonly ActionDef[] = [
     run: ({ doc }, args) => setEditName(doc, str(args, 'name')),
   },
   {
+    id: 'ripple-delete', label: 'Delete and close the gap', group: 'Cut', keys: ['shift+delete'], needs: 'item', keywords: 'ripple remove',
+    description: 'Delete an item of any kind and move everything after it on the same track earlier.', params: itemParams,
+    run: (ctx, args) => rippleRemove(ctx.doc, targetItem(ctx, args).id),
+  },
+  {
+    id: 'add-marker', label: 'Add a marker', group: 'Markers', keys: ['m'], keywords: 'flag bookmark chapter',
+    description: 'Mark a time on the timeline, with an optional name. Markers are snapping points.', params: [at(), { name: 'label', type: 'text', hint: 'A short name', optional: true }],
+    run: (ctx, args) => {
+      const time = num(args, 'at', ctx.time)
+      const next = addMarker(ctx.doc, time, typeof args.label === 'string' ? args.label : '')
+      return next === ctx.doc ? fail('There is already a marker here.') : next
+    },
+  },
+  {
+    id: 'remove-marker', label: 'Remove a marker', group: 'Markers', keywords: 'delete flag',
+    description: 'Remove the marker nearest a time (the playhead when left out), or one by its id (k1).', params: [at(), { name: 'id', type: 'text', hint: 'Marker id such as k1', optional: true }],
+    run: (ctx, args) => {
+      const found = typeof args.id === 'string' && args.id ? markersOf(ctx.doc).find(marker => marker.id === args.id) : markerNear(ctx.doc, num(args, 'at', ctx.time), 0.5)
+      return found ? removeMarker(ctx.doc, found.id) : fail('There is no marker there.')
+    },
+  },
+  {
+    id: 'rename-marker', label: 'Rename a marker', group: 'Markers',
+    description: 'Give the marker nearest a time a name.', params: [at(), { name: 'label', type: 'text', hint: 'The name' }],
+    run: (ctx, args) => {
+      const found = markerNear(ctx.doc, num(args, 'at', ctx.time), 0.5) ?? fail('There is no marker there.')
+      return updateMarker(ctx.doc, found!.id, { label: typeof args.label === 'string' ? args.label : '' })
+    },
+  },
+  {
+    id: 'clear-markers', label: 'Remove all markers', group: 'Markers',
+    description: 'Remove every marker.', params: [],
+    run: ctx => ctx.doc.markers?.length ? clearMarkers(ctx.doc) : fail('There are no markers.'),
+  },
+  {
     id: 'place-media', label: 'Put media on the timeline', group: 'Media', keywords: 'insert add footage broll',
     description: 'Place a file from the media pool at a time, on a track. Name it by id (m1) or part of its filename.', params: [{ name: 'media', type: 'text', hint: 'Media id or part of its name' }, at(), trackParam],
     run: (ctx, args) => {
@@ -520,6 +556,7 @@ export function timelineSummary(ctx: ActionContext): string {
       lines.push(`  ${item.id} ${item.kind}${scene} ${detail} ${sec(item.start)}-${sec(item.start + item.length)}${effects}${ctx.selection.includes(item.id) ? ' [selected]' : ''}`)
     }
   })
+  if (doc.markers?.length) lines.push('Markers: ' + doc.markers.map(marker => `${marker.id} at ${sec(marker.at)}${marker.label ? ` "${marker.label}"` : ''}`).join('; '))
   if (doc.media.length) lines.push('Media: ' + doc.media.map(entry => `${entry.id} ${entry.kind} "${entry.name}" ${sec(entry.duration)}`).join('; '))
   return lines.join('\n')
 }

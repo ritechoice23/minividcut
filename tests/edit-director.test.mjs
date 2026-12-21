@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { newEdit, placeMedia, addMedia, editDuration, parseEdit, serializeEdit } from '../src/edit-doc.ts'
 import { recipes } from '../src/edit-styles.ts'
-import { changes, scenes, scopeFor, validate, parseRequest, matchedTime, presets, routeEdit, routeSwitch, describeChange } from '../src/edit-director.ts'
+import { changes, scenes, scopeFor, validate, parseRequest, matchedTime, presets, routeEdit, describeChange } from '../src/edit-director.ts'
 import { commitStep, emptyHistory, stepBack, stepForward } from '../src/edit-history.ts'
 
 function fixture() {
@@ -274,12 +274,4 @@ test('the example requests in the docs are understood or refused with a reason',
   // Unrelated text is not claimed, so the caller can say what does work instead of failing silently.
   assert.equal(parseRequest('what is the weather', d, 0, undefined, [], versions), undefined)
   assert.throws(() => parseRequest('Keep A’s title and music', d, 0, undefined, [], []), /variations first/)
-})
-
-test('switching modes keeps a preview: a stream or the original view is settled, a plain preview just switches', () => {
-  assert.equal(routeSwitch({ review: false, run: null }), 'switch')
-  assert.equal(routeSwitch({ review: false, run: { stream: undefined, before: false } }), 'switch')
-  assert.equal(routeSwitch({ review: false, run: { stream: {}, before: false } }), 'settle')
-  assert.equal(routeSwitch({ review: false, run: { stream: undefined, before: true } }), 'settle')
-  assert.equal(routeSwitch({ review: true, run: null }), 'review')
 })

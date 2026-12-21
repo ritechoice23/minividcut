@@ -1,6 +1,22 @@
 .edits-view.cut-mode-on {
-  grid-template-columns: 80px clamp(340px, 30vw, 510px) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) clamp(152px, 20vh, 212px);
+  grid-template-columns: 80px clamp(320px, 26vw, 460px) minmax(0, 1fr) clamp(270px, 20vw, 340px);
+  grid-template-rows: minmax(0, 1fr) clamp(300px, 44vh, 460px);
+}
+.edits-view.cut-mode-on > .edit-inspect {
+  grid-column: 4;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  background: var(--panel);
+  border-left: 1px solid var(--hair);
+}
+.edits-view.cut-mode-on > .edit-inspect .edit-panel-head {
+  flex: none;
+}
+.edits-view.cut-mode-on > .edit-bottom {
+  grid-column: 3 / -1;
 }
 .edits-view.cut-mode-on > .edit-side {
   grid-column: 2;
@@ -414,3 +430,13 @@
   border-inline: 2px solid var(--lime);
   background: #cefa7233;
 }
+
+/* One workspace: the chat header and the tool strip stay on one line and scroll instead of overlapping. */
+.cut-head strong { white-space: nowrap; }
+.cut-head { overflow: hidden; }
+.edits-view .edit-toolbar { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.edits-view .edit-toolbar > * { flex: none; }
+.edits-view .edit-toolbar > .titlebar-space { flex: 1 1 0; min-width: 0; }
+.edits-view .edit-toolbar .tool-text, .edits-view .edit-toolbar .tool-ai { white-space: nowrap; }
+.edits-view .edit-toolbar .ui-range, .edits-view .edit-toolbar input[type='range'] { width: 90px; }
+.edits-view .edit-toolbar button.tool-text { display: flex; flex: none; min-width: max-content; }

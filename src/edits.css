@@ -13,7 +13,7 @@
   gap: 8px;
   padding: 8px;
 }
-.edits-view :is(.edit-library, .edit-side, .edit-viewer, .edit-bottom) {
+.edits-view :is(.edit-library, .edit-side, .edit-viewer, .edit-bottom, .edit-inspect) {
   border: 0;
   border-radius: 10px;
   overflow: hidden;
@@ -509,6 +509,9 @@
   .edits-view {
     grid-template-columns: 268px minmax(0, 1fr) 270px;
   }
+  .edits-view.cut-mode-on {
+    grid-template-columns: 72px 260px minmax(0, 1fr) 240px;
+  }
   .edits-view .edit-library {
     /* Still room for "Transitions" beside the rail's own scrollbar. */
     grid-template-columns: 80px 1fr;
@@ -716,7 +719,7 @@
 /* The tab strip is gone: the breadcrumb in the header carries the open edits,
    so the three panels take the first row and the timeline the second. */
 .edits-view > .edit-empty { grid-row: 1 / -1; }
-.edits-view > :is(.edit-library, .edit-viewer, .edit-side) { grid-row: 1; }
+.edits-view > :is(.edit-library, .edit-viewer, .edit-side, .edit-inspect) { grid-row: 1; }
 .edits-view > .edit-bottom { grid-row: 2; }
 
 /* ---- The media bin: an Import row, a filter line, then 74px tiles ---- */
@@ -1709,7 +1712,7 @@
    The tokens above already come from the shared set. What follows removes what made this tab
    look like another product: floating rounded cards, 14px and larger type, 17px icons, tall bars. */
 .edits-view { gap: 0; padding: 0; font-size: 13px; }
-.edits-view :is(.edit-library, .edit-side, .edit-viewer, .edit-bottom) { border-radius: 0; }
+.edits-view :is(.edit-library, .edit-side, .edit-viewer, .edit-bottom, .edit-inspect) { border-radius: 0; }
 .edits-view .edit-library { border-right: 1px solid var(--ui-line); }
 .edits-view .edit-side { border-left: 1px solid var(--ui-line); }
 .edits-view .edit-bottom { border-top: 1px solid var(--ui-line); }
@@ -1786,7 +1789,7 @@ body.media-dragging { cursor: grabbing; user-select: none; }
 .edits-view.cut-mode-on.dock-closed { grid-template-rows: minmax(0, 1fr) clamp(200px, 30vh, 380px); }
 .cut-dock-toggle { flex: none; align-self: flex-start; margin: 2px 8px; padding: 2px 8px; font-size: 11px; color: var(--muted, #9aa); background: none; border: 0; cursor: pointer; }
 .cut-dock-toggle:hover, .cut-dock-toggle:focus-visible { color: var(--text, #fff); }
-@media (max-height: 760px) { .edits-view.cut-mode-on { grid-template-rows: minmax(0, 1fr) clamp(260px, 44vh, 420px); } }
+@media (max-height: 760px) { .edits-view.cut-mode-on { grid-template-rows: minmax(0, 1fr) clamp(270px, 46vh, 420px); } }
 
 .edit-diff { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding: 5px 12px; font-size: 12px; border-bottom: 1px solid var(--hair); flex: none; }
 .edit-diff strong { color: var(--lime); font-weight: 600; }

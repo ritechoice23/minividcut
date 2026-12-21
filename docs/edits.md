@@ -7,26 +7,26 @@ title: Editing in MiniVidCut
 To edit one short, open **Clips**, choose the short’s **…** menu and select **Open in Edits**. MiniVidCut saves just the kept footage, framing and original audio as a local MP4. The new edit uses the clip’s settings, including any overrides of shared project settings.
 
 - **Captions** follow the short, including when an intro moves its start. Edits uses the closest caption preset and can regroup words. If the clip has no caption track, it uses the available transcript for that range.
-- **Design layers** stay attached to the short when you move or split it. In **Manual edit**, select the short on the timeline and expand **Inspector → Design layers** to edit text, change shapes, replace an image, reorder layers or remove one.
+- **Design layers** stay attached to the short when you move or split it. Select the short on the timeline and expand **Inspector → Design layers** to edit text, change shapes, replace an image, reorder layers or remove one.
 - **Music** appears on the audio lane beneath the short. Select it to adjust the start offset, volume and fades. Short tracks repeat to cover the footage.
 - **Intro and outro** appear on separate tracks. Select a picture to change its duration or a video to trim it. Transition controls are on the incoming item.
 
 Keep the music and bookend files available. The edit references those files and the local design image library. Changes you make in Edits leave the original Clips project intact.
 
-To start from scratch, choose **Edit a video** from Home or open **Edits** and start an empty timeline. Import local footage or use **Full source** in Media to bring in the entire Clips video and its transcript. On an empty timeline, AI edit places the selected pictures and videos in order. Manual edit places the first visual. Use **+** to add other media at the playhead.
+To start from scratch, choose **Edit a video** from Home or open **Edits** and start an empty timeline. Import local footage or use **Full source** in Media to bring in the entire Clips video and its transcript. On an empty timeline, the selected pictures and videos are placed in order (the first visual only when the assistant is off). Use **+** to add other media at the playhead.
 
 ## Edit by conversation
 
-**AI edit** opens by default when available. The left rail keeps **AI chat**, **Media**, **Styles**, **Audio**, **Text**, **Captions**, **Effects**, **Transitions**, **Filters** and **Stickers** within reach. Select a tool to open its panel. Select it again or choose **AI chat** to return. You can type while a panel is open. Sending your request brings back the conversation.
+There is one editor. The AI chat lives in the left dock beside the player, the Inspector is always open on the right, and the toolbar and timeline sit below. The left rail keeps **AI chat**, **Media**, **Styles**, **Audio**, **Text**, **Captions**, **Effects**, **Transitions**, **Filters** and **Stickers** within reach. Select a tool to open its panel. Select it again or choose **AI chat** to return. You can type while a panel is open. Sending your request brings back the conversation.
 
 - Ask for “Three 30-second cuts, a travel film, a music video and a documentary.” Type “Play B”, “Compare” or “Keep this edit” in the conversation. You can also play A, B or C, compare at the same point in the shot, or choose **Try 3 more**. Durations reflect available footage and speech. Music timing uses detected beats when available.
 - Try “Keep A’s title and music. Give scene 2 and the next two shots B’s pacing.” Select a scene below the player to set the scope of a request. Remove the scene chip to work on the whole video. Names refer to filenames. Use a scene number for repeated footage.
 - Use **Lock** to preserve titles, music, color, captions or a scene. A locked scene also keeps its position. If an earlier cut would move it, remove that lock or choose a different range.
 - The player shows each completed local operation. **Pause edits** suspends the changes while playback remains available. **Before this edit** compares the saved timeline. **Stop** or **Discard** returns to it. Once the preview finishes, use the rail to adjust text, captions, effects, transitions, filters or stickers. These adjustments stay in the draft until you keep it. Keep or discard the draft before importing media, recording audio or generating a transcript.
-- **Keep edit** adds one undo step. **History** previews recent local revisions. **Manual edit** opens the same timeline at the same position, zoom and playhead. Switching modes keeps the preview instead of making you settle it first: grab the timeline while changes stream in and the stream pauses at the changes already shown, spotlit on the timeline, and you can fix any of them by hand in either mode before keeping or discarding. Finish or dismiss the preview before exporting.
+- **Keep edit** adds one undo step. **History** previews recent local revisions. Grab the timeline while changes stream in and the stream pauses at the changes already shown, spotlit on the timeline, so you can fix any of them by hand before keeping or discarding. Finish or dismiss the preview before exporting.
 - On the timeline, items a preview changed are outlined, and the range of the latest step is marked on the ruler. Select a changed item to read what it was and what it is now. This applies nothing. Hide the scenes and styles strip with **Hide scenes and styles** to give the timeline more room.
 - Without an assistant you can still type local requests such as “delete scene 2”, “split this shot at 12 seconds”, “trim the end of scene 1 by 2 seconds”, “speed up scene 3 to 1.5x”, “move scene 3 to the start”, “move scene 3 before scene 1”, “move scene 2 to track 2” and “mute track 2”. They appear as a preview that you keep or discard. Anything else tells you what is available.
-- Locks set in AI edit stay visible in Manual edit and can be removed there.
+- Locks stay visible beside the timeline and can be removed there.
 
 Open **Styles** below playback for a live draft. Choose **Save as preset** to name its treatment and pacing. **My presets** lets you reuse, rename or delete it. You can also type “Apply preset Mountain edit” using your own preset name. **Match a reference** estimates a style from local video on desktop. Presets stay on this device and exclude footage, file paths, scene selections and conversation text. Chat and comparison cuts last only for the session. The microphone shortcut uses keyboard dictation. Local style and timing commands work without a provider. Other assistant requests use the configured assistant and its consent settings. Provider results appear after validation.
 
@@ -48,7 +48,7 @@ Select a track name to rename or reorder it. The eye controls visibility. The sp
 
 ## Preview a style
 
-In **Manual edit**, open **Styles** and choose a tile. The player and timeline show the proposed sequence. Disable any groups you want to leave alone. **Compare original** switches between the two versions. **Apply style** creates a separate edit. You can change every title, transition and layer afterwards.
+Open **Styles** and choose a tile. The player and timeline show the proposed sequence. Disable any groups you want to leave alone. **Compare original** switches between the two versions. **Apply style** creates a separate edit. You can change every title, transition and layer afterwards.
 
 A preset supplies pacing, titles, transitions, color and mix settings. Target duration is a guide. Short footage and protected speech can change the result. **Create from reference** samples up to the first 90 seconds of a local video to estimate cut spacing and color. Review the estimate and name it before saving. Only the recipe is saved in the style library.
 

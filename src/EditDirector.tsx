@@ -182,7 +182,7 @@ export const pinName = (doc: Doc, pin: Pin) =>
       ? 'Scene ' + (scenes(doc).findIndex((i) => i.id === pin.slice(6)) + 1)
       : pin
 
-/** Locks set in AI edit, shown and removable in Manual edit too, so nothing is protected invisibly. */
+/** Locks are shown and removable beside the timeline, so nothing is protected invisibly. */
 export function PinChips({ d, doc }: { d: Director; doc: Doc }) {
   if (!d.pins.length) return null
   return (

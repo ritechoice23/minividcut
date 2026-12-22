@@ -8,7 +8,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { confirm, open, save } from '@tauri-apps/plugin-dialog'
 import {
   ArrowDownToLine, AudioLines, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Crop, Ellipsis, FastForward, Film, FolderOpen,
-  Keyboard, Layers, LoaderCircle, Minus, Monitor, Move, Music2, Pause, Pencil, Play, Plus, Redo2, Rewind, RotateCcw,
+  Flag, Keyboard, Layers, LoaderCircle, Minus, Monitor, Move, Music2, Pause, Pencil, Play, Plus, Redo2, Rewind, RotateCcw,
   Scissors, ScissorsLineDashed, ScanFace, Search, Settings as SettingsIcon, SlidersHorizontal, Smartphone, Sparkles, Split, Square, Subtitles, Trash2,
   Undo2, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut, FolderPlus, Video,
   BookOpen, Flame, Heart, Laugh, Lightbulb, ListChecks, Quote, Rocket, Sun, Zap,
@@ -20,7 +20,7 @@ import {
 } from './clip'
 import type { Clip, Range } from './clip'
 import { joinedRanges, timelineAxis, visiblePieces } from './timeline-axis'
-import { extendReadyFootage, labelRows, MAX_TIMELINE_ZOOM, panTimeline, timelineFrames, timelineOverlaps, timelineTime, timelineWindow, ZOOM_STEPS, zoomAround, zoomTimeline } from './timeline'
+import { extendReadyFootage, labelRows, MAX_TIMELINE_ZOOM, panTimeline, snapTime, timelineFrames, timelineOverlaps, timelineTime, timelineWindow, ZOOM_STEPS, zoomAround, zoomTimeline } from './timeline'
 import { CENTER, frameTravel, panPosition, positionOnFace } from './framing'
 import type { FramePosition, Framing } from './framing'
 import { cutTotal, findCuts, removeCuts, wordsIn } from './tighten'
@@ -90,7 +90,9 @@ import { useCapture } from './recording/capabilities'
 import { cleanProjectName, isProjectId, nameFromVideo, newProjectId, readProjects, removeProject, uniqueName, upsertProject, writeProjects } from './projects'
 import type { ProjectMeta } from './projects'
 import { parseDraft } from './clip-draft'
+import { addMark, markNear, removeMark, stepMark, updateMark } from './shared/marks'
 import type { Mark } from './shared/marks'
+import { MarkerFlags } from './MarkerFlags'
 import type { Draft, VideoInfo } from './clip-draft'
 import type { ActivityJob } from './ActivityPanel'
 import { ExportDialog } from './ExportDialog'
@@ -564,6 +566,34 @@ export function App() {
   wheelView.current = { duration: timelineDuration, zoom: timelineZoom, start: visibleTime.start, span: visibleTime.span }
   const pct = (value: number) => visibleTime.span
     ? Math.max(0, Math.min(100, 100 * (toView(value) - visibleTime.start) / visibleTime.span)) : 0
+  // Markers on the source video. One that falls in footage cut out of the joined timeline stays saved and shows again if the footage returns.
+  const markShown = (at: number) => !compact || joined.some(part => at >= part.start - 1e-6 && at <= part.end + 1e-6)
+  const markOnScreen = (at: number) => {
+    if (!markShown(at)) return false
+    const view = toView(at)
+    return view >= visibleTime.start - 1e-6 && view <= visibleTime.start + visibleTime.span + 1e-6
+  }
+  const [snapAt, setSnapAt] = useState<number | null>(null)
+  useEffect(() => {
+    if (snapAt === null) return
+    const clear = () => setSnapAt(null)
+    window.addEventListener('pointerup', clear)
+    window.addEventListener('pointercancel', clear)
+    return () => { window.removeEventListener('pointerup', clear); window.removeEventListener('pointercancel', clear) }
+  }, [snapAt === null])
+  /**
+   * Pulls a dragged edge onto a nearby marker or the edge of another clip, in timeline seconds.
+   * The playhead is left out: it follows the edge while dragging, so it would hold the edge in place.
+   * Holding Alt switches snapping off.
+   */
+  const snapView = (wanted: number, skip: number | null, bypass: boolean) => {
+    const width = track.current?.getBoundingClientRect().width
+    if (bypass || !width) { setSnapAt(null); return wanted }
+    const points = [...marks.filter(mark => markShown(mark.at)).map(mark => mark.at), ...clips.filter(clip => clip.id !== skip).flatMap(clip => [clip.start, clip.end])].map(toView)
+    const snapped = snapTime(wanted, points, 7 / width * visibleTime.span)
+    setSnapAt(snapped !== wanted ? snapped : null)
+    return snapped
+  }
   const [soundPeaks, setSoundPeaks] = useState<number[]>([])
   const sourcePath = source?.path
   useEffect(() => {
@@ -2529,6 +2559,38 @@ export function App() {
 
   // A new selection on the joined ruler must not restore footage hidden between its endpoints.
   const selectedParts = () => compact ? keptParts({ id: 0, ...range }, joined, duration) : [{ ...range }]
+  const addMarkAt = (at: number) => {
+    if (!source || loading) return
+    const next = addMark(marks, Math.max(0, Math.min(duration, at)))
+    if (next === marks) { setEditStatus('There is already a marker here.'); return }
+    recordEdit()
+    setMarks([...next])
+    setEditStatus('Marker added.')
+  }
+  const removeMarkId = (id: string) => {
+    const next = removeMark(marks, id)
+    if (next === marks) return
+    recordEdit()
+    setMarks([...next])
+    setEditStatus('Marker removed.')
+  }
+  const renameMark = (id: string, label: string) => {
+    const next = updateMark(marks, id, { label })
+    if (next === marks) return
+    recordEdit()
+    setMarks([...next])
+  }
+  const clearAllMarks = () => {
+    if (!marks.length) return
+    recordEdit()
+    setMarks([])
+    setEditStatus('Markers cleared.')
+  }
+  const stepMarkFrom = (back: boolean) => {
+    const found = stepMark(marks.filter(mark => markShown(mark.at)), activeTime(), back)
+    if (found) seek(found.at)
+    else setEditStatus(back ? 'No marker before the playhead.' : 'No marker after the playhead.')
+  }
   const addClip = () => {
     if (selectedLocked) return
     if (!validRange(range, duration)) return
@@ -2742,7 +2804,7 @@ export function App() {
     if (!drag || busy || !track.current || !event.currentTarget.hasPointerCapture(event.pointerId)) return
     const rect = track.current.getBoundingClientRect()
     const pointer = timelineTime(visibleTime.start, visibleTime.span, (event.clientX - rect.left) / rect.width)
-    const raw = toSource(drag.value + pointer - drag.axisPointer)
+    const raw = toSource(snapView(drag.value + pointer - drag.axisPointer, drag.clip.id, event.altKey))
     const value = Math.max(0, Math.min(duration, raw))
     const next = resizeClipEdge(drag.clip, drag.side, value, duration)
     if (!next) return
@@ -2994,12 +3056,12 @@ export function App() {
   const shortcutState = useRef({
     captionsOpen, settingsOpen, shortcuts, source, loading, timelineZoom,
     closeCaptions, chooseVideo, zoomTimelineTo, editBoundary, seekPlayback, addClip, togglePlay,
-    undoEdit, redoEdit, paletteOpen, exportOpen,
+    undoEdit, redoEdit, paletteOpen, exportOpen, addMarkAt,
   })
   shortcutState.current = {
     captionsOpen, settingsOpen, shortcuts, source, loading, timelineZoom,
     closeCaptions, chooseVideo, zoomTimelineTo, editBoundary, seekPlayback, addClip, togglePlay,
-    undoEdit, redoEdit, paletteOpen, exportOpen,
+    undoEdit, redoEdit, paletteOpen, exportOpen, addMarkAt,
   }
   useEffect(() => {
     const shortcutsHandler = (event: KeyboardEvent) => {
@@ -3069,6 +3131,11 @@ export function App() {
       if (state.shortcuts) return
 
       if (isTextEditing(target) || event.ctrlKey || event.metaKey || event.altKey || !state.source || state.loading) return
+      if (key === 'm' && !event.shiftKey && !event.repeat && document.querySelector('main.workspace:not([hidden])')) {
+        event.preventDefault()
+        state.addMarkAt(activeTime())
+        return
+      }
       if (key === 'i' || key === 'o') {
         state.editBoundary(key === 'i' ? 'start' : 'end', activeTime())
         return
@@ -3107,7 +3174,8 @@ export function App() {
     const rect = track.current.getBoundingClientRect()
     const pointer = timelineTime(visibleTime.start, visibleTime.span, (event.clientX - rect.left - offset) / rect.width)
     const drag = edge ? trimDrag.current : null
-    const raw = toSource(pointer - (drag?.offset ?? 0))
+    const wanted = pointer - (drag?.offset ?? 0)
+    const raw = toSource(edge && drag ? snapView(wanted, null, event.altKey) : wanted)
     const time = Math.max(0, Math.min(duration, raw))
     if (edge && drag) editBoundary(edge, time, drag.range)
     seek(time)
@@ -3875,8 +3943,11 @@ export function App() {
         ] })
         return
       }
+      const nearMark = markNear(marks.filter(mark => markShown(mark.at)), time, visibleTime.span * 0.012)
       setContextMenu({ ...at, title: `Timeline · ${stamp(time)}`, items: [
         { label: 'Move playhead here', icon: <Play size={14} />, run: () => seek(time) },
+        nearMark ? { label: `Remove marker${nearMark.label ? ` “${nearMark.label}”` : ''}`, icon: <Flag size={14} />, run: () => removeMarkId(nearMark.id) }
+          : { label: 'Add marker here', icon: <Flag size={14} />, shortcut: 'M', run: () => addMarkAt(time) },
         { label: 'Set In here', icon: <ChevronRight size={14} />, disabled: trimDisabled, run: () => { editBoundary('start', time) } },
         { label: 'Set Out here', icon: <ChevronLeft size={14} />, disabled: trimDisabled, run: () => { editBoundary('end', time) } },
         'separator',
@@ -3982,6 +4053,10 @@ export function App() {
       icon: <Split size={16} />, keywords: splitMode === 'add' ? 'split and add clips' : 'mark sections', disabled: trimDisabled || !canSaveRange, run: () => splitParts(splitRange(range, seconds)) })),
     { id: 'split-mode', group: 'Edit', label: splitMode === 'mark' ? 'Splits add clips instead of marking' : 'Splits only mark sections', icon: <Split size={16} />, run: () => setSplitMode(mode => mode === 'mark' ? 'add' : 'mark') },
     { id: 'delete-range', group: 'Edit', label: 'Delete range from the video (ripple)', icon: <ScissorsLineDashed size={16} />, keywords: 'trim remove cut', disabled: !canTrim, run: trimSection },
+    { id: 'add-marker', group: 'Markers', label: 'Add a marker at the playhead', icon: <Flag size={16} />, shortcut: 'M', keywords: 'flag bookmark chapter mark', disabled: noVideo, run: () => addMarkAt(activeTime()) },
+    { id: 'next-marker', group: 'Markers', label: 'Go to the next marker', icon: <ChevronRight size={16} />, disabled: noVideo || !marks.length, run: () => stepMarkFrom(false) },
+    { id: 'prev-marker', group: 'Markers', label: 'Go to the previous marker', icon: <ChevronLeft size={16} />, disabled: noVideo || !marks.length, run: () => stepMarkFrom(true) },
+    { id: 'clear-markers', group: 'Markers', label: 'Remove all markers', icon: <Trash2 size={16} />, disabled: noVideo || !marks.length, run: clearAllMarks },
     { id: 'undo', group: 'Edit', label: 'Undo', icon: <Undo2 size={16} />, shortcut: 'Ctrl Z', disabled: !canUndo, run: undoEdit },
     { id: 'redo', group: 'Edit', label: 'Redo', icon: <Redo2 size={16} />, shortcut: 'Ctrl Shift Z', disabled: !canRedo, run: redoEdit },
     { id: 'zoom-in', group: 'Timeline', label: 'Zoom in', icon: <ZoomIn size={16} />, shortcut: 'Ctrl +', disabled: noVideo, run: () => zoomTimelineTo(timelineZoom * 2) },
@@ -4689,6 +4764,9 @@ export function App() {
                 }}><Split size={12} />{compact ? 'Joined' : 'Source'}</button>}
             </div>
             <div className="timeline-body" ref={timelineBody}>
+              {hasSource && <MarkerFlags marks={marks} pct={pct} shown={markOnScreen} clock={at => stamp(at, true)} disabled={disabled || busy}
+                onSeek={seek} onRename={renameMark} onRemove={removeMarkId} />}
+              {snapAt !== null && <div className="snap-guide" aria-hidden="true" style={{ left: `${100 * (snapAt - visibleTime.start) / visibleTime.span}%` }} />}
               <div className={`ruler ${hasSource ? 'seekable' : ''}`} aria-hidden="true" onPointerDown={seekFromRuler}>{[0, 1, 2, 3, 4, 5].map(step => <span key={step}>{duration
                 ? stamp(timelineTime(visibleTime.start, visibleTime.span, step / 5), visibleTime.span < 5)
                 : step === 0 ? '00:00:00' : ''}</span>)}</div>

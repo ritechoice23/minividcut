@@ -14,6 +14,7 @@ export function useShortcuts() {
   ['Mark In', 'I'],
   ['Mark Out', 'O'],
   ['Add clip', 'Enter'],
+  ['Add marker', 'M'],
   ['Rename clip', 'F2'],
   ['Move clip up / down', 'Alt ↑ / ↓'],
   ['Undo', 'Ctrl Z'],

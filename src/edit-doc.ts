@@ -10,6 +10,7 @@
 // higher track covers a lower one in the picture.
 
 import type { CaptionCue, CaptionWord } from './captions'
+import { MAX_MARKS, type Mark } from './shared/marks.ts'
 import type { Range } from './clip'
 import { normalizeDesignLayers, DESIGN_MAX_LAYERS, type DesignLayer } from './design-layers.ts'
 import { properties, position, type Props } from './edit-properties.ts'
@@ -115,8 +116,8 @@ type Timed = ClipItem | AudioItem
 
 export type EditFormat = 'portrait' | 'landscape'
 /** A named point on the timeline, for jumping and snapping. */
-export type Marker = { id: string; at: number; label: string; color?: string }
-export const MAX_MARKERS = 200
+export type Marker = Mark
+export const MAX_MARKERS = MAX_MARKS
 export const MARKER_COLORS = ['#cefa72', '#ff7a59', '#6cc4ff', '#f5c542', '#d28bff'] as const
 export type EditDocument = {
   version: typeof EDIT_VERSION

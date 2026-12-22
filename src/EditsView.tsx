@@ -1,3 +1,5 @@
+import { useEditSpeech } from './useEditSpeech'
+import { attachSpeech, placeTitle } from './edit-workspace'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { invoke, isTauri } from '@tauri-apps/api/core'
@@ -22,7 +24,7 @@ import { closeRun, commitStep, emptyHistory, sameContent, stepBack, stepForward,
 import { forgetMissing } from './edit-cache.ts'
 import { editCapabilities } from './edit-capabilities.ts'
 import {AnalyzeItem,exportSrt} from './EditAnalysis'
-import {EditInspector} from './EditInspector'
+import { EditInspector, InspectorTabs } from './EditInspector'
 import {ACTIONS,actionForKey,keyOf,runAction,type Args} from './edit-actions'
 import {effectStack} from './edit-elements'
 import {creditsText} from './edit-credits'
@@ -170,7 +172,6 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const [snap, setSnap] = useState(true)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const [peaks, setPeaks] = useState<Record<string, number[]>>({})
-  const [transcribing, setTranscribing] = useState<Record<string, number>>({})
   const [adding, setAdding] = useState(false)
   const [seed,seedPrompt]=useState('')
   const [askSignal, setAskSignal] = useState(0)
@@ -181,7 +182,6 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   /** The last document written to disk, so a change that only touched `updatedAt` is not rewritten. */
   const lastSaved = useRef<EditDocument | null>(null)
   const loading = useRef(0)
-  const listening = useRef(new Map<string, { canceled: boolean }>())
   const [guide,setGuide]=useState<Guide>(()=>{try{const saved=localStorage.getItem('edits-guide');return (GUIDES as readonly string[]).includes(saved??'')?saved as Guide:'off'}catch{return 'off'}})
   const guides=(next:Guide)=>{setGuide(next);try{localStorage.setItem('edits-guide',next)}catch{/* a preference only */}}
   const [original,compare]=useState(false)
@@ -231,6 +231,22 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const { time, playing, seek, pause } = playback
 
   const show = useCallback((next: EditDocument | null) => { docRef.current = next; setDoc(next) }, [])
+
+  const { transcribing, queueImports, transcribe, cancelTranscribe } = useEditSpeech({
+    doc, automatic: preferences.autoTranscribe && isTauri(), defer: !!run || !!review || adding,
+    listen: onTranscribe, stop: onCancelTranscribe, report: setNotice,
+    accept: ({ edit, source }, cues) => {
+      const current = docRef.current
+      if (!current) return
+      const fill = (snapshot: EditDocument) => attachSpeech(snapshot, edit, source, cues)
+      const next = fill(current)
+      if (next === current) return
+      const { past, future } = history.current
+      history.current = { ...history.current, past: past.map(fill), future: future.map(fill) }
+      dirty.current = true
+      show(next)
+    },
+  })
 
   /** Every change goes through here so it can be undone. A `key` joins a run of changes (a drag) into one. */
   const commit = useCallback((next: EditDocument, key?: string) => {
@@ -425,6 +441,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
       
       setSwitcher(false)
       startEdit(request.draft.name, request.draft)
+      queueImports(null, request.draft)
       seek(0)
       flushPending()
     }
@@ -438,15 +455,13 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     return VIDEO_TYPES.includes(extension) ? 'video' : SOUND_TYPES.includes(extension) ? 'audio' : PICTURE_TYPES.includes(extension) ? 'image' : null
   }
 
-  /** Brings files into the edit. The first picture on an empty timeline is also put at the start, so something shows at once. */
-  const addPaths = async (paths: string[]) => {
+  const addPaths = async (paths: string[], startTimeline = false) => {
     if (runRef.current) { setNotice('Keep or discard the preview before changing media.'); return }
     if (!docRef.current) return
     setAdding(true)
     const initial = docRef.current
     const failures: string[] = []
     let next = docRef.current
-    let placed = false
     try {
       for (const path of paths) {
         if (!classify(path)) { failures.push(`${path.split(/[\\/]/).pop()} is not a video, sound or picture I can use.`); continue }
@@ -455,15 +470,16 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
           const result = addMedia(next, { kind: info.kind, path: info.path, name: info.name, duration: info.duration, width: info.width, height: info.height })
           if (!result) { failures.push('This edit already holds as many files as it can.'); continue }
           next = result.doc
-          if ((!placed && next.items.length === 0 || able.assistant.on&&!initial.items.length) && info.kind !== 'audio') {
+          if (startTimeline && info.kind !== 'audio') {
             const onTimeline = placeMedia(next, result.id, { track: next.tracks[next.tracks.length - 1].id, start: editDuration(next) })
-            if (onTimeline) { next = onTimeline.doc; placed = true }
+            if (onTimeline) next = onTimeline.doc
           }
         } catch (error) { failures.push(`${path.split(/[\\/]/).pop()}: ${message(error)}`) }
       }
     } finally { setAdding(false) }
     if (docRef.current !== initial) { setNotice("Edit changed during import. Please import again."); return }
     commit(next)
+    queueImports(initial, next)
     setNotice(failures.join(' '))
   }
 
@@ -507,7 +523,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     if (!paths.length) return
     const title = nameFromVideo(paths[0].split(/[\\/]/).pop() ?? '')
     startEdit(title, brief ? setFormat(newEdit({ id: crypto.randomUUID(), name: title, now: Date.now() }), brief.format) : undefined)
-    await addPaths(paths)
+    await addPaths(paths, true)
     const started = docRef.current
     if (brief && able.assistant.on && started) setFirstPass({ id: started.id, text: briefPrompt(brief) })
   }
@@ -528,6 +544,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     if (fromClips.previewPath && fromClips.previewPath !== fromClips.path) next = setMediaPreview(next, result.id, fromClips.previewPath)
     if (next.items.length === 0) next = placeMedia(next, result.id, { track: next.tracks[next.tracks.length - 1].id, start: 0 })?.doc ?? next
     commit(next)
+    queueImports(current, next)
   }
 
   // Waveforms for every sound in the edit.
@@ -544,45 +561,18 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     }
   }, [doc?.media,hidden])
 
-  const transcribe = async (mediaId: string) => {
-    if (runRef.current) { setNotice('Keep or discard this preview before transcribing.'); return }
-    const current = docRef.current
-    const media = current && mediaById(current, mediaId)
-    if (!current || !media || listening.current.has(media.id)) return
-    const job = { canceled: false }
-    listening.current.set(media.id, job)
-    setTranscribing(progress => ({ ...progress, [media.id]: 0 }))
-    const editId = current.id
-    try {
-      const cues = await onTranscribe({ path: media.path, duration: media.duration }, fraction => setTranscribing(progress => ({ ...progress, [media.id]: fraction })), job)
-      if (!cues || job.canceled) return
-      if (!cues.length) { setNotice(`No speech was heard in ${media.name}.`); return }
-      if (docRef.current?.id === editId) {
-        // Words heard are not a change to undo: they just fill in what the file says.
-        dirty.current = true
-        show(setMediaTranscript(docRef.current, media.id, cues))
-      } else {
-        const stored = await store.load(editId).catch(() => null)
-        if (stored) await store.save(setMediaTranscript(stored, media.id, cues)).catch(() => {})
-      }
-    } catch (error) { if (!job.canceled) setNotice(message(error)) }
-    finally {
-      listening.current.delete(media.id)
-      setTranscribing(progress => { const rest = { ...progress }; delete rest[media.id]; return rest })
-    }
-  }
-  const cancelTranscribe = (mediaId: string) => {
-    const job = listening.current.get(mediaId)
-    if (!job) return
-    job.canceled = true
-    onCancelTranscribe()
-  }
-
   // ----------------------------------------------------------------- derived
   const total = screen ? editDuration(screen) : 0
   /** What is on screen: the preview draft while one is open, else the saved doc. Selection and words follow it. */
   const screenDoc = screen ?? doc
   const item = screenDoc ? findItem(screenDoc, selected) : undefined
+  // Seek after playback has adopted the new duration, including drops past the old end.
+  const reveal = useRef<string | null>(null)
+  useEffect(() => {
+    if (!item || reveal.current !== item.id) return
+    reveal.current = null
+    seek(item.start + (item.kind === 'text' ? Math.min(.36, item.length / 2) : 0))
+  }, [item, seek])
   const top = screenDoc ? topVisualAt(screenDoc, time) : undefined
   /** The track new things go onto: the selected item's, else the one showing the picture, else the top one. */
   const targetTrack = (current: EditDocument) => (findItem(current,selected)?.track ?? topVisualAt(current,time)?.track ?? current.tracks[current.tracks.length - 1].id)
@@ -677,13 +667,22 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     const name = placed.doc.media.find(entry => entry.id === mediaId)?.name ?? 'File'
     if (at) hint(`Added ${name} at ${at.start.toFixed(2)} s. The edit is now ${editDuration(placed.doc).toFixed(2)} s.`)
   }
-  const dropMedia = useCallback((mediaId: string, track: string, start: number) => {
+  const select = useCallback((id: string | null,more=false) => {
+    settings('')
+
+    setMulti(prev=>!id?[]:more?[...new Set([...prev,...(selected?[selected]:[]),id])]:prev.includes(id)&&prev.length>1?prev:[id])
+    setSelected(id)
+    if(id)setWordSelection(null)
+  }, [selected])
+  const dropMedia = useCallback((mediaId: string, track: string, start: number, title?: string) => {
     const current = targetDoc()
-    const placed = current && placeMedia(current, mediaId, { track, start })
+    if (!current || current.tracks.find(t => t.id === track)?.locked) { hint('Unlock this track before dropping an item.'); return }
+    const placed = title ? placeTitle(current, title, { track, start }) : placeMedia(current, mediaId, { track, start })
     if (!placed) { hint('That could not be placed there. Try the + on the file instead.'); return }
-    applyEdit(placed.doc, 'Place media')
-    setSelected(placed.id)
-  }, [applyEdit, targetDoc, hint])
+    if (!applyEdit(placed.doc, title ? 'Add text' : 'Place media')) return
+    reveal.current = placed.id
+    select(placed.id)
+  }, [applyEdit, targetDoc, hint, select])
   const moveItem_ = useCallback((id: string, start: number, track: string, done: boolean) => {
     if (done) { history.current = closeRun(history.current); return }
     const current = targetDoc()
@@ -703,13 +702,6 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     setMulti(ids)
     setSelected(ids[0] ?? null)
   }, [])
-  const select = useCallback((id: string | null,more=false) => {
-    settings('')
-    
-    setMulti(prev=>!id?[]:more?[...new Set([...prev,...(selected?[selected]:[]),id])]:prev.includes(id)&&prev.length>1?prev:[id])
-    setSelected(id)
-    if(id)setWordSelection(null)
-  }, [selected])
   const moveTrack=(dir:number)=>{
     const current = targetDoc()
     if(!current||!currentTrack)return
@@ -793,6 +785,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
       const placed=placeMedia(track.doc,media.id,{start:time,track:track.id})
       if(!placed)throw Error('Voiceover could not be placed.')
       commit(placed.doc)
+      queueImports(doc, placed.doc)
       select(placed.id)
     }catch(error){setNotice(message(error))}
   }
@@ -814,14 +807,10 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
         apply(setProps(active,focus.id,{title:label}));return
       }
       const track=targetTrack(active)
-      const clash=active.items.some(i=>i.kind==='text'&&i.track===track&&i.start<time+2.5&&i.start+i.length>time)
-      const layer=clash?addTrack(active):null
-      const added=addText(layer?.doc??active,{track:layer?.id??track,start:time},'Your title')
-      if(!added)return
-      const styled=setProps(added.doc,added.id,{title:label})
-      if(!apply(styled))return
+      const added=placeTitle(active,label,{track,start:time})
+      if(!added||!apply(added.doc))return
+      reveal.current = added.id
       select(added.id)
-      seek(added.doc.items.find(i=>i.id===added.id)!.start+.36)
       return
     }
     const visual=focus&&isVisual(focus)?focus:topVisualAt(active,time)
@@ -1041,7 +1030,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     if(!firstPass)return
     // The brief belongs to the edit it was made for; if another edit is open now, drop it.
     if(doc&&doc.id!==firstPass.id){setFirstPass(null);return}
-    if(!doc||adding||run||review||!doc.items.some(isClip))return
+    if(!doc||adding||run||review||Object.keys(transcribing).length||!doc.items.some(isClip))return
     setFirstPass(null)
     requestEdit(firstPass.text)
   })
@@ -1160,7 +1149,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             {run&&!panelBlocked&&<button className="button small outline" onClick={()=>setLibrary(undefined)}>{director.error||'Editing preview · Back to AI'}</button>}
             <div className="cut-panel" inert={panelBlocked}>{bin}</div></>:undefined,
             ask:requestEdit,
-            chat:<Conversation d={director} doc={doc} scope={scope} keep={keep} styles={able.styles.on} add={()=>void addFiles()}/>,
+            chat:<Conversation d={director} doc={doc} scope={scope} keep={keep} add={()=>void addFiles()}/>,
             scope:<Scope d={director} doc={screen??doc} scope={scope} select={select}/>
           }} seed={seed} key={doc.id} onPreview={showDraft} onStyle={previewStyle} doc={doc} selected={selected} time={time} selection={aiSelection} focusSignal={askSignal}
             preferences={preferences} onPreferences={onPreferences} onOpenAiSettings={onOpenAiSettings}
@@ -1184,12 +1173,12 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             {(time < item.start || time >= item.start + item.length) && <p className="edit-hint" role="status">
               The playhead is outside this {item.kind === 'clip' ? 'clip' : item.kind === 'image' ? 'picture' : item.kind === 'audio' ? 'sound' : 'text'}, but changes here still go to it.{' '}
               <button type="button" className="text-button" onClick={() => seek(item.start)}>Go to its start</button></p>}
-            <div className="edit-fields">
-              {item.kind === 'clip' && !!item.design?.length && <EditDesign key={doc.id+':'+item.id} layers={item.design} finish={endRun}
+            <InspectorTabs key={doc.id + item.id + item.kind} item={item}>{tab => <>
+              {tab === 'Effects' && item.kind === 'clip' && !!item.design?.length && <EditDesign key={doc.id+':'+item.id} layers={item.design} finish={endRun}
                 change={(design,key) => {
                   const current=targetDoc(); if(current)applyEdit({...current,updatedAt:Date.now(),items:current.items.map(i=>i.id===item.id?{...i,design}:i)},'Design',key)
                 }} />}
-              {(item.kind === 'clip' || (item.kind === 'audio' && !item.loop)) && <>
+              {tab === 'Timing' && (item.kind === 'clip' || (item.kind === 'audio' && !item.loop)) && <>
                 <div className="ui-field"><span>Starts at (s)</span>
                   <Figure label="Starts at, in seconds" value={item.start} min={0} decimals={2} step={0.1}
                     onChange={start=>{const current=targetDoc();if(current)applyEdit(moveItem(current,item.id,{start,track:item.track}),'Move','start-'+item.id)}} />
@@ -1199,25 +1188,29 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
                     onChange={length=>{const current=targetDoc();if(current)applyEdit(resizeItem(current,item.id,'out',item.start+length),'Trim','length-'+item.id)}} />
                 </div>
               </>}
-              {item.kind === 'image' && <div className="ui-field"><span>Shown for (s)</span>
+              {tab === 'Timing' && item.kind === 'image' && <div className="ui-field"><span>Shown for (s)</span>
                 <Figure label="Image duration in seconds" value={item.length} min={0.05} decimals={2} step={0.1}
                   max={Math.min(3600,...doc.items.filter(i=>i.track===item.track && isVisual(i) && i.start>item.start).map(i=>i.start-item.start))}
                   onChange={length=>{const current=targetDoc();if(current)applyEdit({...current,updatedAt:Date.now(),items:current.items.map(i=>i.id===item.id?{...i,length}:i)},'Length','length-'+item.id)}} />
               </div>}
-              {item.kind === 'audio' && item.loop && <div className="ui-field"><span>Music starts at (s)</span>
+              {tab === 'Timing' && item.kind === 'audio' && item.loop && <div className="ui-field"><span>Music starts at (s)</span>
                 <Figure label="Music offset in seconds" value={item.sourceStart % mediaById(doc,item.media)!.duration} min={0}
                   max={mediaById(doc,item.media)!.duration} decimals={2} step={0.1}
                   onChange={sourceStart=>{const current=targetDoc();if(current)applyEdit({...current,updatedAt:Date.now(),items:current.items.map(i=>i.id===item.id?{...i,sourceStart}:i)},'Offset','offset-'+item.id)}} />
               </div>}
-              <AnalyzeItem key={'quick'+item.id} doc={screenDoc??doc} item={item} preview={(draft,name)=>{
+              {(tab === 'Effects' || (tab === 'Audio' && item.kind === 'audio') || (tab === 'Transform' && !isVisual(item))) && <AnalyzeItem key={'quick'+item.id} doc={screenDoc??doc} item={item} preview={(draft,name)=>{
                 if(run){director.amend(draft,name);return}
                 showDraft(draft,name)
-              }}/>
-              <EditInspector key={item.id} item={item} time={time} update={(props,key)=>{const current=targetDoc();if(current)applyEdit(setProps(current,item.id,props),'Inspector',key)}} seek={seek} finish={endRun}
+              }}/>}
+              {tab === 'Text' && isText(item) && <>
+                <label>Text<textarea rows={3} maxLength={200} value={item.text} onChange={event => {const current=targetDoc();if(current)applyEdit(updateText(current, item.id, { text: event.target.value }),'Text',`text-${item.id}`)}} onBlur={endRun} /></label>
+                {item.props?.sticker==='Alpine stamp'&&<small className="edit-hint">The first line goes above the mountain and the second below it.</small>}
+              </>}
+              <EditInspector tab={tab} key={item.id} item={item} time={time} update={(props,key)=>{const current=targetDoc();if(current)applyEdit(setProps(current,item.id,props),'Inspector',key)}} seek={seek} finish={endRun}
                 act={act}
                 hear={isTauri()&&(item.kind==='clip'||item.kind==='audio')?(enhance)=>hearItem(screenDoc??doc,item,time,enhance):undefined}
                 reset={()=>{const current=targetDoc();if(!current)return;const reset=setProps(current,item.id,{rate:1});applyEdit({...reset,items:reset.items.map(i=>i.id===item.id?{...i,props:i.props?.sticker?{sticker:i.props.sticker}:undefined}:i)},'Reset')}}/>
-              {isVisual(item) && <>
+              {tab === 'Effects' && isVisual(item) && <>
                 <fieldset className="effect-stack"><legend>Effects</legend>
                   {effectStack(item).map((entry, index, all) => <div key={entry.kind} className="effect-row">
                     <Toggle label={entry.label} on={entry.on} onChange={on => act('set-effect-state', { item: item.id, kind: entry.kind, on })} />
@@ -1244,9 +1237,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
                   {item.start <= 0 && <p className="edit-hint">Nothing comes before this picture.</p>}
                 </fieldset>
               </>}
-              {isText(item) && <>
-                <label>Text<textarea rows={3} maxLength={200} value={item.text} onChange={event => {const current=targetDoc();if(current)applyEdit(updateText(current, item.id, { text: event.target.value }),'Text',`text-${item.id}`)}} onBlur={endRun} /></label>
-                {item.props?.sticker==='Alpine stamp'&&<small className="edit-hint">The first line goes above the mountain and the second below it.</small>}
+              {tab === 'Timing' && isText(item) && <>
                 <div className="ui-field"><span>Starts at (s)</span>
                   <Figure label="Starts at, in seconds" value={item.start} min={0} decimals={1} step={0.1}
                     onChange={start => {const current=targetDoc();if(current)applyEdit(updateText(current, item.id, { start }),'Text',`start-${item.id}`)}} /></div>
@@ -1255,7 +1246,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
                     onChange={length => {const current=targetDoc();if(current)applyEdit(updateText(current, item.id, { length }),'Text',`length-${item.id}`)}} />
                   {overhang(doc, item) > 0.05 && <p className="edit-hint" role="status">This ends {overhang(doc, item).toFixed(1)} s after the last picture, so the edit runs {overhang(doc, item).toFixed(1)} s longer.</p>}</div>
               </>}
-              {isShape(item) && <fieldset><legend>Shape</legend>
+              {tab === 'Shape' && isShape(item) && <fieldset><legend>Shape</legend>
                 <Choice bare label="Shape" value={item.shape} options={SHAPES.map(entry => ({ value: entry.kind as string, label: entry.label }))} onChange={shape => act('edit-shape', { item: item.id, shape })} />
                 <label className="studio-choice">Fill<input type="color" value={item.fill.kind === 'solid' ? item.fill.color : item.fill.from} onChange={event => act('edit-shape', { item: item.id, color: event.target.value })} /></label>
                 <Toggle label="Gradient" on={item.fill.kind === 'gradient'} onChange={on => act('edit-shape', { item: item.id, color2: on ? '#d28bff' : 'none' })} />
@@ -1270,24 +1261,24 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
                 <Slider label="Outline" shown={String(Math.round(item.stroke?.width ?? 0))} min={0} max={40} step={1} value={item.stroke?.width ?? 0} onChange={outlineWidth => act('edit-shape', { item: item.id, outlineWidth })} />
                 {item.stroke && <label className="studio-choice">Outline colour<input type="color" value={item.stroke.color} onChange={event => act('edit-shape', { item: item.id, outline: event.target.value })} /></label>}
               </fieldset>}
-              {isLayer(item) && <fieldset><legend>Effect layer</legend>
+              {tab === 'Effects' && isLayer(item) && <fieldset><legend>Effect layer</legend>
                 <Choice bare label="Effect" value={item.effect} options={LAYER_EFFECTS.map(entry => ({ value: entry.kind as string, label: entry.label }))} onChange={effect => act('edit-layer', { item: item.id, effect })} />
                 <Slider label="Strength" shown={Math.round(item.amount) + '%'} min={0} max={100} step={1} value={item.amount} onChange={amount => act('edit-layer', { item: item.id, amount })} />
                 <p className="edit-hint">Changes everything beneath it on the timeline for as long as it lasts.</p>
               </fieldset>}
-              {(isShape(item) || isLayer(item)) && <>
+              {tab === 'Timing' && (isShape(item) || isLayer(item)) && <>
                 <div className="ui-field"><span>Starts at (s)</span>
                   <Figure label="Starts at, in seconds" value={item.start} min={0} decimals={1} step={0.1} onChange={start => act('move', { item: item.id, start })} /></div>
                 <div className="ui-field"><span>Lasts (s)</span>
                   <Figure label="Lasts, in seconds" value={item.length} min={0.2} max={3600} decimals={1} step={0.1} onChange={length => act('set-length', { item: item.id, length })} /></div>
               </>}
-              {item.kind === 'audio' && <p className="edit-hint">{mediaById(doc, item.media)?.name}. Drag it on the timeline to place it; Delete removes it.</p>}
+              {tab === 'Audio' && item.kind === 'audio' && <p className="edit-hint">{mediaById(doc, item.media)?.name}. Drag it on the timeline to place it; Delete removes it.</p>}
               <div className="edit-actions">
-                {isClip(item) && !item.props?.muted && <button type="button" className="button outline small" title="Put this clip's sound on its own audio item" onClick={() => act('separate-audio', { item: item.id })}><Music2 size={13} aria-hidden="true" /> Separate audio</button>}
+                {tab === 'Audio' && isClip(item) && !item.props?.muted && <button type="button" className="button outline small" title="Put this clip's sound on its own audio item" onClick={() => act('separate-audio', { item: item.id })}><Music2 size={13} aria-hidden="true" /> Separate audio</button>}
                 {!isText(item) && <button type="button" className="button outline small" onClick={split}><Scissors size={13} aria-hidden="true" /> Split here</button>}
                 <button type="button" className="button outline small" onClick={remove}><Trash2 size={13} aria-hidden="true" /> Delete</button>
               </div>
-            </div>
+            </>}</InspectorTabs>
           </aside>}
         </div>
 

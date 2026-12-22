@@ -95,12 +95,12 @@ function MediaRow({ onRelink,media, progress, inUse, onPlace, onRemove, onTransc
   return <li className="edit-media-row" title="Drag onto the timeline, or press +"
     onPointerDown={event => { if (event.button === 0 && !(event.target as HTMLElement).closest('button')) beginMediaDrag(event.nativeEvent, media.id, media.name) }}>
     {media.kind==='video'?<video className="studio-thumb" muted preload="metadata" src={mediaUrl(media.previewPath||media.path)+'#t=0.1'}/>:media.kind==='image'?<img className="studio-thumb" alt="" src={mediaUrl(media.path)}/>:null}
-    <span className="studio-stamp" aria-hidden="true">{media.kind === 'image' ? `${media.width}×${media.height}` : clock(media.duration)}</span>
+    <span className="studio-stamp" aria-hidden="true">{heard ? 'CC · ' : working ? Math.round(progress * 100) + '% · ' : ''}{media.kind === 'image' ? `${media.width}×${media.height}` : clock(media.duration)}</span>
     <span className="edit-media-icon"><Icon size={16} aria-hidden="true" /></span>
     <span className="edit-media-text">
       <b title={media.path}>{media.name}</b>
       <small>{media.kind === 'image' ? `${media.width} × ${media.height}` : clock(media.duration)}{inUse ? ' · on the timeline' : ''}
-        {media.kind === 'video' && (heard ? ' · words ready' : '')}</small>
+        {heard ? ' · Captions ready' : working ? ' · Transcribing ' + Math.round(progress * 100) + '%' : ''}</small>
     </span>
     {media.kind !== 'image' && !heard && !working && <button type="button" className="icon-button compact" aria-label={`Transcribe ${media.name}`} title="Transcribe, so the AI and captions can use the words" onClick={() => onTranscribe(media.id)}><Mic size={13} aria-hidden="true" /></button>}
     {working && <button type="button" className="icon-button compact" aria-label={`Stop transcribing ${media.name}`} title={`Transcribing ${Math.round(progress * 100)}%. Stop`} onClick={() => onCancel(media.id)}><AudioLines size={13} className="pulse" aria-hidden="true" /></button>}

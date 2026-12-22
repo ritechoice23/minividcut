@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import {
   clipDuration, clipSegments, cutRange, deleteFromRanges, keptDuration, keptParts, MAX_CLIPS,
-  MIN_RANGE, moveBoundary, normalizeClip, parseTime, rangesOverlap, resizeClipEdge, segmentAt, splitRange, stamp,
+  MIN_RANGE, moveBoundary, normalizeClip, rangesOverlap, resizeClipEdge, segmentAt, splitRange, stamp,
   trimClips, validRange, withSegments,
 } from './clip'
 import type { Clip, Range } from './clip'
@@ -87,9 +87,9 @@ import { momentClips } from './recording/studio'
 import { canRecord, TAB_LABELS, workspaceTabs, type AppTab } from './workspace'
 
 import { useCapture } from './recording/capabilities'
-import { cleanProjectName, isProjectId, nameFromVideo, newProjectId, readProjects, removeProject, uniqueName, upsertProject, writeProjects } from './projects'
-import type { ProjectMeta } from './projects'
+import { cleanProjectName, isProjectId, newProjectId, readProjects, removeProject, uniqueName, upsertProject, writeProjects } from './projects'
 import { parseDraft } from './clip-draft'
+import { DRAFT_KEY, draftProject, readDraft, saveProjectFile, startupWork, touchProject } from './clips/drafts'
 import { addMark, markNear, removeMark, stepMark, updateMark } from './shared/marks'
 import type { Mark } from './shared/marks'
 import { MarkerFlags } from './MarkerFlags'
@@ -116,53 +116,18 @@ import { BookendsMenu } from './BookendsMenu'
 import { effectiveBookends } from './bookends'
 import { footageOf } from './duplicates'
 import { useSequenceCompositor } from './sequence-compositor'
-import { activeTime, playbackClock, selectTimelineTime, useEditor, usePlaybackTime } from './editor-store'
+import { activeTime, playbackClock, useEditor } from './editor-store'
+import { AccessibleScrubber, ClockDisplay, TimelinePlayhead } from './clips/playback'
+import { TimeField } from './clips/TimeField'
 import { isPlaybackShortcut, isTextEditing } from './playback-shortcut'
 import type { Bookend, Bookends } from './bookends'
 
 type LinkProgress = { received: number; total: number | null; preview?: string; duration?: number }
 type Panel = 'videos' | 'captions' | 'transcript' | 'design' | 'music' | 'bookends' | 'frame' | null
 type ExportSettings = { format: Format; framing: Framing; position: FramePosition; quality: Quality }
-const DRAFT_KEY = 'minividcut.draft'
 const AUTO_TITLES_KEY = 'minividcut.auto-titles'
 const TITLE_DOWNLOAD_KEY = 'minividcut.title-download-allowed'
 const EXPORT_FOLDER_KEY = 'minividcut.export-folder'
-
-function readDraft(): Draft | null {
-  try { return parseDraft(localStorage.getItem(DRAFT_KEY)) } catch { return null }
-}
-
-/** Records a project in the saved list, keeping its name if it already has one. */
-function touchProject(fields: Pick<ProjectMeta, 'id' | 'sourceName' | 'sourcePath' | 'duration' | 'clips'>) {
-  const list = readProjects(localStorage)
-  const previous = list.find(project => project.id === fields.id)
-  const now = Date.now()
-  const name = previous?.name ?? uniqueName(nameFromVideo(fields.sourceName), list.map(project => project.name))
-  const meta = { ...fields, name, createdAt: previous?.createdAt ?? now, updatedAt: now }
-  writeProjects(localStorage, upsertProject(list, meta))
-  return meta
-}
-
-const draftProject = (draft: Draft, id: string) => ({
-  id, sourceName: draft.source.name, sourcePath: draft.source.path, duration: draft.source.duration, clips: draft.clips.length,
-})
-
-/**
- * The work in progress when the app opened. Drafts saved before projects existed
- * become the first project, so nobody loses what they were doing.
- */
-function startupWork(): { draft: Draft | null; projects: ProjectMeta[] } {
-  const draft = readDraft()
-  if (!draft) return { draft: null, projects: readProjects(localStorage) }
-  const id = isProjectId(draft.projectId) ? draft.projectId : newProjectId()
-  const saved = { ...draft, projectId: id }
-  if (!readProjects(localStorage).some(project => project.id === id)) touchProject(draftProject(saved, id))
-  return { draft: saved, projects: readProjects(localStorage) }
-}
-
-const saveProjectFile = (draft: Draft) => isTauri() && isProjectId(draft.projectId)
-  ? invoke('project_save', { id: draft.projectId, json: JSON.stringify(draft) }).then(() => true, () => false)
-  : Promise.resolve(false)
 
 type ExportBatch = {
   ranges: readonly Clip[]; states: ExportState[]; weights: Range[]; running: boolean; options: ExportSettings
@@ -183,61 +148,6 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
 
 function Key({ children }: { children: ReactNode }) {
   return <kbd>{children}</kbd>
-}
-
-function ClockDisplay({ duration, toView }: { duration: number; toView: (time: number) => number }) {
-  const time = usePlaybackTime()
-  const sequenceTime = useEditor(state => state.sequenceTime)
-  const sequenceDuration = useEditor(state => state.sequenceDuration)
-  const sequenceActive = useEditor(state => state.sequenceActive)
-  return <span className="clock"><strong>{stamp(sequenceActive ? sequenceTime : toView(time), true)}</strong><span>/ {stamp(sequenceActive ? sequenceDuration : duration)}</span></span>
-}
-
-function TimelinePlayhead({ pct, inView, onDrag, onMove }: {
-  pct: (value: number) => number; inView: (value: number) => boolean
-  onDrag: (event: ReactPointerEvent) => void; onMove: (event: ReactPointerEvent) => void
-}) {
-  // Follow the composited preview in source time so the playhead tracks the
-  // picture instead of freezing at the last scrub position.
-  const time = useEditor(selectTimelineTime)
-  if (!inView(time)) return null
-  return <div className="playhead" style={{ left: `${pct(time)}%` }}>
-    <span className="playhead-grip" title="Drag to seek" aria-hidden="true"
-      onPointerDown={onDrag} onPointerMove={onMove} />
-  </div>
-}
-
-function AccessibleScrubber({ duration, seek, toView }: { duration: number; seek: (time: number) => void; toView: (time: number) => number }) {
-  const time = toView(useEditor(selectTimelineTime))
-  return <input className="accessible-scrubber" aria-label="Playhead time" type="range"
-    min={0} max={duration} step="any" value={time} onChange={event => seek(Number(event.target.value))} />
-}
-
-function TimeField({ label, value, onChange, onMark, disabled }: {
-  label: string; value: number; onChange: (time: number) => boolean; onMark: () => void; disabled: boolean
-}) {
-  const [draft, setDraft] = useState<string | null>(null)
-  return (
-    <div className="time-field">
-      <span>{label}</span>
-      <div className="time-input">
-        <input aria-label={label + ' time'} disabled={disabled} spellCheck={false}
-          value={draft ?? stamp(value, true)}
-          onChange={event => setDraft(event.target.value)}
-          onBlur={() => {
-            if (draft !== null) onChange(parseTime(draft))
-            setDraft(null)
-          }}
-          onKeyDown={event => {
-            if (event.key === 'Enter') event.currentTarget.blur()
-            if (event.key === 'Escape') setDraft(null)
-          }}
-        />
-        <button type="button" title={`Set ${label.toLowerCase()} at playhead`} aria-label={`Set ${label.toLowerCase()} at playhead`}
-          className="mark-button" onClick={onMark} disabled={disabled}>{label === 'In' ? '[' : ']'}</button>
-      </div>
-    </div>
-  )
 }
 
 export function App() {

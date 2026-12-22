@@ -75,7 +75,10 @@
 .edits-view .et-head { padding: 0 6px; gap: 5px; font-size: 12px; }
 .edits-view .et-head.video, .edits-view .et-lane.video { height: 44px; }
 .edits-view .et-head.audio, .edits-view .et-lane.audio { height: 32px; }
-.edits-view .et-head.text, .edits-view .et-lane.text { height: 28px; }
+.edits-view .et-head.video.stacked, .edits-view .et-lane.video.stacked { height: 70px; }
+.et-lane.stacked .et-block:is(.clip, .image) { top: 29px; }
+.et-lane.stacked .et-block:is(.text, .shape, .layer) { bottom: 43px; }
+.edits-view button[data-drag-title] { touch-action: none; cursor: grab; }
 .edits-view .et-head.captions, .edits-view .et-lane.captions { height: 22px; }
 .edits-view .et-head > svg { width: 13px; height: 13px; }
 .edits-view .et-lane-name, .edits-view .studio-track { font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -180,3 +183,10 @@
 .edits-view .edit-inspect legend { font-size: 11px; }
 .edits-view .edit-inspect .edit-hint { font-size: 11px; margin: 2px 0; }
 .edits-view .edit-inspect > .edit-hint { margin: 0; padding: 10px; }
+
+.edits-view .edit-inspector { min-height: 0; overflow: hidden; }
+.edits-view .edit-inspector > .edit-fields { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.inspector-tabs { display: flex; flex: none; flex-wrap: wrap; gap: 4px; padding: 6px 8px 9px; border-bottom: 1px solid var(--hair); }
+.inspector-tabs button { flex: 1; height: 27px; padding: 0 7px; border: 0; border-radius: 6px; background: var(--ui-raise); color: var(--ui-soft); font: inherit; font-size: 11px; }
+.inspector-tabs button:hover { background: var(--ui-hover); color: var(--ink); }
+.inspector-tabs button[aria-selected="true"] { color: var(--lime); background: #cefa721a; font-weight: 600; }

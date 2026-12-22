@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { inspectorTabs, type InspectorTab } from './edit-workspace'
+import { useId, useState, type ReactNode } from 'react'
 import { Choice, Slider, Toggle } from './ui/controls'
 import { DiamondPlus, RotateCcw } from 'lucide-react'
 import { isTimed, isVisual, type Item } from './edit-doc'
@@ -6,7 +7,36 @@ import { SPEED_PRESETS } from './edit-retime'
 import { EditCurve } from './EditCurve'
 import { ALIGNS, captions, filters, FONTS, MASK_SHAPES, WEIGHTS, position, ranges, titles, type Chroma, type Mask, type Numeric, type Props } from './edit-properties'
 
+export function InspectorTabs({ item, children }: { item: Item; children: (tab: InspectorTab) => ReactNode }) {
+  const tabs = inspectorTabs(item.kind)
+  const [active, setActive] = useState(tabs[0])
+  const id = useId()
+  return <>
+    <div role="tablist" aria-label="Item properties" className="inspector-tabs">
+      {tabs.map((name, index) => (
+        <button type="button" role="tab" id={id + name} key={name} aria-controls={id}
+          aria-selected={active === name} tabIndex={active === name ? 0 : -1}
+          onClick={() => setActive(name)}
+          onKeyDown={event => {
+            const next = event.key === 'ArrowRight' ? index + 1 : event.key === 'ArrowLeft' ? index - 1
+              : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : null
+            if (next === null) return
+            event.preventDefault()
+            event.stopPropagation()
+            const target = tabs[(next + tabs.length) % tabs.length]
+            setActive(target)
+            document.getElementById(id + target)?.focus()
+          }}>{name}</button>
+      ))}
+    </div>
+    <div className="edit-fields" key={active} role="tabpanel" id={id} aria-labelledby={id + active}>
+      {children(active)}
+    </div>
+  </>
+}
+
 export function EditInspector({
+  tab,
   item,
   time,
   update,
@@ -16,6 +46,7 @@ export function EditInspector({
   hear,
   act,
 }: {
+  tab: InspectorTab
   item: Item
   time: number
   update: (props: Props, key?: string) => void
@@ -91,12 +122,11 @@ export function EditInspector({
   )
   return (
     <>
-      <button className="text-button" onClick={reset}>
-        <RotateCcw size={13} /> Reset adjustments
-      </button>
-      {item.kind !== 'audio' && (
-        <details open>
-          <summary>Transform</summary>
+      {tab !== 'Timing' && <button className="text-button" onClick={reset}>
+        <RotateCcw size={13} /> Reset all adjustments
+      </button>}
+      {tab === 'Transform' && item.kind !== 'audio' && (
+        <>
           {slider('scale', 'Scale %')}
           {slider('x', 'Position X')}
           {slider('y', 'Position Y')}
@@ -123,9 +153,9 @@ export function EditInspector({
             return <div className="ui-field"><span>Motion curve from {from.at.toFixed(2)}s to {motion[index + 1].at.toFixed(2)}s</span>
               <EditCurve key={index + ':' + JSON.stringify(from.curve)} curve={from.curve} onCommit={(curve, preset) => act('set-curve', { item: item.id, at: item.start + from.at, ...(preset ? { preset } : { x1: curve![0], y1: curve![1], x2: curve![2], y2: curve![3] }) })} /></div>
           })()}
-        </details>
+        </>
       )}
-      {item.kind === 'text' && (
+      {tab === 'Text' && item.kind === 'text' && (
         <>
           {!p.sticker && choice('title', 'Style', titles)}
           {choice('font', 'Font', FONTS)}
@@ -147,19 +177,18 @@ export function EditInspector({
           </label>
         </>
       )}
-      {isVisual(item) && (
-        <details open={!!p.filter}>
-          <summary>Color and effects</summary>
+      {tab === 'Color' && isVisual(item) && (
+        <>
           {choice('filter', 'Filter', ['', ...Object.keys(filters)])}
           {slider('intensity', 'Intensity')}
           {slider('warmth', 'Warmth')}
           {slider('contrast', 'Contrast')}
           {slider('saturation', 'Saturation')}
           {slider('brightness', 'Brightness')}
-        </details>
+        </>
       )}
-      {isVisual(item) && check('fit', 'Fit whole frame')}
-      {isVisual(item) && (
+      {tab === 'Transform' && isVisual(item) && check('fit', 'Fit whole frame')}
+      {tab === 'Effects' && isVisual(item) && (
         <details open={!!p.mask}>
           <summary>Mask</summary>
           <Choice label="Shape" value={p.mask?.shape ?? 'none'} options={[{ value: 'none', label: 'None' }, ...MASK_SHAPES.map(shape => ({ value: shape as string, label: shape === 'bars' ? 'Cinematic bars' : shape[0].toUpperCase() + shape.slice(1) }))]}
@@ -175,7 +204,7 @@ export function EditInspector({
           </>}
         </details>
       )}
-      {isVisual(item) && (
+      {tab === 'Effects' && isVisual(item) && (
         <details open={!!p.chroma}>
           <summary>Green screen</summary>
           <Toggle label="Remove a colour" on={!!p.chroma} onChange={on => update({ chroma: on ? chromaBase : undefined }, item.id + 'chroma')} />
@@ -187,14 +216,10 @@ export function EditInspector({
           </>}
         </details>
       )}
-      {item.kind === 'clip' && choice('caption', 'Captions', captions)}
-      {isVisual(item) && item.transition?.kind === 'swipe' && choice('direction', 'Swipe', ['Left', 'Right', 'Up', 'Down'])}
-      {isTimed(item) && (
-        <details open={item.kind === 'audio'}>
-          <summary>Audio and speed</summary>
-          {slider('gain', 'Volume dB')}
-          {slider('fadeIn', 'Fade in (s)', 0.1)}
-          {slider('fadeOut', 'Fade out (s)', 0.1)}
+      {tab === 'Transform' && item.kind === 'clip' && choice('caption', 'Captions', captions)}
+      {tab === 'Effects' && isVisual(item) && item.transition?.kind === 'swipe' && choice('direction', 'Swipe', ['Left', 'Right', 'Up', 'Down'])}
+      {tab === 'Timing' && isTimed(item) && (
+        <>
           {slider('rate', 'Speed ×', 0.05)}
           {item.kind === 'clip' && <div className="speed-presets" role="group" aria-label="Speed presets">
             {SPEED_PRESETS.map(rate => <button key={rate} type="button" className="text-button" aria-pressed={(p.rate ?? 1) === rate} onClick={() => update({ rate })}>{rate}×</button>)}
@@ -204,6 +229,13 @@ export function EditInspector({
             <button type="button" className="button small outline" title="Hold the picture at the playhead for a few seconds" onClick={() => act('freeze-frame', { item: item.id })}>Freeze frame here</button>
           </div>}
           {item.kind === 'clip' && p.freeze && <p className="edit-hint">A held frame: it shows one picture and has no sound.</p>}
+        </>
+      )}
+      {tab === 'Audio' && isTimed(item) && (
+        <>
+          {slider('gain', 'Volume dB')}
+          {slider('fadeIn', 'Fade in (s)', 0.1)}
+          {slider('fadeOut', 'Fade out (s)', 0.1)}
           {check('muted', 'Mute')}
           {check('duck', 'Lower music under speech')}
           {p.duck && slider('duckLevel', 'Lowered to dB')}
@@ -215,7 +247,7 @@ export function EditInspector({
               {heard && <small className="edit-hint" role="status">{heard}</small>}
             </div>
           )}
-        </details>
+        </>
       )}
     </>
   )

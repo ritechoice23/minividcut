@@ -6,7 +6,7 @@ import { WordsLane } from './WordsLane'
 import { MEDIA_DRAG, mediaUrl } from './edit-url.ts'
 import { MEDIA_DROP, type MediaDrop } from './media-drag.ts'
 import {
-  editDuration, EFFECTS, isClip, isOverlay, isText, isVisual, LAYER_EFFECTS, SHAPES, laneOf, mediaById, trackHasWords, trackWords, TRANSITIONS,
+  editDuration, EFFECTS, isClip, isTimed, isOverlay, isText, isVisual, LAYER_EFFECTS, SHAPES, laneOf, mediaById, trackHasWords, trackWords, TRANSITIONS,
   type EditDocument, type Item, type Lane, type Media, type Track,
 } from './edit-doc.ts'
 import { MAX_TIMELINE_ZOOM, panTimeline, snapTime, timelineWindow, zoomAround } from './timeline.ts'
@@ -62,7 +62,7 @@ type Props = {
   onPickWord?: (track: string, start: number, extend: boolean) => void
   /** The picked words as a time range on one track, shown selected on its captions lane. */
   picked?: { track: string; start: number; end: number } | null
-  onDropMedia: (media: string, track: string, start: number) => void
+  onDropMedia: (media: string, track: string, start: number, title?: string) => void
   onToggle:(id:string,key:'locked'|'hidden'|'muted')=>void
   /** Off when the magnet in the toolbar is released, so an item lands exactly where it is dropped. */
   snap: boolean
@@ -273,9 +273,9 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     const element = root.current
     if (!element) return
     const land = (event: Event) => {
-      const { media, clientX } = (event as CustomEvent<MediaDrop>).detail
+      const { media, clientX, title } = (event as CustomEvent<MediaDrop>).detail
       const track = (event.target as HTMLElement).closest<HTMLElement>('.et-lane[data-track]')?.dataset.track
-      if (track) landing.current.onDropMedia(media, track, landing.current.timeAt(clientX))
+      if (track) landing.current.onDropMedia(media, track, landing.current.timeAt(clientX), title)
     }
     element.addEventListener(MEDIA_DROP, land)
     return () => element.removeEventListener(MEDIA_DROP, land)
@@ -359,9 +359,10 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     const sounds = items.filter(item => item.kind === 'audio')
     const number = doc.tracks.findIndex(entry => entry.id === track.id) + 1
     const texts = items.filter(isOverlay)
-    const hasClips = items.some(isClip)||trackHasWords(doc,track.id)
+    const hasClips = items.some(isClip) || sounds.length > 0
+    const stacked = texts.some(t => visuals.some(v => t.start < v.start + v.length && v.start < t.start + t.length))
     const lane = (kind: Lane, content: ReactNode, label: ReactNode, className = '') => [
-      <div key={`${track.id}:${kind}:h`} className={`et-head ${kind}`} data-track={track.id}>{label}</div>,
+      <div key={`${track.id}:${kind}:h`} className={`et-head ${kind} ${className}`} data-track={track.id}>{label}</div>,
       <div key={`${track.id}:${kind}`} className={`et-lane ${kind} ${className}`} data-track={track.id}
         onPointerDown={event => {
           if (event.target !== event.currentTarget) return
@@ -372,24 +373,20 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
         onPointerUp={() => { if (box) finishBox(); endScrub() }} onPointerCancel={() => { setBox(null); endScrub() }}
         onDragOver={dropOver} onDrop={event => dropOn(event, track.id)}>{content}</div>,
     ]
-    const emptyDrop = doc.items.length === 0 && track.id === doc.tracks[0].id
     return [
-      ...(texts.length ? lane('text', texts.map(item => block(item, 'text', undefined)),
-        <><span className="et-badge text">T{number}</span><button className="studio-track" title="Track settings" onClick={()=>props.onTrack(track.id)}>{visuals.length ? 'Titles' : track.name}</button><div className="titlebar-space" />
-          {switches(track, ['locked', 'hidden'])}
-          {!visuals.length && doc.tracks.length > 1 && <button type="button" className="et-x" aria-label={`Remove ${track.name}`} title="Remove this track and what is on it" onClick={() => onRemoveTrack(track.id)}><X size={11} aria-hidden="true" /></button>}</>) : []),
-      ...(visuals.length || !texts.length ? lane('video', <>
+      ...lane('video', <>
+        {texts.map(item => block(item, 'text', undefined))}
         {visuals.map(item => block(item, 'video', mediaById(doc, 'media' in item ? item.media : '')))}
-        {!visuals.length && <span className="et-hint">{emptyDrop ? 'Drop a video or picture here, or press + on a file' : 'Drop a video or picture here'}</span>}
-      </>, <><span className="et-badge">V{number}</span><button className="studio-track" title="Track settings" onClick={()=>props.onTrack(track.id)}>{doc.tracks.length === 1 ? 'Video' : track.name}</button>
+        {!visuals.length && !texts.length && <span className="et-hint">Drop video, pictures or text here</span>}
+      </>, <><span className="et-badge">{number}</span><button className="studio-track" title="Track settings" onClick={()=>props.onTrack(track.id)}>{track.name}</button>
         {switches(track, ['locked', 'hidden', 'muted'])}
-        {doc.tracks.length > 1 && <button type="button" className="et-x" aria-label={`Remove ${track.name}`} title="Remove this track and what is on it" onClick={() => onRemoveTrack(track.id)}><X size={11} aria-hidden="true" /></button>}</>) : []),
+        {doc.tracks.length > 1 && <button type="button" className="et-x" aria-label={`Remove ${track.name}`} title="Remove this track and what is on it" onClick={() => onRemoveTrack(track.id)}><X size={11} aria-hidden="true" /></button>}</>, stacked ? 'stacked' : ''),
       ...(sounds.length ? lane('audio', sounds.map(item => block(item, 'audio', mediaById(doc, 'media' in item ? item.media : ''))),
         <><span className="et-badge audio">A{number}</span><span className="et-lane-name">Audio</span><div className="titlebar-space" />
           {switches(track, ['locked', 'muted'])}</>) : []),
       ...(hasClips ? lane('captions', <WordsLane cues={words[track.id] ?? []} viewStart={win.start} viewEnd={win.end} rangeStart={props.picked?.track === track.id ? props.picked.start : 0} rangeEnd={props.picked?.track === track.id ? props.picked.end : 0}
         highlight={props.picked?.track === track.id} hasSource disabled={false} listening={(() => {
-          const pending = items.filter(isClip).map(item => transcribing[item.media]).find(value => value !== undefined)
+          const pending = items.filter(isTimed).map(item => transcribing[item.media]).find(value => value !== undefined)
           return pending ?? null
         })()} onSeek={(time, extend) => {
           // A caption belongs to the footage under it, so a click selects that segment as well as moving there.

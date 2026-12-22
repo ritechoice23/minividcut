@@ -2,6 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
+import { newEdit, addMedia, addTrack, placeMedia, trackWords, parseEdit, serializeEdit } from '../src/edit-doc.ts'
+import { importedSpeech, attachSpeech, placeTitle, inspectorTabs } from '../src/edit-workspace.ts'
+
 const view = readFileSync(new URL('../src/EditsView.tsx', import.meta.url), 'utf8')
 
 test('the editor is one workspace: no mode switch, the chat and the inspector are always there', () => {
@@ -9,4 +12,52 @@ test('the editor is one workspace: no mode switch, the chat and the inspector ar
   assert.match(view, /className="edit-inspect"/)
   assert.match(view, /role="toolbar" aria-label="Edit tools"/)
   assert.match(view, /<EditAssistant /)
+})
+
+const base = newEdit({ id: 'edit', name: 'Sample', now: 1 })
+const file = { kind: 'video', name: 'a.mp4', path: 'a.mp4', width: 640, height: 360, duration: 5 }
+const { doc, id } = addMedia(base, file)
+const cues = [{ start: 0.25, end: 1, text: 'hello' }]
+
+test('only new speech sources without captions enter the background queue', () => {
+  const image = addMedia(doc, { ...file, path: 'pic.png', kind: 'image' }).doc
+  const heard = addMedia(image, { ...file, path: 'b.mp4', transcript: cues }).doc
+  const audio = addMedia(heard, { ...file, path: 'voice.wav', kind: 'audio' }).doc
+  assert.deepEqual(importedSpeech(base, audio).map(m => m.path), ['a.mp4', 'voice.wav'])
+  assert.deepEqual(importedSpeech(doc, heard), [])
+})
+
+test('captions follow placement whether transcription finishes before or after the drop', () => {
+  const place = d => placeMedia(d, id, { track: 't1', start: 3 }).doc
+  const hear = d => attachSpeech(d, doc.id, doc.media[0], cues)
+  for (const result of [place(hear(doc)), hear(place(doc))]) {
+    assert.equal(trackWords(result, 't1')[0].start, 3.25)
+    assert.equal(trackWords(result, 't1')[0].text.trim(), 'hello')
+  }
+  for (const changed of [base, { ...doc, id: 'other' }, addMedia(base, { ...file, path: 'other' }).doc, hear(doc)]) {
+    assert.equal(hear(changed), changed)
+  }
+})
+
+test('a title drops over video on the chosen track without adding a title track', () => {
+  const track = addTrack(doc)
+  const where = { track: track.id, start: 1 }
+  const video = placeMedia(track.doc, id, where).doc
+  const title = placeTitle(video, 'Journal', where)
+  const restored = parseEdit(serializeEdit(title.doc))
+  assert.deepEqual(restored.items.map(i => [i.kind, i.track, i.start]), [['clip', track.id, 1], ['text', track.id, 1]])
+  assert.equal(title.doc.tracks.length, 2)
+  assert.equal(title.doc.items.at(-1).props.title, 'Journal')
+  assert.equal(title.doc.items.at(-1).track, track.id)
+  assert.equal(title.doc.items.at(-1).start, 1)
+  assert.equal(placeTitle(video, 'unknown', where), null)
+  assert.equal(placeTitle({ ...video, tracks: video.tracks.map(t => ({ ...t, locked: true })) }, 'Bold', where), null)
+})
+
+test('inspector tabs fit the selected item', () => {
+  assert.ok(inspectorTabs('clip').includes('Audio'))
+  assert.ok(inspectorTabs('image').includes('Color'))
+  assert.ok(!inspectorTabs('image').includes('Audio'))
+  assert.equal(inspectorTabs('text')[0], 'Text')
+  assert.ok(!inspectorTabs('audio').includes('Transform'))
 })

@@ -48,14 +48,12 @@ export function Conversation({
   d,
   doc,
   scope,
-  styles,
   keep,
   add,
 }: {
   d: Director
   doc: Doc
   scope?: string
-  styles: boolean
   keep: () => void
   add: () => void
 }) {
@@ -64,18 +62,11 @@ export function Conversation({
     <div className="cut-chat">
       {!d.log.length && !run && !d.error && (
         <>
-          <h2>What should we make?</h2>
+          <h2>What would you like to edit?</h2>
           <p>
             {doc.items.length ? 'Describe your cut, or type / for tools.' : 'Add footage to start editing.'}
           </p>
-          <div className="cut-row">
-            {!doc.items.length && <button onClick={add}>Add media</button>}
-            {styles && doc.items.length > 0 && (
-              <button onClick={() => d.ask('Give me 3 different cuts', scope)}>
-                <Sparkles size={14} /> Try 3 cuts
-              </button>
-            )}
-          </div>
+          {!doc.items.length && <div className="cut-row"><button onClick={add}>Add media</button></div>}
         </>
       )}
       {d.log.map((line, i) => (
@@ -116,7 +107,7 @@ export function Conversation({
               ))}
               <div className="cut-row">
                 <button disabled={!!run.stream} onClick={() => d.more(scope)}>
-                  Try 3 more
+                  More edit styles
                 </button>
                 <button disabled={!!run.stream} onClick={() => d.ask('Keep A’s title and music. Use B’s pacing.', scope)}>
                   A’s look + B’s pace

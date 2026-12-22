@@ -1,3 +1,4 @@
+import { beginMediaDrag } from './media-drag'
 import { useRef, useState } from 'react'
 import { Blend, Layers, Shapes, Captions, Check, FolderOpen, Music2, PanelsTopLeft, Pause, Play, Plus, Search, SlidersHorizontal, Sparkles, Type, WandSparkles } from 'lucide-react'
 import { captions, filters, titles } from './edit-properties'
@@ -60,6 +61,9 @@ export function EditShelf({
   add: () => void
   transcribe: (id: string) => void
 }) {
+  const dragTitle = (label: string) => (event: React.PointerEvent) => {
+    if (event.button === 0) beginMediaDrag(event.nativeEvent, '', label, label)
+  }
   const [query, search] = useState('')
   const visual = item && isVisual(item) ? item : doc.items.find(isVisual)
   const source = doc.media.find((m) => m.id === visual?.media)
@@ -106,7 +110,8 @@ export function EditShelf({
       const action = tileAction(tab, label, item?.kind === 'clip')
       return (
         <div key={label} className="studio-tile">
-          <button type="button" aria-pressed={!!selected} onClick={() => pick(tab, label)} title={action.title}>
+          <button type="button" aria-pressed={!!selected} data-drag-title={tab === 'Text' || undefined} onPointerDown={tab === 'Text' ? dragTitle(label) : undefined}
+            onClick={() => pick(tab, label)} title={tab === 'Text' ? 'Drag onto any track or click to apply ' + label : action.title}>
             <span className={'studio-sample ' + (effect ?? '')} style={{ filter: css }}>
               {usePhoto &&
                 (source.kind === 'image' ? (
@@ -170,7 +175,7 @@ export function EditShelf({
           {tab === 'Layers' && <p className="edit-hint">A layer changes the look of everything under it on the timeline, for as long as it lasts.</p>}
           {tiles}
           {tab === 'Styles' && <div className="shelf-foot"><ReferenceStyle preview={onStyle} /></div>}
-          {tab === 'Text' && <div className="shelf-foot"><button type="button" className="shelf-action" onClick={() => pick(tab, 'Bold')}><Plus size={16} aria-hidden="true" /> Add text at the playhead</button></div>}
+          {tab === 'Text' && <div className="shelf-foot"><button type="button" className="shelf-action" data-drag-title onPointerDown={dragTitle('Bold')} onClick={() => pick(tab, 'Bold')}><Plus size={16} aria-hidden="true" /> Add text at the playhead</button></div>}
         </>
       )}
     </div>

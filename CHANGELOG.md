@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.48.1
+
+- **Speech is found for more of what you add.** Transcribing now runs from one place in Edits, covers titles dropped from the library, and keeps captions attached when you undo or redo.
+- **Titles share the video lane.** Text now sits on the same lane as the picture it covers and shows as stacked when they overlap, so the timeline stays shorter.
+- **A tidier Inspector.** The Inspector has tabs, and the project list loads without the old draft clutter.
+
 ## 1.48.0
 
 - **Keep the video in view.** The Edits preview stays visible in smaller windows. Switch between portrait and landscape without stretching the picture, and compare AI edits with the original before keeping them.

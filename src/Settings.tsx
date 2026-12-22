@@ -319,7 +319,7 @@ export function Settings({
             <Row hidden={!show.gpu} title="Use my graphics card" detail="Finds clips and writes titles faster when this PC has one. Turn off if it causes problems.">
               <Switch label="Use my graphics card" checked={preferences.aiUseGpu} onChange={() => set('aiUseGpu', !preferences.aiUseGpu)} />
             </Row>
-            <Row hidden={!show.autoTranscribe} title="Transcribe videos automatically" detail="Start listening as soon as a video opens, so the words are ready without pressing Transcribe">
+            <Row hidden={!show.autoTranscribe} title="Transcribe automatically" detail="Transcribe videos opened in Clips and video or audio imported into Edits in the background.">
               <Switch label="Transcribe videos automatically" checked={preferences.autoTranscribe} onChange={() => set('autoTranscribe', !preferences.autoTranscribe)} />
             </Row>
             <Row hidden={!show.autoTitles} title="Auto-title new clips" detail="Name each clip from what is said in it">

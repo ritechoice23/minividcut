@@ -3,7 +3,7 @@
 // file-drop handler takes them), so the drag is followed by hand and lands as an event.
 
 export const MEDIA_DROP = 'minividcut:media-drop'
-export type MediaDrop = { media: string; clientX: number }
+export type MediaDrop = { media: string; clientX: number; title?: string }
 
 /** How far the pointer must move before a press becomes a drag, so a plain click still clicks. */
 export const DRAG_DISTANCE = 6
@@ -15,11 +15,12 @@ export const movedFar = (from: { x: number; y: number }, to: { x: number; y: num
  * Starts following the pointer after a press on a library row. A drag that ends over a lane (an
  * element with `data-track`) fires MEDIA_DROP on it; anywhere else it just ends.
  */
-export function beginMediaDrag(down: PointerEvent, media: string, label: string) {
+export function beginMediaDrag(down: PointerEvent, media: string, label: string, title?: string) {
   const start = { x: down.clientX, y: down.clientY }
   let ghost: HTMLElement | null = null
   const lane = (x: number, y: number) => document.elementFromPoint(x, y)?.closest<HTMLElement>('.et-lane[data-track]') ?? null
   const move = (event: PointerEvent) => {
+    if (event.pointerId !== down.pointerId) return
     if (!ghost && !movedFar(start, { x: event.clientX, y: event.clientY })) return
     if (!ghost) {
       ghost = document.createElement('div')
@@ -33,6 +34,7 @@ export function beginMediaDrag(down: PointerEvent, media: string, label: string)
     lane(event.clientX, event.clientY)?.classList.add('drop-target')
   }
   const end = (event: PointerEvent) => {
+    if (event.pointerId !== down.pointerId) return
     window.removeEventListener('pointermove', move)
     window.removeEventListener('pointerup', end)
     window.removeEventListener('pointercancel', end)
@@ -41,7 +43,11 @@ export function beginMediaDrag(down: PointerEvent, media: string, label: string)
     const moved = ghost !== null
     ghost?.remove()
     if (!moved || event.type === 'pointercancel') return
-    lane(event.clientX, event.clientY)?.dispatchEvent(new CustomEvent<MediaDrop>(MEDIA_DROP, { bubbles: true, detail: { media, clientX: event.clientX } }))
+    // Touch and pen can still send a click to the original tile after a drag.
+    const suppress = (click: MouseEvent) => { click.preventDefault(); click.stopPropagation() }
+    window.addEventListener('click', suppress, { capture: true, once: true })
+    setTimeout(() => window.removeEventListener('click', suppress, true), 0)
+    lane(event.clientX, event.clientY)?.dispatchEvent(new CustomEvent<MediaDrop>(MEDIA_DROP, { bubbles: true, detail: { media, clientX: event.clientX, title } }))
   }
   window.addEventListener('pointermove', move)
   window.addEventListener('pointerup', end)

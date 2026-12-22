@@ -112,12 +112,12 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
   const latest = useRef({ view, total })
   latest.current = { view, total }
   useEffect(() => {
-    const element = body.current
+    const element = root.current
     if (!element) return
     const onWheel = (event: WheelEvent) => {
       const { view: current, total: length } = latest.current
-      const box = element.getBoundingClientRect()
-      const fraction = box.width > 0 ? (event.clientX - box.left) / box.width : 0
+      const box = (body.current ?? element).getBoundingClientRect()
+      const fraction = box.width > 0 ? Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)) : 0
       if (event.ctrlKey || event.metaKey) {
         event.preventDefault()
         const zoom = Math.min(MAX_TIMELINE_ZOOM, Math.max(1, current.zoom * (event.deltaY < 0 ? 1.25 : 0.8)))

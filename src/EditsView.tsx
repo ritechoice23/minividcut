@@ -1,10 +1,10 @@
 import { useEditSpeech } from './useEditSpeech'
-import { attachSpeech, placeTitle } from './edit-workspace'
+import { attachSpeech, isLook, lookOf, placeTitle, resetItem, resetTab, setLook, stackEffects, type InspectorTab } from './edit-workspace'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
-import { GanttChart, FileText, Music2, ArrowDownToLine, ArrowUpFromLine, CheckCheck, ChevronDown, CopyPlus, Crop, DiamondPlus, Film, Flag, FoldHorizontal, Gauge, Link2, Magnet, Minus, MoreHorizontal, Pause, Play, Plus, RectangleHorizontal, Redo2, Scan, Scissors, Settings2, SkipBack, SkipForward, Sparkles, StepBack, StepForward, Trash2, Type, Undo2, Volume2, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { GanttChart, FileText, Music2, ArrowDownToLine, ArrowUpFromLine, CheckCheck, ChevronDown, CopyPlus, Crop, DiamondPlus, Film, Flag, FoldHorizontal, Gauge, Link2, Magnet, Minus, MoreHorizontal, Pause, Play, Plus, RectangleHorizontal, Redo2, Scan, RotateCcw, Scissors, Settings2, SkipBack, SkipForward, Sparkles, StepBack, StepForward, Trash2, Type, Undo2, Volume2, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { EditAssistant, type AssistSelection } from './EditAssistant'
 import { EditLibrary, type WordSelection } from './EditLibrary'
 import { routeEdit, describeChange } from './edit-director'
@@ -155,6 +155,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const unsaved=useRef(new Map<string,EditDocument>())
   const [notice, setNotice] = useState('')
   const [menu, setMenu] = useState<MenuState>(null)
+  const [inspecting, inspect] = useState<InspectorTab>()
   // A hint about a refused or impossible step. It goes away when a later change goes through.
   const hintRef = useRef('')
   const hint = useCallback((text: string) => { hintRef.current = text; setNotice(text) }, [])
@@ -831,7 +832,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
       apply({...active,items:active.items.map(i=>isClip(i)&&targets.has(i.id)?{...i,props:{...i.props,caption:label}}:i)})
       hint(targets.size===1&&active.items.filter(isClip).length>1?'Applied to the selected clip. Select nothing to apply it to every clip.':'')
       if(label!=='Off'&&!trackHasWords(active,visual.track))hint('Generate a transcript for this video to see captions.')
-    }else apply(setProps(active,visual.id,{filter:label}))
+    }else apply(setLook(active,visual.id,lookOf(visual)===label?'':label))
   }
   const resizeItem_ = useCallback((id: string, edge: 'in' | 'out', at: number, done: boolean) => {
     if (done) { history.current = closeRun(history.current); return }
@@ -913,8 +914,8 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     setEditHost({ context: () => live.current.context(), run: (id, args) => live.current.runAsked(id, args), get keymap() { return live.current.keymap } })
     return () => setEditHost(null)
   }, [hidden, hasDoc])
-  const keys = useRef({ undo, redo, remove, act, keymap, toggle: playback.toggle, seek, time })
-  keys.current = { undo, redo, remove, act, keymap, toggle: playback.toggle, seek, time }
+  const keys = useRef({ undo, redo, remove, act, keymap, toggle: playback.toggle, seek, time, zoomBy, fit: () => setView({ start: 0, zoom: 1 }) })
+  keys.current = { undo, redo, remove, act, keymap, toggle: playback.toggle, seek, time, zoomBy, fit: () => setView({ start: 0, zoom: 1 }) }
   useEffect(() => {
     if (hidden||review) return
     const onKey = (event: KeyboardEvent) => {
@@ -927,6 +928,11 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
         if(run)return
         if (key === 'y' || event.shiftKey) state.redo(); else state.undo()
         return
+      }
+      if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+        if (key === '+' || key === '=') { event.preventDefault(); state.zoomBy(ZOOM_STEP); return }
+        if (key === '-' || key === '_') { event.preventDefault(); state.zoomBy(1 / ZOOM_STEP); return }
+        if (key === '0') { event.preventDefault(); state.fit(); return }
       }
       const bound = actionForKey(keyOf(event), state.keymap)
       if (bound && !(bound.id === 'delete' && picked) && !target?.closest(key.length === 1 && !event.ctrlKey && !event.metaKey ? 'button, select' : 'select')) {
@@ -1144,16 +1150,16 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
           </div>}
           {able.assistant.on&&<div className="assistant-body" hidden={!!review}>
           <EditAssistant director={{
-            revision:director.error||run,busy:!!run||!!director.pins.length,
+            view:director,
             panel:library?<>{panelBlocked&&<button className="button small outline" onClick={()=>setLibrary(undefined)}>Back to AI to resolve the preview or locks</button>}
             {run&&!panelBlocked&&<button className="button small outline" onClick={()=>setLibrary(undefined)}>{director.error||'Editing preview · Back to AI'}</button>}
             <div className="cut-panel" inert={panelBlocked}>{bin}</div></>:undefined,
             ask:requestEdit,
             chat:<Conversation d={director} doc={doc} scope={scope} keep={keep} add={()=>void addFiles()}/>,
             scope:<Scope d={director} doc={screen??doc} scope={scope} select={select}/>
-          }} seed={seed} key={doc.id} onPreview={showDraft} onStyle={previewStyle} doc={doc} selected={selected} time={time} selection={aiSelection} focusSignal={askSignal}
+          }} seed={seed} key={doc.id} onPreview={showDraft} onStyle={previewStyle} doc={run?.draft??doc} selected={selected} time={time} selection={aiSelection} peaks={timelinePeaks} focusSignal={askSignal}
             preferences={preferences} onPreferences={onPreferences} onOpenAiSettings={onOpenAiSettings}
-            onClearSelection={() => setWordSelection(null)} onApply={next => { applyEdit(next, 'Assistant') }} />
+            onClearSelection={() => setWordSelection(null)} />
           </div>}
           {!able.assistant.on&&!review&&<div className="cut-panel">{bin}</div>}
         </div>
@@ -1173,7 +1179,18 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             {(time < item.start || time >= item.start + item.length) && <p className="edit-hint" role="status">
               The playhead is outside this {item.kind === 'clip' ? 'clip' : item.kind === 'image' ? 'picture' : item.kind === 'audio' ? 'sound' : 'text'}, but changes here still go to it.{' '}
               <button type="button" className="text-button" onClick={() => seek(item.start)}>Go to its start</button></p>}
-            <InspectorTabs key={doc.id + item.id + item.kind} item={item}>{tab => <>
+            <InspectorTabs item={item} wanted={inspecting} choose={inspect} footer={tab => <>
+              {!isText(item) && <button type="button" className="button outline small" onClick={split}><Scissors size={13} aria-hidden="true" /> Split here</button>}
+              <button type="button" className="button outline small" onClick={remove}><Trash2 size={13} aria-hidden="true" /> Delete</button>
+              <button type="button" className="icon-button" aria-label="Reset adjustments" title="Reset adjustments" aria-haspopup="menu" onClick={event => {
+                const box = event.currentTarget.getBoundingClientRect()
+                const undo = (change: (doc: EditDocument, id: string) => EditDocument) => { const current = targetDoc(); if (current) applyEdit(change(current, item.id), 'Reset') }
+                setMenu({ x: box.left, y: box.top, title: 'Reset', items: [
+                  { label: `Reset ${tab}`, icon: <RotateCcw size={14} />, disabled: resetTab(screenDoc ?? doc, item.id, tab) === (screenDoc ?? doc), run: () => undo((current, id) => resetTab(current, id, tab)) },
+                  { label: 'Reset all adjustments', icon: <RotateCcw size={14} />, disabled: !item.props, run: () => undo(resetItem) },
+                ] })
+              }}><RotateCcw size={14} aria-hidden="true" /></button>
+            </>}>{tab => <>
               {tab === 'Effects' && item.kind === 'clip' && !!item.design?.length && <EditDesign key={doc.id+':'+item.id} layers={item.design} finish={endRun}
                 change={(design,key) => {
                   const current=targetDoc(); if(current)applyEdit({...current,updatedAt:Date.now(),items:current.items.map(i=>i.id===item.id?{...i,design}:i)},'Design',key)
@@ -1198,10 +1215,10 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
                   max={mediaById(doc,item.media)!.duration} decimals={2} step={0.1}
                   onChange={sourceStart=>{const current=targetDoc();if(current)applyEdit({...current,updatedAt:Date.now(),items:current.items.map(i=>i.id===item.id?{...i,sourceStart}:i)},'Offset','offset-'+item.id)}} />
               </div>}
-              {(tab === 'Effects' || (tab === 'Audio' && item.kind === 'audio') || (tab === 'Transform' && !isVisual(item))) && <AnalyzeItem key={'quick'+item.id} doc={screenDoc??doc} item={item} preview={(draft,name)=>{
+              <AnalyzeItem key={'quick'+item.id+tab} tab={tab} doc={screenDoc??doc} item={item} preview={(draft,name)=>{
                 if(run){director.amend(draft,name);return}
                 showDraft(draft,name)
-              }}/>}
+              }}/>
               {tab === 'Text' && isText(item) && <>
                 <label>Text<textarea rows={3} maxLength={200} value={item.text} onChange={event => {const current=targetDoc();if(current)applyEdit(updateText(current, item.id, { text: event.target.value }),'Text',`text-${item.id}`)}} onBlur={endRun} /></label>
                 {item.props?.sticker==='Alpine stamp'&&<small className="edit-hint">The first line goes above the mountain and the second below it.</small>}
@@ -1209,10 +1226,10 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
               <EditInspector tab={tab} key={item.id} item={item} time={time} update={(props,key)=>{const current=targetDoc();if(current)applyEdit(setProps(current,item.id,props),'Inspector',key)}} seek={seek} finish={endRun}
                 act={act}
                 hear={isTauri()&&(item.kind==='clip'||item.kind==='audio')?(enhance)=>hearItem(screenDoc??doc,item,time,enhance):undefined}
-                reset={()=>{const current=targetDoc();if(!current)return;const reset=setProps(current,item.id,{rate:1});applyEdit({...reset,items:reset.items.map(i=>i.id===item.id?{...i,props:i.props?.sticker?{sticker:i.props.sticker}:undefined}:i)},'Reset')}}/>
+look={name=>{const current=targetDoc();if(current)applyEdit(setLook(current,item.id,name),'Filter')}}/>
               {tab === 'Effects' && isVisual(item) && <>
                 <fieldset className="effect-stack"><legend>Effects</legend>
-                  {effectStack(item).map((entry, index, all) => <div key={entry.kind} className="effect-row">
+                  {effectStack(item).filter(entry => !isLook(entry.kind) || item.props?.fxOff?.includes(entry.kind) || item.props?.fx?.[entry.kind] !== undefined).map((entry, index, all) => <div key={entry.kind} className="effect-row">
                     <Toggle label={entry.label} on={entry.on} onChange={on => act('set-effect-state', { item: item.id, kind: entry.kind, on })} />
                     <span className="effect-tools">
                       <button type="button" className="icon-button" aria-label={`Move ${entry.label} earlier`} title="Earlier in the stack" disabled={index === 0} onClick={() => act('move-effect', { item: item.id, kind: entry.kind, direction: 'earlier' })}><ArrowUpFromLine size={13} aria-hidden="true" /></button>
@@ -1222,9 +1239,11 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
                     <Slider label="Strength" shown={entry.amount + '%'} min={0} max={100} step={1} value={entry.amount} disabled={!entry.on}
                       onChange={amount => act('set-effect-state', { item: item.id, kind: entry.kind, amount })} />
                   </div>)}
-                  <Choice bare label="Add an effect" value="" options={[{ value: '', label: 'Add an effect…' }, ...EFFECTS.filter(entry => !item.effects.includes(entry.kind)).map(entry => ({ value: entry.kind as string, label: entry.label }))]}
+                  <Choice bare label="Add an effect" value="" options={[{ value: '', label: 'Add an effect…' }, ...stackEffects.filter(entry => !item.effects.includes(entry.kind)).map(entry => ({ value: entry.kind as string, label: entry.label }))]}
                     onChange={kind => { if (kind) act('set-effect', { item: item.id, kind, on: true }) }} />
                 </fieldset>
+              </>}
+              {tab === 'Motion' && isVisual(item) && <>
                 <fieldset disabled={item.start <= 0}><legend>Transition in</legend>
                   <Choice bare label="Transition" value={item.transition?.kind ?? ''}
                     options={[{ value: '', label: 'None (straight cut)' }, ...TRANSITIONS.map(entry => ({ value: entry.kind as string, label: entry.label }))]}
@@ -1273,11 +1292,9 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
                   <Figure label="Lasts, in seconds" value={item.length} min={0.2} max={3600} decimals={1} step={0.1} onChange={length => act('set-length', { item: item.id, length })} /></div>
               </>}
               {tab === 'Audio' && item.kind === 'audio' && <p className="edit-hint">{mediaById(doc, item.media)?.name}. Drag it on the timeline to place it; Delete removes it.</p>}
-              <div className="edit-actions">
-                {tab === 'Audio' && isClip(item) && !item.props?.muted && <button type="button" className="button outline small" title="Put this clip's sound on its own audio item" onClick={() => act('separate-audio', { item: item.id })}><Music2 size={13} aria-hidden="true" /> Separate audio</button>}
-                {!isText(item) && <button type="button" className="button outline small" onClick={split}><Scissors size={13} aria-hidden="true" /> Split here</button>}
-                <button type="button" className="button outline small" onClick={remove}><Trash2 size={13} aria-hidden="true" /> Delete</button>
-              </div>
+              {tab === 'Audio' && isClip(item) && !item.props?.muted && <div className="edit-actions">
+                <button type="button" className="button outline small" title="Put this clip's sound on its own audio item" onClick={() => act('separate-audio', { item: item.id })}><Music2 size={13} aria-hidden="true" /> Separate audio</button>
+              </div>}
             </>}</InspectorTabs>
           </aside>}
         </div>
@@ -1314,10 +1331,10 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
               title="Link the selected clips so they move together" disabled={!item || chosenIds.length < 2}
               onClick={()=>act('link')}><Link2 size={16} aria-hidden="true" /></button>
             <span className="edit-head-bar" aria-hidden="true" />
-            <button type="button" className="icon-button" aria-label="Zoom out" title="Zoom out (Ctrl and scroll)" disabled={view.zoom <= 1} onClick={() => zoomBy(1 / ZOOM_STEP)}><Minus size={16} aria-hidden="true" /></button>
-            <Range label="Timeline zoom" min={1} max={MAX_TIMELINE_ZOOM} step={.01} value={view.zoom}
-              onChange={zoom => setView(v => ({ ...v, zoom }))} />
-            <button type="button" className="icon-button" aria-label="Zoom in" title="Zoom in (Ctrl and scroll)" disabled={view.zoom >= MAX_TIMELINE_ZOOM} onClick={() => zoomBy(ZOOM_STEP)}><Plus size={16} aria-hidden="true" /></button>
+            <button type="button" className="icon-button" aria-label="Zoom out" title="Zoom out (Ctrl and minus, or Ctrl and scroll)" disabled={view.zoom <= 1} onClick={() => zoomBy(1 / ZOOM_STEP)}><Minus size={16} aria-hidden="true" /></button>
+            <Range label="Timeline zoom" min={0} max={1} step={.001} value={Math.log(view.zoom) / Math.log(MAX_TIMELINE_ZOOM)}
+              onChange={level => setView(v => ({ ...v, zoom: Math.min(MAX_TIMELINE_ZOOM, Math.max(1, Math.exp(level * Math.log(MAX_TIMELINE_ZOOM)))) }))} />
+            <button type="button" className="icon-button" aria-label="Zoom in" title="Zoom in (Ctrl and plus, or Ctrl and scroll)" disabled={view.zoom >= MAX_TIMELINE_ZOOM} onClick={() => zoomBy(ZOOM_STEP)}><Plus size={16} aria-hidden="true" /></button>
             <button type="button" className="icon-button" aria-label="Fit the whole edit" title="Fit the whole edit" onClick={()=>setView({start:0,zoom:1})}><FoldHorizontal size={16} aria-hidden="true" /></button>
             <span className="edit-head-bar" aria-hidden="true" />
             <button type="button" className="icon-button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-expanded={help} onClick={()=>setHelp(open=>!open)}>?</button>
@@ -1334,7 +1351,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
               <dt>Delete</dt><dd>Delete the selection, or cut picked words</dd>
               <dt>Ctrl Z / Ctrl Shift Z</dt><dd>Undo / redo (not during a preview)</dd>
               <dt>Shift click</dt><dd>Extend a word or item selection</dd>
-              <dt>Ctrl scroll</dt><dd>Zoom the timeline</dd>
+              <dt>Ctrl scroll, Ctrl + / −</dt><dd>Zoom the timeline (Ctrl 0 fits it)</dd>
               <dt>?</dt><dd>Show or hide this list</dd>
             </dl>
             <button type="button" className="text-button" onClick={()=>setHelp(false)}>Close</button>

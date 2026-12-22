@@ -1,5 +1,5 @@
-export const MAX_TIMELINE_ZOOM = 128
-export const ZOOM_STEPS = [1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128]
+export const MAX_TIMELINE_ZOOM = 1024
+export const ZOOM_STEPS = [1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024]
 
 type TimeRange = { start: number; end: number }
 

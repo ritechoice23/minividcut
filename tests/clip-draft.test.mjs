@@ -51,12 +51,19 @@ test('kept ranges that are missing or invalid fall back to the whole video', () 
 })
 
 test('fields this build does not know about survive a read', () => {
-  const draft = read({ ...base, clips: [], marks: [{ id: 'm', at: 12 }], music: { track: { id: 'x' }, volume: .5 }, playhead: 33 })
-  assert.deepEqual(draft.marks, [{ id: 'm', at: 12 }])
+  const draft = read({ ...base, clips: [], future: { a: 1 }, music: { track: { id: 'x' }, volume: .5 }, playhead: 33 })
+  assert.deepEqual(draft.future, { a: 1 })
   assert.equal(draft.playhead, 33)
   assert.equal(draft.music.volume, .5)
 })
 
 test('a draft with no clips array reads as no clips', () => {
   assert.deepEqual(read({ ...base }).clips, [])
+})
+
+test('markers are read, cleaned and kept in order; a project saved before markers has none', () => {
+  assert.equal('marks' in read({ ...base, clips: [] }), false)
+  const draft = read({ ...base, clips: [], marks: [{ id: 'b', at: 40, label: 'two' }, { id: 'a', at: 12 }, { id: 'bad', at: 500 }, { at: 3 }] })
+  assert.deepEqual(draft.marks, [{ id: 'a', at: 12, label: '' }, { id: 'b', at: 40, label: 'two' }])
+  assert.deepEqual(read({ ...base, clips: [], marks: 'nope' }).marks, [])
 })

@@ -90,6 +90,7 @@ import { useCapture } from './recording/capabilities'
 import { cleanProjectName, isProjectId, nameFromVideo, newProjectId, readProjects, removeProject, uniqueName, upsertProject, writeProjects } from './projects'
 import type { ProjectMeta } from './projects'
 import { parseDraft } from './clip-draft'
+import type { Mark } from './shared/marks'
 import type { Draft, VideoInfo } from './clip-draft'
 import type { ActivityJob } from './ActivityPanel'
 import { ExportDialog } from './ExportDialog'
@@ -493,6 +494,7 @@ export function App() {
   const [draftCaptions, setDraftCaptions] = useState<Record<string, CaptionTrack | undefined>>({})
   const [draftDesign, setDraftDesign] = useState<DesignLayer[]>([])
   const [sharedDesign, setSharedDesign] = useState<DesignLayer[]>([])
+  const [marks, setMarks] = useState<Mark[]>([])
   const [sharedAddTarget, setSharedAddTarget] = useState<string | null>(null)
   const [selectedDesignId, setSelectedDesignId] = useState<string | null>(null)
   const sharedCaptionStyle = useRef<CaptionStyle | null>(null)
@@ -749,6 +751,7 @@ export function App() {
     draftCaptions: Record<string, CaptionTrack | undefined>
     draftDesign: DesignLayer[]
     sharedDesign: DesignLayer[]
+    marks: Mark[]
     selectedDesignId: string | null
     selectedId: number | null; reviewIndex: number | null; reviewClipId: number | null
     frame?: { framing: Framing; positions: Record<Format, FramePosition> }
@@ -759,8 +762,8 @@ export function App() {
   const designTextEdit = useRef<{ id: string; at: number } | null>(null)
   const [, setHistoryRevision] = useState(0)
   // Read through a ref so memoized callbacks always snapshot the latest state.
-  const editorState = useRef({ range, clips, sections, keptRanges, draftCaptions, draftDesign, sharedDesign, selectedDesignId, selectedId, reviewIndex, reviewClipId })
-  editorState.current = { range, clips, sections, keptRanges, draftCaptions, draftDesign, sharedDesign, selectedDesignId, selectedId, reviewIndex, reviewClipId }
+  const editorState = useRef({ range, clips, sections, keptRanges, draftCaptions, draftDesign, sharedDesign, marks, selectedDesignId, selectedId, reviewIndex, reviewClipId })
+  editorState.current = { range, clips, sections, keptRanges, draftCaptions, draftDesign, sharedDesign, marks, selectedDesignId, selectedId, reviewIndex, reviewClipId }
   const editorFrame = useRef({ framing: draftFraming, positions })
   editorFrame.current = { framing: draftFraming, positions }
   const takeSnapshot = (includeFrame: boolean): EditSnapshot => ({
@@ -795,6 +798,7 @@ export function App() {
     setDraftCaptions(state.draftCaptions)
     setDraftDesign(state.draftDesign)
     setSharedDesign(state.sharedDesign)
+    setMarks(state.marks)
     setSelectedDesignId(state.selectedDesignId)
     setSelectedId(state.selectedId)
     setReviewIndex(state.reviewIndex)
@@ -1047,6 +1051,7 @@ export function App() {
       framing: draftFraming, positions, captions: draftCaptions, captionStyle: sharedCaptionStyle.current,
       design: draftDesign,
       sharedDesign,
+      ...(marks.length ? { marks } : {}),
       transcript: momentCache.current.revision === sourceRequest.current && momentCache.current.batches.length ? momentCache.current.batches : undefined,
       music: projectMusic,
       bookends: projectBookends,
@@ -1072,7 +1077,7 @@ export function App() {
         setNotice('Draft recovery could not save your latest edits.')
       }
     }, 400)
-  }, [source, range, clips, sections, keptRanges, draftFormat, draftQuality, draftFraming, positions, draftCaptions, draftDesign, sharedDesign, projectMusic, projectBookends, transcriptRevision, reviewClipId])
+  }, [source, range, clips, sections, keptRanges, draftFormat, draftQuality, draftFraming, positions, draftCaptions, draftDesign, sharedDesign, marks, projectMusic, projectBookends, transcriptRevision, reviewClipId])
   useEffect(() => {
     const flush = () => {
       const draft = draftRef.current
@@ -1188,6 +1193,7 @@ export function App() {
       setClipReviewOpen(Boolean(draft?.reviewClipId && draft.clips.length))
       setDraftDesign(normalizeDesignLayers(draft?.design, draft?.texts ?? draft?.text))
       setSharedDesign(normalizeDesignLayers(draft?.sharedDesign))
+      setMarks(draft?.marks ?? [])
       setSharedAddTarget(null)
       setSelectedDesignId(null)
       setProjectMusic(draft?.music ?? null)

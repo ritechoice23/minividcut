@@ -84,14 +84,18 @@ jobs:
         working-directory: src-tauri
         run: |
           set +e
+          test_args=()
           # Real-time capture and local streaming tests share the Intel runner's CPU.
           # Run them without competing encoders, keeping their timing limits intact.
           if [ "${{ matrix.name }}" = macos-intel ]; then
             export RUST_TEST_THREADS=1
+            # Exercise the 33 ms frame budget with optimized application code.
+            # Keep test assertions enabled and reuse the cached dependency builds.
+            test_args=(--config profile.test.package.minividcut.opt-level=2)
           fi
           # Validate the frame deadline without concurrent voice processing and exports.
           timing=recording::engine::tests::the_crop_preview_and_the_mixer_never_disturb_a_take
-          (cargo test --lib "$timing" -- --exact && cargo test -- --skip "$timing") 2>&1 | tee test.log
+          (cargo test "${test_args[@]}" --lib "$timing" -- --exact && cargo test "${test_args[@]}" -- --skip "$timing") 2>&1 | tee test.log
           code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
             # Show the failures in the run summary, not only in the long log.

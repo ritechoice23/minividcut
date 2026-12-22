@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.48.0
+
+- **Keep the video in view.** The Edits preview stays visible in smaller windows. Switch between portrait and landscape without stretching the picture, and compare AI edits with the original before keeping them.
+- **Find editing tools faster.** Type `/` in the AI panel to search tools. Media, audio, text and the other panels now have their own space. Captions puts styles first, and messages stay clear of search.
+- **Undo more changes in Clips.** Undo and redo now restore project music, intros and outros.
+- **New Windows setup.** Choose the installation folder and desktop shortcut in one window. A download badge distinguishes the installer from the app.
+
 ## 1.47.1
 
 - **Recording controls stay clear of the meters.** The recording bar gives sound, CPU and memory their own space and uses two rows in smaller windows.

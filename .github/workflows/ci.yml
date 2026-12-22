@@ -84,6 +84,11 @@ jobs:
         working-directory: src-tauri
         run: |
           set +e
+          # Real-time capture and local streaming tests share the Intel runner's CPU.
+          # Run them without competing encoders, keeping their timing limits intact.
+          if [ "${{ matrix.name }}" = macos-intel ]; then
+            export RUST_TEST_THREADS=1
+          fi
           # Validate the frame deadline without concurrent voice processing and exports.
           timing=recording::engine::tests::the_crop_preview_and_the_mixer_never_disturb_a_take
           (cargo test --lib "$timing" -- --exact && cargo test -- --skip "$timing") 2>&1 | tee test.log

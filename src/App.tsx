@@ -8,7 +8,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { confirm, open, save } from '@tauri-apps/plugin-dialog'
 import {
   ArrowDownToLine, AudioLines, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Crop, Ellipsis, FastForward, Film, FolderOpen,
-  Flag, Keyboard, Layers, LoaderCircle, Minus, Monitor, Move, Music2, Pause, Pencil, Play, Plus, Redo2, Rewind, RotateCcw,
+  Flag, Gauge, Keyboard, Layers, LoaderCircle, Minus, Monitor, Move, Music2, Pause, Pencil, Play, Plus, Redo2, Rewind, RotateCcw,
   Scissors, ScissorsLineDashed, ScanFace, Search, Settings as SettingsIcon, SlidersHorizontal, Smartphone, Sparkles, Split, Square, Subtitles, Trash2,
   Undo2, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut, FolderPlus, Video,
   BookOpen, Flame, Heart, Laugh, Lightbulb, ListChecks, Quote, Rocket, Sun, Zap,
@@ -105,6 +105,7 @@ import { CLIP_ACTIONS, clipKeyLabel, clipKeyOf } from './clip-actions'
 import { parseSubtitles, toAss, toSrt, toVtt } from './subtitles'
 import { captionFileName, exportedCues, placeCues } from './clip-subtitles'
 import { EditGuides } from './EditGuides'
+import { CLIP_SPEEDS, clipRate, outputSeconds, rateLabel, scaleCaptions, withRate } from './clip-speed'
 import { GUIDES, GUIDE_LABELS, type Guide } from './edit-guides'
 import { actionForKey, needsFreeTyping } from './shared/keys'
 import type { ImportedTrack } from './MusicMenu'
@@ -787,6 +788,8 @@ export function App() {
     return () => body.removeEventListener('wheel', scrollTimeline)
   }, [])
   const selectedClip = clips.find(clip => clip.id === selectedId)
+  // The selected clip's speed. The preview plays at it while the playhead is inside that clip, and the export is made at it.
+  const previewRate = clipRate(selectedClip)
   const selectedClipRef = useRef(selectedClip)
   selectedClipRef.current = selectedClip
 
@@ -919,11 +922,14 @@ export function App() {
     const audio = musicPlayer.current
     const player = video.current
     if (!audio || !player) return
-    const gain = musicGain(player.currentTime, range.start, range.end, activeMusic?.fade)
+    // The music runs in the exported file's time, which is the footage's time divided by the clip's speed.
+    const fileTime = range.start + Math.max(0, player.currentTime - range.start) / previewRate
+    const fileEnd = range.start + (range.end - range.start) / previewRate
+    const gain = musicGain(fileTime, range.start, fileEnd, activeMusic?.fade)
     audio.volume = (activeMusic?.volume ?? 0) * previewVolume / 10_000 * gain
     audio.muted = muted
     if (audio.readyState === 0) return
-    const target = musicPosition(player.currentTime, range.start, audio.duration, activeMusic?.start)
+    const target = musicPosition(fileTime, range.start, audio.duration, activeMusic?.start)
     const drift = Math.abs(audio.currentTime - target)
     if (force || Math.min(drift, Math.max(0, audio.duration - drift)) > 0.25) audio.currentTime = target
     if (player.paused || player.ended || player.seeking || player.readyState < 3 ||
@@ -934,11 +940,31 @@ export function App() {
         if (error?.name !== 'AbortError') setNotice('Could not play the music preview.')
       })
     }
-  }, [activeMusic?.volume, activeMusic?.start, activeMusic?.fade, muted, previewVolume, range.start, range.end])
+  }, [activeMusic?.volume, activeMusic?.start, activeMusic?.fade, muted, previewVolume, range.start, range.end, previewRate])
 
   useEffect(() => {
     syncMusic()
   }, [syncMusic, musicPath])
+
+  // Plays the footage at the selected clip's speed only while the playhead is inside it; outside the clip it is normal.
+  // The joined preview (intro, outro or cuts) is drawn by its own clock and plays at normal speed.
+  useEffect(() => {
+    const player = video.current
+    if (!player) return
+    player.preservesPitch = true
+    const apply = () => {
+      const inside = player.currentTime >= range.start - 0.05 && player.currentTime < range.end
+      const wanted = inside ? previewRate : 1
+      if (player.playbackRate !== wanted) player.playbackRate = wanted
+      syncMusic()
+    }
+    apply()
+    for (const name of ['timeupdate', 'play', 'seeked', 'loadedmetadata']) player.addEventListener(name, apply)
+    return () => {
+      for (const name of ['timeupdate', 'play', 'seeked', 'loadedmetadata']) player.removeEventListener(name, apply)
+      player.playbackRate = 1
+    }
+  }, [previewRate, range.start, range.end, previewPath, syncMusic])
 
   const musicSourceRevision = sourceRequest.current
   // `mix` marks slider/toggle tweaks: they update the running preview live and
@@ -1851,6 +1877,13 @@ export function App() {
     else if (clipId === null) setDraftDesign(next)
     else setClips(items => items.map(item => item.id === clipId ? { ...item, design: next } : item))
     return true
+  }
+  const setClipSpeed = (rate: number) => {
+    if (selectedId === null || exportLock.current || importLock.current || clipLocked(selectedId)) return
+    const clip = clips.find(item => item.id === selectedId)
+    if (!clip || clipRate(clip) === rate) return
+    recordEdit()
+    setClips(items => items.map(item => item.id === selectedId ? withRate(item, rate) : item))
   }
   const targetDesignScope = addSharedDesign ? 'shared' : 'local'
   const appendDesign = (layers: DesignLayer[], layer: DesignLayer) => (
@@ -2944,7 +2977,7 @@ export function App() {
       const prepared: {
         start: number; end: number; title?: string; captionOverlay?: string; designOverlay?: string
         music: (Music & { start?: number }) | null; bookends: Bookends
-        segments?: Range[]
+        segments?: Range[]; rate?: number
       }[] = []
       const designs = new Map<string, Promise<string | undefined>>()
       const canceled = () => cancelRequested.current
@@ -2957,9 +2990,10 @@ export function App() {
         if (cancelRequested.current) break
         const chunk = batch.slice(index, index + OVERLAY_CONCURRENCY)
         const rendered = await Promise.allSettled(chunk.map(async clip => {
-          const captions = captionSlice(clip.captions, clip, true)
+          const rate = clipRate(clip)
+          const captions = scaleCaptions(captionSlice(clip.captions, clip, true), rate)
           const captionOverlay = captions ? trackOverlay(await prepareCaptionOverlay(captions, options.format,
-            clip.end - clip.start, canceled)) : undefined
+            outputSeconds(clip, clip), canceled)) : undefined
           const local = clip.design?.filter(designVisible) ?? []
           const key = JSON.stringify(local)
           let design = designs.get(key)
@@ -2984,6 +3018,7 @@ export function App() {
             music: music ?? null,
             bookends: ends,
             segments: isJoined(clip) ? clipSegments(clip).map(part => ({ ...part })) : undefined,
+            ...(clipRate(clip) !== 1 ? { rate: clipRate(clip) } : {}),
           })
         })
       }
@@ -3809,6 +3844,7 @@ export function App() {
       if (revision !== sourceRequest.current) return
       const draft = editFromShort({ id: crypto.randomUUID(), name, now: Date.now() }, draftFormat, short, selection, extras)
       askEdits({ kind: 'clip', draft })
+      if (clipRate(clip) !== 1) setNotice(`${name} opened at normal speed. Edits does not take over the ${rateLabel(clipRate(clip))} speed, so set it again there.`)
     } catch (error) {
       if (revision === sourceRequest.current && message(error) !== 'Export canceled.') setNotice(message(error))
     } finally {
@@ -3925,6 +3961,7 @@ export function App() {
       { label: clip.title ? 'Retitle with AI' : 'Title with AI', icon: <Sparkles size={14} />, disabled: locked, run: () => void titleClip(clip) },
       { label: 'Edit captions', icon: <Subtitles size={14} />, disabled: locked, run: () => captionClip(clip) },
       { label: 'Music for this clip', icon: <Music2 size={14} />, disabled: locked, run: () => { selectClip(clip); togglePanel('music') } },
+      { label: `Speed${clipRate(clip) !== 1 ? ` · ${rateLabel(clipRate(clip))}` : ''}…`, icon: <Gauge size={14} />, disabled: locked, run: () => { selectClip(clip); togglePanel('frame') } },
       ...(TABS.includes('record') && source ? [{
         label: 'Improve voice…', icon: <AudioLines size={14} />, disabled: locked || busy || recordingNow || sourceHasNoAudio || !!source.partial,
         run: () => {
@@ -4723,6 +4760,16 @@ export function App() {
               </div>
               <p className="sheet-note" id="center-speaker-outcome">{CENTER_OUTCOME} You can also drag the picture in the preview.</p>
             </> : <p className="sheet-note">The whole picture already fits this frame, so there is nothing to move.</p>}
+            {selectedClip && <>
+              <div className="field-label">Speed of this clip</div>
+              <Choice label="Clip speed" value={previewRate} disabled={selectedLocked}
+                options={CLIP_SPEEDS.map(value => ({ value, label: value === 1 ? 'Normal' : rateLabel(value) }))}
+                onChange={setClipSpeed} />
+              <p className="sheet-note">{previewRate === 1
+                ? 'Speeds up or slows down the picture and its sound together. Music stays at its own speed.'
+                : `Exports ${clipDuration(outputSeconds(selectedClip, selectedClip))} long, from ${clipDuration(selectedClip.end - selectedClip.start)} of footage. Captions follow.`}
+                {previewRate !== 1 && sequenceActive ? ' The preview with an intro, outro or cuts plays at normal speed; the exported file is at this speed.' : ''}</p>
+            </>}
             <div className="field-label">Guides</div>
             <Choice label="Picture guides" value={guide} options={GUIDES.map(value => ({ value, label: GUIDE_LABELS[value] }))} onChange={value => setGuide(value as Guide)} />
             <p className="sheet-note">Guides show on the preview only. They are never in an exported clip.</p>

@@ -4,6 +4,7 @@ import {
   ArrowDownToLine, Check, Clapperboard, Copy, Ellipsis, Film, GripVertical, Layers, Music2, Pencil, Play, Sparkles, Subtitles, Trash2, WandSparkles, X,
 } from 'lucide-react'
 import { clipDuration, stamp } from './clip'
+import { clipRate, outputSeconds, rateLabel } from './clip-speed'
 import type { Clip } from './clip'
 import { REVIEW_OPTIONS } from './clip-review'
 import { ClipActions } from './ClipActions'
@@ -138,7 +139,7 @@ export const ClipRow = memo(function ClipRow({
       <span className="clip-details">
         <strong>{title}</strong>
         {clip.reviewStatus && <small className="clip-review-status">{REVIEW_OPTIONS.find(option => option.value === clip.reviewStatus)?.label}</small>}
-        <small><span className="duration-chip" style={{ '--clip-color': clipColor(clip.id) } as CSSProperties}>{clipDuration(clip.end - clip.start)}</span> <span className="clip-times">{time(clip.start)} – {time(clip.end)}</span></small>
+        <small><span className="duration-chip" style={{ '--clip-color': clipColor(clip.id) } as CSSProperties}>{clipDuration(clip.end - clip.start)}</span>{clipRate(clip) !== 1 && <span className="duration-chip speed-chip" title={`Plays at ${rateLabel(clipRate(clip))}, so the exported file is ${clipDuration(outputSeconds(clip, clip))}`}>{rateLabel(clipRate(clip))}</span>} <span className="clip-times">{time(clip.start)} – {time(clip.end)}</span></small>
         <span className="clip-flags">
           <span className={`clip-flag${captioned ? ' on' : ' warn'}`} title={captioned ? 'Has captions' : 'No captions yet'}><Subtitles size={12} /></span>
           <span className={`clip-flag${hasMusic ? ' on' : ''}`} title={hasMusic ? 'Has music' : 'No music'}><Music2 size={12} /></span>

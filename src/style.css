@@ -2002,3 +2002,4 @@ label.settings-row > input { flex: none; margin: 0; }
 .snap-guide { position: absolute; top: 0; bottom: 0; width: 1px; margin-left: -.5px; background: var(--lime); opacity: .85; z-index: 6; pointer-events: none; }
 
 .caption-files { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0 0; }
+.speed-chip { background: var(--lime); color: #101010; }

@@ -137,6 +137,76 @@ pub struct ExportClip {
     /// into one continuous main video before the rest of the export chain runs.
     #[serde(default)]
     segments: Option<Vec<Clip>>,
+    /// Playback speed, 2 being twice as fast. Missing or unusable means normal speed.
+    #[serde(default)]
+    rate: Option<f64>,
+}
+
+const MIN_RATE: f64 = 0.25;
+const MAX_RATE: f64 = 4.0;
+
+/// The speed a clip is exported at; anything the app could not have sent is treated as normal.
+fn export_rate(rate: Option<f64>) -> f64 {
+    match rate {
+        Some(rate) if rate.is_finite() && (MIN_RATE..=MAX_RATE).contains(&rate) => rate,
+        _ => 1.0,
+    }
+}
+
+/// `atempo` only takes 0.5 to 2 in one step, so a bigger change is made in several.
+fn atempo_chain(rate: f64) -> String {
+    let mut steps = Vec::new();
+    let mut left = rate;
+    while left > 2.0 + 1e-9 {
+        steps.push("atempo=2".to_owned());
+        left /= 2.0;
+    }
+    while left < 0.5 - 1e-9 {
+        steps.push("atempo=0.5".to_owned());
+        left *= 2.0;
+    }
+    steps.push(format!("atempo={left:.6}"));
+    steps.join(",")
+}
+
+/// A frame rate FFmpeg printed, such as `30000/1001`, kept between 24 and 60 so a sped-up or slowed
+/// clip keeps the smoothness of its source without going out of what phones play.
+fn parse_frame_rate(text: &str) -> f64 {
+    let text = text.trim();
+    let value = match text.split_once('/') {
+        Some((top, bottom)) => match (top.parse::<f64>(), bottom.parse::<f64>()) {
+            (Ok(top), Ok(bottom)) if bottom > 0.0 => top / bottom,
+            _ => 0.0,
+        },
+        None => text.parse::<f64>().unwrap_or(0.0),
+    };
+    if value.is_finite() && value > 0.0 {
+        value.clamp(24.0, 60.0)
+    } else {
+        30.0
+    }
+}
+
+fn source_frame_rate(path: &Path) -> f64 {
+    output(
+        command("ffprobe")
+            .args([
+                "-v",
+                "error",
+                "-protocol_whitelist",
+                "file",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=avg_frame_rate",
+                "-of",
+                "csv=p=0",
+            ])
+            .arg(path),
+        "ffprobe",
+        "Could not read the frame rate",
+    )
+    .map_or(30.0, |probe| parse_frame_rate(&String::from_utf8_lossy(&probe.stdout)))
 }
 
 #[derive(Clone, Copy, Deserialize, Eq, Hash, PartialEq)]
@@ -1613,6 +1683,7 @@ fn encode_with(
         DEFAULT_JOB_THREADS,
         false,
         false,
+        1.0,
         on_progress,
     )
 }
@@ -1636,6 +1707,8 @@ fn encode_with_threads(
     fragmented: bool,
     // Evens out the loudness so clips from quiet and loud parts sound alike.
     level_audio: bool,
+    // Playback speed of the footage: the file is `clip` length divided by this long.
+    rate: f64,
     on_progress: impl Fn(f64),
 ) -> Result<()> {
     check_export(cancel)?;
@@ -1659,7 +1732,16 @@ fn encode_with_threads(
         })
         .collect();
     let mut cmd = ffmpeg();
-    let duration = clip.end - clip.start;
+    // The file's length: footage and captions are measured in source seconds, the file in its own.
+    let duration = (clip.end - clip.start) / rate;
+    let sped_filter;
+    let filter = if (rate - 1.0).abs() > 1e-9 {
+        let fps = source_frame_rate(path);
+        sped_filter = format!("{filter},setpts=PTS/{rate:.6},fps={fps:.3}");
+        &sped_filter
+    } else {
+        filter
+    };
     // Use a fixed relative filename so Windows drive letters and user paths
     // never enter FFmpeg's filter expression.
     let subtitles = captions
@@ -1748,6 +1830,14 @@ fn encode_with_threads(
     } else {
         ("[0:V:0]", "[0:a:0]")
     };
+    // The footage's own sound is sped up with its picture. A clip with no sound has none to change.
+    let sped_audio = (rate - 1.0).abs() > 1e-9 && audio_used && (parts.is_some() || audio_stream(path, None)?);
+    let main_audio_label = if sped_audio {
+        graph.push(format!("{main_audio_label}{}[sped_a]", atempo_chain(rate)));
+        "[sped_a]"
+    } else {
+        main_audio_label
+    };
     let mut artwork_video = None;
     if let Some(overlay) = captions.overlay {
         let overlay_input = next_input;
@@ -1830,8 +1920,8 @@ fn encode_with_threads(
         Some("[final_a]")
     } else if music.is_some() {
         Some("[mixed]")
-    } else if parts.is_some() {
-        Some("[src_a]")
+    } else if parts.is_some() || sped_audio {
+        Some(main_audio_label)
     } else {
         None
     };
@@ -2179,6 +2269,7 @@ fn encode_batch(
                     job_threads,
                     growth.is_some(),
                     options.level_audio,
+                    export_rate(clip.rate),
                     |fraction| {
                         if fraction > furthest.get() {
                             furthest.set(fraction);
@@ -2320,7 +2411,7 @@ fn render_edit_clip(
     encode_with_threads(
         &path, range, (parts.len() > 1).then_some(parts.as_slice()), filter,
         Quality::Compatible.args(), &file, CaptionLayers::default(), None, None,
-        cancel, threads_per_job(cpus, 1), false, false, progress,
+        cancel, threads_per_job(cpus, 1), false, false, 1.0, progress,
     )?;
     let info = probe(file.to_path_buf())?;
     check_export(cancel)?;
@@ -2640,6 +2731,7 @@ mod tests {
                 music: None,
                 bookends: Bookends::default(),
                 segments: None,
+                rate: None,
             }];
             let result = encode_batch(
                 source, folder.path(), &clips,
@@ -2757,6 +2849,127 @@ mod tests {
             std::fs::read_to_string(folder.path().join("test.mp4")).unwrap(),
             "original"
         );
+    }
+
+    #[test]
+    fn speed_settings_are_read_safely() {
+        assert_eq!(export_rate(None), 1.0);
+        assert_eq!(export_rate(Some(2.0)), 2.0);
+        for bad in [f64::NAN, f64::INFINITY, 0.0, -1.0, 0.1, 5.0] {
+            assert_eq!(export_rate(Some(bad)), 1.0, "{bad}");
+        }
+        assert_eq!(atempo_chain(1.5), "atempo=1.500000");
+        assert_eq!(atempo_chain(2.0), "atempo=2.000000");
+        assert_eq!(atempo_chain(3.0), "atempo=2,atempo=1.500000");
+        assert_eq!(atempo_chain(4.0), "atempo=2,atempo=2.000000");
+        assert_eq!(atempo_chain(0.25), "atempo=0.5,atempo=0.500000");
+        assert_eq!(atempo_chain(0.75), "atempo=0.750000");
+        assert_eq!(parse_frame_rate("30000/1001"), 30000.0 / 1001.0);
+        assert_eq!(parse_frame_rate("120/1"), 60.0);
+        assert_eq!(parse_frame_rate("12/1"), 24.0);
+        for odd in ["", "0/0", "N/A", "abc/1"] {
+            assert_eq!(parse_frame_rate(odd), 30.0, "{odd:?}");
+        }
+    }
+
+    fn stream_fact(path: &Path, select: &str, entry: &str, count: bool) -> String {
+        let mut cmd = command("ffprobe");
+        cmd.args(["-v", "error", "-select_streams", select]);
+        if count {
+            cmd.arg("-count_frames");
+        }
+        let probe = output(
+            cmd.args(["-show_entries", entry, "-of", "csv=p=0"]).arg(path),
+            "ffprobe",
+            "Could not read the test file",
+        )
+        .unwrap();
+        String::from_utf8_lossy(&probe.stdout).trim().to_owned()
+    }
+
+    fn sped_export(source: &Path, range: Clip, parts: Option<&[Clip]>, rate: f64, music: Option<&MusicMix>, out: &Path) {
+        encode_with_threads(
+            source,
+            range,
+            parts,
+            &filter(Format::Landscape, Framing::Fit, FramePosition { x: 50, y: 50 }).unwrap(),
+            Quality::Compatible.args(),
+            out,
+            CaptionLayers::default(),
+            music,
+            None,
+            &AtomicBool::new(false),
+            DEFAULT_JOB_THREADS,
+            false,
+            false,
+            rate,
+            |_| {},
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_clip_exports_at_its_speed_with_picture_and_sound_together() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("source.mp4");
+        let silent = folder.path().join("silent.mp4");
+        for (target, sound) in [(&source, true), (&silent, false)] {
+            let mut fixture = ffmpeg();
+            fixture.args(["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24"]);
+            if sound {
+                fixture.args(["-f", "lavfi", "-i", "sine=frequency=440"]);
+            }
+            fixture.args(["-t", "4", "-c:v", "libx264"]);
+            if sound {
+                fixture.args(["-c:a", "aac"]);
+            }
+            fixture.arg(target);
+            output(&mut fixture, "ffmpeg", "Could not create test video").unwrap();
+        }
+        let two_seconds = Clip { start: 1.0, end: 3.0 };
+        let close = |value: String, expected: f64| {
+            let value: f64 = value.parse().unwrap();
+            assert!((value - expected).abs() < 0.1, "{value} is not near {expected}");
+        };
+        // Twice as fast: half as long, sound as long as the picture, and the frame rate is kept.
+        let fast = folder.path().join("fast.mp4");
+        sped_export(&source, two_seconds, None, 2.0, None, &fast);
+        close(stream_fact(&fast, "v:0", "stream=duration", false), 1.0);
+        close(stream_fact(&fast, "a:0", "stream=duration", false), 1.0);
+        let frames: f64 = stream_fact(&fast, "v:0", "stream=nb_read_frames", true).parse().unwrap();
+        assert!((frames - 24.0).abs() <= 2.0, "{frames} frames");
+        // Half speed: twice as long, with frames repeated so the rate holds at the source's.
+        let slow = folder.path().join("slow.mp4");
+        sped_export(&source, two_seconds, None, 0.5, None, &slow);
+        close(stream_fact(&slow, "v:0", "stream=duration", false), 4.0);
+        close(stream_fact(&slow, "a:0", "stream=duration", false), 4.0);
+        let frames: f64 = stream_fact(&slow, "v:0", "stream=nb_read_frames", true).parse().unwrap();
+        assert!((frames - 96.0).abs() <= 3.0, "{frames} frames");
+        // Several kept ranges joined into one clip are sped as one.
+        let parts = [Clip { start: 0.0, end: 1.0 }, Clip { start: 2.0, end: 3.0 }];
+        let joined = folder.path().join("joined.mp4");
+        sped_export(&source, Clip { start: 0.0, end: 2.0 }, Some(&parts), 2.0, None, &joined);
+        close(stream_fact(&joined, "v:0", "stream=duration", false), 1.0);
+        close(stream_fact(&joined, "a:0", "stream=duration", false), 1.0);
+        // Music is mixed at normal speed over the sped-up file and the length follows the file.
+        let track = folder.path().join("track.m4a");
+        let mut make_track = ffmpeg();
+        make_track.args(["-f", "lavfi", "-i", "sine=frequency=220", "-t", "1", "-c:a", "aac"]).arg(&track);
+        output(&mut make_track, "ffmpeg", "Could not create test music").unwrap();
+        let music = MusicMix { path: track, volume: 50, source_audio: true, start: 0.0, fade: false };
+        let mixed = folder.path().join("mixed.mp4");
+        sped_export(&source, two_seconds, None, 2.0, Some(&music), &mixed);
+        close(stream_fact(&mixed, "v:0", "stream=duration", false), 1.0);
+        close(stream_fact(&mixed, "a:0", "stream=duration", false), 1.0);
+        // A video with no sound is sped up without trying to change a sound it does not have.
+        let quiet = folder.path().join("quiet.mp4");
+        sped_export(&silent, two_seconds, None, 2.0, None, &quiet);
+        close(stream_fact(&quiet, "v:0", "stream=duration", false), 1.0);
+        assert!(stream_fact(&quiet, "a:0", "stream=index", false).is_empty());
+        // Normal speed is untouched: same length as before this setting existed.
+        let normal = folder.path().join("normal.mp4");
+        sped_export(&source, two_seconds, None, 1.0, None, &normal);
+        close(stream_fact(&normal, "v:0", "stream=duration", false), 2.0);
     }
 
     #[test]
@@ -3347,6 +3560,7 @@ mod tests {
                 DEFAULT_JOB_THREADS,
                 false,
                 false,
+                1.0,
                 |_| {},
             )
             .unwrap();
@@ -3400,6 +3614,7 @@ mod tests {
                 DEFAULT_JOB_THREADS,
                 false,
                 true,
+                1.0,
                 |_| {},
             )
             .unwrap();
@@ -3450,6 +3665,7 @@ mod tests {
                 DEFAULT_JOB_THREADS,
                 false,
                 false,
+                1.0,
                 |_| {},
             )
             .unwrap();
@@ -3482,6 +3698,7 @@ mod tests {
             DEFAULT_JOB_THREADS,
             false,
             false,
+            1.0,
             |fraction| {
                 seen.borrow_mut().push(fraction);
                 cancel.store(true, Ordering::Relaxed);
@@ -3505,6 +3722,7 @@ mod tests {
             music: None,
             bookends: Bookends::default(),
             segments: None,
+            rate: None,
         }
     }
 
@@ -3896,6 +4114,7 @@ mod tests {
                     music: None,
                     bookends: Bookends::default(),
                     segments: None,
+                    rate: None,
                 }
             })
             .collect();
@@ -4032,6 +4251,7 @@ mod tests {
                     end: 6.0,
                 },
             ]),
+            rate: None,
         }];
         let results = encode_batch(
             &source,
@@ -4171,6 +4391,7 @@ mod tests {
             DEFAULT_JOB_THREADS,
             false,
             false,
+            1.0,
             |_| {},
         )
         .unwrap();
@@ -4258,6 +4479,7 @@ mod tests {
                 music: None,
                 bookends: Bookends::default(),
                 segments: None,
+                rate: None,
             })
             .collect();
         let cancel = AtomicBool::new(false);
@@ -4450,6 +4672,7 @@ mod tests {
                 music: None,
                 bookends: Bookends::default(),
                 segments: None,
+                rate: None,
             }],
             ExportOptions {
                 format: Format::Portrait,

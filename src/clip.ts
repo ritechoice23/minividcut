@@ -28,6 +28,8 @@ export type Clip = Range & {
   text?: TextOverlay
   music?: Music | null
   bookends?: Bookends
+  /** Playback and export speed: 2 is twice as fast. Missing means normal. Times on the clip stay in source seconds. */
+  rate?: number
 }
 export const MIN_CLIP = 0.05
 /** The shortest range a person can mark. MIN_CLIP stays as the floor for ranges cut or loaded by the app. */

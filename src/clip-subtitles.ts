@@ -4,17 +4,19 @@
 import { captionSlice, type CaptionCue } from './captions.ts'
 import { clipSegments, type Clip, type Range } from './clip.ts'
 import { prepareClipExport } from './clip-export.ts'
+import { clipRate, scaleCaptions } from './clip-speed.ts'
 
 const round = (value: number) => Math.round(value * 1000) / 1000
 
 /**
  * The captions of a clip as its exported file shows them: seconds from the start of that file,
- * with deleted footage closed up exactly as the export closes it.
+ * with deleted footage closed up exactly as the export closes it, and the clip's speed applied.
  */
 export function exportedCues(clip: Clip, kept: readonly Range[], duration: number, projectEdited: boolean): CaptionCue[] {
   const prepared = prepareClipExport(clip, kept, duration, projectEdited)
   if (!prepared) return []
-  return (captionSlice(prepared.clip.captions, prepared.clip, true)?.cues ?? []).filter(cue => cue.text.trim())
+  const local = captionSlice(prepared.clip.captions, prepared.clip, true)
+  return (scaleCaptions(local, clipRate(clip))?.cues ?? []).filter(cue => cue.text.trim())
 }
 
 /**

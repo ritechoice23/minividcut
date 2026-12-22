@@ -7,7 +7,7 @@ import { applyChanges, parseAssist, type AssistLine, type Change } from './edit-
 import type { EditDocument } from './edit-doc.ts'
 import { validate, type Pin } from './edit-director.ts'
 
-export type AgentEvent = { kind: 'thinking' } | { kind: 'restart' } | { kind: 'text'; text: string }
+export type AgentEvent = { kind: 'thinking' } | { kind: 'thought'; text: string } | { kind: 'restart' } | { kind: 'text'; text: string }
 
 /** What can be read so far from an answer that is still being written. */
 export function readPartial(raw: string): { reply: string; ops: unknown[] } {
@@ -69,8 +69,16 @@ export function settleChanges(base: EditDocument, changes: readonly Change[], pi
   return { draft, kept, skipped, same }
 }
 
-export type AskResult = { reply: string; changes: Change[]; note?: string }
-export type AskProgress = { reply: string; steps: string[]; thinking: boolean }
+/** `missed` means changes are ready but could not be put on the timeline; it lists the ones that got there before. */
+export type AskResult = { reply: string; changes: Change[]; note?: string; missed?: string[] }
+/** `thought` is what the assistant says it is working out, while it has nothing to show yet. */
+export type AskProgress = { reply: string; steps: string[]; thinking: boolean; thought?: string }
+
+/** The latest of the thoughts received so far. */
+export const latestThought = (thoughts: string) => {
+  const last = thoughts.trim().split(/\n{2,}/).at(-1)!
+  return last.length > 400 ? `…${last.slice(-400)}` : last
+}
 
 const FRAMES = 8
 /** The middle of each shot, or evenly spread moments when there are more shots than pictures to send. */
@@ -82,11 +90,9 @@ export function frameTimes(items: EditDocument['items'], length: number, most = 
   return [...new Set(times.map(time => Math.round(time * 100) / 100))].sort((a, b) => a - b)
 }
 
-/** Ends a request without an error message: the person took over the timeline or pressed Stop. */
-export class AskStopped extends Error {}
-
 export async function runAsk({ base, lines, time, selection, pins, send, stage, progress, again }: {
-  base: EditDocument
+  /** The edit to work on. Until something is shown this is the edit as it is now, which may have changed during a long think. */
+  base: () => EditDocument
   lines: readonly AssistLine[]
   time: number
   selection: readonly string[]
@@ -97,9 +103,8 @@ export async function runAsk({ base, lines, time, selection, pins, send, stage, 
   stage: (draft: EditDocument, live: boolean) => boolean
   progress: (state: AskProgress) => void
   /** Asks for one look at the result, given what could not be done; null skips it. */
-  again?: (draft: EditDocument, skipped: readonly string[]) => Promise<{ raw: string } | null>
+  again?: (draft: EditDocument, skipped: readonly string[], report: (event: AgentEvent) => void) => Promise<{ raw: string } | null>
 }): Promise<AskResult> {
-  const show = (draft: EditDocument, live: boolean) => { if (!stage(draft, live)) throw new AskStopped() }
   const read = (raw: string, from: EditDocument) => {
     const answer = parseAssist(raw, lines, { doc: from, time, selection })
     const settled = settleChanges(from, answer.changes, pins)
@@ -107,50 +112,60 @@ export async function runAsk({ base, lines, time, selection, pins, send, stage, 
   }
 
   let first: ReturnType<typeof read> | undefined
+  let landed: string[] = []
   let problem = ''
   for (let attempt = 0; !first; attempt++) {
     let raw = ''
+    let thoughts = ''
     let seen = 0
-    let stopped = false
+    /** The preview is the person's now, so nothing more is shown; the answer is still worth finishing. */
+    let held = false
     let steps: string[] = []
     const answer = await send(problem, event => {
-      if (stopped) return
       if (event.kind === 'restart') { raw = ''; seen = 0; steps = [] }
+      if (event.kind === 'thought') thoughts += event.text
       if (event.kind === 'text') raw += event.text
       const partial = readPartial(raw)
       if (partial.ops.length > seen) {
         seen = partial.ops.length
         try {
-          const soFar = read(JSON.stringify(partial), base)
-          steps = soFar.kept.map(change => change.label)
-          if (soFar.draft !== base && !stage(soFar.draft, true)) stopped = true
+          const from = base()
+          const soFar = read(JSON.stringify(partial), from)
+          if (!held && soFar.draft !== from && !stage(soFar.draft, true)) held = true
+          // Only what is on the timeline is ticked off.
+          if (!held) landed = steps = soFar.kept.map(change => change.label)
         } catch { /* judged once the whole answer is in */ }
       }
-      progress({ reply: partial.reply, steps, thinking: !raw })
+      progress({ reply: partial.reply, steps, thinking: !raw, thought: raw ? '' : latestThought(thoughts) })
     })
-    if (stopped) throw new AskStopped()
-    try { first = read(answer, base) } catch (error) {
-      show(base, true)
+    try { first = read(answer, base()) } catch (error) {
+      if (!held && stage(base(), true)) landed = []
       if (!(error instanceof AgentFormatError) || attempt) throw error
       problem = error.message
     }
   }
-  show(first.draft, false)
+  const missed = !stage(first.draft, false) && first.kept.length > 0
   let { reply, kept, skipped } = first
   const already = !kept.length && first.same ? 'It is already like that, so there was nothing to change.' : ''
 
-  if (again && kept.length) {
-    progress({ reply, steps: kept.map(change => change.label), thinking: true })
+  if (again && kept.length && !missed) {
+    const done = { reply, steps: kept.map(change => change.label), thinking: true }
+    let thoughts = ''
+    progress(done)
     // A look at the result is a bonus: whatever goes wrong with it, the first answer stands.
     try {
-      const look = await again(first.draft, skipped)
+      const look = await again(first.draft, skipped, event => {
+        if (event.kind !== 'thought') return
+        thoughts += event.text
+        progress({ ...done, thought: latestThought(thoughts) })
+      })
       if (look) {
         const fixed = read(look.raw, first.draft)
         // The same edit again is the assistant repeating itself, not a correction.
         const fresh = fixed.kept.filter(change => !kept.some(done => done.label === change.label))
         if (fresh.length) {
           const more = fresh.map((change): Change => ({ ...change, id: `again-${change.id}`, later: true }))
-          const both = settleChanges(base, [...kept, ...more], pins)
+          const both = settleChanges(base(), [...kept, ...more], pins)
           if (both.kept.length > kept.length) {
             // Kept, changed or discarded in the meantime: then it is the person's, and stays as it is.
             if (stage(both.draft, false)) {
@@ -167,7 +182,7 @@ export async function runAsk({ base, lines, time, selection, pins, send, stage, 
   }
   const left = skipped.length ? `Left out: ${skipped.slice(0, 3).map(line => line.replace(/\.$/, '')).join('; ')}${skipped.length > 3 ? ` and ${skipped.length - 3} more` : ''}.` : ''
   const note = [already, left].filter(Boolean).join(' ')
-  return { reply, changes: kept, ...(note ? { note } : {}) }
+  return { reply, changes: kept, ...(note ? { note } : {}), ...(missed ? { missed: landed } : {}) }
 }
 
 /** Earlier turns in short, for an assistant that starts afresh. */

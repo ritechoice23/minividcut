@@ -36,7 +36,8 @@ async function pretendEditor({ request, events }: any) {
   ] })
   const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
   events.onmessage({ kind: 'thinking' })
-  await pause(600)
+  await pause(1500)
+  for (const text of ['The clip opens with a false start, so I am looking for where the sentence begins again.', '\n\n', 'The pauses are long. I will shorten them and give the opening a title.']) { events.onmessage({ kind: 'thought', text }); await pause(1500) }
   events.onmessage({ kind: 'restart' })
   for (let at = 0; at < answer.length; at += 12) { events.onmessage({ kind: 'text', text: answer.slice(at, at + 12) }); await pause(60) }
   return request ? answer : ''

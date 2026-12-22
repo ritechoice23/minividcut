@@ -6,7 +6,7 @@ import {
   assistIntro, assistLines, assistTimeline, assistTurn, buildEditPrompt, mergePlans, MAX_REQUEST, parseEditPlan, planToChanges,
   targetMedia, tightenChanges, type AssistContext, type EditFocus, type EditPlan,
 } from './edit-ai.ts'
-import { askHistory, AskStopped, runAsk, settleChanges, soundNote, type AskProgress } from './edit-ask.ts'
+import { askHistory, runAsk, settleChanges, soundNote, type AskProgress } from './edit-ask.ts'
 import { askEditor, askOnce, cancelAgent, endEditor, type AgentLine } from './edit-agent'
 import { useDictation } from './useDictation'
 import { sampleFrames } from './edit-frames'
@@ -66,7 +66,7 @@ const clock = (seconds: number) => {
 }
 
 export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, time, selection, focusSignal, preferences, onPreferences, onOpenAiSettings, peaks, onClearSelection }: {
-  director:{view:Director;panel?:ReactElement;ask:(text:string)=>boolean;chat:ReactElement;scope:ReactElement}
+  director:{view:Director;panel?:ReactElement;ask:(text:string)=>boolean;chat:(started:boolean)=>ReactElement;scope:ReactElement}
   seed:string
   onPreview:(draft:EditDocument,label:string)=>void
   onStyle:(recipe:Recipe)=>void
@@ -91,6 +91,8 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
   /** The document each job's changes were worked out on. */
   const bases=useRef(new Map<number, EditDocument>())
   const [progress, setProgress] = useState<Record<number, AskProgress>>({})
+  /** Finished requests whose changes did not reach the timeline. */
+  const [missed, setMissed] = useState<ReadonlyMap<number, readonly string[]>>(new Map())
   const [feed, setFeed] = useState<Entry[]>([])
   const [jobs, setJobs] = useState<readonly Job<Result, Payload>[]>([])
   const [picks, setPicks] = useState<Record<number, Set<string>>>({})
@@ -126,8 +128,21 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
   /** One free-form request. Every finished operation is on the timeline before the answer is complete. */
   const converse = async (job: Job<Result, Payload>, payload: Extract<Payload, { kind: 'ask' }>, line: AgentLine): Promise<Result> => {
     const { doc: base, view: { pins }, peaks: loud } = latest.current
-    if (job.edit !== base.id) throw new AskStopped()
-    bases.current.set(job.id, base)
+    if (job.edit !== base.id) throw Error('The edit was closed before this could start.')
+    let from = base
+    let placed = false
+    /** A transcript can finish or a clip can move during a long think. Until something is shown, the edit as it is now is what counts. */
+    const current = () => {
+      const now = latest.current.doc
+      if (!placed && now.id === job.edit) from = now
+      return from
+    }
+    const stage = (draft: EditDocument, live: boolean) => {
+      if (line.stopped() || !latest.current.view.stage(job.id, from, draft, label, live ? 'live' : 'done')) return false
+      placed = draft !== from
+      bases.current.set(job.id, from)
+      return true
+    }
     const { lines, note } = assistLines(base, payload.near)
     const intro = assistIntro(lines, id => base.media.find(media => media.id === id)?.name ?? id)
     const seen = latest.current.preferences.aiFrames[payload.agent]
@@ -140,15 +155,14 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     const label = job.label
     const before = await look(base)
     const result = await runAsk({
-      base, lines, time: payload.time, selection: payload.selection, pins,
-      stage: (draft, live) => !line.stopped() && latest.current.view.stage(job.id, base, draft, label, live ? 'live' : 'done'),
+      base: current, lines, time: payload.time, selection: payload.selection, pins, stage,
       progress: state => setProgress(all => ({ ...all, [job.id]: state })),
       send: (problem, report) => askEditor(line, {
         intro, history, images: before.images,
         turn: turnFor(base, payload.request, before.times) + (problem ? `\nYour last answer could not be used: ${problem} Answer the request again in full.` : ''),
       }, report),
       // One look at the result, when something could not be done or the assistant may see it.
-      again: async (draft, skipped) => {
+      again: async (draft, skipped, report) => {
         if (!skipped.length && !seen) return null
         const after = await look(draft)
         const missed = skipped.length ? `, except these, which could not be done: ${skipped.slice(0, 8).join('; ')}` : ''
@@ -156,13 +170,11 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
           intro, history, images: after.images,
           turn: turnFor(draft, `Your changes are on the timeline above${missed}. The request was: ${payload.request}`.slice(0, MAX_REQUEST), after.times)
             + '\nCheck the result once. Return only operations that fix a clear mistake or do what could not be done in another way; otherwise none, with an empty reply.',
-        }, () => {}) }
+        }, report) }
       },
-    }).catch(error => {
-      // The person took the timeline back while it was working, so the rest is not wanted.
-      if (error instanceof AskStopped) queue.current!.stop(job.id)
-      throw error
     })
+    if (line.stopped()) throw Error(AGENT_CANCELED)
+    if (result.missed) { const landed = result.missed; setMissed(all => new Map(all).set(job.id, landed)) }
     turns.current.push({ request: payload.request, reply: result.reply, steps: result.changes.map(change => change.label) })
     return { ...result, note: [note, result.note].filter(Boolean).join(' ') || undefined }
   }
@@ -322,6 +334,17 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     const { draft } = settleChanges(base, job.result.changes.filter(change => next.has(change.id)), view.pins)
     if (view.stage(job.id, base, draft, job.label, 'pick')) setPicks(current => ({ ...current, [job.id]: next }))
   }
+  /** Puts changes that never reached the timeline on it, as it is now. */
+  const placeMissed = (job: Job<Result, Payload>) => {
+    // Some may be on the timeline already, unless the person discarded them: doing a cut twice would remove too much.
+    const there = doc === bases.current.get(job.id) ? [] : missed.get(job.id) ?? []
+    const { draft, kept } = settleChanges(doc, job.result!.changes.filter(change => !there.includes(change.label)), view.pins)
+    if (!kept.length) { say('ai', 'None of these fit the edit any more. Ask again and I will work from what is there now.'); return }
+    if (!view.stage(job.id, doc, draft, job.label, 'pick')) { say('ai', 'Another preview is in the way. Keep or discard it, then try again.'); return }
+    bases.current.set(job.id, doc)
+    setPicks(current => ({ ...current, [job.id]: new Set(kept.map(change => change.id)) }))
+    setMissed(all => new Map([...all].filter(([id]) => id !== job.id)))
+  }
   const editable = (job: Job<Result, Payload>) => view.run?.ai?.job === job.id || (!view.run?.before && bases.current.get(job.id) === doc)
 
   const slash = slashQuery(text)
@@ -368,9 +391,9 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     <div className="edit-chat" hidden={!!director.panel} role="log" aria-live="polite">
       {visible.map(entry => 'job' in entry
         ? (() => { const job = here.find(item => item.id === entry.job); return job ? <EditJobCard key={entry.id} job={job} agentName={job.payload ? agentMeta(job.payload.agent).name : agentName} progress={progress[job.id]} picks={picks[job.id]} editable={editable(job)}
-          onToggle={id => toggle(job, id)} onStop={() => queue.current!.stop(job.id)} onDismiss={() => queue.current!.dismiss(job.id)} /> : null })()
+          onToggle={id => toggle(job, id)} onPlace={missed.has(job.id) ? () => placeMissed(job) : undefined} onStop={() => queue.current!.stop(job.id)} onDismiss={() => queue.current!.dismiss(job.id)} /> : null })()
         : <p key={entry.id} className={`edit-line ${entry.who}`}>{entry.text}</p>)}
-      {director.chat}
+      {director.chat(visible.length > 0)}
       <div ref={chatEnd} />
     </div>
 

@@ -44,6 +44,8 @@ const MAX_IMAGE_BYTES: usize = 400_000;
 pub enum AgentEvent {
     /// The assistant is working but has written nothing yet.
     Thinking,
+    /// The next piece of the summary of what it is thinking about.
+    Thought { text: String },
     /// It began its answer, or began it again.
     Restart,
     /// The next piece of the answer's JSON.
@@ -109,9 +111,15 @@ fn event_of(value: &Value) -> Option<AgentEvent> {
             "thinking" => Some(AgentEvent::Thinking),
             _ => None,
         },
-        "content_block_delta" => Some(AgentEvent::Text {
-            text: event.pointer("/delta/partial_json")?.as_str()?.to_owned(),
-        }),
+        "content_block_delta" => {
+            let delta = event.get("delta")?;
+            let piece = |name: &str| delta.get(name)?.as_str().map(str::to_owned);
+            if let Some(text) = piece("partial_json") {
+                return Some(AgentEvent::Text { text });
+            }
+            // Empty pieces only say that it is still thinking.
+            piece("thinking").filter(|text| !text.is_empty()).map(|text| AgentEvent::Thought { text })
+        }
         _ => None,
     }
 }
@@ -156,7 +164,13 @@ impl Live {
             .env("PWD", folder.path())
             .env_remove("OLDPWD");
         claude_args(&mut command, folder.path(), Task::Assist, choice).map_err(failed)?;
+        // Without this, thinking arrives as empty pieces and the person watches a blank wait.
+        // A setting rather than a flag: a version that does not know it carries on.
+        let settings = folder.path().join("settings.json");
+        std::fs::write(&settings, r#"{"showThinkingSummaries":true}"#).map_err(failed)?;
         let mut child = command
+            .arg("--settings")
+            .arg(&settings)
             .args([
                 "--input-format",
                 "stream-json",
@@ -380,7 +394,7 @@ mod tests {
     }
 
     #[test]
-    fn only_answer_text_is_passed_on() {
+    fn the_answer_and_its_thinking_are_passed_on() {
         let read = |text: &str| event_of(&serde_json::from_str(text).unwrap());
         assert_eq!(
             read(r#"{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"tool_use"}}}"#),
@@ -391,7 +405,11 @@ mod tests {
             Some(AgentEvent::Text { text: "{\"re".into() })
         );
         assert_eq!(
-            read(r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"private"}}}"#),
+            read(r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"I'm cutting"}}}"#),
+            Some(AgentEvent::Thought { text: "I'm cutting".into() })
+        );
+        assert_eq!(
+            read(r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":""}}}"#),
             None
         );
         assert_eq!(read(r#"{"type":"system"}"#), None);
@@ -418,11 +436,13 @@ mod tests {
     fn live_claude_streams_and_remembers() {
         CANCEL.store(false, Ordering::SeqCst);
         let session = EditSession::default();
-        let choice = Choice { model: Some("claude-haiku-5-5"), effort: Some("low") };
+        let choice = Choice { model: Some("claude-opus-5-6"), effort: Some("medium") };
         let events = Mutex::new(vec![]);
         let report = |event| lock(&events).push(event);
         let intro = "Answer with \"reply\" and an empty \"ops\" list. The secret word is marzipan.";
-        claude(&session, choice, &request(intro, "Reply with ok."), &[], &report).unwrap();
+        let puzzle = "Clips of 7, 11, 13, 17, 19, 23 and 29 seconds must fill two reels as evenly as possible, with the 11 and 17 second clips never in the same reel. Find the best split, prove that no other is better, and reply with it.";
+        claude(&session, choice, &request(intro, puzzle), &[], &report).unwrap();
+        assert!(lock(&events).iter().any(|event| matches!(event, AgentEvent::Thought { .. })), "no readable thinking");
         assert!(lock(&events).iter().any(|event| matches!(event, AgentEvent::Text { .. })));
         let first = lock(&session.live).as_ref().unwrap().child.id();
         let answer = claude(&session, choice, &request(intro, "Reply with the secret word."), &[], &report).unwrap();

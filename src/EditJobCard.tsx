@@ -3,11 +3,23 @@ import { AGENT_SIGNED_OUT, agentMessage } from './agents.ts'
 import { changeEffect, type Change } from './edit-ai.ts'
 import type { AskProgress } from './edit-ask.ts'
 import type { Job } from './edit-jobs.ts'
+import { useEffect, useState } from 'react'
 
 export type JobResult = { reply: string; changes: Change[]; note?: string }
 
+/** Seconds since the work began, so a long think never looks stuck. */
+function Elapsed() {
+  const [seconds, count] = useState(0)
+  useEffect(() => {
+    const began = Date.now()
+    const timer = window.setInterval(() => count(Math.round((Date.now() - began) / 1000)), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  return seconds > 0 ? <span className="edit-job-state" aria-hidden="true">{seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`}</span> : null
+}
+
 /** One request in the chat: what the assistant says and does while it works, then what it changed. */
-export function EditJobCard({ job, agentName, progress, picks, editable, onToggle, onStop, onDismiss }: {
+export function EditJobCard({ job, agentName, progress, picks, editable, onToggle, onPlace, onStop, onDismiss }: {
   job: Job<JobResult, unknown>
   agentName: string
   progress?: AskProgress
@@ -16,20 +28,26 @@ export function EditJobCard({ job, agentName, progress, picks, editable, onToggl
   /** Whether ticking a change still updates the preview. */
   editable: boolean
   onToggle: (change: string) => void
+  /** Set when the changes are ready but not on the timeline. */
+  onPlace?: () => void
   onStop: () => void
   onDismiss: () => void
 }) {
   const active = job.status === 'queued' || job.status === 'running'
   const { result } = job
+  const who = agentName || 'MiniVidCut'
+  const checking = !!progress?.thinking && progress.steps.length > 0
   const state = job.status === 'queued' ? 'Waiting for its turn'
-    : job.status === 'running' ? (!progress || progress.thinking ? `${agentName || 'AI'} is ${progress?.steps.length ? 'checking the result' : 'thinking'}…` : 'Editing…')
-      : job.status === 'failed' ? 'Could not finish' : job.status === 'stopped' ? 'Stopped' : ''
+    : job.status === 'running' ? (checking ? `${who} is checking the result` : !progress || progress.thinking ? `${who} is thinking` : `${who} is editing`)
+      : job.status === 'failed' ? 'Could not finish' : job.status === 'stopped' ? 'Stopped' : who
+  // The request itself is in the chat right above, so the card says what is happening to it.
+  const thought = job.status !== 'running' ? '' : progress?.thought || (progress && !progress.steps.length && progress.thinking ? 'Reading what is said and what is on the timeline…' : '')
   const reply = result?.reply || (job.status !== 'done' ? progress?.reply : '')
   const steps = result ? [] : progress?.steps ?? []
   return <div className={`edit-job ${job.status}`}>
     <header>
-      <span className="edit-job-title">{job.status === 'running' ? <LoaderCircle size={13} className="spin" aria-hidden="true" /> : <Sparkles size={13} aria-hidden="true" />}{job.label}</span>
-      <span className="edit-job-state" role="status">{state}</span>
+      <span className="edit-job-title">{job.status === 'running' ? <LoaderCircle size={13} className="spin" aria-hidden="true" /> : <Sparkles size={13} aria-hidden="true" />}<span role="status">{state}</span></span>
+      {job.status === 'running' && <Elapsed />}
       {active
         ? <button type="button" className="icon-button compact" aria-label={`Stop ${job.label}`} title="Stop" onClick={onStop}><Square size={11} aria-hidden="true" /></button>
         : <button type="button" className="icon-button compact" aria-label={`Dismiss ${job.label}`} title="Dismiss" onClick={onDismiss}><X size={12} aria-hidden="true" /></button>}
@@ -37,10 +55,16 @@ export function EditJobCard({ job, agentName, progress, picks, editable, onToggl
     {job.status === 'failed' && <p className="edit-job-error">{job.error === AGENT_SIGNED_OUT ? `Sign in to ${agentName || 'the assistant'} again in Settings, AI.` : agentMessage(job.error, agentName || 'The assistant') || job.error}</p>}
     {reply && <p className="edit-job-reply">{reply}</p>}
     {steps.length > 0 && <ul className="edit-steps">{steps.map((step, at) => <li key={at}><Check size={12} aria-hidden="true" />{step}</li>)}</ul>}
+    {thought && <p className="edit-job-thought" aria-live="off">{thought}</p>}
     {result && <>
       {result.note && <p className="edit-hint">{result.note}</p>}
       {!result.changes.length && !result.reply && <p className="edit-job-reply">Nothing to change.</p>}
-      {result.changes.length > 0 && (editable
+      {onPlace && <>
+        <p className="edit-job-error">These changes are ready but not on your video yet.</p>
+        <ul className="edit-steps">{result.changes.map(change => <li key={change.id}>{change.label}</li>)}</ul>
+        <button type="button" className="button primary small" onClick={onPlace}>Show on my video</button>
+      </>}
+      {!onPlace && result.changes.length > 0 && (editable
         ? <ul className="edit-changes-list">
           {result.changes.map(change => <li key={change.id}><label>
             <input type="checkbox" className="check" checked={!!picks?.has(change.id)} onChange={() => onToggle(change.id)} />

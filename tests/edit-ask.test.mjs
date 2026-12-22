@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { addMedia, newEdit, placeMedia } from '../src/edit-doc.ts'
 import { applyChanges } from '../src/edit-ai.ts'
-import { AskStopped, askHistory, frameTimes, readPartial, runAsk, settleChanges, soundNote } from '../src/edit-ask.ts'
+import { askHistory, frameTimes, latestThought, readPartial, runAsk, settleChanges, soundNote } from '../src/edit-ask.ts'
 
 function edit() {
   const added = addMedia(newEdit({ id: 'e', name: 'E', now: 1 }), { kind: 'video', path: 'C:/a.mp4', name: 'a.mp4', duration: 60, width: 1920, height: 1080, transcript: [] })
@@ -46,7 +46,7 @@ function asked(chunks, extra = {}) {
   return {
     base, staged, problems,
     done: runAsk({
-      base, lines, time: 0, selection: [], pins: [], progress() {},
+      lines, time: 0, selection: [], pins: [], progress() {},
       stage: (draft, live) => { staged.push({ draft, live }); return true },
       send: async (problem, report) => {
         problems.push(problem)
@@ -55,7 +55,7 @@ function asked(chunks, extra = {}) {
         for (const text of parts) report({ kind: 'text', text })
         return parts.join('')
       },
-      ...extra,
+      ...extra, base: extra.current ?? (() => base),
     }),
   }
 }
@@ -74,13 +74,12 @@ test('each finished operation is shown before the answer is complete', async () 
   assert.equal(clip(ask.staged.at(-1).draft).props.caption, 'Minimal')
 })
 
-test('an unreadable answer is asked for once more, and taking over the timeline ends the request', async () => {
+test('an unreadable answer is asked for once more', async () => {
   const good = pieces({ reply: 'ok', ops: [act('set-filter', { name: 'Noir' })] })
   const retry = asked([['nope'], good])
   assert.equal((await retry.done).changes.length, 1)
   assert.match(retry.problems[1], /return an answer/)
   await assert.rejects(asked([['nope'], ['nope']]).done, /return an answer/)
-  await assert.rejects(asked(good, { stage: () => false }).done, AskStopped)
 })
 
 test('one look at the result can add a correction, timed on that result', async () => {
@@ -135,4 +134,51 @@ test('pictures are taken from each shot, or evenly when there are few or many', 
   assert.equal(frameTimes(shots(1), 60).length, 8)
   assert.equal(frameTimes(shots(40), 80).length, 8)
   assert.deepEqual(frameTimes([], 0), [])
+})
+
+test('what the assistant is working out is shown until it starts to write', async () => {
+  const states = []
+  const raw = JSON.stringify({ reply: 'Split.', ops: [act('split', { at: 2 })] })
+  await asked([''], {
+    progress: state => states.push(state),
+    send: async (_, report) => {
+      report({ kind: 'thinking' })
+      report({ kind: 'thought', text: 'First.\n\nThen' })
+      report({ kind: 'thought', text: ' this.' })
+      report({ kind: 'restart' })
+      report({ kind: 'text', text: raw })
+      return raw
+    },
+    again: async (_, __, report) => { report({ kind: 'thought', text: 'Looks right.' }); return null },
+  }).done
+  assert.deepEqual(states.map(state => state.thought), ['', 'Then', 'Then this.', 'Then this.', '', undefined, 'Looks right.'])
+  assert.deepEqual(states.at(-1).steps.length, 1)
+  assert.equal(latestThought('x'.repeat(900)).length, 401)
+})
+
+test('an edit that changed during a long think still gets the answer', async () => {
+  const before = edit(), after = { ...before, name: 'Renamed while it was thinking' }
+  let now = before, shown = before
+  const answer = pieces({ reply: 'ok', ops: [act('set-filter', { name: 'Noir' }), act('add-text', { text: 'Hi', at: 1 })] })
+  const result = await asked(answer, {
+    current: () => now,
+    send: async (_, report) => { now = after; for (const text of answer) report({ kind: 'text', text }); return answer.join('') },
+    stage: draft => { shown = draft; return true },
+  }).done
+  assert.equal(result.missed, undefined)
+  assert.equal(shown.name, after.name)
+  assert.equal(clip(shown).props.filter, 'Noir')
+})
+
+test('changes that could not be shown are handed over, never ticked off or dropped', async () => {
+  const answer = pieces({ reply: 'ok', ops: [act('set-filter', { name: 'Noir' }), act('add-text', { text: 'Hi', at: 1 })] })
+  const states = []
+  const refused = await asked(answer, { stage: () => false, progress: state => states.push(state) }).done
+  assert.equal(refused.changes.length, 2)
+  assert.deepEqual(refused.missed, [])
+  assert.ok(states.every(state => !state.steps.length))
+  // Taken over after the first change: that one is named, so it is not done twice.
+  let times = 0
+  const taken = await asked(answer, { stage: () => ++times === 1 }).done
+  assert.deepEqual(taken.missed, [taken.changes[0].label])
 })

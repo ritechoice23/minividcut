@@ -1155,7 +1155,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             {run&&!panelBlocked&&<button className="button small outline" onClick={()=>setLibrary(undefined)}>{director.error||'Editing preview · Back to AI'}</button>}
             <div className="cut-panel" inert={panelBlocked}>{bin}</div></>:undefined,
             ask:requestEdit,
-            chat:<Conversation d={director} doc={doc} scope={scope} keep={keep} add={()=>void addFiles()}/>,
+            chat:started=><Conversation started={started} d={director} doc={doc} scope={scope} keep={keep} add={()=>void addFiles()}/>,
             scope:<Scope d={director} doc={screen??doc} scope={scope} select={select}/>
           }} seed={seed} key={doc.id} onPreview={showDraft} onStyle={previewStyle} doc={run?.draft??doc} selected={selected} time={time} selection={aiSelection} peaks={timelinePeaks} focusSignal={askSignal}
             preferences={preferences} onPreferences={onPreferences} onOpenAiSettings={onOpenAiSettings}

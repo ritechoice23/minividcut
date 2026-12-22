@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.49.1
+
+- **AI edits always reach your video.** If the project changed while the assistant was thinking, its whole answer was dropped without a word. It now goes onto the edit as it is. If something is in the way, the answer waits with a **Show on my video** button.
+- **See what the assistant is working out.** While Claude Code thinks, the AI panel shows a summary of its thoughts and how long it has been working.
+
 ## 1.49.0
 
 - **The AI editor makes the edits.** Ask in Edits and the changes appear on the player and timeline, as they are ready with Claude Code. Untick any of them, undo the last one or keep chatting before you keep the result. Anything it could not do is listed with the reason.

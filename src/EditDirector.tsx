@@ -46,12 +46,15 @@ function Thumb({ doc, item, r }: { doc: Doc; item?: Item; r?: Recipe }) {
   )
 }
 export function Conversation({
+  started,
   d,
   doc,
   scope,
   keep,
   add,
 }: {
+  /** Something was already asked, so there is no need to invite a request. */
+  started: boolean
   d: Director
   doc: Doc
   scope?: string
@@ -61,7 +64,7 @@ export function Conversation({
   const { run, playback: p } = d
   return (
     <div className="cut-chat">
-      {!d.log.length && !run && !d.error && (
+      {!started && !d.log.length && !run && !d.error && (
         <>
           <h2>What would you like to edit?</h2>
           <p>

@@ -1,3 +1,4 @@
+import { agentChoice } from './agent-choice'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { LoaderCircle } from 'lucide-react'
@@ -117,7 +118,7 @@ export function LibraryFinder({ library, transcribing, searchRequest, onSearchDo
           let clips: Moment[] | undefined
           for (let attempt = 0; attempt < 2 && !clips; attempt++) {
             const raw = await invoke<string>('run_agent_search', {
-              provider: agentId, quality: preferences.aiQuality, model: agentId === 'opencode' ? preferences.aiModel || null : null, prompt, task: 'clips',
+              provider: agentId, ...agentChoice(preferences, agentId), prompt, task: 'clips',
             })
             if (canceled.current) break
             try {

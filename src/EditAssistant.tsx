@@ -1,20 +1,26 @@
 import { Choice } from './ui/controls'
 import { useEffect, useRef, useState, type ReactElement } from 'react'
-import { invoke } from '@tauri-apps/api/core'
-import { ArrowUp, AudioLines, Captions, Clapperboard, Images, LoaderCircle, Mic, Music2, Palette, Scan, Scissors, Sparkles, Square, Type, X } from 'lucide-react'
-import { AGENT_CANCELED, AGENT_CHUNK_SECONDS, AGENT_SIGNED_OUT, AgentFormatError, agentMessage, agentMeta, AGENTS, windowCues } from './agents.ts'
+import { ArrowUp, AudioLines, Captions, Clapperboard, Images, Music2, Palette, Scan, Scissors, Sparkles, Type, X } from 'lucide-react'
+import { AGENT_CANCELED, AGENT_CHUNK_SECONDS, AgentFormatError, agentMeta, AGENTS, windowCues } from './agents.ts'
 import {
-  applyChanges, assistTimeline, buildAssistPrompt, buildEditPrompt, changeEffect, mayDispatch, mergePlans, MAX_REQUEST, parseAssist, parseEditPlan, planToChanges,
-  targetMedia, tightenChanges, type AssistContext, type Change, type EditFocus, type EditPlan,
+  assistIntro, assistLines, assistTimeline, assistTurn, buildEditPrompt, mergePlans, MAX_REQUEST, parseEditPlan, planToChanges,
+  targetMedia, tightenChanges, type AssistContext, type EditFocus, type EditPlan,
 } from './edit-ai.ts'
+import { askHistory, AskStopped, runAsk, settleChanges, soundNote, type AskProgress } from './edit-ask.ts'
+import { askEditor, askOnce, cancelAgent, endEditor, type AgentLine } from './edit-agent'
+import { useDictation } from './useDictation'
+import { sampleFrames } from './edit-frames'
+import { AgentChoice } from './AgentChoice'
+import { EditJobCard, type JobResult } from './EditJobCard'
+import { pinName } from './EditDirector'
+import type { Director } from './useDirector'
 import {bRoll} from './edit-sequence'
 import { slashMatches, slashQuery, translateLanguage } from './edit-slash.ts'
 import {translatedCues,translationPrompt,withTranslation} from './edit-translation'
 import {recipes,type Recipe} from './edit-styles'
 import {tools,toolDraft,type Tool} from './edit-tools'
-import {lockedChange} from './edit-render'
 import { JobQueue, type Job } from './edit-jobs.ts'
-import { editDuration, type EditDocument } from './edit-doc.ts'
+import type { EditDocument } from './edit-doc.ts'
 import type { CaptionCue } from './captions'
 import type { Range } from './clip'
 import type { AgentId, Preferences } from './preferences'
@@ -24,8 +30,6 @@ import { capabilityHint } from './edit-shotops'
 /** At most this many stretches of ten minutes are read, so a very long talk cannot run for ever. */
 const MAX_WINDOWS = 8
 const SETUP = '__setup'
-const BUSY_RETRY_MS = 1500
-const BUSY_RETRIES = 80
 
 const TOOL_ICON: Record<string, ReactElement> = {
   scissors: <Scissors size={16} aria-hidden="true" />,
@@ -52,22 +56,22 @@ export type AssistSelection = { media: string; range: Range; text: string }
 type Payload =
   | {kind:'translate';agent:AgentId;media:string;cues:CaptionCue[];language:string}
   | { kind: 'cleanup' | 'hook'; agent: AgentId; media: string; cues: CaptionCue[] }
-  | { kind: 'ask'; agent: AgentId; media: string; cues: CaptionCue[]; request: string; context: AssistContext; timeline: { doc: EditDocument; time: number; selection: string[] } }
-type Result = {translation?:{media:string;language:string;cues:CaptionCue[]}; reply: string; changes: Change[]; note?: string }
+  | { kind: 'ask'; agent: AgentId; request: string; context: AssistContext; near?: { media: string; time: number }; time: number; selection: string[] }
+type Result = JobResult & { translation?: { media: string; language: string; cues: CaptionCue[] } }
 type Entry = { id: number; who: 'me' | 'ai'; text: string } | { id: number; job: number }
 
 const clock = (seconds: number) => {
   const whole = Math.round(Math.abs(seconds))
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
 }
-const wait = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms))
 
-export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, time, selection, focusSignal, preferences, onPreferences, onOpenAiSettings, onClearSelection, onApply }: {
-  director?:{panel?:ReactElement;ask:(text:string)=>boolean;chat:ReactElement;scope:ReactElement;busy:boolean;revision:unknown}
+export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, time, selection, focusSignal, preferences, onPreferences, onOpenAiSettings, peaks, onClearSelection }: {
+  director:{view:Director;panel?:ReactElement;ask:(text:string)=>boolean;chat:ReactElement;scope:ReactElement}
   seed:string
   onPreview:(draft:EditDocument,label:string)=>void
   onStyle:(recipe:Recipe)=>void
-  doc: EditDocument | null
+  /** What the timeline shows: the open preview, or else the saved edit. */
+  doc: EditDocument
   selected: string | null
   /** The playhead, on the timeline. */
   time: number
@@ -79,15 +83,17 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
   onPreferences: (preferences: Preferences) => void
   onOpenAiSettings: () => void
   onClearSelection: () => void
-  onApply: (next: EditDocument) => void
+  /** Loudness of each media, as the timeline draws it. */
+  peaks: Record<string, readonly number[] | undefined>
 }) {
   const [pointed, point] = useState(0)
   const [dismissed, dismiss] = useState('')
-  const bases=useRef(new Map<number, EditDocument|null>())
+  /** The document each job's changes were worked out on. */
+  const bases=useRef(new Map<number, EditDocument>())
+  const [progress, setProgress] = useState<Record<number, AskProgress>>({})
   const [feed, setFeed] = useState<Entry[]>([])
   const [jobs, setJobs] = useState<readonly Job<Result, Payload>[]>([])
   const [picks, setPicks] = useState<Record<number, Set<string>>>({})
-  const [applied, setApplied] = useState<Record<number, string>>({})
   const [text, setText] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
   const chatEnd = useRef<HTMLDivElement>(null)
@@ -99,36 +105,85 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
   const agentName = agentId ? agentMeta(agentId).name : ''
 
   // The queue's work reads the latest preferences when it runs, not when it was asked.
-  const latest = useRef({ preferences })
-  latest.current = { preferences }
+  const view = director.view
+  const latest = useRef({ preferences, doc, peaks, view })
+  latest.current = { preferences, doc, peaks, view }
+
+  const shown = useRef(new Set<number>())
+  /** Puts a finished job's result on the timeline as a preview. */
+  const place = (job: Job<Result, Payload>) => {
+    const { doc: base, view: now } = latest.current
+    const { translation, changes = [] } = job.result!
+    if (job.edit !== base.id || (!translation && !changes.length)) return
+    const settled = settleChanges(base, changes, now.pins)
+    const draft = translation ? withTranslation(base, translation.media, translation.language, translation.cues) : settled.draft
+    bases.current.set(job.id, base)
+    setPicks(current => ({ ...current, [job.id]: new Set(settled.kept.map(change => change.id)) }))
+    if (settled.skipped.length) say('ai', `Left out: ${settled.skipped.slice(0, 3).join('; ')}.`)
+    if (!now.stage(job.id, base, draft, job.label, 'done')) say('ai', 'It is ready, but the preview was busy. Ask again to see it.')
+  }
+
+  /** One free-form request. Every finished operation is on the timeline before the answer is complete. */
+  const converse = async (job: Job<Result, Payload>, payload: Extract<Payload, { kind: 'ask' }>, line: AgentLine): Promise<Result> => {
+    const { doc: base, view: { pins }, peaks: loud } = latest.current
+    if (job.edit !== base.id) throw new AskStopped()
+    bases.current.set(job.id, base)
+    const { lines, note } = assistLines(base, payload.near)
+    const intro = assistIntro(lines, id => base.media.find(media => media.id === id)?.name ?? id)
+    const seen = latest.current.preferences.aiFrames[payload.agent]
+    const look = async (doc: EditDocument) => seen ? sampleFrames(doc, line.stopped) : { times: [], images: [] }
+    const turnFor = (doc: EditDocument, request: string, frames: number[]) => assistTurn({ frames,
+      request, lines, context: payload.context, timeline: assistTimeline(doc, payload.time, payload.selection),
+      locks: pins.map(pin => pinName(doc, pin)), sound: soundNote(doc, loud),
+    })
+    const history = askHistory(turns.current)
+    const label = job.label
+    const before = await look(base)
+    const result = await runAsk({
+      base, lines, time: payload.time, selection: payload.selection, pins,
+      stage: (draft, live) => !line.stopped() && latest.current.view.stage(job.id, base, draft, label, live ? 'live' : 'done'),
+      progress: state => setProgress(all => ({ ...all, [job.id]: state })),
+      send: (problem, report) => askEditor(line, {
+        intro, history, images: before.images,
+        turn: turnFor(base, payload.request, before.times) + (problem ? `\nYour last answer could not be used: ${problem} Answer the request again in full.` : ''),
+      }, report),
+      // One look at the result, when something could not be done or the assistant may see it.
+      again: async (draft, skipped) => {
+        if (!skipped.length && !seen) return null
+        const after = await look(draft)
+        const missed = skipped.length ? `, except these, which could not be done: ${skipped.slice(0, 8).join('; ')}` : ''
+        return { raw: await askEditor(line, {
+          intro, history, images: after.images,
+          turn: turnFor(draft, `Your changes are on the timeline above${missed}. The request was: ${payload.request}`.slice(0, MAX_REQUEST), after.times)
+            + '\nCheck the result once. Return only operations that fix a clear mistake or do what could not be done in another way; otherwise none, with an empty reply.',
+        }, () => {}) }
+      },
+    }).catch(error => {
+      // The person took the timeline back while it was working, so the rest is not wanted.
+      if (error instanceof AskStopped) queue.current!.stop(job.id)
+      throw error
+    })
+    turns.current.push({ request: payload.request, reply: result.reply, steps: result.changes.map(change => change.label) })
+    return { ...result, note: [note, result.note].filter(Boolean).join(' ') || undefined }
+  }
+  /** The conversation so far, for an assistant that starts afresh. */
+  const turns = useRef<{ request: string; reply: string; steps: string[] }[]>([])
 
   const queue = useRef<JobQueue<Result, Payload> | null>(null)
   if (!queue.current) {
     queue.current = new JobQueue<Result, Payload>(async (job, signal) => {
       const payload = job.payload
-      const { preferences: current } = latest.current
-      const ask = async (prompt: string, task: 'edit' | 'assist') => {
-        for (let attempt = 0; ; attempt++) {
-          try {
-            if(signal.stopped||!mayDispatch(latest.current.preferences,payload.agent))throw Error('Assistant permission changed.')
-            return await invoke<string>('run_agent_search', {
-              owner:owner+job.id, provider: payload.agent, quality: current.aiQuality, model: payload.agent === 'opencode' ? current.aiModel || null : null, prompt, task,
-            })
-          } catch (error) {
-            // The assistant answers one request at a time, and Clips may be using it: wait for it instead of failing.
-            if (typeof error === 'string' && error.includes('Another assistant task') && attempt < BUSY_RETRIES && !signal.stopped) { await wait(BUSY_RETRY_MS); continue }
-            throw error
-          }
-        }
-      }
+      const line: AgentLine = { owner: owner + job.id, provider: payload.agent, preferences: () => latest.current.preferences, stopped: () => signal.stopped }
       const attempts = async <T,>(prompt: string, task: 'edit' | 'assist', read: (raw: string) => T): Promise<T> => {
         // An assistant that answers in the wrong shape gets one more try.
         for (let attempt = 0; ; attempt++) {
-          const raw = await ask(prompt, task)
+          const raw = await askOnce(line, prompt, task)
           if (signal.stopped) throw new Error(AGENT_CANCELED)
           try { return read(raw) } catch (error) { if (!(error instanceof AgentFormatError) || attempt) throw error }
         }
       }
+      if (payload.kind === 'ask') return converse(job, payload, line)
+      // These read one video as it was when they were asked; what they find is placed on the timeline as it is when they finish.
       if(payload.kind==='translate'){
         const cues:CaptionCue[]=[]
         for(let j=0;j<payload.cues.length;j+=24){
@@ -137,14 +192,6 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
           cues.push(...await attempts(translationPrompt(batch,payload.language),'assist',raw=>translatedCues(batch,raw)))
         }
         return {changes:[],reply:'Translation ready. Word times are estimated.',translation:{media:payload.media,language:payload.language,cues}}
-      }
-      if (payload.kind === 'ask') {
-        const windows = windowCues(payload.cues, AGENT_CHUNK_SECONDS)
-        const around = payload.context.selection?.start ?? payload.context.playhead ?? 0
-        const part = windows.find(cues => cues[0].start <= around && cues[cues.length - 1].end >= around) ?? windows[0] ?? []
-        const { doc: base, time: at, selection: chosen } = payload.timeline
-        const result = await attempts(buildAssistPrompt({ request: payload.request, cues: part, context: payload.context, actions: { timeline: assistTimeline(base, at, chosen) } }), 'assist', raw => parseAssist(raw, part, payload.media, payload.timeline))
-        return { ...result, ...(windows.length > 1 ? { note: 'It read the ten minutes around where you pointed.' } : {}) }
       }
       const focus: EditFocus = payload.kind
       const windows = windowCues(payload.cues, AGENT_CHUNK_SECONDS)
@@ -158,29 +205,33 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
       return { reply, changes, ...(windows.length > MAX_WINDOWS ? { note: `It read the first ${Math.round(MAX_WINDOWS * AGENT_CHUNK_SECONDS / 60)} minutes of ${Math.round((payload.cues[payload.cues.length - 1]?.end ?? 0) / 60)}. To work on later parts, pick their words and ask again.` } : {}) }
     }, list => {
       setJobs(list)
+      // Work that was not shown while it was written goes on the timeline as soon as it is ready.
+      for (const job of list) if (job.status === 'done' && job.result && !shown.current.has(job.id)) {
+        shown.current.add(job.id)
+        if (job.payload?.kind !== 'ask') place(job)
+      }
       // A finished job starts with every change ticked.
       setPicks(current => {
         let next = current
         for (const job of list) if (job.status === 'done' && job.result && !(job.id in next)) next = { ...next, [job.id]: new Set(job.result.changes.map(change => change.id)) }
         return next
       })
-    }, job => { void invoke('cancel_edit_agent',{owner:owner+job.id}).catch(() => {}) })
+    }, job => { cancelAgent(owner + job.id); latest.current.view.rest(job.id) })
   }
 
   useEffect(()=>()=>{for(const job of queue.current?.list??[])queue.current?.stop(job.id)},[])
   useEffect(()=>{
     for(const job of queue.current?.list??[])if(job.payload&&job.payload.agent!==agentId)queue.current?.stop(job.id)
+    return endEditor
   },[agentId])
-  useEffect(() => { if(feed.length)chatEnd.current?.scrollIntoView({ block: 'end' }) }, [feed, jobs])
+  useEffect(() => { if(feed.length)chatEnd.current?.scrollIntoView({ block: 'end' }) }, [feed, jobs, progress])
   useEffect(() => { if(focusSignal){if(seed)setText(seed);input.current?.focus()} }, [focusSignal])
 
   const say = (who: 'me' | 'ai', line: string) => setFeed(entries => [...entries.slice(-60), { id: entryId.current++, who, text: line }])
   const track = (job: number) => {
-    bases.current.set(job,doc)
     setFeed(entries => [...entries.slice(-60), { id: entryId.current++, job }])
   }
   const quick=(name:Tool)=>{
-    if(!doc)return
     try{onPreview(toolDraft(doc,name,selected),name)}catch(error){say('ai',error instanceof Error?error.message:'No changes available.')}
   }
 
@@ -191,7 +242,6 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
 
   /** The video a request is about, or a note to the person saying why there is none. */
   const aim = () => {
-    if (!doc) { say('ai', 'Start or open an edit first.'); return null }
     const media = targetMedia(doc, { time, selectedItem: selected ?? undefined, media: selection?.media })
     if (!media) { say('ai', 'Add a video to the timeline first. I work from what is said in it.'); return null }
     if (!media.transcript.length) { say('ai', `${media.name} needs a transcript first. On the Media tab, press the microphone next to it.`); return null }
@@ -205,7 +255,6 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
 
   const tighten = () => {
     say('me', 'Tighten pauses and filler words')
-    if (!doc) { say('ai', 'Start or open an edit first.'); return }
     if (!doc.media.some(media => media.kind === 'video' && media.transcript.length)) { say('ai', 'I need the words first. On the Media tab, press the microphone next to a video.'); return }
     const changes = tightenChanges(doc)
     if (!changes.length) { say('ai', 'Nothing to tighten. There are no long pauses or filler words.'); return }
@@ -215,13 +264,13 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
   const preset = (focus: EditFocus) => {
     say('me', focus === 'cleanup' ? 'Remove retakes and mistakes' : 'Find the best opening line')
     const media = aim()
-    if (!media || !needAgent() || !doc) return
+    if (!media || !needAgent()) return
     track(queue.current!.add(doc.id, focus === 'cleanup' ? 'Remove retakes and mistakes' : 'Find the best opening line',
       { kind: focus, agent: agentId!, media: media.id, cues: media.transcript }))
   }
 
   const translate=(language:string)=>{
-    if(!doc||!needAgent())return
+    if(!needAgent())return
     const selectedItem=doc.items.find(i=>i.id===selected)
     const media=selectedItem&&'media' in selectedItem?doc.media.find(m=>m.id===selectedItem.media):aim()
     if(!media?.transcript.length){say('ai','Transcribe the selected media first.');return}
@@ -238,7 +287,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
       translate(language)
       return
     }
-    if(director?.ask(request)){setText('');return}
+    if(director.ask(request)){setText('');return}
     const exactStyle=recipes.find(r=>request.toLowerCase()===r.name.toLowerCase())
     if(exactStyle){onStyle(exactStyle);setText('');return}
     // Tightening is built in and needs no assistant, so it never takes the assistant route.
@@ -247,12 +296,13 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     if(tool){quick(tool.name);setText('');return}
     say('me', request)
     setText('')
-    if (!doc?.items.length) { say('ai', 'Add something to the timeline first. ' + capabilityHint); return }
+    if (!doc.items.length) { say('ai', 'Add something to the timeline first. ' + capabilityHint); return }
     if (!needAgent()) return
     const words = targetMedia(doc, { time, selectedItem: selected ?? undefined, media: selection?.media })
     const media = words?.transcript.length ? words : undefined
     const item = doc.items.find(entry => entry.id === selected)
     const context: AssistContext = {
+      media: media?.id,
       playhead: undefined,
       ...(media && selection && selection.media === media.id ? { selection: { ...selection.range, text: selection.text } } : {}),
       ...(item ? { item: `${item.kind === 'text' ? 'a text' : `a ${item.kind}`} from ${clock(item.start)} to ${clock(item.start + item.length)} on the timeline` } : {}),
@@ -260,66 +310,19 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     const clip = media && doc.items.find(entry => entry.kind === 'clip' && entry.media === media.id && time >= entry.start && time < entry.start + entry.length)
     if (media && clip && clip.kind === 'clip') context.playhead = clip.sourceStart + (time - clip.start)*(clip.props?.rate??1)
     track(queue.current!.add(doc.id, request.length > 60 ? `${request.slice(0, 57)}…` : request,
-      { kind: 'ask', agent: agentId!, media: media?.id ?? '', cues: media?.transcript ?? [], request, context, timeline: { doc, time, selection: selected ? [selected] : [] } }))
+      { kind: 'ask', agent: agentId!, request, context, near: media && { media: media.id, time: context.selection?.start ?? context.playhead ?? 0 }, time, selection: selected ? [selected] : [] }))
   }
 
-  const apply = (job: Job<Result, Payload>,preview=false) => {
-    if (!doc || !job.result) return
-    if(bases.current.get(job.id)!==doc){
-      // The timeline moved on since this was asked: run the same request on what is there now, instead of a dead end.
-      say('ai','This edit changed since you asked, so I am running the request again on the current timeline.')
-      track(queue.current!.add(doc.id,job.label,job.payload))
-      return
-    }
-    const chosen = job.result.changes.filter(change => picks[job.id]?.has(change.id))
-    if (!chosen.length) return
-    const before = editDuration(doc)
-    const next = applyChanges(doc, chosen)
-    if(lockedChange(doc,next)){say('ai','Unlock the affected tracks first.');return}
-    if(preview){onPreview(next,job.label);return}
-    onApply(next)
-    const delta = editDuration(next) - before
-    setApplied(current => ({ ...current, [job.id]: delta < -0.05 ? `Applied. ${clock(delta)} shorter. Undo brings it back.` : delta > 0.05 ? `Applied. ${clock(delta)} longer. Undo brings it back.` : 'Applied. Undo brings it back.' }))
-  }
-
-  const toggle = (job: number, id: string) => setPicks(current => {
-    const next = new Set(current[job] ?? [])
+  /** Ticking or unticking a change rebuilds the preview from what the job started with. */
+  const toggle = (job: Job<Result, Payload>, id: string) => {
+    const base = bases.current.get(job.id)
+    if (!base || !job.result) return
+    const next = new Set(picks[job.id] ?? [])
     if (next.has(id)) next.delete(id); else next.add(id)
-    return { ...current, [job]: next }
-  })
-
-  const card = (job: Job<Result, Payload>) => <div key={job.id} className={`edit-job ${job.status}`}>
-    <header>
-      <span className="edit-job-title">{job.status === 'running' ? <LoaderCircle size={13} className="spin" aria-hidden="true" /> : <Sparkles size={13} aria-hidden="true" />}{job.label}</span>
-      <span className="edit-job-state">{job.status === 'queued' ? 'Waiting for its turn' : job.status === 'running' ? `${agentName || 'AI'} is working…` : job.status === 'done' ? '' : job.status === 'failed' ? 'Could not finish' : 'Stopped'}</span>
-      {(job.status === 'queued' || job.status === 'running') && <button type="button" className="icon-button compact" aria-label={`Stop ${job.label}`} title="Stop" onClick={() => queue.current!.stop(job.id)}><Square size={11} aria-hidden="true" /></button>}
-      {(job.status === 'done' || job.status === 'failed' || job.status === 'stopped') && <button type="button" className="icon-button compact" aria-label={`Dismiss ${job.label}`} title="Dismiss" onClick={() => queue.current!.dismiss(job.id)}><X size={12} aria-hidden="true" /></button>}
-    </header>
-    {job.status === 'failed' && <p className="edit-job-error">{job.error === AGENT_SIGNED_OUT ? `Sign in to ${agentName || 'the assistant'} again in Settings, AI.` : agentMessage(job.error, agentName || 'The assistant') || job.error}</p>}
-    {job.status === 'done' && job.result && <>
-      {job.result.translation&&doc&&<button type="button" className="button outline small" disabled={bases.current.get(job.id)!==doc} onClick={()=>{
-        const t=job.result!.translation!
-        if(bases.current.get(job.id)===doc)onPreview(withTranslation(doc,t.media,t.language,t.cues),job.label)
-      }}>Preview translation</button>}
-      {job.result.reply && <p className="edit-job-reply">{job.result.reply}</p>}
-      {job.result.note && <p className="edit-hint">{job.result.note}</p>}
-      {!job.result.changes.length && !job.result.reply && <p className="edit-job-reply">Nothing to change.</p>}
-      {job.result.changes.length > 0 && !applied[job.id] && <>
-        <ul className="edit-changes-list">
-          {job.result.changes.map(change => <li key={change.id}><label>
-            <input type="checkbox" className="check" checked={Boolean(picks[job.id]?.has(change.id))} onChange={() => toggle(job.id, change.id)} />
-            <span><b>{change.label}</b><small>{changeEffect(change)} {change.detail}</small></span>
-          </label></li>)}
-        </ul>
-        <div className="edit-actions">
-          <button type="button" className="button outline small" disabled={!picks[job.id]?.size} onClick={()=>apply(job,true)}>Preview</button>
-          <button type="button" className="button primary small" disabled={!picks[job.id]?.size || doc?.id !== job.edit} onClick={() => apply(job)}>Apply {picks[job.id]?.size ?? 0}</button>
-          <button type="button" className="button ghost small" onClick={() => queue.current!.dismiss(job.id)}>Dismiss</button>
-        </div>
-      </>}
-      {applied[job.id] && <p className="edit-job-applied">{applied[job.id]}</p>}
-    </>}
-  </div>
+    const { draft } = settleChanges(base, job.result.changes.filter(change => next.has(change.id)), view.pins)
+    if (view.stage(job.id, base, draft, job.label, 'pick')) setPicks(current => ({ ...current, [job.id]: next }))
+  }
+  const editable = (job: Job<Result, Payload>) => view.run?.ai?.job === job.id || (!view.run?.before && bases.current.get(job.id) === doc)
 
   const slash = slashQuery(text)
   const menu = slash === null || dismissed === text ? null : slashMatches(SLASH_TOOLS, slash)
@@ -328,7 +331,6 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     point(0)
     if (name === 'Translate captions') { setText('/translate '); input.current?.focus(); return }
     setText('')
-    if (!doc) { say('ai', 'Start or open an edit first.'); return }
     if (name === 'Find B-roll') {
       const next = bRoll(doc)
       if (next === doc) say('ai', 'No unused footage matched the transcript.')
@@ -336,7 +338,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
       return
     }
     // With a preview open the director amends it; otherwise the tool makes a fresh preview.
-    if (director?.busy && director.ask(name)) return
+    if (view.run && director.ask(name)) return
     quick(name)
   }
   useEffect(() => { document.getElementById(owner + '-tool-' + active)?.scrollIntoView({ block: 'nearest' }) }, [active, menu?.length])
@@ -349,31 +351,30 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey) { pickTool(menu[active].name); return true }
     return false
   }
-  const dictate = () => {
+  const { button: microphone, notice: dictation } = useDictation(words => {
+    setText(now => `${now.trimEnd()}${now.trim() ? ' ' : ''}${words}`.slice(0, MAX_REQUEST))
     input.current?.focus()
-    say('ai', 'Use your keyboard\u2019s dictation key to speak this request.')
-  }
+  })
 
-  const here = jobs.filter(job => job.edit === doc?.id)
-  useEffect(()=>{if(director?.revision)chatEnd.current?.scrollIntoView({block:'end'})},[director?.revision])
+  const here = jobs.filter(job => job.edit === doc.id)
+  const revision = view.error || view.run
+  useEffect(()=>{if(revision)chatEnd.current?.scrollIntoView({block:'end'})},[revision])
   const visible = feed.filter(entry => !('job' in entry) || here.some(job => job.id === entry.job))
   const working = here.filter(job => job.status === 'queued' || job.status === 'running').length
 
   return <aside className="edit-assistant" aria-label="AI">
 
-    {director?.panel}
-    <div className="edit-chat" hidden={!!director?.panel} role="log" aria-live="polite">
-      <div inert={director?.busy}>
-      {!director && !visible.length && <p className="edit-hint">Describe your cut, or type / for tools.</p>}
+    {director.panel}
+    <div className="edit-chat" hidden={!!director.panel} role="log" aria-live="polite">
       {visible.map(entry => 'job' in entry
-        ? (() => { const job = here.find(item => item.id === entry.job); return job ? card(job) : null })()
+        ? (() => { const job = here.find(item => item.id === entry.job); return job ? <EditJobCard key={entry.id} job={job} agentName={job.payload ? agentMeta(job.payload.agent).name : agentName} progress={progress[job.id]} picks={picks[job.id]} editable={editable(job)}
+          onToggle={id => toggle(job, id)} onStop={() => queue.current!.stop(job.id)} onDismiss={() => queue.current!.dismiss(job.id)} /> : null })()
         : <p key={entry.id} className={`edit-line ${entry.who}`}>{entry.text}</p>)}
-      </div>
-      {director?.chat}
+      {director.chat}
       <div ref={chatEnd} />
     </div>
 
-    {!director?.panel && <form className="edit-ask" onSubmit={event => { event.preventDefault(); if (menu === null) send() }}>
+    {!director.panel && <form className="edit-ask" onSubmit={event => { event.preventDefault(); if (menu === null) send() }}>
       {menu && <ul className="slash-menu" id={owner + '-tools'} role="listbox" aria-label="Tools">
         {menu.map((tool, at) => <li key={tool.name} id={owner + '-tool-' + at} role="option" aria-selected={at === active}
           onMouseEnter={() => point(at)} onMouseDown={event => event.preventDefault()} onClick={() => pickTool(tool.name)}>
@@ -383,7 +384,8 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
         {!menu.length && <li className="slash-none" role="presentation">No tool matches.</li>}
       </ul>}
       <div className="compose">
-        {director?.scope}
+        {director.scope}
+        {dictation}
         <textarea ref={input} rows={2} value={text} maxLength={MAX_REQUEST} aria-label="Ask the AI"
           aria-controls={menu ? owner + '-tools' : undefined} aria-activedescendant={menu?.length ? owner + '-tool-' + active : undefined}
           placeholder={selection ? 'What should I do with the selected words?' : 'Ask for an edit, or type / for tools'}
@@ -394,20 +396,19 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
             if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send() }
           }} />
         <div className="compose-row">
-          {(!director||selection)&&<span className="compose-scope" title="Which assistant answers, and what it works on">
+          {selection&&<span className="compose-scope" title="Which assistant answers, and what it works on">
             <Sparkles size={15} aria-hidden="true" />
-            {selection
-              ? <span title={selection.text}>“{selection.text.length > 24 ? `${selection.text.slice(0, 21)}…` : selection.text}”</span>
-              : <span>Entire timeline</span>}
+            <span title={selection.text}>“{selection.text.length > 24 ? `${selection.text.slice(0, 21)}…` : selection.text}”</span>
           </span>}
           <Choice inline label="AI assistant" value={provider} onChange={chooseProvider}
             options={[{ value: 'local', label: 'On-device model' },
               ...AGENTS.filter(agent => preferences.aiConsent[agent.id]).map(agent => ({ value: agent.id as string, label: agent.name })),
               { value: SETUP as string, label: 'Set up an assistant…' }]} />
+          {agentId && <AgentChoice inline id={agentId} preferences={preferences} onPreferences={onPreferences} />}
           {selection && <button type="button" className="icon-button compact" aria-label="Clear the selection" onClick={onClearSelection}><X size={11} aria-hidden="true" /></button>}
           {working > 0 && <span className="edit-badge" title="Jobs waiting or running">{working}</span>}
           <div className="titlebar-space" />
-          <button type="button" className="compose-mic" aria-label="Dictate the request" title="Dictate" onClick={dictate}><Mic size={16} aria-hidden="true" /></button>
+          {microphone}
           <button type="submit" className="compose-send" disabled={!text.trim()} aria-label="Send" title="Send (Enter)"><ArrowUp size={16} aria-hidden="true" /></button>
         </div>
       </div>

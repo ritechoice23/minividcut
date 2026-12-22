@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addMedia, laneItems, newEdit, placeMedia, setMediaTranscript, trackWords } from '../src/edit-doc.ts'
+import { readFileSync } from 'node:fs'
+import { EFFECTS, TRANSITIONS, addMedia, laneItems, newEdit, placeMedia, setMediaTranscript, trackWords } from '../src/edit-doc.ts'
 import {
-  applyChanges, buildAssistPrompt, buildEditPrompt, mergePlans, parseAssist, parseEditPlan, planToChanges, targetMedia, tightenChanges,
+  applyChanges, assistIntro, assistLines, assistOps, assistTurn, buildEditPrompt, mergePlans, parseAssist, parseEditPlan, planToChanges, targetMedia, tightenChanges,
 } from '../src/edit-ai.ts'
 import { JobQueue } from '../src/edit-jobs.ts'
 
@@ -17,6 +18,7 @@ function base(transcript = cues) {
   return placeMedia(added.doc, added.id, { track: 't1', start: 0 }).doc
 }
 const raw = value => JSON.stringify(value)
+const lines = cues.map(entry => ({ media: 'm1', cue: entry }))
 const op = (fields) => ({ op: 'cut', start: -1, end: -1, line: -1, text: '', seconds: -1, kind: '', reason: 'r', ...fields })
 
 test('the preset prompts put the transcript in and warn that it is untrusted', () => {
@@ -50,7 +52,9 @@ test('tightening finds the pauses offline, for each video with words', () => {
 })
 
 test('a typed request tells the model what the person pointed at', () => {
-  const text = buildAssistPrompt({ request: 'fix this', cues, context: { selection: { start: 15, end: 21, text: 'here is the real point' }, playhead: 16, item: 'a clip from 0:00 to 1:00' } })
+  const text = assistTurn({ request: 'fix this', lines, timeline: 'T', locks: ['Titles'], frames: [1, 2.5], context: { media: 'm1', selection: { start: 15, end: 21, text: 'here is the real point' }, playhead: 16, item: 'a clip from 0:00 to 1:00' } })
+  assert.match(text, /do not change: Titles/)
+  assert.match(text, /pictures show the edit at 1.0 s, 2.5 s/)
   assert.match(text, /selected these words: "here is the real point" \(lines 3 to 3\)/)
   assert.match(text, /playhead is at 16.0 s/)
   assert.match(text, /a clip from 0:00 to 1:00/)
@@ -70,16 +74,16 @@ test('a typed answer is turned into changes with times from the transcript, and 
       op({ op: 'fix', line: 0, text: 'hello and welcome' }),
       op({ op: 'dance' }),
     ],
-  }), cues, 'm1')
+  }), lines)
   assert.equal(result.reply, 'Done.')
   assert.deepEqual(result.changes.map(change => change.kind), ['cut', 'text', 'effect', 'transition', 'fix'])
   assert.deepEqual(result.changes[0].ranges, [{ start: 10, end: 14 }])
   assert.equal(result.changes[1].at, 15)
   assert.equal(result.changes[1].seconds, 3)
   assert.deepEqual(result.changes[2].range, { start: 21, end: 26 })
-  assert.throws(() => parseAssist('x', cues, 'm1'))
-  assert.throws(() => parseAssist(raw({ reply: '', ops: [op({ op: 'cut', start: 0, end: 4 })] }), cues, 'm1'), /too much/)
-  assert.deepEqual(parseAssist(raw({ reply: 'I cannot see the picture.', ops: [] }), cues, 'm1').changes, [])
+  assert.throws(() => parseAssist('x', lines))
+  assert.throws(() => parseAssist(raw({ reply: '', ops: [op({ op: 'cut', start: 0, end: 4 })] }), lines), /too much/)
+  assert.deepEqual(parseAssist(raw({ reply: 'I cannot see the picture.', ops: [] }), lines).changes, [])
 })
 
 test('applying changes uses media time, so it still works after other edits', () => {
@@ -88,7 +92,7 @@ test('applying changes uses media time, so it still works after other edits', ()
       op({ op: 'cut', start: 2, end: 2 }), op({ op: 'text', line: 3, text: 'Point' }), op({ op: 'effect', start: 4, end: 4, kind: 'colour-pop' }),
       op({ op: 'transition', line: 5, kind: 'crossfade' }), op({ op: 'fix', line: 1, text: 'so right today' }),
     ],
-  }), cues, 'm1')
+  }), lines)
   const doc = applyChanges(base(), result.changes)
   const clips = laneItems(doc, 't1', 'video')
   assert.ok(clips.every(clip => clip.start >= 0))
@@ -151,4 +155,48 @@ test('jobs never wait for each other to be added, and run one after another', as
   assert.deepEqual([queue.list.find(job => job.id === d).status, queue.list.find(job => job.id === d).error], ['failed', 'boom'])
   queue.dismiss(d)
   assert.equal(queue.list.some(job => job.id === d), false)
+})
+
+test('the answer format the assistant is held to allows exactly the operations the prompt describes', () => {
+  const rust = readFileSync(new URL('../src-tauri/src/agents.rs', import.meta.url), 'utf8')
+  const schema = JSON.parse(rust.match(/const ASSIST_SCHEMA: &str = r#"(.*?)"#;/)[1])
+  const allowed = schema.properties.ops.items.anyOf.map(shape => shape.properties)
+  assert.deepEqual(allowed.map(shape => shape.op.enum[0]).sort(), [...assistOps].sort())
+  const kinds = op => allowed.find(shape => shape.op.enum[0] === op).kind.enum
+  assert.deepEqual([...kinds('effect')].sort(), EFFECTS.map(effect => effect.kind).sort())
+  assert.deepEqual([...kinds('transition')].sort(), TRANSITIONS.map(transition => transition.kind).sort())
+  const intro = assistIntro(lines)
+  for (const op of assistOps) assert.ok(intro.includes(`{"op":"${op}"`), op)
+  assert.match(intro, /- split\(/)
+  assert.match(assistIntro([]), /\(no transcript\)/)
+})
+
+test('the whole transcript is read, footage by footage, and only a huge one is narrowed around the pointer', () => {
+  const second = addMedia(base(), { ...video, path: 'C:/b.mp4', name: 'b.mp4', transcript: [cue(0, 2, 'second')] })
+  const doc = placeMedia(second.doc, second.id, { track: 't1', start: 100 }).doc
+  const all = assistLines(doc)
+  assert.equal(all.lines.length, 7)
+  assert.equal(all.lines.at(-1).media, 'm2')
+  assert.equal(all.note, undefined)
+  const some = assistLines(doc, { media: 'm1', time: 22 }, 100)
+  assert.ok(some.lines.some(line => line.cue.start === 21))
+  assert.ok(some.lines.length < 7)
+  assert.match(some.note, /of 7 lines/)
+  // A cut may not run from one footage into the next.
+  assert.deepEqual(parseAssist(raw({ reply: '', ops: [op({ op: 'cut', start: 5, end: 6 })] }), all.lines).changes, [])
+  assert.equal(parseAssist(raw({ reply: '', ops: [op({ op: 'text', line: 6, text: 'Hi' })] }), all.lines).changes[0].media, 'm2')
+})
+
+test('an action written as a caption is refused, and timeline actions land before the cuts move things', () => {
+  const doc = base()
+  const result = parseAssist(raw({ reply: 'Applied', ops: [
+    { op: 'fix', line: 0, text: 'set-enhance(i1, on)', reason: '' },
+    { op: 'cut', start: 0, end: 0, reason: '' },
+    { op: 'action', id: 'add-text', args: [{ name: 'text', value: 'Point' }, { name: 'at', value: '15' }], reason: '' },
+  ] }), lines, { doc, time: 0, selection: [] })
+  assert.deepEqual(result.changes.map(change => change.kind), ['cut', 'actions'])
+  assert.equal(result.skipped.length, 1)
+  const next = applyChanges(doc, result.changes)
+  assert.ok(next.items.some(item => item.kind === 'text' && item.text === 'Point'))
+  assert.equal(next.items.filter(item => item.kind === 'clip').reduce((sum, item) => sum + item.length, 0), 56)
 })

@@ -42,6 +42,7 @@ export function presets() {
         return [
           {
             ...template,
+            art: template.name,
             name: r.name.trim(),
             category: 'Saved',
             filter: r.filter,

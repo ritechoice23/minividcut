@@ -1,3 +1,4 @@
+mod agent_session;
 mod agents;
 mod bookends;
 mod caption_overlay;
@@ -49,6 +50,7 @@ pub fn run() {
         .manage(titles::TitleEngine::default())
         .manage(speaker::SpeakerSearch::default())
         .manage(agents::AgentEngine::default())
+        .manage(agent_session::EditSession::default())
         .manage(caption_overlay::CaptionOverlays::default())
         .manage(kaino::DownloadCancels::default())
         .manage(import_link::LinkImports::default())
@@ -131,6 +133,8 @@ pub fn run() {
             captions::generate_captions,
             captions::folder_transcript,
             captions::cancel_captions,
+            captions::download_speech_model,
+            captions::dictate,
             captions::set_speech_gpu,
             transcripts::transcript_cache_bytes,
             transcripts::clear_transcript_cache,
@@ -145,7 +149,9 @@ pub fn run() {
             agents::cancel_agent_job,
             agents::cancel_edit_agent,
             agents::open_agent_link,
-            agents::opencode_models,
+            agents::agent_models,
+            agent_session::run_edit_agent,
+            agent_session::end_edit_agent,
             models::local_models,
             models::manage_local_model,
             models::cancel_model_download,

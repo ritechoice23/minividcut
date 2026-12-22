@@ -30,6 +30,52 @@ function waitFor(el: HTMLVideoElement, event: string, signal: AbortSignal) {
   })
 }
 
+/** The decoded pictures and videos behind the frame being drawn, by item. */
+export type Pictures = Map<string, HTMLVideoElement | HTMLImageElement>
+function release(pool: Pictures, id: string) {
+  const el = pool.get(id)
+  if (el instanceof HTMLVideoElement) {
+    el.removeAttribute('src')
+    el.load()
+  }
+  pool.delete(id)
+}
+export function releasePictures(pool: Pictures) {
+  for (const id of pool.keys()) release(pool, id)
+}
+
+/** Loads and seeks every picture the frame at `t` needs, and lets go of the ones it does not. */
+export async function syncPictures(pool: Pictures, doc: EditDocument, t: number, signal: AbortSignal) {
+  const layers = frameLayers(doc, t)
+  for (const id of pool.keys()) if (!layers.some((l) => l.item.id === id)) release(pool, id)
+  for (const { item } of layers) {
+    let el = pool.get(item.id)
+    if (!el) {
+      const source = mediaById(doc, item.media)!
+      el = item.kind === 'clip' ? document.createElement('video') : new Image()
+      pool.set(item.id, el)
+      el.crossOrigin = 'anonymous'
+      el.src = mediaUrl(source.path)
+      if (el instanceof HTMLVideoElement) {
+        el.preload = 'auto'
+        el.muted = true
+        await waitFor(el, 'loadeddata', signal)
+      } else await el.decode()
+    }
+    if (item.kind === 'clip' && el instanceof HTMLVideoElement) {
+      const at = Math.max(
+        0,
+        Math.min(el.duration - 0.001, timelineToSource(item, Math.min(t, item.start + item.length - 0.001))),
+      )
+      if (Math.abs(at - el.currentTime) > 0.0001) {
+        const ready = waitFor(el, 'seeked', signal)
+        el.currentTime = at
+        await ready
+      }
+    }
+  }
+}
+
 export async function exportEdit(doc: EditDocument, signal: AbortSignal, report: (stage: ExportStage) => void, options?: ExportOptions) {
   const spec = renderSpec(doc, options)
   const destination = await save({
@@ -45,15 +91,7 @@ export async function exportEdit(doc: EditDocument, signal: AbortSignal, report:
   const ctx = canvas.getContext('2d', { alpha: false })
   if (!ctx) throw Error('Canvas unavailable')
   const cues = captionMap(doc)
-  const pool = new Map<string, HTMLVideoElement | HTMLImageElement>()
-  function release(id: string) {
-    const el = pool.get(id)
-    if (el instanceof HTMLVideoElement) {
-      el.removeAttribute('src')
-      el.load()
-    }
-    pool.delete(id)
-  }
+  const pool: Pictures = new Map()
   await document.fonts.ready
   const artwork = new Map<string, ImageBitmap>()
   let started = false
@@ -79,34 +117,7 @@ export async function exportEdit(doc: EditDocument, signal: AbortSignal, report:
     for (let n = 0; n < spec.frames; n++) {
       signal.throwIfAborted()
       const t = n / spec.fps
-      const layers = frameLayers(doc, t)
-      for (const id of pool.keys()) if (!layers.some((l) => l.item.id === id)) release(id)
-      for (const { item } of layers) {
-        let el = pool.get(item.id)
-        if (!el) {
-          const source = mediaById(doc, item.media)!
-          el = item.kind === 'clip' ? document.createElement('video') : new Image()
-          pool.set(item.id, el)
-          el.crossOrigin = 'anonymous'
-          el.src = mediaUrl(source.path)
-          if (el instanceof HTMLVideoElement) {
-            el.preload = 'auto'
-            el.muted = true
-            await waitFor(el, 'loadeddata', signal)
-          } else await el.decode()
-        }
-        if (item.kind === 'clip' && el instanceof HTMLVideoElement) {
-          const at = Math.max(
-            0,
-            Math.min(el.duration - 0.001, timelineToSource(item, Math.min(t, item.start + item.length - 0.001))),
-          )
-          if (Math.abs(at - el.currentTime) > 0.0001) {
-            const ready = waitFor(el, 'seeked', signal)
-            el.currentTime = at
-            await ready
-          }
-        }
-      }
+      await syncPictures(pool, doc, t, signal)
       paint(ctx, doc, t, (id) => pool.get(id), cues, false, artwork)
       const jpeg = await new Promise<Blob>((resolve, reject) =>
         canvas.toBlob((b) => (b ? resolve(b) : reject(Error('Frame encoding failed'))), 'image/jpeg', 0.95),
@@ -132,6 +143,6 @@ export async function exportEdit(doc: EditDocument, signal: AbortSignal, report:
     throw error
   } finally {
     for (const bitmap of artwork.values()) bitmap.close()
-    for (const id of pool.keys()) release(id)
+    releasePictures(pool)
   }
 }

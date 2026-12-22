@@ -47,6 +47,8 @@ type Run = {
   recipe?: Recipe
   target?: number
   label: string
+  /** The assistant's part in this preview: whose request, what it started from and what it last showed. */
+  ai?: { job: number; from: Doc; prior?: Run; shown: Doc; live: boolean }
 }
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 export function useDirector(
@@ -65,6 +67,10 @@ export function useDirector(
   const [tab, open] = useState('Scenes')
   const run = enabled && state?.base === doc ? state : undefined
   const screen = run && !run.before ? run.draft : fallback
+  // An answer arrives between renders, so the assistant's drafts go through what is open right now.
+  const now = useRef({ run, doc, enabled })
+  now.current = { run, doc, enabled }
+  const answered = useRef(new Set<number>())
   const playback = useEditPlayback(screen)
   const { seek, time, pause } = playback
   // Seeking before the new document reaches the player clamps long revisions to the previous duration.
@@ -165,6 +171,60 @@ export function useDirector(
     set({ base: doc, draft, step: 1, paused: false, before: false, versions: [], index: -1, label })
     return true
   }
+  /**
+   * Shows the assistant's draft for one request, again and again while it is being written. `from` is the
+   * document the request was made on. Returns false once this preview is no longer the request's to change:
+   * the person edited it, kept it, discarded it or asked for something else. A `pick` is the person choosing
+   * among finished changes, which may bring a discarded preview back.
+   */
+  const stage = (job: number, from: Doc, draft: Doc, label: string, how: 'live' | 'done' | 'pick') => {
+    const live = how === 'live'
+    const { run: open, doc: saved, enabled: on } = now.current
+    if (!on || !saved || open?.stream || open?.before) return false
+    const mine = open?.ai?.job === job ? open.ai : undefined
+    if (mine ? open!.draft !== mine.shown : (how !== 'pick' && answered.current.has(job)) || (open?.draft ?? saved) !== from) return false
+    const prior = mine ? mine.prior : open
+    if (draft === from) {
+      // Nothing to show (yet, or any more): back to what was there before the request.
+      if (mine) { answered.current.delete(job); now.current.run = prior; set(prior) }
+      return true
+    }
+    if (!mine) { answered.current.add(job); pause(); report('') }
+    const before = open?.draft ?? saved
+    const old = new Map(before.items.map((item) => [item.id, item]))
+    const touched = draft.items.filter((item) => JSON.stringify(old.get(item.id)) !== JSON.stringify(item)).sort((a, b) => a.start - b.start)[0]
+    const next: Run = {
+      ...(open ?? { base: saved, versions: [], index: -1 }),
+      paused: false,
+      before: false,
+      step: (open?.step ?? 0) + (before === draft ? 0 : 1),
+      draft,
+      label,
+      versions: (open?.versions ?? []).map((version, at) => (at === open!.index ? { ...version, draft } : version)),
+      frame: live && touched ? { draft, label, at: touched.start, until: touched.start + touched.length } : undefined,
+      ai: { job, from, prior, shown: draft, live },
+    }
+    if (screen && !playback.playing) move(live && touched && !(time >= touched.start && time <= touched.start + touched.length) ? touched.start : matchedTime(before, draft, time))
+    now.current.run = next
+    set(next)
+    return true
+  }
+  /** The request was stopped: what it already did stays, as an ordinary preview. */
+  const rest = (job: number) => {
+    const { run: open } = now.current
+    if (open?.ai?.job !== job || !open.ai.live) return
+    const next = { ...open, frame: undefined, ai: { ...open.ai, live: false } }
+    now.current.run = next
+    set(next)
+  }
+  /** Takes back the assistant's last answer and keeps the preview it was added to. */
+  const back = () => {
+    if (!run?.ai) return false
+    move(matchedTime(run.draft, run.ai.prior?.draft ?? run.base, time))
+    set(run.ai.prior)
+    add('✓ Took back the last change')
+    return true
+  }
   const choose = (index: number) => {
     if (!run || !screen || run.stream) return false
     const v = run.versions[index]
@@ -248,7 +308,7 @@ export function useDirector(
       if (!validate(run.draft, draft, pins)) throw Error('This change is already in the preview.')
       if (!validate(run.base, draft, [])) throw Error('This returns to the original. Discard the preview to revert.')
       const versions = run.versions.map((v, i) => (i === run.index ? { ...v, draft } : v))
-      set({ ...run, draft, versions, label, frame: undefined })
+      set({ ...run, draft, versions, label, frame: undefined, ai: undefined })
       report('')
       add('✓ Preview · ' + label)
       return true
@@ -291,6 +351,7 @@ export function useDirector(
         if (command === 'compare' || run.before === (command === 'back to preview')) compare()
         return true
       }
+      if (run?.ai && /^(undo|undo (that|it|the last (one|change))|take (that|it) back|go back)$/.test(command)) return back()
       if (run?.stream && /^(pause|resume)( edits| editing)?$/.test(command)) {
         set({ ...run, before: false, paused: command.startsWith('pause') })
         return true
@@ -308,8 +369,7 @@ export function useDirector(
       }
       const request = parseRequest(text, run?.draft ?? doc, time, scope, pins, run?.versions.map((v) => v.recipe) ?? [])
       if (!request) {
-        if (run || pins.length)
-          throw Error('Keep or stop the current preview and clear locks before using other assistant tools.')
+        if (run?.stream || run?.before) throw Error('Finish the preview and return to the edited view first.')
         return false
       }
       start(text, request.options, request.choices, request.index)
@@ -362,6 +422,9 @@ export function useDirector(
     stop,
     settle,
     present,
+    stage,
+    rest,
+    back,
     compare,
     log,
     add,

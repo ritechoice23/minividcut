@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 import { newEdit, addMedia, addTrack, placeMedia, trackWords, parseEdit, serializeEdit } from '../src/edit-doc.ts'
-import { importedSpeech, attachSpeech, placeTitle, inspectorTabs } from '../src/edit-workspace.ts'
+import { setProps } from '../src/edit-render.ts'
+import { importedSpeech, attachSpeech, placeTitle, inspectorTabs, lookOf, looks, resetItem, resetTab, setLook, stackEffects } from '../src/edit-workspace.ts'
 
 const view = readFileSync(new URL('../src/EditsView.tsx', import.meta.url), 'utf8')
 
@@ -56,8 +57,45 @@ test('a title drops over video on the chosen track without adding a title track'
 
 test('inspector tabs fit the selected item', () => {
   assert.ok(inspectorTabs('clip').includes('Audio'))
-  assert.ok(inspectorTabs('image').includes('Color'))
+  assert.ok(inspectorTabs('image').includes('Look'))
   assert.ok(!inspectorTabs('image').includes('Audio'))
   assert.equal(inspectorTabs('text')[0], 'Text')
-  assert.ok(!inspectorTabs('audio').includes('Transform'))
+  assert.ok(!inspectorTabs('audio').includes('Layout'))
+})
+
+function clipOnTimeline() {
+  const added = addMedia(newEdit({ id: 'look', name: 'Look', now: 1 }), { kind: 'video', path: 'C:/a.mp4', name: 'a.mp4', duration: 10, width: 1920, height: 1080, transcript: [] })
+  return placeMedia(added.doc, added.id, { track: 't1', start: 0 }).doc
+}
+const clipOf = doc => doc.items.find(item => item.kind === 'clip')
+
+test('a shot has one colour look, whether it is a filter or a colour effect', () => {
+  const doc = clipOnTimeline()
+  const id = clipOf(doc).id
+  const glowing = { ...doc, items: doc.items.map(item => ({ ...item, effects: ['glow'] })) }
+  const noir = setLook(glowing, id, 'Noir')
+  assert.equal(lookOf(clipOf(noir)), 'Noir')
+  const grey = setLook(noir, id, 'Black & white')
+  assert.equal(lookOf(clipOf(grey)), 'Black & white')
+  assert.equal(clipOf(grey).props.filter, undefined)
+  assert.deepEqual(clipOf(grey).effects, ['glow', 'black-white'])
+  assert.deepEqual(clipOf(setLook(grey, id, '')).effects, ['glow'])
+  // An edit saved when these were plain effects shows them as its look.
+  assert.equal(lookOf({ ...clipOf(doc), effects: ['colour-pop'] }), 'Colour pop')
+  assert.ok(looks.includes('Colour pop') && !stackEffects.some(effect => effect.kind === 'colour-pop'))
+})
+
+test('resetting a tab leaves the other tabs alone', () => {
+  const doc = clipOnTimeline()
+  const id = clipOf(doc).id
+  for (const tab of inspectorTabs('clip')) assert.equal(resetTab(doc, id, tab), doc, `${tab} has nothing to reset`)
+  let busy = setProps(doc, id, { scale: 150, filter: 'Noir', gain: -6, animation: 'Fade', rate: 2 })
+  busy = { ...busy, items: busy.items.map(item => ({ ...item, effects: ['glow', 'black-white'] })) }
+  assert.deepEqual(clipOf(resetTab(busy, id, 'Layout')).props, { filter: 'Noir', gain: -6, animation: 'Fade', rate: 2 })
+  assert.deepEqual(clipOf(resetTab(busy, id, 'Effects')).effects, ['black-white'])
+  assert.deepEqual(clipOf(resetTab(busy, id, 'Look')).effects, ['glow'])
+  const timing = clipOf(resetTab(busy, id, 'Timing'))
+  assert.equal(timing.length, 10)
+  assert.equal(timing.props.rate, undefined)
+  assert.equal(clipOf(resetItem(busy, id)).props, undefined)
 })

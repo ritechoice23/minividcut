@@ -186,7 +186,32 @@
 
 .edits-view .edit-inspector { min-height: 0; overflow: hidden; }
 .edits-view .edit-inspector > .edit-fields { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
-.inspector-tabs { display: flex; flex: none; flex-wrap: wrap; gap: 4px; padding: 6px 8px 9px; border-bottom: 1px solid var(--hair); }
+.inspector-foot { display: flex; flex: none; align-items: center; gap: 6px; margin-top: auto; padding: 8px 10px; border-top: 1px solid var(--hair); }
+.inspector-foot .icon-button { margin-left: auto; }
+.inspector-tabs { display: grid; flex: none; grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); gap: 4px; padding: 6px 8px 9px; border-bottom: 1px solid var(--hair); }
 .inspector-tabs button { flex: 1; height: 27px; padding: 0 7px; border: 0; border-radius: 6px; background: var(--ui-raise); color: var(--ui-soft); font: inherit; font-size: 11px; }
 .inspector-tabs button:hover { background: var(--ui-hover); color: var(--ink); }
 .inspector-tabs button[aria-selected="true"] { color: var(--lime); background: #cefa721a; font-weight: 600; }
+
+/* Edit styles: a scene for each, and a page to look closer */
+.edits-view .shelf-head { justify-content: space-between; gap: 8px; container: shelf-head / inline-size; }
+.edits-view .shelf-head > .button { flex: none; height: 26px; padding: 0 8px; font-size: 11px; }
+@container shelf-head (max-width: 250px) { .reference-verb { font-size: 0; } .reference-verb::after { content: 'From reference'; font-size: 11px; } }
+.edits-view .shelf-head + .reference-editor { flex: none; padding: 10px 12px; border-bottom: 1px solid var(--hair); }
+.style-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px 8px; }
+.style-card { display: grid; gap: 5px; min-width: 0; padding: 0; border: 0; background: none; color: var(--mute); font: inherit; font-size: 11.5px; text-align: left; cursor: pointer; }
+.style-card:is(:hover, :focus-visible, [aria-pressed="true"]) { color: var(--ink); }
+.style-sample { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border-radius: 7px; background: #0b0c0a; box-shadow: 0 0 0 1px var(--hair); }
+.style-card:focus-visible { outline: none; }
+.style-card:is(:hover, :focus-visible) .style-sample { box-shadow: 0 0 0 2px var(--edge); }
+.style-card:focus-visible .style-sample, .style-card[aria-pressed="true"] .style-sample { box-shadow: 0 0 0 2px var(--lime); }
+.cut-style .style-card { width: 136px; }
+.style-page { display: grid; gap: 10px; }
+.style-page h3 { margin: 0; color: var(--ink); font-size: 15px; }
+.style-nav { display: flex; align-items: center; justify-content: space-between; }
+.style-stage { position: relative; }
+.style-stage .icon-button { position: absolute; right: 6px; bottom: 6px; background: #0b0c0acc; color: #fff; }
+.style-page dl { display: grid; gap: 6px; margin: 0; font-size: 12px; line-height: 1.4; }
+.style-page dl > div { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px; }
+.style-page dt { color: var(--dim); }
+.style-page dd { margin: 0; color: var(--ink); }

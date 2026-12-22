@@ -2,6 +2,8 @@
 // Every backend call is kept in `window.smoke.calls`, so two builds can be compared.
 // Not part of the build: Vite only builds the root index.html.
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
+import { addMedia, editFileId, newEdit, placeMedia } from '../src/edit-doc'
+
 
 const source = { path: 'C:/smoke/talk.mp4', name: 'talk.mp4', duration: 60, width: 1920, height: 1080, bytes: 1_000_000 }
 const track = { id: 'smoke-track', path: 'C:/smoke/theme.mp3', name: 'theme.mp3' }
@@ -25,11 +27,36 @@ const calls: { command: string; args: unknown }[] = []
 const unhandled = new Set<string>()
 Object.assign(window, { isTauri: true, smoke: { calls, unhandled } })
 
+/** A pretend assistant that writes its answer piece by piece, as the real one does. */
+async function pretendEditor({ request, events }: any) {
+  const answer = JSON.stringify({ reply: 'I gave it a black and white look, a title and cleaner sound.', ops: [
+    { op: 'action', id: 'set-filter', args: [{ name: 'name', value: 'Noir' }], reason: 'Matches the mood' },
+    { op: 'action', id: 'add-text', args: [{ name: 'text', value: 'Hello' }, { name: 'at', value: '1' }], reason: 'Opens the video' },
+    { op: 'action', id: 'set-enhance', args: [{ name: 'on', value: 'true' }], reason: 'Less room noise' },
+  ] })
+  const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+  events.onmessage({ kind: 'thinking' })
+  await pause(600)
+  events.onmessage({ kind: 'restart' })
+  for (let at = 0; at < answer.length; at += 12) { events.onmessage({ kind: 'text', text: answer.slice(at, at + 12) }); await pause(60) }
+  return request ? answer : ''
+}
+
+let speech = false
+const said = ['Hello and welcome back.', 'Um, let me start that again.', 'Today I want to show you one thing.', 'It saves me an hour every week.', 'Thanks for watching.']
+const added = addMedia(newEdit({ id: 'smoke-edit', name: 'Smoke edit', now: Date.now() }), {
+  kind: 'video', path: source.path, name: source.name, duration: source.duration, width: source.width, height: source.height,
+  transcript: said.map((text, at) => ({ start: at * 10 + 1, end: at * 10 + 8, text })),
+})
+const edit = placeMedia(added.doc, added.id, { track: 't1', start: 0 }).doc
+/** What the app has saved, so an edit made here can be opened again. */
+const saved = new Map([[editFileId(edit.id), JSON.stringify(edit)]])
+
 const answers: Record<string, (args: any) => unknown> = {
   open_video: () => source,
-  project_save: () => null,
-  project_load: () => null,
-  edit_ids: () => [],
+  project_save: ({ id, json }) => { saved.set(id, json); return null },
+  project_load: ({ id }) => saved.get(id) ?? null,
+  edit_ids: () => ['smoke-edit'],
   audio_peaks: () => [],
   thumbnails: () => [],
   clip_thumbnails: () => [],
@@ -39,6 +66,16 @@ const answers: Record<string, (args: any) => unknown> = {
   open_music: () => track.path,
   transcript_cache_bytes: () => 0,
   local_models: () => [],
+  run_edit_agent: pretendEditor,
+  detect_agents: () => [{ id: 'claude', installed: true, version: '1.0.0' }],
+  agent_signin_state: () => 'in',
+  caption_model: () => ({ installed: speech, bytes: 739_508_576 }),
+  download_speech_model: async ({ progress }) => {
+    for (let at = 0; at <= 10; at++) { progress.onmessage({ stage: 'downloading', fraction: at / 10 }); await new Promise(resolve => setTimeout(resolve, 100)) }
+    speech = true
+  },
+  dictate: () => 'make it black and white',
+  agent_models: () => [{ id: 'smoke-model', name: 'Smoke model', efforts: ['low', 'high'] }],
   'plugin:dialog|open': args => (JSON.stringify(args).includes('mp3') ? track.path : intro),
 }
 
@@ -72,5 +109,7 @@ localStorage.setItem('minividcut.draft', JSON.stringify({
   positions: { landscape: { x: .5, y: .5 }, portrait: { x: .5, y: .5 } },
   captions: {}, captionStyle: null,
 }))
+
+localStorage.setItem('minividcut.preferences', JSON.stringify({ aiProvider: 'claude', aiConsent: { claude: true } }))
 
 await import('../src/main.tsx')

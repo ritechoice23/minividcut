@@ -2,6 +2,7 @@ import { Choice } from './ui/controls'
 import {useState,useRef,useEffect} from 'react'
 import {invoke,isTauri} from '@tauri-apps/api/core'
 import {Mic,Square} from 'lucide-react'
+import {microphoneMessage,openMicrophone,type Microphone} from './microphone'
 
 export function EditVoice({onTake}:{onTake:(path:string)=>void}){
  const [devices,inputs]=useState<MediaDeviceInfo[]>([])
@@ -11,7 +12,7 @@ export function EditVoice({onTake}:{onTake:(path:string)=>void}){
  const [take,keep]=useState<Blob>()
  const [recording,setRecording]=useState(false)
  const [saving,save]=useState(false)
- const session=useRef<{close:()=>void;stop:()=>void}|undefined>(undefined)
+ const session=useRef<Microphone|undefined>(undefined)
  const mounted=useRef(true)
  useEffect(()=>{
   mounted.current=true
@@ -21,53 +22,29 @@ export function EditVoice({onTake}:{onTake:(path:string)=>void}){
  const start=async()=>{
   if(!isTauri()){note('Record a voiceover in the desktop app.');return}
   setRecording(true)
-  let stream:MediaStream|undefined
+  let countdown=3,elapsed=0,timer=0
   try{
-    stream=await navigator.mediaDevices.getUserMedia({audio:device?{deviceId:{exact:device}}:true})
-    const tracks=stream.getTracks()
-    if(!mounted.current){tracks.forEach(t=>t.stop());return}
-    const recorder=new MediaRecorder(stream)
-    const ctx=new AudioContext()
-    const analyzer=ctx.createAnalyser()
-    ctx.createMediaStreamSource(stream).connect(analyzer)
-    const wave=new Uint8Array(analyzer.fftSize)
-    const chunks:Blob[]=[]
-    let countdown=3,discard=false,elapsed=0
+    const microphone=await openMicrophone({device,onLevel:meter,onEnd:({take,canceled,failed})=>{
+      clearInterval(timer);session.current=undefined
+      if(!mounted.current)return
+      setRecording(false);meter(0)
+      if(take){keep(take);note('Take ready. Use it or discard it.')}
+      else note(failed?'Microphone stopped.':canceled||countdown>0?'':'No audio captured.')
+    }})
+    if(!mounted.current){microphone.close();return}
+    session.current=microphone
     note('Starting in 3…')
-    const timer=window.setInterval(()=>{
+    timer=window.setInterval(()=>{
       if(countdown>0){
         countdown--
-        if(countdown===0){recorder.start(1000);note('Recording…')}
+        if(countdown===0){microphone.start();note('Recording…')}
         else note('Starting in '+countdown+'…')
       }else{
         elapsed++;note('Recording · '+elapsed+'s')
-        if(elapsed>=600)session.current?.stop()
+        if(elapsed>=600)microphone.stop()
       }
     },1000)
-    const levels=window.setInterval(()=>{
-      analyzer.getByteTimeDomainData(wave)
-      meter(Math.max(...wave)-Math.min(...wave))
-    },100)
-    const cleanup=()=>{
-      clearInterval(timer);clearInterval(levels);tracks.forEach(t=>t.stop())
-      void ctx.close();session.current=undefined
-      if(mounted.current){setRecording(false);meter(0)}
-    }
-    const stop=()=>{
-      if(recorder.state==='recording')recorder.stop()
-      else {cleanup();note('')}
-    }
-    session.current={close:()=>{discard=true;stop()},stop}
-    recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
-    recorder.onstop=()=>{
-      cleanup()
-      if(!mounted.current||discard)return
-      if(chunks.length){keep(new Blob(chunks,{type:recorder.mimeType}));note('Take ready. Use it or discard it.')}
-      else note('No audio captured.')
-    }
-    recorder.onerror=()=>{discard=true;note('Microphone stopped.');cleanup()}
-    tracks.forEach(t=>t.onended=stop)
-  }catch(e){stream?.getTracks().forEach(t=>t.stop());note(String(e));setRecording(false)}
+  }catch(e){note(microphoneMessage(e));setRecording(false)}
  }
  const accept=async()=>{
   if(!take||saving)return

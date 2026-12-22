@@ -1847,9 +1847,17 @@ button.ask kbd { color: var(--mute); }
 .edit-job-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; color: var(--ink); font-size: var(--type-sm); font-weight: 600; overflow: hidden; }
 .edit-job-title svg { flex: none; color: var(--lime); }
 .edit-job-state { color: var(--dim); font-size: var(--type-xs); white-space: nowrap; }
-.edit-job-reply, .edit-job-error, .edit-job-applied { margin: 0; font-size: var(--type-sm); line-height: 1.45; color: var(--mute); overflow-wrap: anywhere; }
+.edit-job-reply, .edit-job-error { margin: 0; font-size: var(--type-sm); line-height: 1.45; color: var(--mute); overflow-wrap: anywhere; }
 .edit-job-error { color: var(--warn); }
-.edit-job-applied { color: var(--lime); }
+.dictation { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--mute); font-size: var(--type-sm); line-height: 1.4; }
+.dictation > [role='status'] { flex: 1 1 auto; }
+.dictation meter { width: 72px; height: 8px; }
+.compose-mic.on { color: var(--lime); }
+.compose-mic:disabled { opacity: .6; }
+.edit-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: var(--type-sm); line-height: 1.4; color: var(--ink); }
+.edit-steps li { display: flex; gap: 6px; align-items: baseline; overflow-wrap: anywhere; }
+.edit-steps svg { flex: none; color: var(--lime); transform: translateY(2px); }
+.agent-choice { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .edit-changes-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; }
 .edit-changes-list label { display: flex; gap: 8px; align-items: flex-start; font-size: var(--type-sm); color: var(--ink); cursor: pointer; }
 .edit-changes-list small { display: block; color: var(--dim); margin-top: 1px; overflow-wrap: anywhere; }

@@ -1,22 +1,28 @@
-import { inspectorTabs, type InspectorTab } from './edit-workspace'
+import { inspectorTabs, lookOf, looks, type InspectorTab } from './edit-workspace'
 import { useId, useState, type ReactNode } from 'react'
 import { Choice, Slider, Toggle } from './ui/controls'
-import { DiamondPlus, RotateCcw } from 'lucide-react'
+import { DiamondPlus } from 'lucide-react'
 import { isTimed, isVisual, type Item } from './edit-doc'
 import { SPEED_PRESETS } from './edit-retime'
 import { EditCurve } from './EditCurve'
-import { ALIGNS, captions, filters, FONTS, MASK_SHAPES, WEIGHTS, position, ranges, titles, type Chroma, type Mask, type Numeric, type Props } from './edit-properties'
+import { ALIGNS, captions, FONTS, MASK_SHAPES, WEIGHTS, position, ranges, titles, type Chroma, type Mask, type Numeric, type Props } from './edit-properties'
 
-export function InspectorTabs({ item, children }: { item: Item; children: (tab: InspectorTab) => ReactNode }) {
+/** The tab stays the same from one item to the next, wherever that item has it. */
+export function InspectorTabs({ item, wanted, choose, footer, children }: {
+  item: Item; wanted?: InspectorTab; choose: (tab: InspectorTab) => void
+  /** Stays in view below whatever the tab holds. */
+  footer: (tab: InspectorTab) => ReactNode
+  children: (tab: InspectorTab) => ReactNode
+}) {
   const tabs = inspectorTabs(item.kind)
-  const [active, setActive] = useState(tabs[0])
+  const active = wanted && tabs.includes(wanted) ? wanted : tabs[0]
   const id = useId()
   return <>
     <div role="tablist" aria-label="Item properties" className="inspector-tabs">
       {tabs.map((name, index) => (
         <button type="button" role="tab" id={id + name} key={name} aria-controls={id}
           aria-selected={active === name} tabIndex={active === name ? 0 : -1}
-          onClick={() => setActive(name)}
+          onClick={() => choose(name)}
           onKeyDown={event => {
             const next = event.key === 'ArrowRight' ? index + 1 : event.key === 'ArrowLeft' ? index - 1
               : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : null
@@ -24,14 +30,15 @@ export function InspectorTabs({ item, children }: { item: Item; children: (tab: 
             event.preventDefault()
             event.stopPropagation()
             const target = tabs[(next + tabs.length) % tabs.length]
-            setActive(target)
+            choose(target)
             document.getElementById(id + target)?.focus()
           }}>{name}</button>
       ))}
     </div>
-    <div className="edit-fields" key={active} role="tabpanel" id={id} aria-labelledby={id + active}>
+    <div className="edit-fields" key={item.id + active} role="tabpanel" id={id} aria-labelledby={id + active}>
       {children(active)}
     </div>
+    <div className="inspector-foot">{footer(active)}</div>
   </>
 }
 
@@ -42,7 +49,7 @@ export function EditInspector({
   update,
   finish,
   seek,
-  reset,
+  look,
   hear,
   act,
 }: {
@@ -52,7 +59,8 @@ export function EditInspector({
   update: (props: Props, key?: string) => void
   finish: () => void
   seek: (time: number) => void
-  reset: () => void
+  /** Gives the picture another colour look. */
+  look: (name: string) => void
   /** Plays a few seconds of this item's sound as an export would, with or without noise reduction. */
   hear?: (enhance: boolean) => Promise<void>
   /** Runs an editor action, so timing tools that cut the item go through the same path as the toolbar and the assistant. */
@@ -122,10 +130,7 @@ export function EditInspector({
   )
   return (
     <>
-      {tab !== 'Timing' && <button className="text-button" onClick={reset}>
-        <RotateCcw size={13} /> Reset all adjustments
-      </button>}
-      {tab === 'Transform' && item.kind !== 'audio' && (
+      {tab === 'Layout' && item.kind !== 'audio' && (
         <>
           {slider('scale', 'Scale %')}
           {slider('x', 'Position X')}
@@ -133,10 +138,14 @@ export function EditInspector({
           {slider('rotation', 'Rotation °')}
           {slider('opacity', 'Opacity %')}
           {isVisual(item) && slider('crop', 'Crop %')}
-          {choice('blend', 'Blend', ['source-over', 'multiply', 'screen', 'overlay'])}
+          <Choice label="Blend" value={p.blend ?? 'source-over'} options={[{ value: 'source-over', label: 'Normal' }, { value: 'multiply', label: 'Multiply' }, { value: 'screen', label: 'Screen' }, { value: 'overlay', label: 'Overlay' }]} onChange={blend => update({ blend })} />
+        </>
+      )}
+      {tab === 'Motion' && item.kind !== 'audio' && (
+        <>
           {choice('animation', 'Animation', ['None', 'Fade', 'Rise', 'Pop'])}
           <div className="edit-actions">
-            <button className="button small outline" onClick={() => update({ motion: keyAt ? keys : frame({}) })}>
+            <button className="button small outline" title="Remembers the size, position, rotation and opacity here, and moves between them" onClick={() => update({ motion: keyAt ? keys : frame({}) })}>
               <DiamondPlus size={14} />
               {keyAt ? 'Remove' : 'Add'} keyframe
             </button>
@@ -177,9 +186,9 @@ export function EditInspector({
           </label>
         </>
       )}
-      {tab === 'Color' && isVisual(item) && (
+      {tab === 'Look' && isVisual(item) && (
         <>
-          {choice('filter', 'Filter', ['', ...Object.keys(filters)])}
+          <Choice label="Filter" value={lookOf(item)} options={['', ...looks].map(name => ({ value: name, label: name || 'None' }))} onChange={look} />
           {slider('intensity', 'Intensity')}
           {slider('warmth', 'Warmth')}
           {slider('contrast', 'Contrast')}
@@ -187,7 +196,7 @@ export function EditInspector({
           {slider('brightness', 'Brightness')}
         </>
       )}
-      {tab === 'Transform' && isVisual(item) && check('fit', 'Fit whole frame')}
+      {tab === 'Layout' && isVisual(item) && check('fit', 'Fit whole frame')}
       {tab === 'Effects' && isVisual(item) && (
         <details open={!!p.mask}>
           <summary>Mask</summary>
@@ -216,8 +225,8 @@ export function EditInspector({
           </>}
         </details>
       )}
-      {tab === 'Transform' && item.kind === 'clip' && choice('caption', 'Captions', captions)}
-      {tab === 'Effects' && isVisual(item) && item.transition?.kind === 'swipe' && choice('direction', 'Swipe', ['Left', 'Right', 'Up', 'Down'])}
+      {tab === 'Look' && item.kind === 'clip' && choice('caption', 'Caption style', captions)}
+      {tab === 'Motion' && isVisual(item) && item.transition?.kind === 'swipe' && choice('direction', 'Swipe', ['Left', 'Right', 'Up', 'Down'])}
       {tab === 'Timing' && isTimed(item) && (
         <>
           {slider('rate', 'Speed ×', 0.05)}

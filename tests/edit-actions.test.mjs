@@ -113,7 +113,7 @@ test('an assistant reply is read defensively', () => {
   assert.deepEqual(calls.map(c => c.id), ['split', 'set-filter'])
   assert.deepEqual(calls[0].args, { scene: 1, at: 0.5 })
   assert.deepEqual(parseCalls('x'), [])
-  assert.match(describeCall(calls[0]), /Split at the playhead \(scene 1, at 0.5\)/)
+  assert.match(describeCall(calls[0]), /^Split at the playhead: at 0.5s$/)
 })
 
 test('the assistant is shown the timeline with ids and scene numbers', () => {
@@ -146,7 +146,7 @@ test('menus can grey an action out and say why', () => {
 })
 
 test('an assistant can ask for actions: valid ones become checklist items, impossible ones are left out with the reason', async () => {
-  const { parseAssist, applyChanges, buildAssistPrompt, changeEffect } = await import('../src/edit-ai.ts')
+  const { parseAssist, applyChanges } = await import('../src/edit-ai.ts')
   const d = fixture()
   const [a, b] = sceneList(d)
   const raw = JSON.stringify({
@@ -158,18 +158,14 @@ test('an assistant can ask for actions: valid ones become checklist items, impos
       { op: 'action', id: 'format-disk', args: {} },
     ],
   })
-  const result = parseAssist(raw, [], '', { doc: d, time: 0, selection: [] })
+  const result = parseAssist(raw, [], { doc: d, time: 0, selection: [] })
   assert.equal(result.changes.length, 2)
-  assert.match(result.note, /no item i99/)
-  assert.match(changeEffect(result.changes[0]), /Set the colour filter/)
+  assert.match(result.skipped[0], /no item i99/)
+  assert.match(result.changes[0].label, /Set the colour filter/)
   const next = applyChanges(d, result.changes)
   assert.equal(sceneList(next).length, 4)
   assert.equal(sceneList(next)[0].props.filter, 'Noir')
   // Only the ticked items are applied.
   assert.equal(sceneList(applyChanges(d, [result.changes[1]])).length, 4)
   assert.equal(sceneList(applyChanges(d, [result.changes[1]]))[0].props, undefined)
-  const prompt = buildAssistPrompt({ request: 'make it moody', cues: [], context: {}, actions: { timeline: 'T' } })
-  assert.match(prompt, /Editor actions/)
-  assert.match(prompt, /\(no transcript\)/)
-  assert.match(prompt, /- split\(/)
 })

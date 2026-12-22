@@ -17,7 +17,6 @@ export const QUALITY_OPTIONS: { value: Quality; title: string; detail: string; t
 /** Assistants already installed on the PC that can pick clips instead of the on-device model. */
 export type AgentId = 'claude' | 'codex' | 'opencode'
 export type AiProvider = 'local' | AgentId
-export type AiQuality = 'fast' | 'best'
 export const AGENT_IDS: readonly AgentId[] = ['claude', 'codex', 'opencode']
 /** Who can watch a video published to YouTube. */
 export type Privacy = 'private' | 'unlisted' | 'public'
@@ -43,13 +42,16 @@ export type Preferences = {
   autoTranscribe: boolean
   /** What finds clips: the on-device model or an installed assistant. */
   aiProvider: AiProvider
-  aiQuality: AiQuality
   /** Run the on-device model on the graphics card when there is one. */
   aiUseGpu: boolean
   /** Assistants the user agreed to send transcript text to. */
   aiConsent: Record<AgentId, boolean>
-  /** Optional model for OpenCode, as provider/model. Empty uses its default. */
-  aiModel: string
+  /** The model of each assistant. Empty uses the assistant's own default. */
+  aiModels: Record<AgentId, string>
+  /** How long each assistant thinks: low to ultra. Empty leaves it to the assistant. */
+  aiThinking: Record<AgentId, string>
+  /** Assistants that may also receive small sample frames of an edit. Agreed to separately from transcript text. */
+  aiFrames: Record<AgentId, boolean>
   /** Parts of the Edits workspace a build can withdraw one at a time. None of
    * them gates opening, editing or saving an edit. */
   editSwitches: EditSwitches
@@ -113,10 +115,11 @@ export const DEFAULT_PREFERENCES: Preferences = {
   snapDefault: true,
   autoTranscribe: true,
   aiProvider: 'local',
-  aiQuality: 'fast',
   aiUseGpu: true,
   aiConsent: { claude: false, codex: false, opencode: false },
-  aiModel: '',
+  aiModels: { claude: 'claude-sonnet-5-6', codex: '', opencode: '' },
+  aiThinking: { claude: 'low', codex: 'low', opencode: '' },
+  aiFrames: { claude: false, codex: false, opencode: false },
   editSwitches: DEFAULT_SWITCHES,
   editResolution: 1080,
   editFps: 30,
@@ -152,8 +155,8 @@ function parseTimes(value: unknown, fallback: string[]): string[] {
 const FORMATS: readonly Format[] = ['landscape', 'portrait']
 const QUALITIES: readonly Quality[] = ['compact', 'compatible', 'lossless']
 const PROVIDERS: readonly AiProvider[] = ['local', ...AGENT_IDS]
-const AI_QUALITIES: readonly AiQuality[] = ['fast', 'best']
-const MODEL_NAME = /^[A-Za-z0-9._:/#@+-]{1,120}$/
+const MODEL_NAME = /^(?!-)[A-Za-z0-9._:/#@+-]{1,120}$/
+const THINKING = ['', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']
 
 const pick = <T>(value: unknown, allowed: readonly T[], fallback: T): T =>
   allowed.includes(value as T) ? value as T : fallback
@@ -178,9 +181,27 @@ function parseFileNameParts(saved: Record<string, unknown>): FileNameParts {
 /** Custom key bindings: action id to a few canonical keys. Anything that is not a plain key name is dropped. */
 export const parseEditKeys = parseKeyMap
 
-function parseConsent(saved: Record<string, unknown>): Record<AgentId, boolean> {
-  const consent = saved.aiConsent && typeof saved.aiConsent === 'object' ? saved.aiConsent as Record<string, unknown> : {}
-  return { claude: consent.claude === true, codex: consent.codex === true, opencode: consent.opencode === true }
+/** Only a saved `true` counts as agreement. */
+function parseAgreed(value: unknown): Record<AgentId, boolean> {
+  const agreed = value && typeof value === 'object' ? value as Record<string, unknown> : {}
+  return { claude: agreed.claude === true, codex: agreed.codex === true, opencode: agreed.opencode === true }
+}
+
+/** The model and thinking level of each assistant. Before these existed there was one "Best" choice and a model for OpenCode only. */
+function parseChoices(saved: Record<string, unknown>): Pick<Preferences, 'aiModels' | 'aiThinking'> {
+  const base = DEFAULT_PREFERENCES
+  const record = (value: unknown) => value && typeof value === 'object' ? value as Record<string, unknown> : {}
+  const thinking: Record<string, unknown> = saved.aiQuality === 'best' ? { claude: 'medium', codex: 'medium', ...record(saved.aiThinking) } : record(saved.aiThinking)
+  const models: Record<string, unknown> = { opencode: saved.aiModel, ...record(saved.aiModels) }
+  const model = (id: AgentId) => {
+    const name = typeof models[id] === 'string' ? (models[id] as string).trim() : null
+    return name === '' || (name && MODEL_NAME.test(name)) ? name : base.aiModels[id]
+  }
+  const level = (id: AgentId) => pick(thinking[id], THINKING, base.aiThinking[id]) as string
+  return {
+    aiModels: { claude: model('claude'), codex: model('codex'), opencode: model('opencode') },
+    aiThinking: { claude: level('claude'), codex: level('codex'), opencode: level('opencode') },
+  }
 }
 
 /** Reads saved preferences, keeping a default for anything missing or invalid. */
@@ -191,15 +212,15 @@ export function parsePreferences(raw: string | null): Preferences {
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) saved = parsed
   } catch { /* fall back to defaults */ }
   const base = DEFAULT_PREFERENCES
-  const aiConsent = parseConsent(saved)
+  const aiConsent = parseAgreed(saved.aiConsent)
   const aiProvider = pick(saved.aiProvider, PROVIDERS, base.aiProvider)
   return {
     // An assistant is only used after the user agreed to send it transcript text.
     aiProvider: aiProvider !== 'local' && !aiConsent[aiProvider] ? 'local' : aiProvider,
-    aiQuality: pick(saved.aiQuality, AI_QUALITIES, base.aiQuality),
     aiUseGpu: flag(saved.aiUseGpu, base.aiUseGpu),
     aiConsent,
-    aiModel: typeof saved.aiModel === 'string' && MODEL_NAME.test(saved.aiModel.trim()) ? saved.aiModel.trim() : base.aiModel,
+    ...parseChoices(saved),
+    aiFrames: parseAgreed(saved.aiFrames),
     editSwitches: parseSwitches(saved.editSwitches),
     editResolution: pick(saved.editResolution, [720, 1080, 1440, 2160], base.editResolution),
     editFps: pick(saved.editFps, [24, 30, 60], base.editFps),

@@ -3,7 +3,8 @@
 //!
 //! MiniVidCut never reads, stores or asks for the assistant's credentials. It
 //! launches the unmodified command line tool, which keeps its own sign-in, and
-//! sends it transcript text only. Every call runs from an empty temporary
+//! sends it transcript text (and, in Edits, small sample frames when the person
+//! allowed that separately). Every call runs from an empty temporary
 //! folder with tools disabled (or sandboxed) because transcripts are untrusted.
 
 use crate::video::background;
@@ -34,11 +35,11 @@ type Result<T> = std::result::Result<T, String>;
 #[cfg(windows)]
 const NO_WINDOW: u32 = 0x0800_0000;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
-const SEARCH_TIMEOUT: Duration = Duration::from_secs(240);
+pub(crate) const SEARCH_TIMEOUT: Duration = Duration::from_secs(240);
 const TEST_TIMEOUT: Duration = Duration::from_secs(90);
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 const BUSY_WAIT: Duration = Duration::from_secs(300);
-const MAX_PROMPT: usize = 2_000_000;
+pub(crate) const MAX_PROMPT: usize = 2_000_000;
 const MAX_CAPTURE: usize = 4_000_000;
 
 /// Sentinel errors the interface turns into friendly messages.
@@ -56,8 +57,12 @@ const LINK_HOSTS: [&str; 7] = [
     "github.com",
 ];
 
-const SYSTEM: &str =
+const CLIPS_SYSTEM: &str =
     "You select clips from transcripts and answer only with the requested structured output.";
+const TITLES_SYSTEM: &str =
+    "You write titles and descriptions for short videos and answer only with the requested structured output.";
+const EDIT_SYSTEM: &str =
+    "You are a careful video editor. You change a timeline only through the operations you are given, never claim a change you did not return as an operation, and answer only with the requested structured output.";
 const PING: &str =
     "Return exactly one clip: start 0, end 0, score 1, reason \"ok\". Respond with JSON only.";
 
@@ -72,22 +77,34 @@ const TITLE_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"req
 /// Every property is required and every object closed so the stricter providers accept it.
 const EDIT_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["cuts","hook"],"properties":{"cuts":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["start","end","reason"],"properties":{"start":{"type":"integer"},"end":{"type":"integer"},"reason":{"type":"string"}}}},"hook":{"type":"object","additionalProperties":false,"required":["line","score","reason"],"properties":{"line":{"type":"integer"},"score":{"type":"number"},"reason":{"type":"string"}}}}}"#;
 
-/// A typed request in the Edits tab: a short reply and a list of operations. Every operation has the same flat shape
-/// (fields it does not use hold -1 or an empty string) so the schema stays closed and every property required.
-const ASSIST_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["reply","ops"],"properties":{"reply":{"type":"string"},"ops":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["op","start","end","line","text","seconds","kind","reason"],"properties":{"op":{"type":"string","enum":["cut","hook","text","effect","transition","fix"]},"start":{"type":"integer"},"end":{"type":"integer"},"line":{"type":"integer"},"text":{"type":"string"},"seconds":{"type":"number"},"kind":{"type":"string","enum":["","punch-in","slow-zoom","colour-pop","black-white","glow","grain","leak","vignette","crossfade","dip-black","quick-zoom","swipe","push","blur","iris","diagonal"]},"reason":{"type":"string"}}}}}}"#;
+/// A typed request in the Edits tab: a short reply and a list of operations, each with its own closed shape.
+/// `action` runs one of the editor's own actions; its arguments are name and value pairs because stricter
+/// providers refuse an open object. A test in tests/edit-ai.test.mjs keeps this list and the prompt in step.
+const ASSIST_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["reply","ops"],"properties":{"reply":{"type":"string"},"ops":{"type":"array","items":{"anyOf":[{"type":"object","additionalProperties":false,"required":["op","id","args","reason"],"properties":{"op":{"type":"string","enum":["action"]},"id":{"type":"string"},"args":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["name","value"],"properties":{"name":{"type":"string"},"value":{"type":"string"}}}},"reason":{"type":"string"}}},{"type":"object","additionalProperties":false,"required":["op","start","end","reason"],"properties":{"op":{"type":"string","enum":["cut"]},"start":{"type":"integer"},"end":{"type":"integer"},"reason":{"type":"string"}}},{"type":"object","additionalProperties":false,"required":["op","line","reason"],"properties":{"op":{"type":"string","enum":["hook"]},"line":{"type":"integer"},"reason":{"type":"string"}}},{"type":"object","additionalProperties":false,"required":["op","line","text","seconds","reason"],"properties":{"op":{"type":"string","enum":["text"]},"line":{"type":"integer"},"text":{"type":"string"},"seconds":{"type":"number"},"reason":{"type":"string"}}},{"type":"object","additionalProperties":false,"required":["op","start","end","kind","reason"],"properties":{"op":{"type":"string","enum":["effect"]},"start":{"type":"integer"},"end":{"type":"integer"},"kind":{"type":"string","enum":["punch-in","slow-zoom","colour-pop","black-white","glow","grain","leak","vignette"]},"reason":{"type":"string"}}},{"type":"object","additionalProperties":false,"required":["op","line","kind","reason"],"properties":{"op":{"type":"string","enum":["transition"]},"line":{"type":"integer"},"kind":{"type":"string","enum":["crossfade","dip-black","quick-zoom","swipe","push","blur","iris","diagonal"]},"reason":{"type":"string"}}},{"type":"object","additionalProperties":false,"required":["op","line","text","reason"],"properties":{"op":{"type":"string","enum":["fix"]},"line":{"type":"integer"},"text":{"type":"string"},"reason":{"type":"string"}}}]}}}}"#;
 
 /// OpenCode cannot enforce a schema or disable tools by flag, so each call
 /// runs as an agent that denies every permission. An unlocked OpenCode agent
 /// writes files when a transcript tells it to.
 const OPENCODE_AGENT: &str = "clipfinder";
-const OPENCODE_CONFIG: &str = r#"{"$schema":"https://opencode.ai/config.json","agents":{"clipfinder":{"description":"Picks clips from transcripts","mode":"primary","system":"You select clips from transcripts and answer only with the requested JSON.","permissions":[{"action":"*","resource":"*","effect":"deny"}]}}}"#;
+fn opencode_config(system: &str) -> String {
+    serde_json::json!({
+        "$schema": "https://opencode.ai/config.json",
+        "agents": { OPENCODE_AGENT: {
+            "description": "Works on transcripts and timelines",
+            "mode": "primary",
+            "system": format!("{system} Answer with JSON only."),
+            "permissions": [{ "action": "*", "resource": "*", "effect": "deny" }],
+        } },
+    })
+    .to_string()
+}
 
-static CANCEL: AtomicBool = AtomicBool::new(false);
+pub(crate) static CANCEL: AtomicBool = AtomicBool::new(false);
 static ACTIVE_PID: AtomicU32 = AtomicU32::new(0);
 
 /// One sign-in, test or search at a time.
 #[derive(Default)]
-pub struct AgentEngine(Mutex<()>);
+pub struct AgentEngine(pub(crate) Mutex<()>);
 
 #[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
@@ -143,35 +160,50 @@ impl Task {
             Task::Assist => ASSIST_SCHEMA,
         }
     }
+
+    fn system(self) -> &'static str {
+        match self {
+            Task::Clips => CLIPS_SYSTEM,
+            Task::Titles => TITLES_SYSTEM,
+            Task::Edit | Task::Assist => EDIT_SYSTEM,
+        }
+    }
 }
 
-#[derive(Clone, Copy, Deserialize, PartialEq, Eq, Debug)]
-#[serde(rename_all = "lowercase")]
-pub enum Quality {
-    Fast,
-    Best,
+/// What a request runs with. Nothing chosen means the assistant's own default.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Choice<'a> {
+    pub model: Option<&'a str>,
+    pub effort: Option<&'a str>,
 }
 
 // ---------------------------------------------------------------- processes
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Stop {
+pub(crate) enum Stop {
     Finished,
     Canceled,
     TimedOut,
 }
 
 #[derive(Clone, Debug)]
-struct Captured {
+pub(crate) struct Captured {
     success: bool,
     stopped: Stop,
     stdout: String,
     stderr: String,
 }
 
+impl Captured {
+    /// The output of a process that answered, for the readers above.
+    pub(crate) fn ended(stdout: String, stderr: String) -> Self {
+        Self { success: true, stopped: Stop::Finished, stdout, stderr }
+    }
+}
+
 type LineSink = Arc<dyn Fn(&str) + Send + Sync>;
 
-fn base_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+pub(crate) fn base_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let mut command = Command::new(program);
     #[cfg(windows)]
     command.creation_flags(NO_WINDOW);
@@ -182,7 +214,7 @@ fn base_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
 }
 
 #[cfg(windows)]
-fn kill_tree(pid: u32) {
+pub(crate) fn kill_tree(pid: u32) {
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
     let _ = base_command(PathBuf::from(root).join("System32/taskkill.exe"))
         .args(["/PID", &pid.to_string(), "/T", "/F"])
@@ -193,7 +225,7 @@ fn kill_tree(pid: u32) {
 }
 
 #[cfg(unix)]
-fn kill_tree(pid: u32) {
+pub(crate) fn kill_tree(pid: u32) {
     // The job leads its own process group (see `base_command`), so a negative
     // id reaches the tool and everything it launched.
     if let Ok(pid) = i32::try_from(pid) {
@@ -319,10 +351,10 @@ fn edit_owner() -> Option<String> {
 /// Names the running edit job for as long as it lasts. Clearing it on drop
 /// means an early return or a panic inside the job still hands cancellation
 /// back to clip search.
-struct EditJob;
+pub(crate) struct EditJob;
 
 impl EditJob {
-    fn claim(owner: String) -> Self {
+    pub(crate) fn claim(owner: String) -> Self {
         *EDIT_OWNER
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(owner);
@@ -438,7 +470,7 @@ fn find_in(dirs: &[PathBuf], program: &str) -> Option<PathBuf> {
         })
 }
 
-fn find_program(provider: Provider) -> Option<PathBuf> {
+pub(crate) fn find_program(provider: Provider) -> Option<PathBuf> {
     find_in(&search_dirs(), provider.program())
 }
 
@@ -572,24 +604,65 @@ pub async fn agent_signin_state(provider: Provider) -> Result<Signin> {
     .await
 }
 
+/// A model an assistant offers, with the thinking levels it supports.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+pub struct AgentModel {
+    id: String,
+    name: String,
+    efforts: Vec<String>,
+}
+
+fn codex_models(text: &str) -> Vec<AgentModel> {
+    let Ok(catalog) = serde_json::from_str::<Value>(text) else {
+        return vec![];
+    };
+    let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
+    catalog
+        .get("models")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|model| text(model, "visibility").as_deref() == Some("list"))
+        .filter_map(|model| {
+            let id = clean_model(text(model, "slug")).ok()??;
+            let efforts = model
+                .get("supported_reasoning_levels")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|level| clean_effort(text(level, "effort")).ok()?)
+                .collect();
+            Some(AgentModel { name: text(model, "display_name").unwrap_or_else(|| id.clone()), id, efforts })
+        })
+        .take(100)
+        .collect()
+}
+
+fn opencode_models(text: &str) -> Vec<AgentModel> {
+    strip_ansi(text)
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.contains('/') && !line.contains(char::is_whitespace))
+        .take(2000)
+        .map(|line| AgentModel { id: line.into(), name: line.into(), efforts: vec![] })
+        .collect()
+}
+
+/// The models the installed assistant lists itself. Claude Code has no such list, so the interface keeps a short one.
 #[tauri::command]
-pub async fn opencode_models() -> Result<Vec<String>> {
-    background(|| {
-        let path = find_program(Provider::Opencode).ok_or("OpenCode isn’t installed.")?;
-        let out = run(
-            base_command(&path).arg("models"),
-            None,
-            Duration::from_secs(30),
-            None,
-            false,
-        )?;
-        Ok(strip_ansi(&out.stdout)
-            .lines()
-            .map(str::trim)
-            .filter(|line| line.contains('/') && !line.contains(char::is_whitespace))
-            .take(2000)
-            .map(str::to_owned)
-            .collect())
+pub async fn agent_models(provider: Provider) -> Result<Vec<AgentModel>> {
+    background(move || {
+        let args: &[&str] = match provider {
+            Provider::Claude => return Ok(vec![]),
+            Provider::Codex => &["debug", "models"],
+            Provider::Opencode => &["models"],
+        };
+        let path = find_program(provider).ok_or(format!("{} isn’t installed.", provider.name()))?;
+        let out = run(base_command(&path).args(args), None, Duration::from_secs(30), None, false)?;
+        Ok(match provider {
+            Provider::Codex => codex_models(&out.stdout),
+            _ => opencode_models(&out.stdout),
+        })
     })
     .await
 }
@@ -770,14 +843,14 @@ pub async fn agent_login(
 // ------------------------------------------------------------------ search
 
 #[derive(Debug, PartialEq, Eq)]
-enum Failure {
+pub(crate) enum Failure {
     SignedOut,
     Canceled,
     Failed(String),
 }
 
 impl Failure {
-    fn message(self) -> String {
+    pub(crate) fn message(self) -> String {
         match self {
             Failure::SignedOut => SIGNED_OUT.into(),
             Failure::Canceled => CANCELED.into(),
@@ -862,7 +935,7 @@ fn extract_json(text: &str) -> Option<String> {
         .map(|_| slice.to_owned())
 }
 
-fn claude_outcome(out: &Captured) -> std::result::Result<String, Failure> {
+pub(crate) fn claude_outcome(out: &Captured) -> std::result::Result<String, Failure> {
     finished(out)?;
     let value: Value = serde_json::from_str(out.stdout.trim()).map_err(|_| {
         Failure::Failed(match short(&out.stderr) {
@@ -941,18 +1014,19 @@ fn opencode_outcome(out: &Captured) -> std::result::Result<String, Failure> {
     })
 }
 
-fn ask(
+pub(crate) fn ask(
     provider: Provider,
-    quality: Quality,
-    model: Option<&str>,
+    choice: Choice,
+    task: Task,
     prompt: &str,
-    shape: &str,
+    images: &[Vec<u8>],
     limit: Duration,
 ) -> std::result::Result<String, Failure> {
     let path = find_program(provider)
         .ok_or_else(|| Failure::Failed(format!("{} isn’t installed.", provider.name())))?;
     let folder = tempfile::tempdir().map_err(|error| Failure::Failed(error.to_string()))?;
     let dir = folder.path();
+    let (shape, system) = (task.schema(), task.system());
     let failed = |error: std::io::Error| Failure::Failed(error.to_string());
     let input = Some(prompt.as_bytes().to_vec());
     let mut command = base_command(&path);
@@ -964,32 +1038,8 @@ fn ask(
         .env_remove("OLDPWD");
     match provider {
         Provider::Claude => {
-            let mcp = dir.join("mcp.json");
-            fs::write(&mcp, r#"{"mcpServers":{}}"#).map_err(failed)?;
-            // No tools, no user plugins or servers, no saved session: a lean
-            // call costs a fraction of one that loads the user's setup.
-            command
-                .args([
-                    "-p",
-                    "--output-format",
-                    "json",
-                    "--json-schema",
-                    shape,
-                    "--tools",
-                    "",
-                    "--no-session-persistence",
-                    "--disable-slash-commands",
-                    "--setting-sources",
-                    "project",
-                    "--strict-mcp-config",
-                    "--mcp-config",
-                ])
-                .arg(&mcp)
-                .args(["--system-prompt", SYSTEM, "--model"])
-                .arg(model.unwrap_or(match quality {
-                    Quality::Fast => "haiku",
-                    Quality::Best => "sonnet",
-                }));
+            claude_args(&mut command, dir, task, choice).map_err(failed)?;
+            command.args(["--output-format", "json"]);
             let out = run(&mut command, input, limit, None, true).map_err(Failure::Failed)?;
             claude_outcome(&out)
         }
@@ -1007,17 +1057,15 @@ fn ask(
                     "read-only",
                     "--ignore-user-config",
                     "--ignore-rules",
-                    "-c",
-                ])
-                .arg(format!(
-                    "model_reasoning_effort={}",
-                    match quality {
-                        Quality::Fast => "low",
-                        Quality::Best => "medium",
-                    }
-                ));
-            if let Some(model) = model {
+                ]);
+            if let Some(effort) = choice.effort {
+                command.arg("-c").arg(format!("model_reasoning_effort={effort}"));
+            }
+            if let Some(model) = choice.model {
                 command.args(["-m", model]);
+            }
+            for path in write_images(dir, images).map_err(failed)? {
+                command.arg("-i").arg(path);
             }
             command
                 .arg("--output-schema")
@@ -1029,7 +1077,7 @@ fn ask(
             codex_outcome(fs::read_to_string(&answer).ok(), &out)
         }
         Provider::Opencode => {
-            fs::write(dir.join("opencode.json"), OPENCODE_CONFIG).map_err(failed)?;
+            fs::write(dir.join("opencode.json"), opencode_config(system)).map_err(failed)?;
             // A private server loads this folder's config straight away. The
             // shared background service loads a new folder lazily, so its first
             // request would not see the locked agent.
@@ -1041,8 +1089,11 @@ fn ask(
                 "--agent",
                 OPENCODE_AGENT,
             ]);
-            if let Some(model) = model {
+            if let Some(model) = choice.model {
                 command.args(["--model", model]);
+            }
+            for path in write_images(dir, images).map_err(failed)? {
+                command.arg("-f").arg(path);
             }
             let out = run(&mut command, input, limit, None, true).map_err(Failure::Failed)?;
             opencode_outcome(&out)
@@ -1050,8 +1101,67 @@ fn ask(
     }
 }
 
+/// The locked-down Claude Code call every task shares: no tools, no user plugins
+/// or servers, no saved session. A lean call costs a fraction of one that loads
+/// the user's setup.
+pub(crate) fn claude_args(
+    command: &mut Command,
+    dir: &Path,
+    task: Task,
+    choice: Choice,
+) -> std::io::Result<()> {
+    let mcp = dir.join("mcp.json");
+    fs::write(&mcp, r#"{"mcpServers":{}}"#)?;
+    command
+        .args([
+            "-p",
+            "--json-schema",
+            task.schema(),
+            "--tools",
+            "",
+            "--no-session-persistence",
+            "--disable-slash-commands",
+            "--setting-sources",
+            "project",
+            "--strict-mcp-config",
+            "--mcp-config",
+        ])
+        .arg(&mcp)
+        .args(["--system-prompt", task.system()]);
+    if let Some(model) = choice.model {
+        command.args(["--model", model]);
+    }
+    if let Some(effort) = choice.effort {
+        command.args(["--effort", effort]);
+    }
+    Ok(())
+}
+
+fn write_images(dir: &Path, images: &[Vec<u8>]) -> std::io::Result<Vec<PathBuf>> {
+    images
+        .iter()
+        .enumerate()
+        .map(|(index, bytes)| {
+            let path = dir.join(format!("frame-{index}.jpg"));
+            fs::write(&path, bytes)?;
+            Ok(path)
+        })
+        .collect()
+}
+
+/// Thinking levels go on a command line too, so only known ones pass.
+pub(crate) fn clean_effort(effort: Option<String>) -> Result<Option<String>> {
+    match effort.as_deref().map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(level @ ("low" | "medium" | "high" | "xhigh" | "max" | "ultra")) => {
+            Ok(Some(level.into()))
+        }
+        Some(_) => Err("Choose a valid thinking level.".into()),
+    }
+}
+
 /// Model names go on a command line, so they may not look like options.
-fn clean_model(model: Option<String>) -> Result<Option<String>> {
+pub(crate) fn clean_model(model: Option<String>) -> Result<Option<String>> {
     let Some(model) = model
         .map(|text| text.trim().to_owned())
         .filter(|text| !text.is_empty())
@@ -1074,8 +1184,8 @@ fn clean_model(model: Option<String>) -> Result<Option<String>> {
 pub async fn run_agent_search(
     app: AppHandle,
     provider: Provider,
-    quality: Quality,
     model: Option<String>,
+    effort: Option<String>,
     prompt: String,
     task: Task,
     owner: Option<String>,
@@ -1084,6 +1194,7 @@ pub async fn run_agent_search(
         return Err("The transcript is empty or too long to send.".into());
     }
     let model = clean_model(model)?;
+    let effort = clean_effort(effort)?;
     if let Some(owner) = owner {
         if owner.is_empty() || owner.len() > 96 {
             return Err("Invalid edit request.".into());
@@ -1092,17 +1203,17 @@ pub async fn run_agent_search(
             let engine = app.state::<AgentEngine>();
             let _guard = engine.0.try_lock().map_err(|_| "Another assistant task is still running.")?;
             let _job = EditJob::claim(owner);
-            ask(provider, quality, model.as_deref(), &prompt, task.schema(), SEARCH_TIMEOUT)
+            ask(provider, Choice { model: model.as_deref(), effort: effort.as_deref() }, task, &prompt, &[], SEARCH_TIMEOUT)
                 .map_err(Failure::message)
         }).await;
     }
     exclusive(app, move || {
         ask(
             provider,
-            quality,
-            model.as_deref(),
+            Choice { model: model.as_deref(), effort: effort.as_deref() },
+            task,
             &prompt,
-            task.schema(),
+            &[],
             SEARCH_TIMEOUT,
         )
         .map_err(Failure::message)
@@ -1146,17 +1257,18 @@ fn ping_result(result: std::result::Result<String, Failure>) -> TestResult {
 pub async fn test_agent(
     app: AppHandle,
     provider: Provider,
-    quality: Quality,
     model: Option<String>,
+    effort: Option<String>,
 ) -> Result<TestResult> {
     let model = clean_model(model)?;
+    let effort = clean_effort(effort)?;
     exclusive(app, move || {
         Ok(ping_result(ask(
             provider,
-            quality,
-            model.as_deref(),
+            Choice { model: model.as_deref(), effort: effort.as_deref() },
+            Task::Clips,
             PING,
-            SCHEMA,
+            &[],
             TEST_TIMEOUT,
         )))
     })
@@ -1166,6 +1278,19 @@ pub async fn test_agent(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_lists_keep_only_what_can_be_chosen() {
+        let codex = r#"{"models":[{"slug":"gpt-a","display_name":"GPT A","visibility":"list","supported_reasoning_levels":[{"effort":"low"},{"effort":"persistent"},{"effort":"high"}]},{"slug":"hidden","visibility":"hide"},{"slug":"--bad","visibility":"list"}]}"#;
+        assert_eq!(
+            codex_models(codex),
+            vec![AgentModel { id: "gpt-a".into(), name: "GPT A".into(), efforts: vec!["low".into(), "high".into()] }]
+        );
+        assert!(codex_models("not json").is_empty());
+        assert_eq!(opencode_models("free/one\nA heading\n").len(), 1);
+        assert!(clean_effort(Some("--x".into())).is_err());
+        assert_eq!(clean_effort(Some("".into())), Ok(None));
+    }
 
     fn done(success: bool, stdout: &str, stderr: &str) -> Captured {
         Captured {
@@ -1424,10 +1549,15 @@ mod tests {
         );
         let assist: Value = serde_json::from_str(Task::Assist.schema()).unwrap();
         assert_eq!(assist["required"].as_array().unwrap().len(), 2);
-        let op = &assist["properties"]["ops"]["items"];
-        assert_eq!(op["required"].as_array().unwrap().len(), 8);
-        assert_eq!(op["properties"]["op"]["enum"].as_array().unwrap().len(), 6);
-        assert_eq!(op["additionalProperties"], false);
+        let ops = assist["properties"]["ops"]["items"]["anyOf"].as_array().unwrap();
+        assert_eq!(ops.len(), 7);
+        for op in ops {
+            // Codex refuses an open object or an optional property.
+            assert_eq!(op["additionalProperties"], false);
+            assert_eq!(op["required"].as_array().unwrap().len(), op["properties"].as_object().unwrap().len());
+        }
+        assert_eq!(ops[0]["properties"]["op"]["enum"][0], "action");
+        assert!(Task::Assist.system().contains("video editor"));
     }
 
     #[test]
@@ -1440,7 +1570,7 @@ mod tests {
                 .len(),
             4
         );
-        let config: Value = serde_json::from_str(OPENCODE_CONFIG).unwrap();
+        let config: Value = serde_json::from_str(&opencode_config(EDIT_SYSTEM)).unwrap();
         let rules = &config["agents"][OPENCODE_AGENT]["permissions"];
         assert_eq!(rules.as_array().unwrap().len(), 1);
         assert_eq!(rules[0]["effect"], "deny");
@@ -1587,14 +1717,21 @@ mod tests {
         assert!(!line.contains("/wait"));
     }
 
+    /// The app always names a Claude model; left out, the computer's own default may need credits.
+    fn live_choice(provider: Provider) -> Choice<'static> {
+        match provider {
+            Provider::Claude => Choice { model: Some("claude-sonnet-5-6"), effort: Some("low") },
+            _ => Choice::default(),
+        }
+    }
+
     fn live(provider: Provider) {
-        let quality = Quality::Fast;
         let result = ping_result(ask(
             provider,
-            quality,
-            None,
+            live_choice(provider),
+            Task::Clips,
             PING,
-            SCHEMA,
+            &[],
             Duration::from_secs(150),
         ));
         assert_eq!(result.health, Health::Ready, "{:?}", result.message);
@@ -1609,10 +1746,10 @@ Transcript:
 If your bread keeps coming out dense you are probably not letting it rise long enough. Give it a warm spot and double the time.";
         let raw = ask(
             Provider::Claude,
-            Quality::Fast,
-            None,
+            live_choice(Provider::Claude),
+            Task::Titles,
             prompt,
-            Task::Titles.schema(),
+            &[],
             Duration::from_secs(150),
         )
         .unwrap();
@@ -1640,10 +1777,10 @@ If your bread keeps coming out dense you are probably not letting it rise long e
         let model = std::env::var("MINIVIDCUT_TEST_OPENCODE_MODEL").ok();
         let result = ping_result(ask(
             Provider::Opencode,
-            Quality::Fast,
-            model.as_deref(),
+            Choice { model: model.as_deref(), effort: None },
+            Task::Clips,
             PING,
-            SCHEMA,
+            &[],
             Duration::from_secs(150),
         ));
         assert_eq!(result.health, Health::Ready, "{:?}", result.message);

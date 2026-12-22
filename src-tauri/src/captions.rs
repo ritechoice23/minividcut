@@ -662,6 +662,64 @@ pub async fn generate_captions(
     .await
 }
 
+/// Downloads the speech model ahead of time, for someone who wants to dictate.
+#[tauri::command]
+pub async fn download_speech_model(app: AppHandle, progress: Channel<CaptionProgress>) -> Result<()> {
+    let path = model_path(&app)?;
+    background(move || {
+        let engine = app.state::<CaptionEngine>();
+        let job = engine.begin()?;
+        if installed(&path) {
+            return Ok(());
+        }
+        let report = |stage| {
+            let _ = progress.send(stage);
+        };
+        tauri::async_runtime::block_on(download_model(&path, &job.cancel, &report))
+    })
+    .await
+}
+
+const DICTATION_BYTES: usize = 16 * 1024 * 1024;
+
+/// The words in a short microphone recording. The sound only exists in a temporary
+/// folder that is removed before this returns, and is never added to saved transcripts.
+#[tauri::command]
+pub async fn dictate(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected microphone audio.".into());
+    };
+    if bytes.is_empty() || bytes.len() > DICTATION_BYTES {
+        return Err("That recording is too long. Try a shorter one.".into());
+    }
+    let bytes = bytes.clone();
+    let model = model_path(&app)?;
+    background(move || {
+        let engine = app.state::<CaptionEngine>();
+        let job = engine.begin().map_err(|_| {
+            "Captions are being made right now. Try again when they are done.".to_string()
+        })?;
+        if !installed(&model) {
+            return Err("Download the speech model first.".into());
+        }
+        spoken_words(&engine, &model, &bytes, &job.cancel)
+    })
+    .await
+}
+
+fn spoken_words(engine: &CaptionEngine, model: &Path, audio: &[u8], cancel: &CancelToken) -> Result<String> {
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let path = crate::edit_assets::write_voice(folder.path().to_path_buf(), audio)?;
+    let bytes = std::fs::metadata(&path).map_err(|error| error.to_string())?.len();
+    let duration = bytes.saturating_sub(44) as f64 / 96_000.0;
+    if duration < 0.2 {
+        return Ok(String::new());
+    }
+    let range = Clip { start: 0.0, end: duration };
+    let (cues, _) = transcribe_stretch(engine, model, &path, duration, range, cancel, &|_| {})?;
+    Ok(cues.iter().map(|cue| cue.text.trim()).collect::<Vec<_>>().join(" "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -731,6 +789,17 @@ mod tests {
             (&*cues[1].text, cues[1].start, cues[1].end),
             ("Welcome", 31.1, 31.3)
         );
+    }
+
+    #[test]
+    #[ignore = "uses the installed speech model and a spoken browser recording"]
+    fn a_dictated_request_becomes_words_and_leaves_no_file() {
+        let model = PathBuf::from(std::env::var_os("MINIVIDCUT_CAPTION_TEST_MODEL").expect("set the model path"));
+        let audio = fs::read(std::env::var_os("MINIVIDCUT_DICTATION_FIXTURE").expect("set a spoken webm")).unwrap();
+        let engine = CaptionEngine::default();
+        let words = spoken_words(&engine, &model, &audio, &CancelToken::new()).unwrap().to_lowercase();
+        assert!(words.contains("black and white"), "{words}");
+        assert!(spoken_words(&engine, &model, b"not audio", &CancelToken::new()).is_err());
     }
 
     #[test]

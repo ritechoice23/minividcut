@@ -27,10 +27,14 @@ There is one editor. The AI chat lives in the left dock beside the player, the I
 - The player shows each completed local operation. **Pause edits** suspends the changes while playback remains available. **Before this edit** compares the saved timeline. **Stop** or **Discard** returns to it. Once the preview finishes, use the rail to adjust text, captions, effects, transitions, filters or stickers. These adjustments stay in the draft until you keep it. Keep or discard the draft before importing media, recording audio or generating a transcript.
 - **Keep edit** adds one undo step. **History** previews recent local revisions. Grab the timeline while changes stream in and the stream pauses at the changes already shown, spotlit on the timeline, so you can fix any of them by hand before keeping or discarding. Finish or dismiss the preview before exporting.
 - On the timeline, items a preview changed are outlined, and the range of the latest step is marked on the ruler. Select a changed item to read what it was and what it is now. This applies nothing. Hide the scenes and styles strip with **Hide scenes and styles** to give the timeline more room.
+- With an assistant chosen in Settings, each edit appears on the player and timeline as it is ready. Claude Code shows them one by one. Codex and OpenCode show them together at the end. Every change has a tick box, and anything that could not be done is listed with the reason. Keep chatting to refine an open preview, or choose **Undo last**.
+- Choose the model and how much it thinks beside the assistant's name, or in Settings → AI. More thinking is slower and uses more of your plan.
+- Press the microphone, speak, and press it again. The words go into the box for you to check before sending. This uses the same speech model as captions, on your computer. If it is not there yet, MiniVidCut offers to download it.
+- **Let it see your edit** in Settings → AI is off by default. Turned on, up to 8 small still pictures of the edit go to your assistant with each request, and it checks its result once. Your video and audio files are never sent.
 - Without an assistant you can still type local requests such as “delete scene 2”, “split this shot at 12 seconds”, “trim the end of scene 1 by 2 seconds”, “speed up scene 3 to 1.5x”, “move scene 3 to the start”, “move scene 3 before scene 1”, “move scene 2 to track 2” and “mute track 2”. They appear as a preview that you keep or discard. Anything else tells you what is available.
 - Locks stay visible beside the timeline and can be removed there.
 
-Open **Styles** below playback for a live draft. Choose **Save as preset** to name its treatment and pacing. **My presets** lets you reuse, rename or delete it. You can also type “Apply preset Mountain edit” using your own preset name. **Match a reference** estimates a style from local video on desktop. Presets stay on this device and exclude footage, file paths, scene selections and conversation text. Chat and comparison cuts last only for the session. The microphone shortcut uses keyboard dictation. Local style and timing commands work without a provider. Other assistant requests use the configured assistant and its consent settings. Provider results appear after validation.
+Choose a style below playback for a live draft. Choose **Save as preset** to name its treatment and pacing. **My presets** lets you reuse, rename or delete it. You can also type “Apply preset Mountain edit” using your own preset name. **Create from reference** estimates a style from local video on desktop. Presets stay on this device and exclude footage, file paths, scene selections and conversation text. Chat and comparison cuts last only for the session. Local style and timing commands work without a provider. Other assistant requests use the configured assistant and its consent settings. Every provider result is checked before it reaches the timeline.
 
 ## Make a cut
 
@@ -50,7 +54,7 @@ Select a track name to rename or reorder it. The eye controls visibility. The sp
 
 ## Preview a style
 
-Open **Styles** and choose a tile. The player and timeline show the proposed sequence. Disable any groups you want to leave alone. **Compare original** switches between the two versions. **Apply style** creates a separate edit. You can change every title, transition and layer afterwards.
+Open **Styles** and point at a card to play its sample. Choose the card to see its pace, transitions, titles, captions and colour in words. Nothing on your timeline changes yet. **Try on my video** shows the style as a preview on the player and timeline. Disable any groups you want to leave alone. **Compare original** switches between the two versions. **Apply style** creates a separate edit. You can change every title, transition and layer afterwards.
 
 A preset supplies pacing, titles, transitions, color and mix settings. Target duration is a guide. Short footage and protected speech can change the result. **Create from reference** samples up to the first 90 seconds of a local video to estimate cut spacing and color. Review the estimate and name it before saving. Only the recipe is saved in the style library.
 
@@ -63,6 +67,10 @@ Open **Quick edits** to refine the current timeline. Use **Tighten speech** to r
 General chat, translation and assistant-designed sticker labels require a supported assistant enabled in Settings. These requests can send text to that provider. Review individual suggestions and select **Preview** or **Apply**. If the underlying edit changes, run the request again.
 
 ## Adjust the result
+
+The Inspector sorts its controls into tabs: **Layout**, **Look**, **Effects**, **Motion**, **Audio** and **Timing**. An item shows only the tabs it can use, and the open tab stays open when you select something else. **Split here** and **Delete** stay at the bottom.
+
+A **filter** changes the colours, and a clip has one at a time. An **effect** adds movement, light or texture, and you can use several together.
 
 - **Audio** lets you audition local tracks and record a voiceover on supported devices. Choose the microphone, record, stop and select **Use take** or **Discard**. Takes are limited to ten minutes. Ducking lowers music during transcribed speech. It dips and recovers over a fifth of a second, keeps the music down through short pauses between sentences, and **Lowered to** sets how far it drops. Noise reduction is applied in the exported file. Use **Hear original** and **Hear with noise reduction** in the Inspector to play a few seconds of a sound each way first. **Free music and sound effects** in the Audio shelf opens the CC0 library: choose a track and it is added on a new track at the playhead.
 - **Text** adds titles, lower thirds or callouts. Use the Inspector to change font, size, placement and animation. Add keyframes at different times to animate position, scale, opacity or rotation.

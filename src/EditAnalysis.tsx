@@ -6,13 +6,15 @@ import {alignCuts,analyzeShots,centerFace,detectBeats,referenceRecipe,trackOverl
 import {isClip,mediaById,topVisualAt,trackCaptions,type Item,type EditDocument} from './edit-doc'
 import {type Recipe} from './edit-styles'
 import {setProps} from './edit-render'
+import type {InspectorTab} from './edit-workspace'
 import {filters} from './edit-properties'
 import {Sparkles} from 'lucide-react'
 import {cacheKey,cached} from './edit-cache'
 import {toAss,toSrt} from './subtitles'
 
 import {presets as saved,presetKey as storage} from './edit-director'
-export function ReferenceStyle({preview}:{preview:(r:Recipe)=>void}){
+/** Measures a video the person likes and makes a style of it. With a `title` it is also the head of its panel, and the saved styles are listed by that panel. */
+export function ReferenceStyle({preview,title,onSaved}:{preview:(r:Recipe)=>void;title?:string;onSaved?:()=>void}){
  const [list,setList]=useState(saved)
  const [draft,setDraft]=useState<Recipe>()
  const [status,note]=useState('')
@@ -34,8 +36,10 @@ export function ReferenceStyle({preview}:{preview:(r:Recipe)=>void}){
     note(stats.cuts.length+' likely cuts in '+seconds.toFixed(1)+' seconds. Timing and color are estimates. Typography and transitions use preset defaults.')
    }catch(e){note(String(e))}finally{setBusy(false)}
  }
- return <div className="reference-editor">
-  <button disabled={busy} className="button small outline" onClick={()=>void read()}><Sparkles size={14}/>Create from reference</button>
+ const start=<button disabled={busy} className="button small outline" title="Measures the cuts and colour of a video you like, on this computer" onClick={()=>void read()}><Sparkles size={14}/><span className="reference-verb">Create from reference</span></button>
+ return <>{title&&<div className="shelf-head"><h2>{title}</h2>{start}</div>}
+ {(!title||status||draft)&&<div className="reference-editor">
+  {!title&&start}
   {status&&<p className="edit-hint">{status}</p>}
   {draft&&<>
     <input aria-label="Style name" maxLength={60} value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/>
@@ -44,14 +48,14 @@ export function ReferenceStyle({preview}:{preview:(r:Recipe)=>void}){
     <button className="button small outline" onClick={()=>preview(draft)}>Preview</button>
     <button className="button small primary" disabled={!draft.name.trim()} onClick={()=>{
        const next=[draft,...list.filter(r=>r.name!==draft.name)].slice(0,30)
-       try{localStorage.setItem(storage,JSON.stringify(next));setList(next);setDraft(undefined);note('Style saved locally.')}catch{note('Unable to save the style.')}
+       try{localStorage.setItem(storage,JSON.stringify(next));setList(next);setDraft(undefined);note('Style saved locally.');onSaved?.()}catch{note('Unable to save the style.')}
     }}>Save style</button>
   </>}
-  {list.map(r=><button className="text-button" key={r.name} onClick={()=>preview(r)}>▶ {r.name}</button>)}
- </div>
+  {!title&&list.map(r=><button className="text-button" key={r.name} onClick={()=>preview(r)}>▶ {r.name}</button>)}
+ </div>}</>
 }
 
-export function AnalyzeItem({doc,item,preview}:{doc:EditDocument;item:Item;preview:(d:EditDocument,name:string)=>void}){
+export function AnalyzeItem({doc,item,tab,preview}:{doc:EditDocument;item:Item;tab:InspectorTab;preview:(d:EditDocument,name:string)=>void}){
  const [status,note]=useState('')
  const [busy,setBusy]=useState(false)
  const active=useRef(true)
@@ -103,7 +107,9 @@ export function AnalyzeItem({doc,item,preview}:{doc:EditDocument;item:Item;previ
     if(active.current){note('');preview(next,action)}
    }catch(e){if(active.current)note(String(e))}finally{if(active.current)setBusy(false)}
  }
- const actions=item.kind==='audio'?['Sync cuts to music','Fit music to video']:isClip(item)?['Center speaker','Auto balance']:item.kind==='text'?['Track object']:[]
+ const actions=item.kind==='audio'?tab==='Audio'?['Sync cuts to music','Fit music to video']:[]
+  :isClip(item)?tab==='Layout'?['Center speaker']:tab==='Look'?['Auto balance']:[]
+  :item.kind==='text'&&tab==='Motion'?['Track object']:[]
  return actions.length?<div className="reference-editor"><b>Quick actions</b>
   {item.kind==='text'&&<small>Place the overlay on a distinct point at its start. Tracking stops at a cut or uncertain match.</small>}
   {actions.map(a=><button className="button outline small" key={a} disabled={busy} onClick={()=>void run(a)}><Sparkles size={14}/>{a}</button>)}

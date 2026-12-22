@@ -221,7 +221,7 @@ export function Settings({
           aria-current={shown[section.id] && (!query || active === section.id) ? 'page' : undefined}
           onClick={() => { setQuery(''); setActive(section.id) }}>
           {section.icon} {section.label}</button>)}
-        <p className="settings-version">MiniVidCut {version}<br />Your videos stay on this PC unless you publish them.{preferences.aiProvider !== 'local' && <><br />Transcript text goes to {agentMeta(preferences.aiProvider).name}.</>}</p>
+        <p className="settings-version">MiniVidCut {version}<br />Your videos stay on this PC unless you publish them.{preferences.aiProvider !== 'local' && <><br />Text{preferences.aiFrames[preferences.aiProvider] ? ' and small stills of your edits go' : ' about your videos goes'} to {agentMeta(preferences.aiProvider).name}.</>}</p>
       </nav>
       <div className="settings-content">
           {shown.exporting && <section className="settings-card" id="settings-exporting">

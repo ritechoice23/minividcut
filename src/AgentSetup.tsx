@@ -5,7 +5,10 @@ import { ArrowUpRight, Cpu, LoaderCircle, LogIn, Sparkles } from 'lucide-react'
 import { AGENTS, agentMessage, agentMeta, rowState } from './agents'
 import type { AgentStatus, Health, RowState, Signin, TestResult } from './agents'
 import { AGENT_IDS } from './preferences'
-import type { AgentId, AiQuality, Preferences } from './preferences'
+import { Toggle } from './ui/controls'
+import { AgentChoice } from './AgentChoice'
+import { agentChoice, useAgentModels } from './agent-choice'
+import type { AgentId, Preferences } from './preferences'
 
 type Entry = {
   installed: boolean
@@ -24,11 +27,6 @@ type Entry = {
 const blank = (): Entry => ({ installed: false, version: null, signin: 'unknown', health: 'untested', message: '', url: null, retryInTerminal: false, console: false })
 const initial = () => Object.fromEntries(AGENT_IDS.map(id => [id, blank()])) as Record<AgentId, Entry>
 
-const QUALITY: { value: AiQuality; label: string; detail: string }[] = [
-  { value: 'fast', label: 'Fast', detail: 'Quicker and lighter on your plan' },
-  { value: 'best', label: 'Best', detail: 'Smarter picks, a little slower' },
-]
-
 /**
  * Picks who finds clips: this device or an assistant already installed on the
  * PC. Signing in runs the assistant's own sign-in, so MiniVidCut never sees a
@@ -46,8 +44,7 @@ export function AgentSetup({ preferences, onPreferences, localReady, only, onDon
 }) {
   const [entries, setEntries] = useState(initial)
   const [busy, setBusy] = useState<{ id: AgentId; kind: 'login' | 'test' } | null>(null)
-  const [models, setModels] = useState<string[]>([])
-  const [model, setModel] = useState(preferences.aiModel)
+  const [model, setModel] = useState(preferences.aiModels.opencode)
   const latest = useRef(preferences)
   latest.current = preferences
   const busyNow = useRef(busy)
@@ -84,17 +81,15 @@ export function AgentSetup({ preferences, onPreferences, localReady, only, onDon
   }, [refresh, visible])
 
   const opencodeChosen = preferences.aiProvider === 'opencode' && entries.opencode.installed
-  useEffect(() => {
-    if (!opencodeChosen || models.length) return
-    void invoke<string[]>('opencode_models').then(setModels).catch(() => {})
-  }, [opencodeChosen, models.length])
+  const models = useAgentModels(opencodeChosen ? 'opencode' : null)
+  useEffect(() => { setModel(preferences.aiModels.opencode) }, [preferences.aiModels.opencode])
 
   async function select(id: AgentId) {
     const meta = agentMeta(id)
     let consent = latest.current.aiConsent
     if (!consent[id]) {
       const agreed = await confirm(
-        `${meta.name} will receive the text of your video’s transcript to pick clips. Your video and audio never leave this PC. This counts toward ${meta.plan}.`,
+        `${meta.name} will receive the text of your video’s transcript to pick clips. Your video and audio never leave this PC. In Edits it also receives your request, file names and the timeline as text. This counts toward ${meta.plan}.`,
         { title: `Use ${meta.name}?`, okLabel: `Use ${meta.name}` },
       )
       if (!agreed) return
@@ -104,7 +99,7 @@ export function AgentSetup({ preferences, onPreferences, localReady, only, onDon
     patch(id, { message: '', retryInTerminal: false })
     try {
       const result = await invoke<TestResult>('test_agent', {
-        provider: id, quality: latest.current.aiQuality, model: id === 'opencode' ? latest.current.aiModel || null : null,
+        provider: id, ...agentChoice(latest.current, id),
       })
       patch(id, { health: result.health, message: result.message ?? '' })
       const chosen = result.health === 'ready'
@@ -197,7 +192,7 @@ export function AgentSetup({ preferences, onPreferences, localReady, only, onDon
 
   const shown = only ? AGENTS.filter(agent => agent.id === only) : AGENTS
   const picked = preferences.aiProvider
-  const hasQuality = !only && (picked === 'claude' || picked === 'codex') && entries[picked].installed
+  const chosen = !only && picked !== 'local' && entries[picked].installed ? picked : null
 
   return <div className="agent-setup">
     <div className="agent-list" role="radiogroup" aria-label="Find clips with">
@@ -225,21 +220,20 @@ export function AgentSetup({ preferences, onPreferences, localReady, only, onDon
         </div>
       })}
     </div>
-    {hasQuality && <div className="settings-row">
-      <div className="settings-row-text"><b>Quality</b><small>{QUALITY.find(item => item.value === preferences.aiQuality)?.detail}</small></div>
-      <div className="seg" role="group" aria-label="Assistant quality">
-        {QUALITY.map(item => <button key={item.value} aria-pressed={preferences.aiQuality === item.value}
-          onClick={() => onPreferences({ ...preferences, aiQuality: item.value })}>{item.label}</button>)}
-      </div>
+    {(chosen === 'claude' || chosen === 'codex') && <div className="settings-row">
+      <div className="settings-row-text"><b>Model and thinking</b><small>More thinking gives more careful answers, but is slower and uses more of your plan</small></div>
+      <div className="agent-choice"><AgentChoice id={chosen} preferences={preferences} onPreferences={onPreferences} /></div>
     </div>}
     {!only && picked === 'opencode' && entries.opencode.installed && <div className="settings-row">
-      <div className="settings-row-text"><b>Model</b><small>Leave empty to use the one set in OpenCode</small></div>
+      <div className="settings-row-text"><b>Model</b><small>Leave empty to use the one set in OpenCode. To set thinking, add it after the name, as in provider/model#high</small></div>
       <input className="agent-model" list="agent-models" value={model} placeholder="provider/model" aria-label="OpenCode model" maxLength={120} spellCheck={false}
         onChange={event => setModel(event.target.value)}
-        onBlur={() => { if (model.trim() !== preferences.aiModel) onPreferences({ ...preferences, aiModel: model.trim() }) }}
+        onBlur={() => { if (model.trim() !== preferences.aiModels.opencode) onPreferences({ ...preferences, aiModels: { ...preferences.aiModels, opencode: model.trim() } }) }}
         onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />
-      <datalist id="agent-models">{models.map(name => <option key={name} value={name} />)}</datalist>
+      <datalist id="agent-models">{models.map(entry => <option key={entry.id} value={entry.id} />)}</datalist>
     </div>}
-    {!only && <p className="agent-note">An assistant only receives transcript text, never your video or audio. MiniVidCut never sees your sign-in.</p>}
+    {chosen && <Toggle label="Let it see your edit" detail={`In Edits, sends up to 8 small still pictures of the timeline to ${agentMeta(chosen).name} with each request, so it can judge the picture and check its work. Slower, and needs a model that reads images.`}
+      on={preferences.aiFrames[chosen]} onChange={on => onPreferences({ ...latest.current, aiFrames: { ...latest.current.aiFrames, [chosen]: on } })} />}
+    {!only && <p className="agent-note">An assistant receives text: what is said, and in Edits your request, file names and the timeline. It never receives your video or audio files{chosen && preferences.aiFrames[chosen] ? '. You also let it see small still pictures of your edits' : ', or any picture unless you turn that on'}. MiniVidCut never sees your sign-in.</p>}
   </div>
 }

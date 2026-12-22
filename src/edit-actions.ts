@@ -799,7 +799,16 @@ export function timelineSummary(ctx: ActionContext): string {
       const detail = item.kind === 'text' ? `"${item.text.slice(0, 60)}"` : item.kind === 'shape' ? `${item.shape} ${item.fill.kind === 'solid' ? item.fill.color : `${item.fill.from}→${item.fill.to}`}` : item.kind === 'layer' ? `${item.effect} ${item.amount}%` : media ?? ''
       const scene = isVisual(item) ? ` scene ${sceneList(doc).indexOf(item) + 1}` : ''
       const effects = isVisual(item) && item.effects.length ? ` effects ${item.effects.map(kind => (item.props?.fxOff?.includes(kind) ? `${kind}(off)` : kind)).join('+')}` : ''
-      lines.push(`  ${item.id} ${item.kind}${scene} ${detail} ${sec(item.start)}-${sec(item.start + item.length)}${effects}${ctx.selection.includes(item.id) ? ' [selected]' : ''}`)
+      const props = item.props ?? {}
+      const isSound = item.kind === 'clip' || item.kind === 'audio'
+      const state = [
+        item.kind === 'clip' && `plays ${sec(item.sourceStart)}-${sec(item.sourceStart + item.length * (props.rate ?? 1))} of ${item.media}`,
+        props.rate && props.rate !== 1 && `speed ${props.rate}x`, props.filter && `filter ${props.filter}`,
+        item.kind === 'clip' && `captions ${props.caption ?? captions[0]}`, isSound && props.muted && 'muted', isSound && props.gain && `volume ${props.gain} dB`,
+        isSound && props.enhance && 'sound cleaned up', isSound && props.duck && 'lowered under speech', props.fadeIn && `fades in ${props.fadeIn}s`, props.fadeOut && `fades out ${props.fadeOut}s`,
+        isVisual(item) && item.transition && `enters with ${item.transition.kind}`, props.scale && props.scale !== 100 && `scale ${props.scale}%`,
+      ].filter(Boolean).join(', ')
+      lines.push(`  ${item.id} ${item.kind}${scene} ${detail} ${sec(item.start)}-${sec(item.start + item.length)}${effects}${state ? ` (${state})` : ''}${ctx.selection.includes(item.id) ? ' [selected]' : ''}`)
     }
   })
   if (doc.markers?.length) lines.push('Markers: ' + doc.markers.map(marker => `${marker.id} at ${sec(marker.at)}${marker.label ? ` "${marker.label}"` : ''}`).join('; '))
@@ -816,7 +825,10 @@ export function parseCalls(value: unknown): ActionCall[] {
   for (const entry of value.slice(0, MAX_CALLS)) {
     if (!isRecord(entry) || typeof entry.id !== 'string' || !byId.has(entry.id)) continue
     const args: Args = {}
-    if (isRecord(entry.args)) for (const [key, raw] of Object.entries(entry.args)) {
+    // Assistants give arguments as name and value pairs; a plain object is read too.
+    const given = Array.isArray(entry.args) ? entry.args.flatMap(pair => isRecord(pair) && typeof pair.name === 'string' ? [[pair.name, pair.value] as const] : [])
+      : isRecord(entry.args) ? Object.entries(entry.args) : []
+    for (const [key, raw] of given) {
       if (typeof raw === 'number' ? Number.isFinite(raw) : typeof raw === 'string' || typeof raw === 'boolean') args[key] = (typeof raw === 'string' ? raw.slice(0, 400) : raw) as Value
     }
     calls.push({ id: entry.id, args })
@@ -824,11 +836,16 @@ export function parseCalls(value: unknown): ActionCall[] {
   return calls
 }
 
-/** A short readable line for a call, for the checklist the person approves. */
+/** Arguments that only say which item is meant; the person sees that on the timeline. */
+const POINTERS = new Set(['item', 'scene', 'track', 'id'])
+/** A short readable line for a call, for the list the person sees: "Set the colour filter: Noir". */
 export function describeCall(call: ActionCall): string {
-  const action = byId.get(call.id)
-  const args = Object.entries(call.args).map(([key, value]) => `${key} ${value}`).join(', ')
-  return `${action?.label ?? call.id}${args ? ` (${args})` : ''}`
+  const said = Object.entries(call.args).flatMap(([key, value]) => {
+    if (POINTERS.has(key) || value === true || value === 'true' || value === '') return []
+    if (value === false || value === 'false') return ['off']
+    return [key === 'at' || key === 'time' ? `at ${sec(Number(value))}` : String(value)]
+  }).join(', ')
+  return `${byId.get(call.id)?.label ?? call.id}${said ? `: ${said}` : ''}`
 }
 
 /** Applies calls to a document with nothing selected, for previews that are not tied to a playhead. */

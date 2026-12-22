@@ -37,6 +37,7 @@ import type { MenuItem, MenuState } from './ContextMenu'
 type MomentPick = { index: number | null; confident: boolean; strength: number }
 import { Settings } from './Settings'
 import type { Section } from './Settings'
+import { agentChoice } from './agent-choice'
 import { AgentSetup } from './AgentSetup'
 import { PercentInput } from './PercentInput'
 import { AGENT_CANCELED, AGENT_SIGNED_OUT, AgentFormatError, agentMessage, agentMeta, buildAgentPrompt, buildTitlePrompt, parseAgentClips, parseAgentDescription, parseAgentTitle, pickBest, windowCues, AGENT_CHUNK_SECONDS } from './agents'
@@ -1700,8 +1701,7 @@ export function App() {
         // An answer in the wrong shape gets one more try.
         for (let attempt = 0; attempt < 2 && !title; attempt++) {
           const raw = await invoke<string>('run_agent_search', {
-            provider: titleAgent, quality: preferences.aiQuality, task: 'titles', prompt: buildTitlePrompt(transcript),
-            model: titleAgent === 'opencode' ? preferences.aiModel || null : null,
+            provider: titleAgent, ...agentChoice(preferences, titleAgent), task: 'titles', prompt: buildTitlePrompt(transcript),
           })
           if (stale()) return
           try {
@@ -1742,7 +1742,7 @@ export function App() {
       setTitleProgress('')
       if (!stale()) void refreshCaptionModel().catch(() => {})
     })
-  }, [autoTitles, exportOpen, busy, captionsRunning, clips, loading, momentRunning, renaming, requestedTitle, settingsOpen, source, titleError, titleProgress, refreshCaptionModel, titleAgent, preferences.aiQuality, preferences.aiModel])
+  }, [autoTitles, exportOpen, busy, captionsRunning, clips, loading, momentRunning, renaming, requestedTitle, settingsOpen, source, titleError, titleProgress, refreshCaptionModel, titleAgent, preferences.aiModels, preferences.aiThinking])
 
   const openCaptions = (key = captionKey) => {
     setRenaming(null)
@@ -2182,7 +2182,7 @@ export function App() {
           // An assistant that answers in the wrong shape gets one more try.
           for (let attempt = 0; attempt < 2 && !clips; attempt++) {
             const raw = await invoke<string>('run_agent_search', {
-              provider: id, quality: preferences.aiQuality, model: id === 'opencode' ? preferences.aiModel || null : null, prompt, task: 'clips',
+              provider: id, ...agentChoice(preferences, id), prompt, task: 'clips',
             })
             if (!active()) return
             try {

@@ -233,7 +233,7 @@ export default function Home() {
               choose it in Settings and click Sign in.
             </p>
             <ul className="ticks">
-              <li>Only transcript text is ever sent, never video or audio</li>
+              <li>Only text is sent, never your video or audio files. Letting it see small stills of an edit is a separate choice, off by default</li>
               <li>It counts toward your own plan or key</li>
               <li>MiniVidCut never sees your password or token</li>
             </ul>

@@ -6,6 +6,7 @@ import { findMatches } from './tighten'
 import { filters } from './edit-properties'
 import { recipes, type Recipe } from './edit-styles'
 import { ReferenceStyle } from './EditAnalysis'
+import { StyleCard } from './StyleShelf'
 import { sceneName, scenes, presetKey, presets, protections, type Pin } from './edit-director'
 import type { Director } from './useDirector'
 import './director.css'
@@ -116,7 +117,9 @@ export function Conversation({
             </>
           )}
           <div role="status">
-            {run.stream
+            {run.ai?.live
+              ? 'Editing now · ' + run.step + (run.step === 1 ? ' change' : ' changes')
+              : run.stream
               ? (run.paused || run.before ? 'Paused' : 'Editing now') +
                 ' · ' +
                 run.step +
@@ -126,7 +129,7 @@ export function Conversation({
           {run.recipe && !run.beats && run.recipe.beats && (
             <small>No beat grid detected. Using shot timing.</small>
           )}
-          {run.stream && <progress aria-label="Updating preview" className="cut-progress" />}
+          {(run.stream || run.ai?.live) && <progress aria-label="Updating preview" className="cut-progress" />}
           {run.frame && (
             <small>
               {clock(run.frame.at)} – {clock(run.frame.until)}　{run.frame.label}
@@ -139,7 +142,7 @@ export function Conversation({
               </button>
             ) : (
               <>
-                <button className="cut-keep" disabled={run.before} onClick={keep}>
+                <button className="cut-keep" disabled={run.before || run.ai?.live} onClick={keep}>
                   Keep edit
                 </button>
                 <button
@@ -153,7 +156,8 @@ export function Conversation({
                 </button>
               </>
             )}
-            <button onClick={d.compare}>{run.before ? 'Back to preview' : 'Compare'}</button>
+            <button disabled={run.ai?.live} onClick={d.compare}>{run.before ? 'Back to preview' : 'Compare'}</button>
+            {run.ai?.prior && !run.ai.live && <button disabled={run.before} onClick={() => d.back()}>Undo last</button>}
             <button onClick={d.stop}>{run.stream ? 'Stop' : 'Discard'}</button>
           </div>
         </>
@@ -227,7 +231,7 @@ export function PreviewActions({ d }: { d: Director }) {
   if (!r) return null
   return (
     <>
-      <button onClick={d.compare} title={r.before ? 'Show preview' : 'Before this edit'} aria-label={r.before ? 'Show preview' : 'Before this edit'}>
+      <button disabled={r.ai?.live} onClick={d.compare} title={r.before ? 'Show preview' : 'Before this edit'} aria-label={r.before ? 'Show preview' : 'Before this edit'}>
         <History size={14} />
         <span className="preview-action-label">{r.before ? 'Show preview' : 'Before this edit'}</span>
       </button>
@@ -330,7 +334,7 @@ export function Strip({
         ))}
         {styles && (
           <button className="cut-reference" onClick={() => open('Reference')}>
-            Match a reference
+            Create from reference
           </button>
         )}
         {tab === 'Styles' && <button onClick={() => expand(!expanded)}>{expanded ? 'Collapse' : 'Browse all'}</button>}
@@ -437,20 +441,9 @@ export function Strip({
           (tab === 'Styles' || tab === 'My presets') &&
           (!library.length
             ? 'Preview a style and save it as a preset to use it here.'
-            : library.map((r, i) => (
+            : library.map((r) => (
                 <div key={r.name} className="cut-style">
-                  <button
-                    className="cut-tile"
-                    title={'Preview ' + r.name}
-                    aria-pressed={run?.recipe?.name === r.name}
-                    onClick={() => d.style(r, scope)}
-                  >
-                    <Thumb doc={doc} item={shots[i % shots.length]} r={r} />
-                    <em className={'look-' + (i % 4)}>
-                      {['Journey', 'PULSE', 'THE STORY', 'Day one', 'GO!', 'S T I L L'][i % 6]}
-                    </em>
-                    <span>{r.name}</span>
-                  </button>
+                  <StyleCard recipe={r} title={'Preview ' + r.name} pressed={run?.recipe?.name === r.name} onClick={() => d.style(r, scope)} />
                   {tab === 'My presets' && (
                     <div>
                       <button

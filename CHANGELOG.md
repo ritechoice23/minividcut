@@ -1,7 +1,14 @@
 # Changelog
 
-## Unreleased
+## 1.49.0
 
+- **The AI editor makes the edits.** Ask in Edits and the changes appear on the player and timeline, as they are ready with Claude Code. Untick any of them, undo the last one or keep chatting before you keep the result. Anything it could not do is listed with the reason.
+- **Choose the model and thinking.** Each assistant has its own choice, in the AI box and in Settings. Claude Code now starts with Sonnet 5.6 and low thinking.
+- **Speak your request.** The microphone in the AI box writes down what you say with the speech model captions already use, on your computer.
+- **Let it see your edit, if you want.** Off by default. Turned on, up to 8 small stills go to your assistant with each Edits request, and it checks its own result once.
+- **Edit styles show themselves.** Every style has its own scene and a moving sample. Open one to read what it does, then try it on your video.
+- **A calmer Inspector.** Six tabs replace the long scroll, and the open tab stays open. Colour looks are now all under Filters, and Effects can be stacked.
+- **Zoom the timeline further.** Hold Ctrl and scroll anywhere on it, or press Ctrl with plus, minus or 0. It now goes in to 1024×.
 - **Hear yourself sooner on Windows.** Monitoring now plays your microphone about 13 ms earlier, and earlier still where the sound driver allows shorter steps. The recording is unchanged.
 - **Headphone delay changes only what you hear.** It starts at 0, which is as soon as possible, and goes as far as you like. It no longer holds the preview back, so Match preview to headphones is gone, and delays set before start again at 0.
 - **Your own voice comes back faster with Clean voice on.** Your headphones play the microphone as it is, 20 ms sooner. The recording is still cleaned.

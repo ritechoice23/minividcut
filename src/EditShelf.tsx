@@ -6,10 +6,11 @@ import { EditMusic } from './EditMusic'
 import { EditFreesound } from './EditFreesound'
 import {EditCaptions} from './EditCaptions'
 import {EditVoice} from './EditVoice'
-import {ReferenceStyle} from './EditAnalysis'
-import { recipes,type Recipe } from './edit-styles'
-import { EFFECTS, LAYER_EFFECTS, SHAPES, TRANSITIONS, type EditDocument, type Item, isVisual, type Media } from './edit-doc'
+import type { Recipe } from './edit-styles'
+import { StyleShelf } from './StyleShelf'
+import { LAYER_EFFECTS, SHAPES, TRANSITIONS, type EditDocument, type Item, isVisual, type Media } from './edit-doc'
 import { mediaUrl } from './edit-url'
+import { lookEffects, lookOf, looks, stackEffects } from './edit-workspace'
 import { tileAction } from './edit-tiles'
 import { layerFilter, polygonPoints } from './edit-elements'
 
@@ -26,6 +27,11 @@ const tabs = {
   Filters: SlidersHorizontal,
 }
 export type Shelf = keyof typeof tabs
+const about: Partial<Record<Shelf, string>> = {
+  Layers: 'A layer changes the look of everything under it on the timeline, for as long as it lasts.',
+  Effects: 'Movement, light and texture. Add as many as you like to one shot.',
+  Filters: 'The colour of a shot, one at a time. Click the one in use to remove it.',
+}
 export type PickAsset = (tab: Shelf, label: string) => void
 export function EditRail({ tab, choose, hide = [], chat }: { chat?:()=>void; tab?: Shelf; choose: (name: Shelf) => void; hide?: readonly Shelf[] }) {
   return (
@@ -69,16 +75,14 @@ export function EditShelf({
   const source = doc.media.find((m) => m.id === visual?.media)
   const video = doc.media.find(m=>item&&'media' in item&&m.id===item.media&&m.kind!=='image')??doc.media.find(m=>m.transcript.length)??doc.media.find(m=>m.kind!=='image')
   const list =
-    tab === 'Styles'
-      ? recipes.map((s) => s.name)
-      : tab === 'Text'
+    tab === 'Text'
         ? titles
         : tab === 'Captions'
           ? captions
           : tab === 'Filters'
-            ? Object.keys(filters)
+            ? looks
             : tab === 'Effects'
-              ? EFFECTS.map((e) => e.label)
+              ? stackEffects.map((e) => e.label)
               : tab === 'Shapes'
                 ? SHAPES.map((e) => e.label)
                 : tab === 'Layers'
@@ -88,14 +92,16 @@ export function EditShelf({
   const found = sounds.filter((m) => m.name.toLowerCase().includes(query.toLowerCase()))
   const tiles = <div className="studio-tiles">
     {list.map((label, j) => {
-      const look = tab === 'Styles' ? recipes[j].filter : label
-      const effect = tab === 'Effects' ? EFFECTS[j].kind : null
+      const look = label
+      const effect = tab === 'Effects' ? stackEffects[j].kind : tab === 'Filters' ? lookEffects.find((e) => e.label === label)?.kind ?? null : null
       const selected =
         tab === 'Effects'
-          ? visual?.effects.includes(EFFECTS[j].kind)
+          ? visual?.effects.includes(stackEffects[j].kind)
+          : tab === 'Filters'
+            ? !!visual && lookOf(visual) === label
           : tab === 'Transitions'
             ? visual?.transition?.kind === TRANSITIONS[j].kind
-            : [item?.props?.title, item?.props?.filter, item?.props?.caption].includes(label)
+            : [item?.props?.title, item?.props?.caption].includes(label)
       const usePhoto = source && !['Text', 'Shapes'].includes(tab)
       const css = tab === 'Layers' ? layerFilter(LAYER_EFFECTS[j].kind, 100, 120) :
         filters[look as keyof typeof filters] ??
@@ -121,9 +127,9 @@ export function EditShelf({
                 ))}
               {tab === 'Transitions' && <span className={'studio-transition ' + TRANSITIONS[j].kind} />}
               {tab === 'Shapes' && <ShapeSample kind={SHAPES[j].kind} />}
-              {['Text', 'Captions', 'Styles'].includes(tab) ? (
-                <b className={'sample-' + (tab === 'Styles' ? recipes[j].title : label).split(' ')[0]}>
-                  {tab === 'Captions' ? 'Stay wild' : tab === 'Text' ? 'Alpine' : label}
+              {['Text', 'Captions'].includes(tab) ? (
+                <b className={'sample-' + label.split(' ')[0]}>
+                  {tab === 'Captions' ? 'Stay wild' : 'Alpine'}
                 </b>
               ) : !usePhoto && tab !== 'Shapes' ? (
                 <Blend size={24} />
@@ -137,6 +143,7 @@ export function EditShelf({
     })}
   </div>
 
+  if (tab === 'Styles') return <StyleShelf canTry={doc.items.some(isVisual)} onStyle={onStyle} onAdd={add} />
   return (
     <>
     <div className="shelf-head"><h2>{tab}</h2></div>
@@ -172,9 +179,8 @@ export function EditShelf({
         </>
       ) : (
         <>
-          {tab === 'Layers' && <p className="edit-hint">A layer changes the look of everything under it on the timeline, for as long as it lasts.</p>}
+          {about[tab] && <p className="edit-hint">{about[tab]}</p>}
           {tiles}
-          {tab === 'Styles' && <div className="shelf-foot"><ReferenceStyle preview={onStyle} /></div>}
           {tab === 'Text' && <div className="shelf-foot"><button type="button" className="shelf-action" data-drag-title onPointerDown={dragTitle('Bold')} onClick={() => pick(tab, 'Bold')}><Plus size={16} aria-hidden="true" /> Add text at the playhead</button></div>}
         </>
       )}

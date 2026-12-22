@@ -39,6 +39,7 @@ export function agentMessage(error: unknown, name: string): string {
   const text = typeof error === 'string' ? error : error instanceof Error ? error.message : ''
   if (text === AGENT_SIGNED_OUT) return `Sign in to ${name} again to keep using it.`
   if (text === AGENT_CANCELED) return ''
+  if (/usage credits|issue with the selected model|model.{0,40}(not (found|available|supported)|does not exist)/i.test(text)) return `${name} can’t use that model on your plan. Pick another model next to the assistant’s name, or in Settings, AI.`
   return text || `${name} couldn’t finish.`
 }
 

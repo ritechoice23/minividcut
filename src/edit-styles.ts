@@ -30,6 +30,8 @@ export type Recipe = {
   closing?: boolean
   /** An effect put on the footage with the colour. */
   effect?: EffectKind
+  /** The style whose picture a saved one is shown with. */
+  art?: string
 }
 const extras: Record<string, Partial<Recipe>> = {
   'Travel film': { beats: true, total: 30, closing: true, effect: 'vignette' },
@@ -126,13 +128,16 @@ export function styleDraft(doc: EditDocument, recipe: Recipe, picks: readonly Gr
     const second=addText(next,{track:next.tracks.at(-1)!.id,start:editDuration(next)-2.5},doc.name,2.5)
     if(second&&editDuration(second.doc)<=editDuration(next)+.001)next=second.doc
   }
+  const captioned = recipe.caption !== 'Off' && next.items.some((i) => isClip(i) && i.props?.caption !== 'Off' && mediaById(next, i.media)?.transcript.length)
   const items = next.items.map((item) => {
     let i = item
     const props = { ...i.props }
     if (i.kind === 'audio' && has('Mix')&&!mediaById(doc,i.media)?.transcript.length)
       Object.assign(props, { duck: true, fadeIn: 0.4, fadeOut: Math.min(2, i.length / 2), gain: -6 })
     if (i.kind === 'text' && !props.sticker && has('Titles'))
-      Object.assign(props, { title: recipe.title, animation: 'Fade' })
+      Object.assign(props, { title: recipe.title, animation: 'Fade' },
+        // A lower third sits where captions go, so it moves up when there are words to show.
+        captioned && recipe.title === 'Lower third' && !props.y ? { y: -14 } : {})
     if (isVisual(i)) {
       if(visualIds&&!visualIds.has(i.id))return i
       if (has('Color')) Object.assign(props, { filter: recipe.filter, intensity: 80 })

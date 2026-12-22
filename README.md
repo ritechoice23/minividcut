@@ -4,7 +4,7 @@
 
 <h1 align="center">MiniVidCut</h1>
 
-<p align="center">The smart way to work on video, on any computer.</p>
+<p align="center">A free video editor and screen recorder with local AI that works offline.</p>
 
 <p align="center">
   <a href="https://github.com/ritechoice23/minividcut/releases/latest"><strong>Download</strong></a> ·
@@ -22,7 +22,7 @@
   <img src="./docs/thumbnail.png" width="100%" alt="MiniVidCut editing a video: captions and clips beside the player, and the timeline below" />
 </p>
 
-MiniVidCut is a free desktop app for Windows, macOS and Linux. Record your screen, cameras and microphones, edit on a timeline, and turn long videos into captioned shorts, all in one place.
+MiniVidCut runs on Windows, macOS and Linux. Record your screen, cameras and microphones, edit on a timeline, and turn long videos into captioned shorts. After a one-time download, local AI models run on your computer so you can transcribe videos and find clips offline.
 
 Describe the clips you want, like "the funniest moments under 30 seconds," and **Find Clips** finds them in the transcript. Everything runs on your own computer.
 
@@ -33,9 +33,9 @@ Describe the clips you want, like "the funniest moments under 30 seconds," and *
 - **Finished clips in bulk.** Add text, images, shapes, music, an intro or outro, and reframe to fill, fit or follow the speaker. Export every clip at once as 9:16 or 16:9.
 - **A recording studio.** Record up to four cameras, windows or displays with your microphones and system audio, in six live layouts. Pair a phone as a camera over Wi-Fi with no app to install.
 - **A timeline editor.** Open any video on a timeline to cut and trim it, or open a recording straight from the studio.
-- **Private by default.** Your videos never leave your computer. Speech recognition and the clip finder run locally after a one-time model download.
-- **The AI you already have.** Use the built-in local model, or pick Claude Code, Codex or OpenCode in **Settings → AI**. Only the transcript text is sent to it.
-- **Free and open.** No account, no watermark, no trial and no limits. The source code is MIT licensed.
+- **Private by default.** The local models process your video, audio and transcript on your computer.
+- **Optional AI agents.** If you already use Claude Code, Codex or OpenCode, you can choose it in **Settings → AI**. The agent receives your request and relevant text, such as transcript lines and timestamps. Your audio and video stay on your computer.
+- **Free and open source.** No MiniVidCut account or watermark. The source code is MIT licensed.
 
 ## Install
 
@@ -70,7 +70,7 @@ Installed copies update themselves in the background and ask before restarting.
 
 ## "So what's the catch?"
 
-There isn't one. The work happens on your computer, so there are no servers to pay for. There are no ads, no analytics and no sale of your data, and every feature is free.
+MiniVidCut is free, including offline transcription and clip finding. There are no ads, no analytics and no sale of your data. If you connect an optional AI agent, your provider may charge for usage under your own plan.
 
 ## Documentation
 

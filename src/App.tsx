@@ -113,6 +113,7 @@ import { DEFAULT_MUSIC_VOLUME, effectiveMusic, kainoKey, musicGain, musicPositio
 import type { KainoCollection, Music, MusicTrack } from './music'
 import { BookendsMenu } from './BookendsMenu'
 import { effectiveBookends } from './bookends'
+import { footageOf } from './duplicates'
 import { useSequenceCompositor } from './sequence-compositor'
 import { activeTime, playbackClock, selectTimelineTime, useEditor, usePlaybackTime } from './editor-store'
 import { isPlaybackShortcut, isTextEditing } from './playback-shortcut'
@@ -2934,6 +2935,7 @@ export function App() {
       setExportBatch({ ranges: batch, states: batch.map(() => ({ status: 'queued' })), weights, running: true, options })
       publishing = publisher.begin({
         owners, clipIds: batch.map(clip => clip.id),
+        clipFootage: batch.map(clip => footageOf(source, clipSegments(clip))),
         episodeUrl: options.format === 'portrait' ? source.episodeUrl : undefined,
         episodeProjectId: source.episodeProjectId,
         // The same default titles the export window shows. Anything edited there wins.
@@ -3578,6 +3580,16 @@ export function App() {
 
   // Export window contents: one row per clip, or one for the edited video.
   const titleBase = source ? source.name.replace(/\.[^.]+$/, '') : ''
+  /** What the upload of a clip will hold: its footage, and its length when that can be told now. */
+  const uploadShape = (clip: Clip) => {
+    const parts = clipSegments(prepareClipExport(clip, keptRanges, duration, hasKeptEdit && clip.id !== 0)?.clip ?? clip)
+    const ends = effectiveBookends(projectBookends, clip.bookends)
+    return {
+      footage: source ? footageOf(source, parts) : null,
+      // An intro or outro adds a length that is only known once the file is made.
+      uploadSeconds: ends.intro || ends.outro ? null : parts.reduce((sum, part) => sum + outputSeconds(part, clip), 0),
+    }
+  }
   const exportItems: ExportItem[] = (() => {
     const states = new Map(exportBatch?.ranges.map((clip, index) => [clip.id, exportBatch.states[index]]))
     const clipRows = clips.map((clip, index) => ({
@@ -3587,6 +3599,7 @@ export function App() {
       state: states.get(clip.id), publish: publisher.byClip.get(clip.id),
       publishTitle: defaultPublishTitle({ title: clip.title, whole: false }, titleBase, index + 1),
       publishDescription: clip.description ?? '',
+      ...uploadShape(clip),
     }))
     // Clips are what gets exported. With no clips at all there is one row for the whole thing: the
     // edited video (what is left after deleting parts) or the current range.
@@ -3595,7 +3608,8 @@ export function App() {
       const whole: ExportItem[] = hasSource ? [{ id: 0, title: hasKeptEdit ? 'Edited video' : selectedClip ? clipName(selectedClip) : 'Current range', number: 1,
         duration: length, thumbnail: clipFrames[hasKeptEdit ? keptRanges[0]?.start ?? 0 : range.start],
         needsCaptions: !activeCaptions?.cues.length, state: states.get(0), publish: publisher.byClip.get(0),
-        publishTitle: defaultPublishTitle({ whole: true }, titleBase, 1) }] : []
+        publishTitle: defaultPublishTitle({ whole: true }, titleBase, 1),
+        ...uploadShape(hasKeptEdit ? { id: 0, start: 0, end: length, segments: keptRanges } : { ...range, id: 0 }) }] : []
       return whole
     }
     return clipRows
@@ -5031,6 +5045,7 @@ export function App() {
           interrupted: publisher.interrupted, onResume: publisher.resume, onDiscardInterrupted: publisher.discardInterrupted,
           onRetry: publisher.retry, onCancelClip: publisher.cancelClip, onCancelUploads: publisher.cancel, onRetryAll: publisher.retryAll,
           keepCopy: publisher.keepCopy, onKeepCopy: publisher.setKeepCopy, publishOnly: publisher.publishOnly,
+          duplicatesOf: publisher.duplicatesOf, checkingDuplicates: publisher.checkingDuplicates, duplicateCheckFailed: publisher.duplicateCheckFailed,
           schedule: {
             when: publisher.when, settings: publisher.settings, taken: publisher.taken, onWhen: publisher.setWhen, onFirstDate: publisher.setFirstDate,
             onPerDay: publisher.changePerDay, onTime: publisher.changeTime, onShuffle: publisher.setShuffle, onShuffleAgain: publisher.shuffleAgain,

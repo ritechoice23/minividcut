@@ -4,7 +4,7 @@
 use super::oauth::{SCOPE_READONLY, SCOPE_UPLOAD};
 use super::store::{Channel, Vault};
 use base64::{engine::general_purpose::STANDARD, Engine};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     collections::HashMap,
@@ -179,6 +179,58 @@ pub fn classify_error(status: u16, body: &[u8]) -> Failure {
     } else {
         format!("YouTube rejected the upload ({status}): {detail}")
     })
+}
+
+/// How many pages of 50 uploads are read when looking for duplicates.
+const UPLOAD_PAGES: usize = 10;
+
+/// One video already on a channel.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Upload {
+    pub id: String,
+    pub title: String,
+    /// Its length, when YouTube has worked it out.
+    pub seconds: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Uploads {
+    pub videos: Vec<Upload>,
+    /// False when the channel has more videos than were read.
+    pub complete: bool,
+}
+
+/// A channel's uploads are the playlist with the same id, "UC" swapped for "UU".
+fn uploads_suffix(channel: &str) -> Option<&str> {
+    channel.strip_prefix("UC").filter(|_| super::store::valid_channel_id(channel))
+}
+
+/// YouTube's "PT1H2M3S" as seconds. A video still being processed says "P0D", which is no length.
+fn duration_seconds(text: &str) -> Option<u64> {
+    let mut total = 0u64;
+    let mut number = 0u64;
+    let mut time = false;
+    for letter in text.strip_prefix('P')?.chars() {
+        if let Some(digit) = letter.to_digit(10) {
+            number = number.checked_mul(10)?.checked_add(digit.into())?;
+            continue;
+        }
+        let each = match (letter, time) {
+            ('T', false) => {
+                time = true;
+                continue;
+            }
+            ('W', false) => 604_800,
+            ('D', false) => 86_400,
+            ('H', true) => 3_600,
+            ('M', true) => 60,
+            ('S', true) => 1,
+            _ => return None,
+        };
+        total = total.checked_add(number.checked_mul(each)?)?;
+        number = 0;
+    }
+    (total > 0).then_some(total)
 }
 
 #[derive(Deserialize)]
@@ -421,49 +473,99 @@ impl Broker {
         Ok((channel, picture))
     }
 
+    /// One page of the channel's uploads, newest first: the video ids, and where the next page starts.
+    async fn upload_ids(&self, access: &str, rest: &str, page: &str) -> Result<(Vec<String>, Option<String>), Failure> {
+        let mut url = format!(
+            "{}/youtube/v3/playlistItems?part=contentDetails&maxResults=50&playlistId=UU{rest}",
+            self.endpoints.api
+        );
+        if !page.is_empty() {
+            url.push_str("&pageToken=");
+            url.extend(url::form_urlencoded::byte_serialize(page.as_bytes()));
+        }
+        // A channel that has never uploaded has no uploads playlist at all.
+        let Some(listed) = self.get_json_if_found(access, &url).await? else {
+            return Ok((Vec::new(), None));
+        };
+        let ids = listed["items"]
+            .as_array()
+            .map(|items| items.iter().filter_map(|item| item["contentDetails"]["videoId"].as_str().map(str::to_owned)).collect())
+            .unwrap_or_default();
+        let next = listed["nextPageToken"].as_str().filter(|token| !token.is_empty()).map(str::to_owned);
+        Ok((ids, next))
+    }
+
+    async fn videos(&self, access: &str, parts: &str, ids: &[String]) -> Result<Vec<Value>, Failure> {
+        let videos = self
+            .get_json(
+                access,
+                &format!("{}/youtube/v3/videos?part={parts}&maxResults=50&id={}", self.endpoints.api, ids.join(",")),
+            )
+            .await?;
+        Ok(videos["items"].as_array().cloned().unwrap_or_default())
+    }
+
     /// When this channel's videos are already waiting to go public. Reads the 50
     /// newest uploads (a scheduled video is always a recent one) and keeps the
     /// private ones that carry a go-public time. Needs only the read-only permission.
     pub async fn scheduled_times(&self, access: &str, channel: &str) -> Result<Vec<String>, Failure> {
-        // A channel's uploads are the playlist with the same id, "UC" swapped for "UU".
-        let Some(rest) = channel.strip_prefix("UC").filter(|_| super::store::valid_channel_id(channel)) else {
+        let Some(rest) = uploads_suffix(channel) else {
             return Ok(Vec::new());
         };
-        let listed = self
-            .get_json(
-                access,
-                &format!(
-                    "{}/youtube/v3/playlistItems?part=contentDetails&maxResults=50&playlistId=UU{rest}",
-                    self.endpoints.api
-                ),
-            )
-            .await?;
-        let ids: Vec<&str> = listed["items"]
-            .as_array()
-            .map(|items| items.iter().filter_map(|item| item["contentDetails"]["videoId"].as_str()).collect())
-            .unwrap_or_default();
+        let (ids, _) = self.upload_ids(access, rest, "").await?;
         if ids.is_empty() {
             return Ok(Vec::new());
         }
-        let videos = self
-            .get_json(
-                access,
-                &format!("{}/youtube/v3/videos?part=status&maxResults=50&id={}", self.endpoints.api, ids.join(",")),
-            )
-            .await?;
-        Ok(videos["items"]
-            .as_array()
-            .map(|items| {
-                items
-                    .iter()
-                    .filter(|item| item["status"]["privacyStatus"] == "private")
-                    .filter_map(|item| item["status"]["publishAt"].as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default())
+        Ok(self
+            .videos(access, "status", &ids)
+            .await?
+            .iter()
+            .filter(|item| item["status"]["privacyStatus"] == "private")
+            .filter_map(|item| item["status"]["publishAt"].as_str().map(str::to_owned))
+            .collect())
+    }
+
+    /// The videos already on a channel, newest first, so the same one is not
+    /// uploaded twice. Videos YouTube rejected or could not process are left out,
+    /// since uploading those again is what should happen.
+    pub async fn uploads(&self, access: &str, channel: &str) -> Result<Uploads, Failure> {
+        let mut found = Uploads { videos: Vec::new(), complete: true };
+        let Some(rest) = uploads_suffix(channel) else {
+            return Ok(found);
+        };
+        let mut page = String::new();
+        for _ in 0..UPLOAD_PAGES {
+            let (ids, next) = self.upload_ids(access, rest, &page).await?;
+            if !ids.is_empty() {
+                for item in self.videos(access, "snippet,contentDetails,status", &ids).await? {
+                    if matches!(item["status"]["uploadStatus"].as_str(), Some("deleted" | "failed" | "rejected")) {
+                        continue;
+                    }
+                    let Some(id) = item["id"].as_str() else { continue };
+                    found.videos.push(Upload {
+                        id: id.to_owned(),
+                        title: item["snippet"]["title"].as_str().unwrap_or("").to_owned(),
+                        seconds: item["contentDetails"]["duration"].as_str().and_then(duration_seconds),
+                    });
+                }
+            }
+            match next {
+                Some(token) => page = token,
+                None => return Ok(found),
+            }
+        }
+        found.complete = false;
+        Ok(found)
     }
 
     async fn get_json(&self, access: &str, url: &str) -> Result<Value, Failure> {
+        self.get_json_if_found(access, url)
+            .await?
+            .ok_or_else(|| Failure::Failed("YouTube returned an error (404).".into()))
+    }
+
+    /// Like `get_json`, with `None` for something YouTube says is not there.
+    async fn get_json_if_found(&self, access: &str, url: &str) -> Result<Option<Value>, Failure> {
         let response = self
             .client
             .get(url)
@@ -473,10 +575,15 @@ impl Broker {
             .map_err(|_| Failure::Failed(NETWORK.into()))?;
         let status = response.status().as_u16();
         let body = response.bytes().await.map_err(|_| Failure::Failed(NETWORK.into()))?;
+        if status == 404 {
+            return Ok(None);
+        }
         if status != 200 {
             return Err(classify_error(status, &body));
         }
-        serde_json::from_slice(&body).map_err(|_| Failure::Failed("YouTube sent an unexpected answer.".into()))
+        serde_json::from_slice(&body)
+            .map(Some)
+            .map_err(|_| Failure::Failed("YouTube sent an unexpected answer.".into()))
     }
 
     /// The channel picture as a data URL. Optional: any problem means no picture.
@@ -636,6 +743,65 @@ mod tests {
         let broker = broker(&server, Arc::default());
         assert!(broker.scheduled_times("at", "UCabc123").await.unwrap().is_empty());
         assert_eq!(server.logged().len(), 1);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn uploads_are_read_page_by_page_without_the_rejected_ones() {
+        let server = serve(|request| {
+            if request.target.contains("/playlistItems") {
+                if request.target.contains("pageToken=next") {
+                    Response::new(200, r#"{"items":[{"contentDetails":{"videoId":"c"}}]}"#)
+                } else {
+                    Response::new(200, r#"{"nextPageToken":"next","items":[{"contentDetails":{"videoId":"a"}},{"contentDetails":{"videoId":"b"}}]}"#)
+                }
+            } else if request.target.contains("id=c") {
+                Response::new(200, r#"{"items":[{"id":"c","snippet":{"title":"Older"},"contentDetails":{"duration":"P0D"},"status":{"uploadStatus":"uploaded"}}]}"#)
+            } else {
+                assert!(request.target.contains("part=snippet,contentDetails,status"));
+                Response::new(200, r#"{"items":[
+                    {"id":"a","snippet":{"title":"Moon"},"contentDetails":{"duration":"PT1M5S"},"status":{"uploadStatus":"processed"}},
+                    {"id":"b","snippet":{"title":"Refused"},"contentDetails":{"duration":"PT30S"},"status":{"uploadStatus":"rejected"}}]}"#)
+            }
+        });
+        let found = broker(&server, Arc::default()).uploads("at", "UCabc123").await.unwrap();
+        assert!(found.complete);
+        assert_eq!(
+            found.videos,
+            vec![
+                Upload { id: "a".into(), title: "Moon".into(), seconds: Some(65) },
+                Upload { id: "c".into(), title: "Older".into(), seconds: None },
+            ]
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn reading_uploads_stops_at_the_page_limit_and_says_there_are_more() {
+        let server = serve(|request| {
+            if request.target.contains("/playlistItems") {
+                Response::new(200, r#"{"nextPageToken":"more","items":[{"contentDetails":{"videoId":"a"}}]}"#)
+            } else {
+                Response::new(200, r#"{"items":[]}"#)
+            }
+        });
+        let found = broker(&server, Arc::default()).uploads("at", "UCabc123").await.unwrap();
+        assert!(!found.complete);
+        assert_eq!(server.logged().len(), UPLOAD_PAGES * 2);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_channel_that_never_uploaded_has_no_uploads() {
+        let server = serve(|_| Response::new(404, r#"{"error":{"errors":[{"reason":"playlistNotFound"}]}}"#));
+        let found = broker(&server, Arc::default()).uploads("at", "UCabc123").await.unwrap();
+        assert!(found.complete && found.videos.is_empty());
+    }
+
+    #[test]
+    fn youtube_lengths_are_read_as_seconds() {
+        assert_eq!(duration_seconds("PT45S"), Some(45));
+        assert_eq!(duration_seconds("PT1H2M3S"), Some(3723));
+        assert_eq!(duration_seconds("P1DT1S"), Some(86_401));
+        assert_eq!(duration_seconds("P0D"), None);
+        assert_eq!(duration_seconds("soon"), None);
     }
 
     #[tokio::test(flavor = "current_thread")]

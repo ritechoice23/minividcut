@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.47.0
+
+- **No more accidental re-uploads.** Before you publish, MiniVidCut shows which clips look as if they are already on the chosen account: the same part of the same video that this PC uploaded before, or a video on your YouTube channel with a matching title and length. Watch the match, untick the clip, or choose to upload it again.
+
 ## 1.46.1
 
 - **Clips get the same tools as Edits.** Markers on the ruler with snapping of clip edges and handles to markers and other clips (M adds one), keyboard actions from one list with keys you can change, and a speed from 0.25× to 4× per clip that is used in the preview and the export.

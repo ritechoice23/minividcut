@@ -212,6 +212,7 @@ pub fn run() {
             youtube::youtube_disconnect,
             youtube::youtube_upload,
             youtube::youtube_scheduled,
+            youtube::youtube_uploads,
             youtube::youtube_cancel_upload,
             youtube::youtube_stage_folder,
             youtube::youtube_discard_staged,

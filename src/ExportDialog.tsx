@@ -17,6 +17,7 @@ import { ChannelPicker } from './ChannelPicker'
 import type { YouTubeChannel } from './youtube'
 import type { PublishAccount } from './usePublisher'
 import type { ClipPublishInfo } from './publish'
+import type { Duplicate, Footage, PlannedClip } from './duplicates'
 
 export type ExportItem = {
   id: number; title: string; number: number; duration: number
@@ -25,6 +26,9 @@ export type ExportItem = {
   publishTitle: string
   /** The description the assistant wrote for the clip, if any. */
   publishDescription?: string
+  /** Where the clip was cut from, and how long its upload will be (null when not known yet). Used to spot repeats. */
+  footage?: Footage | null
+  uploadSeconds?: number | null
 }
 export type ExportSummary = { percent: number; saved: number; total: number; active: number; failed: number; bytes: number; canceled: number }
 
@@ -64,6 +68,12 @@ export type PublishPanel = {
     onShuffle: (shuffle: boolean) => void
     onShuffleAgain: () => void
   }
+  /** For each clip, the videos already on the chosen accounts that look like it. */
+  duplicatesOf: (clips: readonly PlannedClip[]) => ReadonlyMap<number, Duplicate[]>
+  /** YouTube is still being asked what the channels hold. */
+  checkingDuplicates: boolean
+  /** A channel could not be read, so only this PC's own uploads were checked for it. */
+  duplicateCheckFailed: boolean
   /** Files are uploading, or waiting for their clip to finish encoding. */
   busy: boolean
   counts: { total: number; published: number; failed: number; uploading: number; waiting: number }
@@ -274,6 +284,9 @@ export function ExportDialog({
   const [editing, setEditing] = useState<Set<number>>(new Set())
   /** After a finished export the person can choose "Export again" to get the button back. */
   const [again, setAgain] = useState(false)
+  /** The repeats the person has chosen to upload again, so a new one asks afresh. */
+  const [accepted, setAccepted] = useState('')
+  useEffect(() => { if (!open) setAccepted('') }, [open])
   const uploading = publish.busy
   useEffect(() => { if (!open || running || uploading) setAgain(false) }, [open, running, uploading])
   useEffect(() => {
@@ -325,6 +338,18 @@ export function ExportDialog({
   const problems = (summary?.failed ?? 0) + sent.failed
   const uploadPercent = sent.total ? Math.floor(100 * sent.published / sent.total) : 0
   const slots = settings.perDay === 'all' ? 1 : settings.times.length
+  // Clips that look as if they are on the chosen accounts already. Not shown once this export has sent them.
+  const checking = publishing && !running && !uploading && !finished
+  const duplicates = checking ? publish.duplicatesOf(items.map(item => ({
+    id: item.id, footage: item.footage ?? null, seconds: item.uploadSeconds ?? null,
+    title: resolveClipText(item.publishTitle, publish.description, publish.edits[item.id], item.publishDescription).title,
+  }))) : new Map<number, Duplicate[]>()
+  const repeated = chosen.filter(item => duplicates.has(item.id))
+  // The near-certain ones hold the button until they are unticked or accepted.
+  const certain = repeated.filter(item => duplicates.get(item.id)?.[0]?.strength === 'same')
+  const certainKey = certain.map(item => item.id).join(',')
+  const waitingForCheck = checking && publish.checkingDuplicates && chosen.length > 0
+  const held = certain.length > 0 && accepted !== certainKey
   const toggleEditing = (id: number) => setEditing(current => {
     const next = new Set(current)
     if (next.has(id)) next.delete(id)
@@ -383,6 +408,18 @@ export function ExportDialog({
             </div>
           </div>
 
+          {checking && publish.checkingDuplicates && <small className="xd-hint" role="status">Checking YouTube for videos you already uploaded…</small>}
+          {checking && publish.duplicateCheckFailed && !publish.checkingDuplicates && <small className="xd-problem" role="status">Couldn’t read every YouTube channel, so only uploads made from this PC were checked.</small>}
+          {repeated.length > 0 && <div className="xd-resume xd-repeats" role="status">
+            <TriangleAlert size={20} />
+            <div className="xd-resume-text"><strong>{repeated.length === 1 ? '1 ticked clip looks' : `${repeated.length} ticked clips look`} already uploaded</strong>
+              <small>Check the videos listed under {repeated.length === 1 ? 'it' : 'them'} before uploading again.</small>
+              {certain.length > 0 && <label className="publish-kids"><input type="checkbox" className="check" checked={!held}
+                onChange={event => setAccepted(event.target.checked ? certainKey : '')} /> Upload again anyway</label>}
+            </div>
+            <button className="button outline small" onClick={() => onCheckAll(chosen.filter(item => !duplicates.has(item.id)).map(item => item.id))}>Untick {repeated.length === 1 ? 'it' : 'them'}</button>
+          </div>}
+
           <ol className="xd-list">{items.map(item => {
             const on = checked.has(item.id)
             const edit = publish.edits[item.id]
@@ -404,6 +441,15 @@ export function ExportDialog({
                   <small>{String(item.number).padStart(2, '0')} · {clipDuration(item.duration)}</small>
                 </div>
                 <StatusBlock item={item} actions={actions} />
+                {duplicates.has(item.id) && <ul className="xd-repeat-list" aria-label="Videos that look like this clip">
+                  {duplicates.get(item.id)!.slice(0, 3).map(match => {
+                    const account = actions.accountOf(match.destination, match.channelId)
+                    return <li key={`${match.destination}:${match.channelId}:${match.url}:${match.title}`}>
+                      <span>{match.strength === 'same' ? 'Already' : 'May already be'} on {account?.title ?? DESTINATION_NAME[match.destination]}: “{match.title}” · {match.reason}</span>
+                      {match.url && <a className="link-button" href={match.url} target="_blank" rel="noopener noreferrer">Watch</a>}
+                    </li>
+                  })}
+                </ul>}
                 {goesPublic && !item.publish && <small className="xd-when"><CalendarClock size={12} /> Goes public {formatWhen(goesPublic)}</small>}
                 {publishing && hasYouTube && !canEdit && <small className="xd-yt-line" title={text.title}>YouTube title: {text.title}</small>}
                 {canEdit && <button type="button" className="xd-yt-line xd-yt-toggle" aria-expanded={open} onClick={() => toggleEditing(item.id)}>
@@ -552,7 +598,8 @@ export function ExportDialog({
             ? publish.publishOnly || (!saves && sent.total)
               ? `${sent.published} of ${sent.total} ${arrived}${problems ? ` · ${problems} not done` : ''}`
               : `${summary?.saved ?? 0} exported${sent.total ? ` · ${sent.published} of ${sent.total} ${arrived}` : ''}${problems ? ` · ${problems} failed` : ''}${someCanceled ? ` · ${summary?.canceled} canceled` : ''}`
-            : needsChannel ? 'Connect an account, or turn off publishing, to continue.' : problem ?? plan.detail}</span>
+            : needsChannel ? 'Connect an account, or turn off publishing, to continue.' : problem
+              ?? (held ? 'Untick the clips that are already uploaded, or tick “Upload again anyway”.' : plan.detail)}</span>
         </div>
         <div className="xd-actions">
           {running && <button className="button outline" disabled={canceling} onClick={onCancel}>{canceling ? 'Canceling…' : 'Cancel'}</button>}
@@ -562,7 +609,7 @@ export function ExportDialog({
           {finished && <button className="button outline" onClick={() => setAgain(true)}>{publish.publishOnly ? 'Publish more' : 'Export again'}</button>}
           {finished
             ? <button className="button primary large" onClick={onClose}><Check size={16} /> Done</button>
-            : <button className="button primary large" disabled={running || uploading || !chosen.length || needsChannel || Boolean(problem)} onClick={onExport}>
+            : <button className="button primary large" disabled={running || uploading || !chosen.length || needsChannel || Boolean(problem) || waitingForCheck || held} onClick={onExport}>
               {running || uploading ? <LoaderCircle size={16} className="spin" /> : scheduling ? <CalendarClock size={16} /> : publishing ? <Upload size={16} /> : <ArrowDownToLine size={16} />}
               {running ? publish.publishOnly ? 'Preparing…' : 'Exporting…' : uploading ? 'Uploading…' : plan.action}
             </button>}

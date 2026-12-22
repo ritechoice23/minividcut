@@ -9,6 +9,8 @@ import {
 import type { ClipEdit, Privacy, PublishBatch, PublishTarget } from './publish'
 import type { Destination, Preferences } from './preferences'
 import { uploadFailure } from './youtube'
+import { addUpload, findDuplicates, readHistory, UPLOAD_HISTORY_KEY } from './duplicates'
+import type { ChannelUploads, Footage, PlannedClip, UploadRecord } from './duplicates'
 import { useYouTube } from './useYouTube'
 import { useTikTok } from './useTikTok'
 import { useMeta } from './useMeta'
@@ -66,6 +68,15 @@ export function usePublisher({ active, preferences, onPreferences }: {
   /** Which exported file each upload sends. */
   const layout = useRef<number[]>([])
   const staged = useRef(false)
+  /** What this PC has uploaded before, so the same clip is not uploaded twice. */
+  const [history, setHistory] = useState<UploadRecord[]>(() => {
+    try { return readHistory(localStorage.getItem(UPLOAD_HISTORY_KEY)) } catch { return [] }
+  })
+  const remember = useCallback((record: UploadRecord) => setHistory(current => {
+    const next = addUpload(current, record)
+    try { localStorage.setItem(UPLOAD_HISTORY_KEY, JSON.stringify(next)) } catch { /* storage is unavailable: only YouTube will be checked next time */ }
+    return next
+  }), [])
   const settle = useCallback((file: number) => {
     const path = files.current.get(file)
     const mine = layout.current.flatMap((owner, index) => owner === file ? [index] : [])
@@ -120,6 +131,31 @@ export function usePublisher({ active, preferences, onPreferences }: {
       .then(lists => { if (current) setTaken(lists.flat()) })
     return () => { current = false }
   }, [when, youtubeIds])
+
+  /**
+   * The videos already on the chosen YouTube channels, read each time the export window
+   * is opened with publishing on. A channel that can't be read is left out, and only the
+   * history above is checked for it.
+   */
+  const [listing, setListing] = useState<{ key: string; channels: Map<string, ChannelUploads>; failed: boolean }>({ key: '', channels: new Map(), failed: false })
+  const listingKey = active && enabled ? youtubeIds : ''
+  useEffect(() => {
+    if (!listingKey) { setListing({ key: '', channels: new Map(), failed: false }); return }
+    let current = true
+    const ids = listingKey.split(',')
+    void Promise.all(ids.map(channelId => invoke<ChannelUploads>('youtube_uploads', { channelId }).then(found => [channelId, found] as const, () => null)))
+      .then(results => {
+        if (!current) return
+        const read = results.filter(item => item !== null)
+        setListing({ key: listingKey, channels: new Map(read), failed: read.length < ids.length })
+      })
+    return () => { current = false }
+  }, [listingKey])
+
+  /** For each clip, the videos already on the chosen accounts that look like it. */
+  const duplicatesOf = (clips: readonly PlannedClip[]) => enabled
+    ? findDuplicates({ clips, targets, history, uploads: listing.key === listingKey ? listing.channels : new Map(), now: Date.now() })
+    : new Map<number, never[]>()
 
   /** Adds or removes an account. At least one always stays chosen. */
   const toggleTarget = useCallback((key: string) => {
@@ -208,6 +244,10 @@ export function usePublisher({ active, preferences, onPreferences }: {
         result => {
           running.current.delete(index)
           dispatch({ type: 'finished', index, videoId: result.videoId, url: result.url })
+          remember({
+            destination: unit.destination, channelId: unit.channelId, videoId: result.videoId, url: result.url,
+            title: unit.title, at: new Date().toISOString(), ...(unit.footage ? { footage: unit.footage } : {}),
+          })
           // The service has it, so a copy made only for uploading is no longer needed once every account has it.
           gone.current.add(index)
           settle(unit.file)
@@ -221,7 +261,7 @@ export function usePublisher({ active, preferences, onPreferences }: {
         },
       )
     }
-  }, [batch, settle])
+  }, [batch, settle, remember])
 
   const editClip = useCallback((clipId: number, change: ClipEdit) => setEdits(current => changeEdit(current, clipId, change)), [])
 
@@ -229,7 +269,7 @@ export function usePublisher({ active, preferences, onPreferences }: {
    * Starts a new batch for the files an export is about to make. `clipTitles` are
    * the default titles; anything the person changed for a clip wins over them.
    */
-  const begin = useCallback((plan: { clipTitles: string[]; clipSuggestions?: string[]; owners: number[]; clipIds: number[]; episodeUrl?: string; episodeProjectId?: string }): boolean => {
+  const begin = useCallback((plan: { clipFootage?: (Footage | null)[]; clipTitles: string[]; clipSuggestions?: string[]; owners: number[]; clipIds: number[]; episodeUrl?: string; episodeProjectId?: string }): boolean => {
     if (!ready || publishBusy(batch)) return false
     const text = plan.clipIds.map((id, index) => resolveClipText(plan.clipTitles[index] ?? '', description, edits[id], plan.clipSuggestions?.[index] ?? ''))
     const dates = scheduling ? buildSchedule(plan.clipIds.length, settings) : []
@@ -247,6 +287,7 @@ export function usePublisher({ active, preferences, onPreferences }: {
         episodeProjectId: plan.episodeProjectId,
         clipTitles: text.map(item => item.title), clipDescriptions: text.map(item => item.description),
         clipPublishAt: plan.clipIds.map((_, index) => dates[index] ? publishAtIso(dates[index]) : null),
+        clipFootage: plan.clipFootage,
       },
     })
     return true
@@ -335,6 +376,7 @@ export function usePublisher({ active, preferences, onPreferences }: {
   return {
     youtube, tiktok, meta, accounts, selectedKeys, hasYouTube, hasTikTok, destinations, configured, streams, batchAccounts, privacy, enabled, ready, description, madeForKids, edits, batch, byClip, counts, targetCounts,
     busy: publishBusy(batch), keepCopy, publishOnly, when, settings, taken,
+    duplicatesOf, checkingDuplicates: listing.key !== listingKey, duplicateCheckFailed: listing.failed,
     setEnabled, setKeepCopy, toggleTarget, selectPrivacy, setDescription, setMadeForKids, editClip,
     setWhen, setFirstDate, changePerDay, changeTime, setShuffle, shuffleAgain: () => setSeed(current => current + 1), scheduleIssue,
     interrupted: interrupted ? { count: interruptedCount(interrupted), accounts: accountsOf(interrupted.targets) } : null,

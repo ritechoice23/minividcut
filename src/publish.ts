@@ -9,10 +9,12 @@
 
 import type { Destination, Privacy } from './preferences'
 import type { UploadFailure } from './youtube'
+import { readFootage } from './duplicates.ts'
+import type { Footage } from './duplicates'
 
 export type { Destination, Privacy }
 
-// Listed here, in display order, rather than imported: these modules only import each other's types.
+// Listed here, in display order, rather than imported from preferences.ts, which this file only takes types from.
 const SERVICES: readonly Destination[] = ['youtube', 'tiktok', 'facebook', 'instagram']
 
 export const DESTINATION_NAME: Record<Destination, string> = { youtube: 'YouTube', tiktok: 'TikTok', facebook: 'Facebook', instagram: 'Instagram' }
@@ -72,6 +74,8 @@ export type PublishUnit = {
   path?: string; state: PublishState
   /** Set while the clip is still being made and can already be uploaded as it is written. */
   stream?: string
+  /** Which part of which video this is, remembered once uploaded so it is not uploaded twice. */
+  footage?: Footage
 }
 
 export type PublishBatch = {
@@ -106,6 +110,8 @@ export type PublishPlan = {
   clipDescriptions: string[]
   /** When each clip goes public on YouTube (UTC), or null for as soon as it is uploaded. */
   clipPublishAt: (string | null)[]
+  /** Where each clip was cut from. */
+  clipFootage?: (Footage | null)[]
   staged: boolean
   /** Which clip each exported file belongs to, in export order (one entry per file, not per account). */
   owners: number[]
@@ -215,7 +221,9 @@ export function beginBatch(plan: PublishPlan): PublishBatch {
   const owners: number[] = []
   titles.forEach((title, file) => targets.forEach(target => {
     owners.push(plan.owners[file])
+    const footage = plan.clipFootage?.[plan.owners[file]]
     units.push({
+      ...(footage ? { footage } : {}),
       title, description: cleanDescription(plan.clipDescriptions[plan.owners[file]] ?? ''),
       // Only YouTube uploads carry a publication time.
       publishAt: target.destination === 'youtube' ? plan.clipPublishAt[plan.owners[file]] ?? null : null,
@@ -528,7 +536,8 @@ export function restorableBatch(raw: string | null): PublishBatch | null {
     const channelId = typeof unit.channelId === 'string' && SAFE_ID.test(unit.channelId) ? unit.channelId : unit.channelId === undefined ? legacyChannel : null
     if (!destination || !channelId) return null
     const file = Number.isInteger(unit.file) && (unit.file as number) >= 0 ? unit.file as number : position
-    const base = { title: unit.title, description: unit.description, publishAt, path, file, destination, channelId }
+    const footage = readFootage(unit.footage)
+    const base = { title: unit.title, description: unit.description, publishAt, path, file, destination, channelId, ...(footage ? { footage } : {}) }
     if (state.status === 'published' && text(state.videoId, 64) && text(state.url, 200)) {
       restored.push({ ...base, state: { status: 'published', videoId: state.videoId, url: state.url } })
     } else if (!path) {

@@ -537,6 +537,10 @@ button.lane-empty:hover:not(:disabled) { color: var(--lime); border-color: #cefa
 .xd-target small { color: var(--mute); font-size: var(--type-xs); }
 .xd-faces { display: flex; }
 .xd-check { flex-basis: 100%; font-style: normal; color: var(--mute); font-size: var(--type-sm); }
+.xd-repeats { border-color: #ffb95466; background: #ffb95410; align-items: flex-start; }
+.xd-repeats > svg { flex: none; color: #ffb954; }
+.xd-repeat-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 3px; }
+.xd-repeat-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: var(--type-sm); line-height: 1.4; color: #ffb954; overflow-wrap: anywhere; }
 .xd-places { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
 .xd-places li { display: flex; align-items: center; gap: 8px; font-size: var(--type-sm); color: var(--mute); flex-wrap: wrap; min-width: 0; }
 .xd-places li.error { color: #ff8a8a; }

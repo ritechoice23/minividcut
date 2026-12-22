@@ -336,6 +336,17 @@ pub async fn youtube_scheduled(state: State<'_, YouTubeState>, channel_id: Strin
     broker.scheduled_times(&access, &channel_id).await.map_err(Failure::message)
 }
 
+/// The videos already on a connected channel, so the same one is not uploaded twice.
+#[tauri::command]
+pub async fn youtube_uploads(state: State<'_, YouTubeState>, channel_id: String) -> Result<api::Uploads> {
+    if !valid_channel_id(&channel_id) {
+        return Err("That channel isn’t connected. Connect it in Settings first.".into());
+    }
+    let broker = &state.broker;
+    let access = broker.access_token(&channel_id).await.map_err(Failure::message)?;
+    broker.uploads(&access, &channel_id).await.map_err(Failure::message)
+}
+
 /// Which of these files still exist, so uploads left over from last time are
 /// only offered again when their clips are still there.
 #[tauri::command]
@@ -647,6 +658,31 @@ mod live {
                 tokio::time::sleep(Duration::from_secs(5)).await;
             }
             panic!("YouTube did not finish processing in time: {last}");
+        });
+    }
+    /// Reads the channel connected in the app the way the duplicate check does. Read-only.
+    /// cargo test live_duplicate_check_reads_the_saved_channel -- --ignored --nocapture
+    #[test]
+    #[ignore = "reads the videos of the channel connected in the app"]
+    fn live_duplicate_check_reads_the_saved_channel() {
+        let credentials = Credentials::from_build().expect("build with the YouTube credentials");
+        let data = PathBuf::from(std::env::var("LOCALAPPDATA").expect("LOCALAPPDATA")).join("com.minividcut.editor");
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let broker = Broker::new(api::api_client(true).unwrap(), api::upload_client(true).unwrap(), Endpoints::google(), Some(credentials), Arc::new(KeyringVault));
+            for channel in ChannelStore::new(&data).list() {
+                let Ok(access) = broker.access_token(&channel.id).await else {
+                    eprintln!("CHANNEL {}: needs connecting again, skipped", channel.title);
+                    continue;
+                };
+                let found = broker.uploads(&access, &channel.id).await.unwrap();
+                let timed = found.videos.iter().filter(|video| video.seconds.is_some()).count();
+                eprintln!("CHANNEL {}: {} videos read, {timed} with a length, complete={}", channel.title, found.videos.len(), found.complete);
+                for video in found.videos.iter().take(5) {
+                    eprintln!("  {} | {:?}s | {}", video.id, video.seconds, video.title);
+                }
+                assert!(found.videos.iter().all(|video| !video.id.is_empty() && !video.title.is_empty()));
+            }
         });
     }
     /// Lists the newest videos on the channel connected in the app with their upload

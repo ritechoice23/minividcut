@@ -189,9 +189,9 @@ pub fn edit_subtitles(path: PathBuf, text: String) -> Result<(), String> {
         || !path.is_absolute()
         || !path
             .extension()
-            .is_some_and(|v| v.eq_ignore_ascii_case("srt") || v.eq_ignore_ascii_case("ass"))
+            .is_some_and(|v| v.eq_ignore_ascii_case("srt") || v.eq_ignore_ascii_case("vtt") || v.eq_ignore_ascii_case("ass"))
     {
-        return Err("Choose a new SRT or ASS file.".into());
+        return Err("Choose a new SRT, VTT or ASS file.".into());
     }
     let mut file = tempfile::NamedTempFile::new_in(path.parent().ok_or("Missing destination")?)
         .map_err(|e| e.to_string())?;
@@ -252,6 +252,7 @@ mod tests {
         assert!(edit_subtitles(path.clone(), "replacement".into()).is_err());
         assert_eq!(std::fs::read_to_string(path).unwrap(), text);
         assert!(edit_subtitles(dir.path().join("wrong.mp4"), text.into()).is_err());
+        edit_subtitles(dir.path().join("subtitles.vtt"), "WEBVTT\n".into()).unwrap();
     }
     #[test]
     fn voice_input_becomes_local_pcm_and_bad_input_leaves_no_file() {

@@ -102,6 +102,10 @@ import type { ExportItem } from './ExportDialog'
 import { activeLook, applyLook, CAPTION_LOOKS } from './caption-looks'
 import { useShortcuts } from './shortcuts'
 import { CLIP_ACTIONS, clipKeyLabel, clipKeyOf } from './clip-actions'
+import { parseSubtitles, toAss, toSrt, toVtt } from './subtitles'
+import { captionFileName, exportedCues, placeCues } from './clip-subtitles'
+import { EditGuides } from './EditGuides'
+import { GUIDES, GUIDE_LABELS, type Guide } from './edit-guides'
 import { actionForKey, needsFreeTyping } from './shared/keys'
 import type { ImportedTrack } from './MusicMenu'
 import { DEFAULT_MUSIC_VOLUME, effectiveMusic, kainoKey, musicGain, musicPosition, musicTrackKey, mixStorageKey } from './music'
@@ -501,6 +505,14 @@ export function App() {
   const [draftDesign, setDraftDesign] = useState<DesignLayer[]>([])
   const [sharedDesign, setSharedDesign] = useState<DesignLayer[]>([])
   const [marks, setMarks] = useState<Mark[]>([])
+  // Picture guides on the preview (safe area, short-video app zones, thirds, centre). A view setting, never saved in a project.
+  const [guide, setGuideState] = useState<Guide>(() => {
+    try { const saved = localStorage.getItem('minividcut.clip-guide'); return GUIDES.find(item => item === saved) ?? 'off' } catch { return 'off' }
+  })
+  const setGuide = (next: Guide) => {
+    setGuideState(next)
+    try { localStorage.setItem('minividcut.clip-guide', next) } catch { /* the guide still shows for this session */ }
+  }
   const [sharedAddTarget, setSharedAddTarget] = useState<string | null>(null)
   const [selectedDesignId, setSelectedDesignId] = useState<string | null>(null)
   const sharedCaptionStyle = useRef<CaptionStyle | null>(null)
@@ -3248,6 +3260,33 @@ export function App() {
   const captionLabel = selectedClip ? selectedClip.title || `Clip ${String(clips.indexOf(selectedClip) + 1).padStart(2, '0')}`
     : reviewed ? `Section ${(reviewIndex ?? 0) + 1}` : 'Current range'
   const showCaptionEditor = captionsOpen && !trimDisabled && canSaveRange
+  // Caption files: read one onto the clip, or write the clip's captions as the export shows them.
+  const importCaptionFile = async (mode: 'clip' | 'video') => {
+    if (!isTauri() || !source || busy || editingCaptionJob) return
+    try {
+      const path = await open({ title: 'Choose a subtitle file', multiple: false, filters: [{ name: 'Subtitles', extensions: ['srt', 'vtt', 'ass', 'ssa'] }] })
+      if (typeof path !== 'string') return
+      const cues = parseSubtitles(path, await invoke<string>('edit_read_subtitles', { path }))
+      if (!cues.length) { setEditStatus('No subtitles were found in that file.'); return }
+      const placed = placeCues(cues, selectedClip ?? range, mode)
+      if (!placed.cues.length) { setEditStatus('None of those captions fall inside this clip.'); return }
+      if (activeCaptions?.cues.length && !await confirm(`Replace the captions on ${captionLabel} with the ${placed.cues.length} from this file?`, { title: 'Import captions', kind: 'warning' })) return
+      saveCaptions({ cues: placed.cues, style: currentCaptions?.style ?? sharedCaptionStyle.current ?? DEFAULT_CAPTION_STYLE })
+      setEditStatus(`Loaded ${placed.cues.length} caption lines` + (placed.dropped ? `; ${placed.dropped} outside the clip were left out.` : '.'))
+    } catch (error) { setEditStatus(error instanceof Error ? error.message : String(error)) }
+  }
+  const saveCaptionFile = async (format: 'srt' | 'vtt' | 'ass') => {
+    if (!isTauri() || !source) return
+    try {
+      const cues = selectedClip ? exportedCues(selectedClip, keptRanges, duration, hasKeptEdit) : captionSlice(activeCaptions, range, true)?.cues.filter(cue => cue.text.trim()) ?? []
+      if (!cues.length) { setEditStatus('There are no captions to save.'); return }
+      const names = { srt: 'SubRip', vtt: 'WebVTT', ass: 'Advanced SubStation' }
+      const path = await save({ title: 'Save captions', defaultPath: captionFileName(captionLabel, format), filters: [{ name: names[format], extensions: [format] }] })
+      if (!path) return
+      await invoke('edit_subtitles', { path, text: format === 'srt' ? toSrt(cues) : format === 'vtt' ? toVtt(cues) : toAss(cues, draftFormat) })
+      setEditStatus(`Saved ${cues.length} caption lines.`)
+    } catch (error) { setEditStatus(error instanceof Error ? error.message : String(error)) }
+  }
   const togglePanel = (next: Exclude<Panel, null>) => {
     setMomentsOpen(false)
     if (next === 'captions' && panel !== 'captions') {
@@ -4431,6 +4470,7 @@ export function App() {
                       const entry = designEntries.find(item => item.layer.id === next.id)
                       if (entry) changeDesign(entry, next)
                     }} />}
+                  {guide !== 'off' && <EditGuides guide={guide} portrait={format === 'portrait'} />}
                 </div>
                 {!sequenceActive && (preview === 'preparing' || preview === 'unavailable') && <div className="stage-message">
                   {preview === 'preparing' && <LoaderCircle size={24} className="spin" />}
@@ -4607,6 +4647,14 @@ export function App() {
                 defaultStyle={sharedCaptionStyle.current ?? undefined}
                 onChange={saveCaptions} onGenerate={generateCaptions} onCancel={cancelCaptions}
                 onSeek={captionSeek} getTime={captionPlayhead} />}
+              {captionTab === 'captions' && !editingCaptionJob && isTauri() && <div className="caption-files" role="group" aria-label="Caption files">
+                <button type="button" className="button outline small" disabled={busy} onClick={() => void importCaptionFile(selectedClip ? 'clip' : 'video')}
+                  title={selectedClip ? 'Times in the file start at the beginning of this clip' : 'Times in the file are seconds into the video'}>Import captions…</button>
+                {selectedClip && <button type="button" className="button outline small" disabled={busy} onClick={() => void importCaptionFile('video')}
+                  title="Times in the file are seconds into the whole video">Import (video time)…</button>}
+                {Boolean(activeCaptions?.cues.length) && (['srt', 'vtt', 'ass'] as const).map(format =>
+                  <button key={format} type="button" className="button outline small" disabled={busy} onClick={() => void saveCaptionFile(format)}>Save as {format.toUpperCase()}</button>)}
+              </div>}
               {captionTab === 'style' && (captionStyle && activeCaptions && activeCaptions.cues.length > 0 && !editingCaptionJob ? <>
                 <div className="field-label">Look</div>
                 <div className="looks" role="radiogroup" aria-label="Caption look">{CAPTION_LOOKS.map(look =>
@@ -4675,6 +4723,9 @@ export function App() {
               </div>
               <p className="sheet-note" id="center-speaker-outcome">{CENTER_OUTCOME} You can also drag the picture in the preview.</p>
             </> : <p className="sheet-note">The whole picture already fits this frame, so there is nothing to move.</p>}
+            <div className="field-label">Guides</div>
+            <Choice label="Picture guides" value={guide} options={GUIDES.map(value => ({ value, label: GUIDE_LABELS[value] }))} onChange={value => setGuide(value as Guide)} />
+            <p className="sheet-note">Guides show on the preview only. They are never in an exported clip.</p>
             <p className="sheet-note mono">{activeFormat.ratio} · {activeFormat.size}</p>
           </div>
         </section>}

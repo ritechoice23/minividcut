@@ -90,6 +90,12 @@ export function toSrt(cues: readonly Pick<CaptionCue, 'start' | 'end' | 'text'>[
   return cues.map((cue, i) => [i + 1, `${srtStamp(cue.start)} --> ${srtStamp(cue.end)}`, cue.text, ''].join('\n')).join('\n')
 }
 
+/** WebVTT: a header, then the same blocks as SubRip with a full stop in the time. */
+export function toVtt(cues: readonly Pick<CaptionCue, 'start' | 'end' | 'text'>[]): string {
+  const stamp = (time: number) => srtStamp(time).replace(',', '.')
+  return 'WEBVTT\n\n' + cues.map(cue => `${stamp(cue.start)} --> ${stamp(cue.end)}\n${cue.text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}\n`).join('\n')
+}
+
 function assStamp(time: number) {
   const cs = Math.round(time * 100)
   return `${Math.floor(cs / 360000)}:${pad(Math.floor(cs / 6000) % 60)}:${pad(Math.floor(cs / 100) % 60)}.${pad(cs % 100)}`

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { effectiveMusic, normalizeMusicStart, mixStorageKey, musicGain, musicPosition, musicTrackKey } from '../src/music.ts'
+import { effectiveMusic, normalizeMusicStart, mixStorageKey, musicGain, musicPosition, musicTrackKey, restoreMusic } from '../src/music.ts'
 
 const project = { track: { kind: 'library', id: 'winter-dust' }, volume: 20 }
 const custom = { track: { kind: 'file', path: 'C:/Music/track.mp3', name: 'track.mp3' }, volume: 35 }
@@ -15,6 +15,15 @@ test('an explicit clip track or disabled override takes precedence', () => {
   assert.equal(effectiveMusic(project, custom), custom)
   assert.equal(effectiveMusic(project, null), null)
   assert.equal(effectiveMusic(null, custom), custom)
+})
+
+test('undo puts the earlier track back, but leaves volume changes made to the same track', () => {
+  const louder = { ...project, volume: 80 }
+  assert.equal(restoreMusic(custom, project), project)
+  assert.equal(restoreMusic(null, project), project)
+  assert.equal(restoreMusic(custom, null), null)
+  assert.equal(restoreMusic(louder, project), louder)
+  assert.equal(restoreMusic(null, null), null)
 })
 
 test('each clip starts music from zero and seeks within the current loop', () => {

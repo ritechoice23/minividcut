@@ -6,9 +6,9 @@
   min-width: 0;
 }
 .edits-view.cut-mode-on > * { min-width: 0; min-height: 0; }
-.cut-mode-on > .studio-rail { grid-column: 1; grid-row: 1; padding: 6px 3px; gap: 2px; scrollbar-width: none !important; overflow-x: hidden; }
+.cut-mode-on > .studio-rail { grid-column: 1; grid-row: 1; padding: 4px 2px; gap: 1px; scrollbar-width: none !important; overflow-x: hidden; }
 .cut-mode-on > .studio-rail::-webkit-scrollbar { display: none; width: 0; }
-.cut-mode-on > .studio-rail button { height: 42px; font-size: 10px; letter-spacing: -.02em; overflow: hidden; gap: 2px; border-radius: 6px; }
+.cut-mode-on > .studio-rail button { height: 40px; padding: 0; font-size: 10px; letter-spacing: -.02em; overflow: hidden; gap: 2px; border-radius: 6px; }
 .cut-mode-on > .studio-rail button svg { width: 18px; height: 18px; }
 .cut-mode-on > .studio-rail button:first-child { margin-bottom: 4px; }
 .edits-view.cut-mode-on > .edit-side { grid-column: 2; grid-row: 1; }
@@ -26,7 +26,28 @@
 .edits-view .preview-head { height: 38px; padding: 0 6px; gap: 8px; font-size: 12px; }
 .edits-view .edit-transport { height: 42px; padding: 0 8px; gap: 8px; }
 .transport-keys { gap: 10px; }
-.edits-view .edit-viewer .edit-stage { min-height: 0; flex: 1; }
+.edit-frame { flex: 1; min-height: 0; container-type: size; display: grid; place-items: center; }
+.edit-frame .edit-stage.landscape { width: min(98cqw, 100cqh * 16 / 9); }
+.edit-frame .edit-stage.portrait { height: min(100cqh, 98cqw * 16 / 9); }
+@container (max-width: 500px) {
+  .edits-view .edit-transport {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 0 6px;
+    height: 66px;
+    padding: 0 4px;
+    flex: none;
+  }
+  .edit-transport :is(.titlebar-space, .edit-head-bar) { display: none; }
+  .edit-transport .transport-keys { grid-area: 1 / 1 / 2 / -1; justify-content: center; }
+  .edit-transport .edit-clock { font-size: 11px; }
+  .edits-view .edit-transport .transport-volume input[type='range'] { width: 54px; opacity: 1; }
+  .edits-view.cut-mode-on .preview-head { gap: 4px; padding: 0; }
+  .edits-view .preview-head .edit-head-bar { display: none; }
+  .edits-view .preview-head .ui-select { min-width: 0; }
+  .edits-view .preview-head .ui-select button { min-width: 0; padding: 0 4px; }
+  .edits-view .preview-head .preview-action-label { display: none; }
+}
 
 /* Toolbar */
 .edits-view .edit-toolbar { height: 36px; padding: 0 8px; gap: 4px; flex: none; border-bottom: 1px solid var(--hair); }
@@ -72,32 +93,74 @@
 .edits-view .et-block { border-radius: 4px; }
 
 @media (max-width: 1100px) {
-  .edits-view.cut-mode-on { grid-template-columns: 52px 240px minmax(0, 1fr) 230px; }
+  .edits-view.cut-mode-on { grid-template-columns: 58px 240px minmax(0, 1fr) 230px; }
 }
 @media (max-width: 900px) {
-  .edits-view.cut-mode-on { grid-template-columns: 52px minmax(0, 1fr) 220px; }
-  .edits-view.cut-mode-on > .edit-side { grid-column: 2; grid-row: 1; }
-  .edits-view.cut-mode-on > .edit-viewer { display: none; }
-  .edits-view.cut-mode-on > .edit-inspect { grid-column: 3; }
+  .edits-view.cut-mode-on { grid-template-columns: 58px 224px minmax(0, 1fr) 208px; }
 }
 
 /* The AI composer: chips, one small box, one row of controls */
-.edits-view .edit-ask { padding: 6px 8px 8px; flex: none; }
-.edits-view .edit-ask .compose { padding: 6px 8px; gap: 4px; border-radius: 10px; }
+.edits-view .edit-ask { padding: 6px 8px 8px; flex: none; max-height: 100%; overflow-y: auto; }
+.edits-view .edit-ask .compose { flex: none; padding: 6px 8px; gap: 4px; border-radius: 10px; }
 .edits-view .edit-ask .cut-scope { gap: 4px; flex-wrap: wrap; }
 .edits-view .edit-ask .cut-scope :is(select, button) { height: 22px; min-height: 0; padding: 0 8px; font-size: 11px; border-radius: 6px; }
 .edits-view .edit-ask textarea { min-height: 38px; max-height: 96px; padding: 4px 2px; font-size: 12px; }
 .edits-view .edit-ask .compose-row { gap: 4px; min-height: 0; }
-.edits-view .edit-ask .compose-row .ui-select button { height: 24px; font-size: 11px; }
+.edits-view .edit-ask .compose-row .ui-select { min-width: 0; max-width: calc(100% - 68px); }
+.edits-view .edit-ask .compose-row .ui-select button { min-width: 0; height: 24px; padding: 0 4px; font-size: 11px; }
+.edits-view .edit-ask .compose-row .titlebar-space { min-width: 0; flex: 1; }
 .edits-view .edit-ask .compose-mic, .edits-view .edit-ask .compose-send { width: 26px; height: 26px; }
 .edits-view .cut-panel { margin-bottom: 4px; }
 .edits-view .edit-chat h2, .edits-view .edit-chat h3 { font-size: 16px; }
+
+/* Every side panel is headed by one plain name, the same height as the preview and Inspector heads. */
+.edits-view .shelf-head, .edits-view.cut-mode-on .cut-head { flex: none; display: flex; align-items: center; height: 38px; padding: 0 12px; border-bottom: 1px solid var(--hair); }
+.edits-view .shelf-head h2, .edits-view.cut-mode-on .cut-head strong { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
 
 /* Shelves: three small tiles across */
 .edits-view .studio-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .edits-view .studio-tile .studio-sample { height: 54px; }
 .edits-view .studio-tile-name { font-size: 11px; }
-.edits-view .studio-shelf { gap: 8px; }
+/* The "+ Apply" tag shows on the tile in hand only, so it never covers the other samples. */
+.edits-view .studio-tile .tlabel { opacity: 0; }
+.edits-view .studio-tile button:is(:hover, :focus-visible) .tlabel { opacity: 1; }
+.edits-view .studio-shelf { gap: 8px; padding: 10px 12px 14px; }
+.edits-view .shelf-title { margin: 6px 0 0; font-size: 12px; font-weight: 600; color: var(--ui-soft); }
+.edits-view .studio-shelf .shelf-find { margin: 0; }
+.edits-view .studio-shelf .shelf-foot { margin-top: 6px; }
+.edits-view .studio-shelf > .shelf-action { flex: none; }
+
+/* Media: the same gutter as every other panel, and room for the whole filter name. */
+.edits-view .edit-library .edit-panel-body { padding: 10px 12px 14px; gap: 8px; }
+.edits-view .edit-library .bin-actions { padding: 0; }
+.edits-view .edit-library .bin-meta { margin: 0; }
+.edits-view .edit-library .bin-meta .ui-select.inline, .edits-view .edit-library .bin-meta .ui-select.inline > button { min-width: 104px; }
+
+/* Audio: the ways to add a sound stacked as equal rows, then what the project already holds. */
+.audio-sources { display: flex; flex-direction: column; gap: 6px; }
+.audio-sources .reference-editor { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; }
+.audio-sources .edit-music { display: flex; flex-direction: column; gap: 6px; }
+.edits-view .audio-sources :is(.shelf-action, .shelf-chip, .reference-editor > .button) { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 32px; font-size: 12px; font-weight: 600; }
+.edits-view .audio-sources :is(.shelf-chip, .reference-editor > .button) { border: 0; border-radius: 7px; background: var(--ui-hover); color: var(--ink); }
+.edits-view .audio-sources :is(.shelf-chip, .reference-editor > .button):hover:not(:disabled) { filter: brightness(1.18); }
+
+.edits-view .slash-menu { list-style: none; margin: 0 0 6px; padding: 4px; max-height: 264px; overflow-y: auto; scrollbar-width: thin; border: 1px solid var(--edge); border-radius: 10px; background: var(--ui-raise); }
+.edits-view .slash-menu li { display: flex; align-items: center; gap: 10px; padding: 6px; border-radius: 7px; cursor: pointer; }
+.edits-view .slash-menu li[aria-selected='true'] { background: #cefa7218; }
+.edits-view .slash-menu .tool-icon { width: 28px; height: 28px; }
+.edits-view .slash-menu .tool-text b { font-size: 12px; }
+.edits-view .slash-menu .tool-text small { margin-top: 1px; font-size: 11px; line-height: 1.35; white-space: normal; }
+.edits-view .edit-assistant:has(.slash-menu) .edit-chat { overflow: hidden; padding-block: 0; }
+.edits-view .slash-menu li.slash-none { color: var(--dim); font-size: 12px; cursor: default; }
+
+/* Messages float in the corner, clear of the name and search in the title bar. */
+.edits-view { position: relative; }
+.edit-toast { position: absolute; right: 14px; bottom: 14px; z-index: 40; display: flex; align-items: flex-start; gap: 10px; max-width: min(440px, calc(100% - 28px)); padding: 9px 10px 9px 14px; border: 1px solid var(--edge); border-left: 3px solid var(--warn); border-radius: 8px; background: #1b1916f7; box-shadow: 0 14px 36px #000b; color: var(--ink); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+
+/* Finding words in the transcript pane */
+.cut-find { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 14px 0; }
+.cut-find input { width: 200px; height: 26px; padding: 0 8px; border: 1px solid var(--ui-edge); border-radius: 6px; background: var(--ui-raise); color: var(--ink); font: inherit; font-size: 12px; }
+.cut-find small { color: var(--ui-soft); font-size: 11px; }
 
 /* Inspector: label, slider and value on one row */
 .edits-view .edit-inspect .ui-slider { display: grid; grid-template-columns: 76px minmax(0, 1fr) 46px; align-items: center; column-gap: 8px; }
@@ -116,3 +179,4 @@
 .edits-view .edit-inspect fieldset { margin: 0; padding: 6px 0; }
 .edits-view .edit-inspect legend { font-size: 11px; }
 .edits-view .edit-inspect .edit-hint { font-size: 11px; margin: 2px 0; }
+.edits-view .edit-inspect > .edit-hint { margin: 0; padding: 10px; }

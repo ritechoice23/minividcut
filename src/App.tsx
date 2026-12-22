@@ -109,8 +109,9 @@ import { CLIP_SPEEDS, clipRate, outputSeconds, rateLabel, scaleCaptions, withRat
 import { GUIDES, GUIDE_LABELS, type Guide } from './edit-guides'
 import { actionForKey, needsFreeTyping } from './shared/keys'
 import type { ImportedTrack } from './MusicMenu'
-import { DEFAULT_MUSIC_VOLUME, effectiveMusic, kainoKey, musicGain, musicPosition, musicTrackKey, mixStorageKey } from './music'
+import { DEFAULT_MUSIC_VOLUME, effectiveMusic, kainoKey, musicGain, musicPosition, musicTrackKey, mixStorageKey, restoreMusic } from './music'
 import type { KainoCollection, Music, MusicTrack } from './music'
+import type { EditSnapshot } from './clip-history'
 import { BookendsMenu } from './BookendsMenu'
 import { effectiveBookends } from './bookends'
 import { footageOf } from './duplicates'
@@ -796,24 +797,14 @@ export function App() {
 
   // Editing history is a snapshot of the timeline state, not of playback.
   // record() is called before a mutation so undo restores the previous state.
-  type EditSnapshot = {
-    range: Range; clips: Clip[]; sections: Range[]; keptRanges: Range[]
-    draftCaptions: Record<string, CaptionTrack | undefined>
-    draftDesign: DesignLayer[]
-    sharedDesign: DesignLayer[]
-    marks: Mark[]
-    selectedDesignId: string | null
-    selectedId: number | null; reviewIndex: number | null; reviewClipId: number | null
-    frame?: { framing: Framing; positions: Record<Format, FramePosition> }
-  }
   const past = useRef<EditSnapshot[]>([])
   const future = useRef<EditSnapshot[]>([])
   const captionEditAt = useRef(0)
   const designTextEdit = useRef<{ id: string; at: number } | null>(null)
   const [, setHistoryRevision] = useState(0)
   // Read through a ref so memoized callbacks always snapshot the latest state.
-  const editorState = useRef({ range, clips, sections, keptRanges, draftCaptions, draftDesign, sharedDesign, marks, selectedDesignId, selectedId, reviewIndex, reviewClipId })
-  editorState.current = { range, clips, sections, keptRanges, draftCaptions, draftDesign, sharedDesign, marks, selectedDesignId, selectedId, reviewIndex, reviewClipId }
+  const editorState = useRef({ range, clips, sections, keptRanges, draftCaptions, draftDesign, sharedDesign, marks, projectMusic, projectBookends, selectedDesignId, selectedId, reviewIndex, reviewClipId })
+  editorState.current = { range, clips, sections, keptRanges, draftCaptions, draftDesign, sharedDesign, marks, projectMusic, projectBookends, selectedDesignId, selectedId, reviewIndex, reviewClipId }
   const editorFrame = useRef({ framing: draftFraming, positions })
   editorFrame.current = { framing: draftFraming, positions }
   const takeSnapshot = (includeFrame: boolean): EditSnapshot => ({
@@ -849,6 +840,8 @@ export function App() {
     setDraftDesign(state.draftDesign)
     setSharedDesign(state.sharedDesign)
     setMarks(state.marks)
+    setProjectMusic(current => restoreMusic(current, state.projectMusic))
+    setProjectBookends(state.projectBookends)
     setSelectedDesignId(state.selectedDesignId)
     setSelectedId(state.selectedId)
     setReviewIndex(state.reviewIndex)
@@ -4217,7 +4210,7 @@ export function App() {
           </span>
         </button>}
         <div className="titlebar-space" data-tauri-drag-region />
-        {!onHome && <button type="button" className="ask" onClick={() => setPaletteOpen(true)} aria-haspopup="dialog" title="Search every action (Ctrl K)">
+        {!onHome && <button type="button" className="ask" aria-label="Search actions" onClick={() => setPaletteOpen(true)} aria-haspopup="dialog" title="Search every action (Ctrl K)">
           <Search size={16} aria-hidden="true" />
           <span>Search actions</span>
           <kbd aria-hidden="true">Ctrl K</kbd>

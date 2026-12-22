@@ -1,14 +1,14 @@
 import { Choice } from './ui/controls'
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { ArrowUp, ArrowUpRight, AudioLines, Captions, ChevronDown, Clapperboard, Images, ListFilter, LoaderCircle, Mic, Music2, Palette, Plus, Scan, ScanLine, Scissors, Search, Send, Sparkles, Square, Type, Wand2, X } from 'lucide-react'
+import { ArrowUp, AudioLines, Captions, Clapperboard, Images, LoaderCircle, Mic, Music2, Palette, Scan, Scissors, Sparkles, Square, Type, X } from 'lucide-react'
 import { AGENT_CANCELED, AGENT_CHUNK_SECONDS, AGENT_SIGNED_OUT, AgentFormatError, agentMessage, agentMeta, AGENTS, windowCues } from './agents.ts'
 import {
   applyChanges, assistTimeline, buildAssistPrompt, buildEditPrompt, changeEffect, mayDispatch, mergePlans, MAX_REQUEST, parseAssist, parseEditPlan, planToChanges,
   targetMedia, tightenChanges, type AssistContext, type Change, type EditFocus, type EditPlan,
 } from './edit-ai.ts'
 import {bRoll} from './edit-sequence'
-import {badgeReply,badgeDraft,badgePrompt,type Badge} from './edit-sticker'
+import { slashMatches, slashQuery, translateLanguage } from './edit-slash.ts'
 import {translatedCues,translationPrompt,withTranslation} from './edit-translation'
 import {recipes,type Recipe} from './edit-styles'
 import {tools,toolDraft,type Tool} from './edit-tools'
@@ -27,7 +27,6 @@ const SETUP = '__setup'
 const BUSY_RETRY_MS = 1500
 const BUSY_RETRIES = 80
 
-/** The tile each tool wears in the shelf, as the design draws it. */
 const TOOL_ICON: Record<string, ReactElement> = {
   scissors: <Scissors size={16} aria-hidden="true" />,
   clapper: <Clapperboard size={16} aria-hidden="true" />,
@@ -37,16 +36,24 @@ const TOOL_ICON: Record<string, ReactElement> = {
   type: <Type size={16} aria-hidden="true" />,
   music: <Music2 size={16} aria-hidden="true" />,
   palette: <Palette size={16} aria-hidden="true" />,
+  images: <Images size={16} aria-hidden="true" />,
 }
+
+/** Everything "/" brings up: the quick tools, then the two that need more than a draft. */
+const SLASH_TOOLS = [
+  ...tools,
+  { name: 'Find B-roll', icon: 'images', hint: 'Match footage to the transcript' },
+  { name: 'Translate captions', icon: 'captions', hint: 'Then type a language' },
+] as const
+type SlashName = (typeof SLASH_TOOLS)[number]['name']
 
 export type AssistSelection = { media: string; range: Range; text: string }
 
 type Payload =
-  | {kind:'sticker';agent:AgentId;request:string;at:number}
   | {kind:'translate';agent:AgentId;media:string;cues:CaptionCue[];language:string}
   | { kind: 'cleanup' | 'hook'; agent: AgentId; media: string; cues: CaptionCue[] }
   | { kind: 'ask'; agent: AgentId; media: string; cues: CaptionCue[]; request: string; context: AssistContext; timeline: { doc: EditDocument; time: number; selection: string[] } }
-type Result = {badge?:Badge;translation?:{media:string;language:string;cues:CaptionCue[]}; reply: string; changes: Change[]; note?: string }
+type Result = {translation?:{media:string;language:string;cues:CaptionCue[]}; reply: string; changes: Change[]; note?: string }
 type Entry = { id: number; who: 'me' | 'ai'; text: string } | { id: number; job: number }
 
 const clock = (seconds: number) => {
@@ -56,7 +63,7 @@ const clock = (seconds: number) => {
 const wait = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms))
 
 export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, time, selection, focusSignal, preferences, onPreferences, onOpenAiSettings, onClearSelection, onApply }: {
-  director?:{panel?:ReactElement;ask:(text:string)=>boolean;chat:ReactElement;scope:ReactElement;tools:boolean;busy:boolean;revision:unknown;reset:number}
+  director?:{panel?:ReactElement;ask:(text:string)=>boolean;chat:ReactElement;scope:ReactElement;busy:boolean;revision:unknown}
   seed:string
   onPreview:(draft:EditDocument,label:string)=>void
   onStyle:(recipe:Recipe)=>void
@@ -74,9 +81,8 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
   onClearSelection: () => void
   onApply: (next: EditDocument) => void
 }) {
-  const [language,setLanguage]=useState('French')
-  const [query,setQuery]=useState('')
-  const [category,setCategory]=useState('Popular')
+  const [pointed, point] = useState(0)
+  const [dismissed, dismiss] = useState('')
   const bases=useRef(new Map<number, EditDocument|null>())
   const [feed, setFeed] = useState<Entry[]>([])
   const [jobs, setJobs] = useState<readonly Job<Result, Payload>[]>([])
@@ -122,10 +128,6 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
           if (signal.stopped) throw new Error(AGENT_CANCELED)
           try { return read(raw) } catch (error) { if (!(error instanceof AgentFormatError) || attempt) throw error }
         }
-      }
-      if(payload.kind==='sticker'){
-        const badge=await attempts(badgePrompt(payload.request),'assist',badgeReply)
-        return {changes:[],reply:'Sticker ready',badge}
       }
       if(payload.kind==='translate'){
         const cues:CaptionCue[]=[]
@@ -218,8 +220,8 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
       { kind: focus, agent: agentId!, media: media.id, cues: media.transcript }))
   }
 
-  const translate=()=>{
-    if(!doc||!language.trim()||!needAgent())return
+  const translate=(language:string)=>{
+    if(!doc||!needAgent())return
     const selectedItem=doc.items.find(i=>i.id===selected)
     const media=selectedItem&&'media' in selectedItem?doc.media.find(m=>m.id===selectedItem.media):aim()
     if(!media?.transcript.length){say('ai','Transcribe the selected media first.');return}
@@ -228,13 +230,17 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
   const send = () => {
     const request = text.trim().slice(0, MAX_REQUEST)
     if (!request) return
+    const language = translateLanguage(request)
+    if (language !== null) {
+      if (!language) { say('ai', 'Type a language after /translate, for example /translate French.'); return }
+      say('me', 'Translate to ' + language)
+      setText('')
+      translate(language)
+      return
+    }
     if(director?.ask(request)){setText('');return}
     const exactStyle=recipes.find(r=>request.toLowerCase()===r.name.toLowerCase())
     if(exactStyle){onStyle(exactStyle);setText('');return}
-    if(/^sticker\s*[:\-]/i.test(request)){
-      if(doc&&needAgent()&&agentId){track(queue.current!.add(doc.id,'Design a sticker',{kind:'sticker',agent:agentId,request,at:time}));setText('')}
-      return
-    }
     // Tightening is built in and needs no assistant, so it never takes the assistant route.
     if(isTightenRequest(request)){setText('');tighten();return}
     const tool=tools.find(t=>request.toLowerCase()===t.name.toLowerCase())
@@ -291,10 +297,6 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     </header>
     {job.status === 'failed' && <p className="edit-job-error">{job.error === AGENT_SIGNED_OUT ? `Sign in to ${agentName || 'the assistant'} again in Settings, AI.` : agentMessage(job.error, agentName || 'The assistant') || job.error}</p>}
     {job.status === 'done' && job.result && <>
-      {job.result.badge&&doc&&<button type="button" className="button small outline" disabled={bases.current.get(job.id)!==doc} onClick={()=>{
-        if(job.payload.kind!=='sticker'||bases.current.get(job.id)!==doc)return
-        try{onPreview(badgeDraft(doc,job.result!.badge!,job.payload.at),job.label)}catch(e){say('ai',String(e))}
-      }}><span style={{background:job.result.badge.color,color:'white',padding:6,borderRadius:10}}>{job.result.badge.symbol} {job.result.badge.label}</span> Preview</button>}
       {job.result.translation&&doc&&<button type="button" className="button outline small" disabled={bases.current.get(job.id)!==doc} onClick={()=>{
         const t=job.result!.translation!
         if(bases.current.get(job.id)===doc)onPreview(withTranslation(doc,t.media,t.language,t.cues),job.label)
@@ -319,19 +321,40 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     </>}
   </div>
 
-  const match = (name: string) => name.toLowerCase().includes(query.trim().toLowerCase())
-  const shownTools = tools
-    .filter(tool => (category === 'Popular' ? 'popular' in tool : category === tool.group) && match(tool.name))
-    .slice()
-    .sort((a, b) => ('popular' in a ? a.popular : 99) - ('popular' in b ? b.popular : 99))
-  /** Hands the request box to the browser's own dictation, where there is one. */
+  const slash = slashQuery(text)
+  const menu = slash === null || dismissed === text ? null : slashMatches(SLASH_TOOLS, slash)
+  const active = menu?.length ? Math.min(pointed, menu.length - 1) : 0
+  const pickTool = (name: SlashName) => {
+    point(0)
+    if (name === 'Translate captions') { setText('/translate '); input.current?.focus(); return }
+    setText('')
+    if (!doc) { say('ai', 'Start or open an edit first.'); return }
+    if (name === 'Find B-roll') {
+      const next = bRoll(doc)
+      if (next === doc) say('ai', 'No unused footage matched the transcript.')
+      else onPreview(next, 'B-roll')
+      return
+    }
+    // With a preview open the director amends it; otherwise the tool makes a fresh preview.
+    if (director?.busy && director.ask(name)) return
+    quick(name)
+  }
+  useEffect(() => { document.getElementById(owner + '-tool-' + active)?.scrollIntoView({ block: 'nearest' }) }, [active, menu?.length])
+  const menuKeys = (event: React.KeyboardEvent) => {
+    if (menu === null) return false
+    if (event.key === 'Escape') { dismiss(text); return true }
+    if (!menu.length) return event.key === 'Enter' && !event.shiftKey
+    if (event.key === 'ArrowDown') { point((active + 1) % menu.length); return true }
+    if (event.key === 'ArrowUp') { point((active - 1 + menu.length) % menu.length); return true }
+    if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey) { pickTool(menu[active].name); return true }
+    return false
+  }
   const dictate = () => {
     input.current?.focus()
     say('ai', 'Use your keyboard\u2019s dictation key to speak this request.')
   }
 
   const here = jobs.filter(job => job.edit === doc?.id)
-  useEffect(()=>{if(director?.reset){setFeed([]);setText('')}},[director?.reset])
   useEffect(()=>{if(director?.revision)chatEnd.current?.scrollIntoView({block:'end'})},[director?.revision])
   const visible = feed.filter(entry => !('job' in entry) || here.some(job => job.id === entry.job))
   const working = here.filter(job => job.status === 'queued' || job.status === 'running').length
@@ -340,42 +363,8 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
 
     {director?.panel}
     <div className="edit-chat" hidden={!!director?.panel} role="log" aria-live="polite">
-      {(director?director.tools:!visible.length) && <div className="ai-tools">
-        <div className="shelf-find">
-          <Search size={15} aria-hidden="true" />
-          <input type="search" placeholder="Search AI tools" value={query} onChange={e=>setQuery(e.target.value)} />
-          <ListFilter size={15} aria-hidden="true" />
-        </div>
-        <div className="shelf-rail" role="group" aria-label="Tool groups">
-          {['Popular','Video','Audio','Text'].map(c=>
-            <button key={c} type="button" aria-pressed={category===c} onClick={()=>setCategory(c)}>{c}</button>)}
-        </div>
-        <ul className="tool-rows">
-          {shownTools.map(tool => <li key={tool.name}>
-            <button type="button" onClick={()=>quick(tool.name)}>
-              <span className="tool-icon">{TOOL_ICON[tool.icon]}</span>
-              <span className="tool-text"><b>{tool.name}</b><small>{tool.hint}</small></span>
-              <ArrowUpRight size={15} className="tool-go" aria-hidden="true" />
-            </button>
-          </li>)}
-          {(category==='Popular'||category==='Video') && match('Find B-roll') && <li>
-            <button type="button" onClick={()=>{if(!doc)return;const next=bRoll(doc);if(doc===next)say('ai','No unused footage matched the transcript.');else onPreview(next,'B-roll')}}>
-              <span className="tool-icon"><Images size={16} aria-hidden="true" /></span>
-              <span className="tool-text"><b>Find B-roll</b><small>Match footage to the transcript</small></span>
-              <ArrowUpRight size={15} className="tool-go" aria-hidden="true" />
-            </button>
-          </li>}
-          {(category==='Popular'||category==='Text') && match('Caption and translate') && <li className="tool-translate">
-            <button type="button" onClick={translate}>
-              <span className="tool-icon"><Captions size={16} aria-hidden="true" /></span>
-              <span className="tool-text"><b>Caption and translate</b><small>Time words and fit lines to the frame</small></span>
-              <ArrowUpRight size={15} className="tool-go" aria-hidden="true" />
-            </button>
-            <input maxLength={48} aria-label="Translation language" placeholder="Language" value={language} onChange={e=>setLanguage(e.target.value)} />
-          </li>}
-        </ul>
-      </div>}
       <div inert={director?.busy}>
+      {!director && !visible.length && <p className="edit-hint">Describe your cut, or type / for tools.</p>}
       {visible.map(entry => 'job' in entry
         ? (() => { const job = here.find(item => item.id === entry.job); return job ? card(job) : null })()
         : <p key={entry.id} className={`edit-line ${entry.who}`}>{entry.text}</p>)}
@@ -384,13 +373,26 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
       <div ref={chatEnd} />
     </div>
 
-    <form className="edit-ask" onSubmit={event => { event.preventDefault(); send() }}>
+    {!director?.panel && <form className="edit-ask" onSubmit={event => { event.preventDefault(); if (menu === null) send() }}>
+      {menu && <ul className="slash-menu" id={owner + '-tools'} role="listbox" aria-label="Tools">
+        {menu.map((tool, at) => <li key={tool.name} id={owner + '-tool-' + at} role="option" aria-selected={at === active}
+          onMouseEnter={() => point(at)} onMouseDown={event => event.preventDefault()} onClick={() => pickTool(tool.name)}>
+          <span className="tool-icon">{TOOL_ICON[tool.icon]}</span>
+          <span className="tool-text"><b>{tool.name}</b><small>{tool.hint}</small></span>
+        </li>)}
+        {!menu.length && <li className="slash-none" role="presentation">No tool matches.</li>}
+      </ul>}
       <div className="compose">
         {director?.scope}
         <textarea ref={input} rows={2} value={text} maxLength={MAX_REQUEST} aria-label="Ask the AI"
-          placeholder={selection ? 'What should I do with the selected words?' : director?'Tell me what to change as you watch…':'Describe an edit or combine several tools…'}
-          onChange={event => setText(event.target.value)}
-          onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send() } }} />
+          aria-controls={menu ? owner + '-tools' : undefined} aria-activedescendant={menu?.length ? owner + '-tool-' + active : undefined}
+          placeholder={selection ? 'What should I do with the selected words?' : 'Ask for an edit, or type / for tools'}
+          onChange={event => { setText(event.target.value); point(0); dismiss('') }}
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing) return
+            if (menuKeys(event)) { event.preventDefault(); event.stopPropagation(); return }
+            if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send() }
+          }} />
         <div className="compose-row">
           {(!director||selection)&&<span className="compose-scope" title="Which assistant answers, and what it works on">
             <Sparkles size={15} aria-hidden="true" />
@@ -409,6 +411,6 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
           <button type="submit" className="compose-send" disabled={!text.trim()} aria-label="Send" title="Send (Enter)"><ArrowUp size={16} aria-hidden="true" /></button>
         </div>
       </div>
-    </form>
+    </form>}
   </aside>
 }

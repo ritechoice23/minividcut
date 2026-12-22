@@ -80,7 +80,7 @@ export function EditFreesound({ onTake }: { onTake: (path: string, credit?: stri
   return (
     <div className="edit-music edit-freesound">
       <button type="button" className="shelf-chip" aria-expanded={open} onClick={() => setOpen(value => !value)}>
-        {open ? 'Hide Freesound' : 'Search Freesound for sound effects'}
+        {open ? 'Hide Freesound' : 'Search Freesound'}
       </button>
       {open && !desktop && <p className="edit-hint">Searching Freesound works in the desktop app.</p>}
       {open && desktop && haveKey === false && (

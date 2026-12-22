@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
-import { AudioLines, Blend, Layers, Shapes, Captions, Check, FolderOpen, Heart, ListFilter, Music2, PanelLeftClose, PanelsTopLeft, Pause, Play, Plus, Search, SlidersHorizontal, Sparkles, Sticker, Type, WandSparkles } from 'lucide-react'
-import { captions, filters, stickers, symbols, titles } from './edit-properties'
+import { Blend, Layers, Shapes, Captions, Check, FolderOpen, Music2, PanelsTopLeft, Pause, Play, Plus, Search, SlidersHorizontal, Sparkles, Type, WandSparkles } from 'lucide-react'
+import { captions, filters, titles } from './edit-properties'
 import { EditMusic } from './EditMusic'
 import { EditFreesound } from './EditFreesound'
 import {EditCaptions} from './EditCaptions'
@@ -23,21 +23,13 @@ const tabs = {
   Layers,
   Transitions: Blend,
   Filters: SlidersHorizontal,
-  Stickers: Sticker,
 }
-// Favorites were stored by display name before these styles were renamed.
-const oldStyleNames = new Map([
-  ['Podcast highlights', 'Podcast studio'],
-  ['Social reels', 'Vertical pop'],
-  ['Gaming highlights', 'Gameplay montage'],
-  ['Motivational shorts', 'Motivational speech'],
-])
 export type Shelf = keyof typeof tabs
 export type PickAsset = (tab: Shelf, label: string) => void
 export function EditRail({ tab, choose, hide = [], chat }: { chat?:()=>void; tab?: Shelf; choose: (name: Shelf) => void; hide?: readonly Shelf[] }) {
   return (
     <nav className="studio-rail" aria-label="Edit library">
-      {chat&&<button type="button" aria-pressed={!tab} onClick={chat}><Sparkles size={20}/>AI chat</button>}
+      {chat&&<button type="button" aria-pressed={!tab} onClick={chat}><Sparkles size={20}/>AI</button>}
       {(Object.keys(tabs) as Shelf[]).filter((name) => !hide.includes(name)).map((name) => {
         const Icon = tabs[name]
         return (
@@ -56,9 +48,8 @@ export function EditShelf({
   item,
   pick,
   add,
-  transcribe, onStyle, onTake, commit,close,
+  transcribe, onStyle, onTake, commit,
 }: {
-  close?:()=>void
   onStyle:(recipe:Recipe)=>void
   onTake:(path:string,credit?:string)=>void
   commit:(doc:EditDocument)=>void
@@ -69,18 +60,7 @@ export function EditShelf({
   add: () => void
   transcribe: (id: string) => void
 }) {
-  const [badge,describe]=useState('')
   const [query, search] = useState('')
-  const [category, filter] = useState('All')
-  const [saved, setSaved] = useState<string[]>(() => {
-    try {
-      const list = JSON.parse(localStorage.getItem('minividcut.saved.' + tab) ?? '[]')
-      if (!Array.isArray(list)) return []
-      return tab === 'Styles' ? list.map(name => oldStyleNames.get(name) ?? name) : list
-    } catch {
-      return []
-    }
-  })
   const visual = item && isVisual(item) ? item : doc.items.find(isVisual)
   const source = doc.media.find((m) => m.id === visual?.media)
   const video = doc.media.find(m=>item&&'media' in item&&m.id===item.media&&m.kind!=='image')??doc.media.find(m=>m.transcript.length)??doc.media.find(m=>m.kind!=='image')
@@ -91,164 +71,108 @@ export function EditShelf({
         ? titles
         : tab === 'Captions'
           ? captions
-          : tab === 'Stickers'
-            ? stickers
-            : tab === 'Filters'
-              ? Object.keys(filters)
-              : tab === 'Effects'
-                ? EFFECTS.map((e) => e.label)
-                : tab === 'Shapes'
-                  ? SHAPES.map((e) => e.label)
-                  : tab === 'Layers'
-                    ? LAYER_EFFECTS.map((e) => e.label)
-                    : TRANSITIONS.map((t) => t.label)
-  const match = (name: string) => name.toLowerCase().includes(query.toLowerCase())
-  const sound = doc.media.filter((m) => m.kind === 'audio' && match(m.name))
+          : tab === 'Filters'
+            ? Object.keys(filters)
+            : tab === 'Effects'
+              ? EFFECTS.map((e) => e.label)
+              : tab === 'Shapes'
+                ? SHAPES.map((e) => e.label)
+                : tab === 'Layers'
+                  ? LAYER_EFFECTS.map((e) => e.label)
+                  : TRANSITIONS.map((t) => t.label)
+  const sounds = doc.media.filter((m) => m.kind === 'audio')
+  const found = sounds.filter((m) => m.name.toLowerCase().includes(query.toLowerCase()))
+  const tiles = <div className="studio-tiles">
+    {list.map((label, j) => {
+      const look = tab === 'Styles' ? recipes[j].filter : label
+      const effect = tab === 'Effects' ? EFFECTS[j].kind : null
+      const selected =
+        tab === 'Effects'
+          ? visual?.effects.includes(EFFECTS[j].kind)
+          : tab === 'Transitions'
+            ? visual?.transition?.kind === TRANSITIONS[j].kind
+            : [item?.props?.title, item?.props?.filter, item?.props?.caption].includes(label)
+      const usePhoto = source && !['Text', 'Shapes'].includes(tab)
+      const css = tab === 'Layers' ? layerFilter(LAYER_EFFECTS[j].kind, 100, 120) :
+        filters[look as keyof typeof filters] ??
+        (effect === 'black-white'
+          ? 'grayscale(1)'
+          : effect === 'colour-pop'
+            ? 'saturate(1.8)'
+            : effect === 'glow'
+              ? 'brightness(1.45) blur(1px)'
+              : '')
+      const url = usePhoto ? mediaUrl(source.previewPath || source.path) : ''
+      const action = tileAction(tab, label, item?.kind === 'clip')
+      return (
+        <div key={label} className="studio-tile">
+          <button type="button" aria-pressed={!!selected} onClick={() => pick(tab, label)} title={action.title}>
+            <span className={'studio-sample ' + (effect ?? '')} style={{ filter: css }}>
+              {usePhoto &&
+                (source.kind === 'image' ? (
+                  <img src={url} alt="" />
+                ) : (
+                  <video muted preload="metadata" src={url + '#t=' + (0.15 + (source.duration * (j % 7)) / 8)} />
+                ))}
+              {tab === 'Transitions' && <span className={'studio-transition ' + TRANSITIONS[j].kind} />}
+              {tab === 'Shapes' && <ShapeSample kind={SHAPES[j].kind} />}
+              {['Text', 'Captions', 'Styles'].includes(tab) ? (
+                <b className={'sample-' + (tab === 'Styles' ? recipes[j].title : label).split(' ')[0]}>
+                  {tab === 'Captions' ? 'Stay wild' : tab === 'Text' ? 'Alpine' : label}
+                </b>
+              ) : !usePhoto && tab !== 'Shapes' ? (
+                <Blend size={24} />
+              ) : null}
+              <small className="tlabel">{action.commits ? <Plus size={9} aria-hidden="true" /> : <Play size={9} aria-hidden="true" />} {action.verb}</small>
+            </span>
+            <span className="studio-tile-name">{label}{selected && <b className="accent"><Check size={14} aria-hidden="true" /></b>}</span>
+          </button>
+        </div>
+      )
+    })}
+  </div>
+
   return (
     <>
-    <div className="edit-tabs" role="tablist" aria-label={tab}>
-      <button type="button" role="tab" aria-selected>{tab}</button>
-      <div className="titlebar-space" />
-      <button type="button" className="icon-button" title="Saved" aria-label="Show what you saved"
-        aria-pressed={category === 'Saved'} onClick={() => filter(category === 'Saved' ? 'All' : 'Saved')}><Heart size={16} /></button>
-      <button type="button" className="icon-button" aria-label="Collapse the library" title="Collapse the library"
-        onClick={e => close?close():e.currentTarget.closest('.edits-view')?.classList.toggle('library-closed')}><PanelLeftClose size={16} /></button>
-    </div>
+    <div className="shelf-head"><h2>{tab}</h2></div>
     <div className="edit-panel-body studio-shelf">
-      {tab==='Stickers'&&<div className="reference-editor">
-        <input value={badge} onChange={e=>describe(e.target.value)} placeholder="Sticker label" maxLength={25}/>
-        <button className="button outline small" disabled={!badge.trim()} onClick={()=>pick(tab,'badge:'+badge)}>Preview custom badge</button>
-        <button className="text-button" onClick={()=>pick(tab,'assistant:'+badge)}>Design with AI</button>
-      </div>}
-      {tab==='Captions'&&video&&<EditCaptions key={video.id} media={video} doc={doc} commit={commit}/>}
-
-
-
-      <label className="shelf-find">
-        <Search size={16} />
-        <input type="search" placeholder={tab === 'Styles' ? 'Search editing styles' : 'Search ' + tab.toLowerCase()} value={query} onChange={(e) => search(e.target.value)} />
-        <ListFilter size={16} aria-hidden="true" />
-      </label>
       {tab === 'Audio' ? (
         <>
-          <div className="shelf-rail" role="group" aria-label="Filter">
-            {['All', 'Saved'].map((s) => (
-              <button key={s} aria-pressed={category === s} onClick={() => filter(s)}>{s}</button>
-            ))}
-          </div>
-          <div className="shelf-split">
-            <button type="button" className="shelf-chip" onClick={add}><Plus size={16} aria-hidden="true" /> Import</button>
+          <div className="audio-sources">
+            <button type="button" className="shelf-action" onClick={add}><Plus size={16} aria-hidden="true" /> Import audio</button>
             <EditVoice onTake={onTake}/>
+            <EditMusic onUse={onTake}/>
+            <EditFreesound onTake={onTake}/>
           </div>
-          <EditMusic onUse={onTake}/>
-          <EditFreesound onTake={onTake}/>
-          {!sound.length && (
-            <p className="edit-hint">Import music, sound effects or a voiceover. Preview a track here before adding it.</p>
-          )}
-          {sound.map((m) => <SoundRow key={m.id} media={m} onAdd={() => pick(tab, m.id)} />)}
+          <h3 className="shelf-title">In this project</h3>
+          {sounds.length > 5 && <label className="shelf-find">
+            <Search size={16} aria-hidden="true" />
+            <input type="search" placeholder="Search audio" aria-label="Search audio" value={query} onChange={(e) => search(e.target.value)} />
+          </label>}
+          {!sounds.length && <p className="edit-hint">Nothing yet. Import a file, record a voiceover or pick a free track above.</p>}
+          {found.map((m) => <SoundRow key={m.id} media={m} onAdd={() => pick(tab, m.id)} />)}
+        </>
+      ) : tab === 'Captions' ? (
+        <>
+          <h3 className="shelf-title">Caption style</h3>
+          {tiles}
+          {video && <button type="button" className="shelf-action"
+            onClick={() => (video.transcript.length ? pick(tab, 'Highlight') : transcribe(video.id))}>
+            <Sparkles size={16} aria-hidden="true" /> {video.transcript.length ? 'Highlight speech' : 'Generate captions'}</button>}
+          {video && <>
+            <h3 className="shelf-title">Caption text</h3>
+            <EditCaptions key={video.id} media={video} doc={doc} commit={commit}/>
+            <button type="button" className="text-button" onClick={() => pick('Captions', 'SRT')}>Save subtitles (.srt)</button>
+          </>}
         </>
       ) : (
         <>
-          <div className="shelf-rail" role="group" aria-label="Filter">
-            {(tab === 'Styles' ? ['All', 'Travel', 'Social', 'Story', 'Saved'] : ['All', 'Saved']).map((s) => (
-              <button key={s} aria-pressed={category === s} onClick={() => filter(s)}>{s}</button>
-            ))}
-          </div>
-          <div className="studio-tiles">
-            {list.map((label, j) => {
-              if (
-                !match(label) ||
-                (category === 'Saved'
-                  ? !saved.includes(label)
-                  : tab === 'Styles' && category !== 'All' && recipes[j].category !== category)
-              )
-                return null
-              const look = tab === 'Styles' ? recipes[j].filter : label
-              const effect = tab === 'Effects' ? EFFECTS[j].kind : null
-              const selected =
-                tab === 'Effects'
-                  ? visual?.effects.includes(EFFECTS[j].kind)
-                  : tab === 'Transitions'
-                    ? visual?.transition?.kind === TRANSITIONS[j].kind
-                    : [item?.props?.title, item?.props?.filter, item?.props?.sticker, item?.props?.caption].includes(label)
-              const usePhoto = source && !['Stickers', 'Text', 'Shapes'].includes(tab)
-              const css = tab === 'Layers' ? layerFilter(LAYER_EFFECTS[j].kind, 100, 120) :
-                filters[look as keyof typeof filters] ??
-                (effect === 'black-white'
-                  ? 'grayscale(1)'
-                  : effect === 'colour-pop'
-                    ? 'saturate(1.8)'
-                    : effect === 'glow'
-                      ? 'brightness(1.45) blur(1px)'
-                      : '')
-              const url = usePhoto ? mediaUrl(source.previewPath || source.path) : ''
-              return (
-                <div key={label} className="studio-tile">
-                  <button
-                    aria-pressed={!!selected}
-                    onClick={() => pick(tab, label)}
-                    title={tileAction(tab, label, item?.kind === 'clip').title}
-                  >
-                    <span className={'studio-sample ' + (effect ?? '')} style={{ filter: css }}>
-                      {usePhoto &&
-                        (source.kind === 'image' ? (
-                          <img src={url} alt="" />
-                        ) : (
-                          <video muted preload="metadata" src={url + '#t=' + (0.15 + (source.duration * (j % 7)) / 8)} />
-                        ))}
-                      {tab === 'Transitions' && <span className={'studio-transition ' + TRANSITIONS[j].kind} />}
-                      {tab === 'Shapes' && <ShapeSample kind={SHAPES[j].kind} />}
-                      {tab === 'Stickers' ? (
-                        j === 0 ? (
-                          <strong className="stamp">
-                            DOLOMITES
-                            <br />⛰<br />
-                            ITALIA
-                          </strong>
-                        ) : (
-                          <strong>{symbols[j]}</strong>
-                        )
-                      ) : ['Text', 'Captions', 'Styles'].includes(tab) ? (
-                        <b className={'sample-' + (tab === 'Styles' ? recipes[j].title : label).split(' ')[0]}>
-                          {tab === 'Captions' ? 'Stay wild' : tab === 'Text' ? 'Alpine' : label}
-                        </b>
-                      ) : !usePhoto && tab !== 'Shapes' ? (
-                        <Blend size={24} />
-                      ) : null}
-                      <small className="tlabel">{tileAction(tab, label, item?.kind === 'clip').commits ? <Plus size={9} aria-hidden="true" /> : <Play size={9} aria-hidden="true" />} {tileAction(tab, label, item?.kind === 'clip').verb}</small>
-                    </span>
-                    <span className="studio-tile-name">{label}{selected && <b className="accent"><Check size={14} aria-hidden="true" /></b>}</span>
-                  </button>
-                  <button
-                    className="studio-heart"
-                    aria-label={'Favorite ' + label}
-                    aria-pressed={saved.includes(label)}
-                    onClick={() => {
-                      const next = saved.includes(label) ? saved.filter((s) => s !== label) : [...saved, label]
-                      setSaved(next)
-                      try {
-                        localStorage.setItem('minividcut.saved.' + tab, JSON.stringify(next))
-                      } catch {
-                        /* keep this session */
-                      }
-                    }}
-                  >
-                    <Heart size={12} />
-                  </button>
-                </div>
-              )
-            })}
-          </div>
+          {tab === 'Layers' && <p className="edit-hint">A layer changes the look of everything under it on the timeline, for as long as it lasts.</p>}
+          {tiles}
+          {tab === 'Styles' && <div className="shelf-foot"><ReferenceStyle preview={onStyle} /></div>}
+          {tab === 'Text' && <div className="shelf-foot"><button type="button" className="shelf-action" onClick={() => pick(tab, 'Bold')}><Plus size={16} aria-hidden="true" /> Add text at the playhead</button></div>}
         </>
       )}
-      <div className="shelf-foot">
-        {tab === 'Styles' && <ReferenceStyle preview={onStyle} />}
-        {tab === 'Text' && <button type="button" className="shelf-action" onClick={() => pick(tab, 'Bold')}><Sparkles size={16} aria-hidden="true" /> Add text at the playhead</button>}
-        {tab === 'Captions' && video && <button type="button" className="shelf-action"
-          onClick={() => (video.transcript.length ? pick(tab, 'Highlight') : transcribe(video.id))}>
-          <Sparkles size={16} aria-hidden="true" /> {video.transcript.length ? 'Highlight speech' : 'Generate captions'}</button>}
-        {tab === 'Captions' && <button type="button" className="text-button" onClick={() => pick('Captions', 'SRT')}>Save subtitles (.srt)</button>}
-      </div>
     </div>
     </>
   )

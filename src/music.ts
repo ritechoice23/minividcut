@@ -27,6 +27,11 @@ export function effectiveMusic(project: Music | null, clip?: Music | null): Musi
   return clip === undefined ? project : clip
 }
 
+/** What undo or redo puts back. Volume, start and fade are not history steps, so they stay while the track does. */
+export function restoreMusic(current: Music | null, saved: Music | null): Music | null {
+  return current && saved && musicTrackKey(current.track) === musicTrackKey(saved.track) ? current : saved
+}
+
 export const MAX_MUSIC_START = 3600
 
 /** A typed "start at" offset made safe: blank, negative and non-numbers mean none, and a huge one is capped. */

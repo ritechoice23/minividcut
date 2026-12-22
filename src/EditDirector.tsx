@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { BookmarkPlus, History, Lock, Play, Sparkles, X } from 'lucide-react'
 import { mediaUrl } from './edit-url'
 import { editDuration, isVisual, mediaById, trackWords, type EditDocument as Doc, type Item } from './edit-doc'
+import { findMatches } from './tighten'
 import { filters } from './edit-properties'
 import { recipes, type Recipe } from './edit-styles'
 import { ReferenceStyle } from './EditAnalysis'
@@ -61,23 +62,19 @@ export function Conversation({
   const { run, playback: p } = d
   return (
     <div className="cut-chat">
-      {!d.log.length && !run && !d.tools && !d.error && (
+      {!d.log.length && !run && !d.error && (
         <>
           <h2>What should we make?</h2>
           <p>
-            {doc.items.length ? 'Describe your cut, choose a scene or start with a style.' : 'Add footage to start editing.'}
+            {doc.items.length ? 'Describe your cut, or type / for tools.' : 'Add footage to start editing.'}
           </p>
           <div className="cut-row">
             {!doc.items.length && <button onClick={add}>Add media</button>}
             {styles && doc.items.length > 0 && (
-              <>
-                <button onClick={() => d.ask('Give me 3 different cuts', scope)}>
-                  <Sparkles size={14} /> Try 3 cuts
-                </button>
-                <button onClick={() => d.open('Styles')}>Explore styles</button>
-              </>
+              <button onClick={() => d.ask('Give me 3 different cuts', scope)}>
+                <Sparkles size={14} /> Try 3 cuts
+              </button>
             )}
-            <button onClick={() => d.toggleTools(true)}>Quick edits</button>
           </div>
         </>
       )}
@@ -196,7 +193,7 @@ export function PinChips({ d, doc }: { d: Director; doc: Doc }) {
   )
 }
 
-export function Scope({ d, doc, scope, styles, select }: Props) {
+export function Scope({ d, doc, scope, select }: Omit<Props, 'styles'>) {
   const shot = doc.items.find((i) => i.id === scope)
   const options: Pin[] = scope ? [...protections, ('scene:' + scope) as Pin] : [...protections]
   const name = (pin: Pin) => pinName(doc, pin)
@@ -230,16 +227,6 @@ export function Scope({ d, doc, scope, styles, select }: Props) {
             </option>
           ))}
       </select>
-      {styles && (
-        <button type="button" onClick={() => d.open('Styles')}>
-          Styles
-        </button>
-      )}
-      {!d.run && !d.pins.length && (
-        <button type="button" aria-pressed={d.tools} onClick={() => d.toggleTools(!d.tools)}>
-          Quick edits
-        </button>
-      )}
     </div>
   )
 }
@@ -249,13 +236,13 @@ export function PreviewActions({ d }: { d: Director }) {
   if (!r) return null
   return (
     <>
-      <button onClick={d.compare}>
+      <button onClick={d.compare} title={r.before ? 'Show preview' : 'Before this edit'} aria-label={r.before ? 'Show preview' : 'Before this edit'}>
         <History size={14} />
-        {r.before ? 'Show preview' : 'Before this edit'}
+        <span className="preview-action-label">{r.before ? 'Show preview' : 'Before this edit'}</span>
       </button>
       {r.recipe && !r.stream && (
-        <button disabled={r.before} onClick={() => d.open('Save')}>
-          <BookmarkPlus size={14} /> Save as preset
+        <button disabled={r.before} onClick={() => d.open('Save')} title="Save as preset" aria-label="Save as preset">
+          <BookmarkPlus size={14} /> <span className="preview-action-label">Save as preset</span>
         </button>
       )}
     </>
@@ -284,7 +271,9 @@ export function Strip({
   picked?: { start: number; end: number } | null
   onPickWord?: (start: number, extend: boolean) => void
 } & Props) {
-  const { tab, open, playback: p, run } = d
+  const { open, playback: p, run } = d
+  // The transcript pane always shows the words, whatever the preview strip was last on.
+  const tab = only ? 'Transcript' : d.tab
   const shots = useMemo(() => scenes(doc), [doc])
   const [expanded, expand] = useState(false)
   const [editing, edit] = useState<Recipe>()
@@ -327,6 +316,17 @@ export function Strip({
     [doc, tab],
   )
   const current = shots.find((i) => p.time >= i.start && p.time < i.start + i.length)
+  const [find, setFind] = useState('')
+  const [hit, setHit] = useState(-1)
+  const matches = only ? findMatches(words, find) : []
+  const goTo = (step: number) => {
+    if (!matches.length) return
+    const next = hit < 0 ? 0 : (hit + step + matches.length) % matches.length
+    setHit(next)
+    const word = words[matches[next]]
+    onPickWord?.(word.start, false)
+    p.seek(word.start)
+  }
   const library = tab === 'My presets' ? saved : recipes
   return (
     <div className={'cut-strip' + (expanded ? ' expanded' : '')}>
@@ -343,6 +343,12 @@ export function Strip({
           </button>
         )}
         {tab === 'Styles' && <button onClick={() => expand(!expanded)}>{expanded ? 'Collapse' : 'Browse all'}</button>}
+      </div>}
+      {only && words.length > 0 && <div className="cut-find">
+        <input type="search" aria-label="Find words" placeholder="Find words" value={find}
+          onChange={(e) => { setFind(e.target.value); setHit(-1) }}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); goTo(e.shiftKey ? -1 : 1) } }} />
+        <small role="status">{find.trim() ? (matches.length ? `${Math.max(hit, 0) + 1} of ${matches.length}` : 'No matches') : 'Click a word, Shift-click to stretch, Delete to cut'}</small>
       </div>}
       <div className="cut-items">
         {tab === 'Scenes' &&

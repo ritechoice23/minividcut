@@ -395,12 +395,6 @@
   padding: 0 10px;
   container-type: size;
 }
-.edits-view .edit-stage.landscape {
-  width: min(100%, calc((100cqh - 105px) * 16 / 9));
-}
-.edits-view .edit-stage.portrait {
-  height: calc(100cqh - 105px);
-}
 .edits-view .edit-stage:fullscreen {
   display: grid;
   place-items: center;
@@ -1242,13 +1236,6 @@
   display: flex;
   color: var(--lime);
 }
-.edits-view .studio-tile .studio-heart {
-  top: 5px;
-  right: 5px;
-  background: #1119;
-  padding: 4px;
-  border-radius: 4px;
-}
 .shelf-foot {
   display: flex;
   flex-direction: column;
@@ -1413,48 +1400,7 @@
 }
 
 
-/* ----------------------------------------------------- the AI tool shelf */
-/* The right panel's resting state, drawn as the design has it: a find pill,
-   a filter rail and a list of 50px actions, each with a lime glyph tile. */
-.edits-view .ai-tools {
-  padding: 0 18px;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-.edits-view .ai-tools .shelf-find {
-  margin: 0 0 3px;
-}
-.edits-view .ai-tools .shelf-rail {
-  height: 49px;
-  flex: none;
-}
-.edits-view .tool-rows {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  overflow: auto;
-  scrollbar-width: thin;
-  min-height: 0;
-}
-.edits-view .tool-rows > li {
-  border-bottom: 1px solid var(--hair);
-}
-.edits-view .tool-rows button {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  width: 100%;
-  height: 50px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
+/* ----------------------------------------------- a tool in the slash menu */
 .edits-view .tool-icon {
   flex: none;
   display: grid;
@@ -1486,33 +1432,6 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.edits-view .tool-go {
-  flex: none;
-  color: #8d877b;
-}
-.edits-view .tool-rows button:hover .tool-go {
-  color: var(--lime);
-}
-.edits-view .tool-rows button:hover .tool-icon {
-  background: #2f3524;
-}
-.edits-view .tool-translate {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.edits-view .tool-translate input {
-  flex: none;
-  width: 92px;
-  height: 29px;
-  padding: 0 9px;
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-  background: var(--ui-raise);
-  color: var(--ink);
-  font: inherit;
-  font-size: 12px;
 }
 /* The request box carries the scope and the microphone under the text. */
 .edits-view .compose-mic {
@@ -1696,18 +1615,6 @@
   font-weight: 600;
 }
 
-/* The design shows a tile's heart only once it is saved; before that it waits
-   for the pointer or the keyboard. */
-.edits-view .studio-heart {
-  opacity: 0;
-  transition: opacity .12s ease;
-}
-.edits-view .studio-tile:hover .studio-heart,
-.edits-view .studio-heart:focus-visible,
-.edits-view .studio-heart[aria-pressed='true'] {
-  opacity: 1;
-}
-
 /* ---- Baseline: Record's frame, type and controls ----
    The tokens above already come from the shared set. What follows removes what made this tab
    look like another product: floating rounded cards, 14px and larger type, 17px icons, tall bars. */
@@ -1760,7 +1667,14 @@
 .bin-meta { margin: 0 12px 12px; white-space: nowrap; }
 .bin-meta .ui-select.inline > button { margin-left: -8px; font-weight: 600; color: var(--ui-soft); }
 .bin-meta small { margin: 0; color: var(--ui-soft); font-size: 12px; }
-.title-slot[data-tab='edits'] { min-width: 0; }
+.title-slot[data-tab='edits'] { flex: none; }
+.topbar:has(.title-slot[data-tab='edits']) .title-centre { flex-shrink: 1; }
+.edit-crumbs { min-width: 0; }
+@media (max-width: 1100px) {
+  .topbar.framed:has(.title-slot[data-tab='edits']) { gap: 10px; padding-left: 10px; }
+  .topbar:has(.title-slot[data-tab='edits']) .ask > span { display: none; }
+  .topbar:has(.title-slot[data-tab='edits']) .titlebar-space { flex: 1 0 0; }
+}
 .bin-meta .ui-select.inline { flex: none; }
 
 /* The encoder is closing the file: no honest percentage, so the bar sweeps instead. */

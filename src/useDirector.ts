@@ -63,7 +63,6 @@ export function useDirector(
   const [batch, rotate] = useState(0)
   const [log, update] = useState<string[]>([])
   const [tab, open] = useState('Scenes')
-  const [tools, toggleTools] = useState(false)
   const run = enabled && state?.base === doc ? state : undefined
   const screen = run && !run.before ? run.draft : fallback
   const playback = useEditPlayback(screen)
@@ -89,7 +88,6 @@ export function useDirector(
     update([])
     rotate(0)
     open('Scenes')
-    toggleTools(false)
   }, [doc?.id])
   useEffect(() => {
     if (!run?.stream || run.paused || run.before || hidden) return
@@ -205,7 +203,6 @@ export function useDirector(
     pause()
     report('')
     lock(q.pins)
-    toggleTools(false)
     add(label)
     const common = {
       base: doc,
@@ -358,8 +355,6 @@ export function useDirector(
     lock,
     tab,
     open,
-    tools,
-    toggleTools,
     ask,
     style,
     more,
@@ -376,7 +371,6 @@ export function useDirector(
       update([])
       report('')
       lock([])
-      toggleTools(false)
     },
     finish: () => {
       set(undefined)

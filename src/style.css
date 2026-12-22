@@ -1778,7 +1778,6 @@ button.ask kbd { color: var(--mute); }
 .edit-doc-tab.on > button:first-child { color: var(--lime); }
 .edit-tab-close { display: grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--dim); }
 .edit-tab-close:hover { background: #26231f; color: var(--ink); }
-.edit-notice { display: inline-flex; align-items: center; gap: 6px; max-width: 46%; color: var(--warn); font-size: var(--type-sm); overflow: hidden; text-overflow: ellipsis; }
 
 .edit-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--hair); font-size: var(--type-sm); }
 .edit-panel-head small { color: var(--dim); font-size: var(--type-xs); }
@@ -1987,9 +1986,6 @@ button.ask kbd { color: var(--mute); }
 .title-slot[data-tab='edits'] { display: flex; align-items: center; gap: 8px; order: 5; }
 .topbar > .top-actions { order: 6; }
 .topbar > .window-controls { order: 7; }
-/* A long notice must never run under the name or the search. */
-.title-slot .edit-notice { max-width: 22vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
 /* A capability reads as an ordinary settings row, so its switch sits beside
    its name and what turning it off means sits under that. */
 label.settings-row { cursor: pointer; }

@@ -61,11 +61,7 @@
   background: #101110;
 }
 .cut-mode-on .edit-stage.landscape {
-  width: min(100%, calc((100cqh - 122px) * 16 / 9));
   border-radius: 9px;
-}
-.cut-mode-on .edit-stage.portrait {
-  height: calc(100cqh - 122px);
 }
 .cut-mode-on .edit-panel-head.preview-head {
   padding: 0;

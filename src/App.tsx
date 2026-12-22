@@ -101,6 +101,8 @@ import { defaultPublishTitle, episodeLink } from './publish'
 import type { ExportItem } from './ExportDialog'
 import { activeLook, applyLook, CAPTION_LOOKS } from './caption-looks'
 import { useShortcuts } from './shortcuts'
+import { CLIP_ACTIONS, clipKeyLabel, clipKeyOf } from './clip-actions'
+import { actionForKey, needsFreeTyping } from './shared/keys'
 import type { ImportedTrack } from './MusicMenu'
 import { DEFAULT_MUSIC_VOLUME, effectiveMusic, kainoKey, musicGain, musicPosition, musicTrackKey, mixStorageKey } from './music'
 import type { KainoCollection, Music, MusicTrack } from './music'
@@ -235,7 +237,6 @@ export function App() {
   const capture = useCapture()
   const TABS = workspaceTabs(capture)
   const recordable = canRecord(capture)
-  const SHORTCUTS = useShortcuts()
   const updates = useAppUpdate()
   const [settingsOpen, setSettingsOpen] = useState(false)
   // Clips cuts short videos out of long ones; Edits is the multi-track editor. Both stay mounted so neither loses its place.
@@ -356,6 +357,9 @@ export function App() {
   const importMusicRef = useRef<(path: string, scope: 'project' | 'clip') => Promise<void>>(async () => {})
   const [previewMusic, setPreviewMusic] = useState<{ key: string; path: string } | null>(null)
   const [preferences, setPreferencesState] = useState(() => readPreferences(localStorage))
+  const SHORTCUTS = useShortcuts(preferences.clipKeys)
+  /** The keys an action answers to now, for menus and the palette. */
+  const ck = (id: string) => clipKeyLabel(id, preferences.clipKeys) || undefined
   const [guidance, setGuidance] = useState(() => readEditorGuidance(localStorage))
   const seenHints = useRef(new Set(guidance.seenEditorHints))
   const [visibleHint, setVisibleHint] = useState<EditorStep | null>(null)
@@ -3051,17 +3055,52 @@ export function App() {
     return () => document.removeEventListener('click', open)
   }, [])
 
+  // What each key action in CLIP_ACTIONS does. The key handler has already checked the key, the tab and that a video is ready.
+  const runClipAction = (id: string, event: KeyboardEvent) => {
+    const target = event.target instanceof Element ? event.target : null
+    switch (id) {
+      case 'open': void chooseVideo(); break
+      case 'export':
+        if (!exportLock.current) setExportChecked(null)
+        setExportOpen(true)
+        break
+      case 'find':
+        event.preventDefault()
+        setMomentsOpen(true)
+        askInput.current?.focus()
+        break
+      case 'mark-in': editBoundary('start', activeTime()); break
+      case 'mark-out': editBoundary('end', activeTime()); break
+      case 'add-clip':
+        if (!event.repeat && !target?.closest('button, a, input, select, textarea')) addClip()
+        break
+      case 'add-marker':
+        if (event.repeat) break
+        event.preventDefault()
+        addMarkAt(activeTime())
+        break
+      case 'seek-back': case 'seek-forward': case 'seek-back-5': case 'seek-forward-5':
+        if (target?.closest('input[type="range"]')) break
+        event.preventDefault()
+        seekPlayback((id.includes('back') ? -1 : 1) * (id.endsWith('5') ? 5 : 1))
+        break
+      case 'zoom-in': zoomTimelineTo(timelineZoom * 2); break
+      case 'zoom-out': zoomTimelineTo(timelineZoom / 2); break
+      case 'zoom-fit': zoomTimelineTo(1); break
+    }
+  }
+
   // State used by the global shortcuts is read through a ref so the listeners
   // are attached once instead of being replaced on every render.
   const shortcutState = useRef({
     captionsOpen, settingsOpen, shortcuts, source, loading, timelineZoom,
     closeCaptions, chooseVideo, zoomTimelineTo, editBoundary, seekPlayback, addClip, togglePlay,
-    undoEdit, redoEdit, paletteOpen, exportOpen, addMarkAt,
+    undoEdit, redoEdit, paletteOpen, exportOpen, runClipAction, keymap: preferences.clipKeys,
   })
   shortcutState.current = {
     captionsOpen, settingsOpen, shortcuts, source, loading, timelineZoom,
     closeCaptions, chooseVideo, zoomTimelineTo, editBoundary, seekPlayback, addClip, togglePlay,
-    undoEdit, redoEdit, paletteOpen, exportOpen, addMarkAt,
+    undoEdit, redoEdit, paletteOpen, exportOpen, runClipAction, keymap: preferences.clipKeys,
   }
   useEffect(() => {
     const shortcutsHandler = (event: KeyboardEvent) => {
@@ -3083,73 +3122,23 @@ export function App() {
         if (!target?.closest('input, select, textarea')) setPanel(current => current === 'videos' ? 'videos' : null)
         return
       }
-      if (key === '/' && !isTextEditing(target) && state.source) {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === 'z' || key === 'y')) {
+        if (isTextEditing(target)) return
         event.preventDefault()
-        setMomentsOpen(true)
-        askInput.current?.focus()
+        if (key === 'y' || event.shiftKey) state.redoEdit()
+        else state.undoEdit()
         return
       }
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && key === 'e') {
-        event.preventDefault()
-        if (state.source) {
-          if (!exportLock.current) setExportChecked(null)
-          setExportOpen(true)
-        }
-        return
-      }
-      if ((event.ctrlKey || event.metaKey) && key === 'o') {
-        event.preventDefault()
-        void state.chooseVideo()
-        return
-      }
-
-      if ((event.ctrlKey || event.metaKey) && !event.altKey) {
-        if (key === '+' || key === '=' || event.code === 'NumpadAdd') {
-          event.preventDefault()
-          if (state.source && !state.loading) state.zoomTimelineTo(state.timelineZoom * 2)
-          return
-        }
-        if (key === '-' || key === '_' || event.code === 'NumpadSubtract') {
-          event.preventDefault()
-          if (state.source && !state.loading) state.zoomTimelineTo(state.timelineZoom / 2)
-          return
-        }
-        if (key === '0' || event.code === 'Numpad0') {
-          event.preventDefault()
-          if (state.source && !state.loading) state.zoomTimelineTo(1)
-          return
-        }
-        if (key === 'z' || key === 'y') {
-          if (isTextEditing(target)) return
-          event.preventDefault()
-          if (key === 'y' || event.shiftKey) state.redoEdit()
-          else state.undoEdit()
-          return
-        }
-      }
-
-      if (state.shortcuts) return
-
-      if (isTextEditing(target) || event.ctrlKey || event.metaKey || event.altKey || !state.source || state.loading) return
-      if (key === 'm' && !event.shiftKey && !event.repeat && document.querySelector('main.workspace:not([hidden])')) {
-        event.preventDefault()
-        state.addMarkAt(activeTime())
-        return
-      }
-      if (key === 'i' || key === 'o') {
-        state.editBoundary(key === 'i' ? 'start' : 'end', activeTime())
-        return
-      }
-      if (key === 'arrowleft' || key === 'arrowright') {
-        if (!target?.closest('input[type="range"]')) {
-          event.preventDefault()
-          state.seekPlayback((key === 'arrowleft' ? -1 : 1) * (event.shiftKey ? 5 : 1))
-        }
-        return
-      }
-      if (key === 'enter' && !event.repeat) {
-        if (!target?.closest('button, a, input, select, textarea')) state.addClip()
-      }
+      // Everything else is an action from the Clips list, with the person's own keys over the defaults.
+      const pressed = clipKeyOf(event)
+      const bound = actionForKey(CLIP_ACTIONS, pressed, state.keymap)
+      if (!bound) return
+      const plain = needsFreeTyping(pressed)
+      // A plain key is left alone while typing, while the shortcut list is open and while another tab is showing.
+      if (plain && (isTextEditing(target) || (state.shortcuts && bound.id !== 'find') || !document.querySelector('main.workspace:not([hidden])'))) return
+      if (!plain) event.preventDefault()
+      if (bound.needs !== 'none' && !(state.source && (bound.needs === 'source' || !state.loading))) return
+      state.runClipAction(bound.id, event)
     }
     const playbackShortcut = (event: KeyboardEvent) => {
       const state = shortcutState.current
@@ -3947,17 +3936,17 @@ export function App() {
       setContextMenu({ ...at, title: `Timeline · ${stamp(time)}`, items: [
         { label: 'Move playhead here', icon: <Play size={14} />, run: () => seek(time) },
         nearMark ? { label: `Remove marker${nearMark.label ? ` “${nearMark.label}”` : ''}`, icon: <Flag size={14} />, run: () => removeMarkId(nearMark.id) }
-          : { label: 'Add marker here', icon: <Flag size={14} />, shortcut: 'M', run: () => addMarkAt(time) },
+          : { label: 'Add marker here', icon: <Flag size={14} />, shortcut: ck('add-marker'), run: () => addMarkAt(time) },
         { label: 'Set In here', icon: <ChevronRight size={14} />, disabled: trimDisabled, run: () => { editBoundary('start', time) } },
         { label: 'Set Out here', icon: <ChevronLeft size={14} />, disabled: trimDisabled, run: () => { editBoundary('end', time) } },
         'separator',
-        { label: 'Add clip from In–Out', icon: <Plus size={14} />, shortcut: 'Enter', disabled: trimDisabled || !canSaveRange || editingCaptionJob, run: addClip },
+        { label: 'Add clip from In–Out', icon: <Plus size={14} />, shortcut: ck('add-clip'), disabled: trimDisabled || !canSaveRange || editingCaptionJob, run: addClip },
         { label: 'Split at playhead', icon: <Split size={14} />, disabled: trimDisabled || !canSaveRange || editingCaptionJob, run: splitAtPlayhead },
         { label: 'Delete In–Out range', icon: <ScissorsLineDashed size={14} />, danger: true, disabled: !canTrim, run: trimSection },
         'separator',
-        { label: 'Zoom in', icon: <ZoomIn size={14} />, shortcut: 'Ctrl +', disabled: timelineZoom === MAX_TIMELINE_ZOOM, run: () => zoomTimelineTo(timelineZoom * 2) },
-        { label: 'Zoom out', icon: <ZoomOut size={14} />, shortcut: 'Ctrl -', disabled: timelineZoom === 1, run: () => zoomTimelineTo(timelineZoom / 2) },
-        { label: 'Fit whole video', icon: <Film size={14} />, shortcut: 'Ctrl 0', disabled: timelineZoom === 1, run: () => zoomTimelineTo(1) },
+        { label: 'Zoom in', icon: <ZoomIn size={14} />, shortcut: ck('zoom-in'), disabled: timelineZoom === MAX_TIMELINE_ZOOM, run: () => zoomTimelineTo(timelineZoom * 2) },
+        { label: 'Zoom out', icon: <ZoomOut size={14} />, shortcut: ck('zoom-out'), disabled: timelineZoom === 1, run: () => zoomTimelineTo(timelineZoom / 2) },
+        { label: 'Fit whole video', icon: <Film size={14} />, shortcut: ck('zoom-fit'), disabled: timelineZoom === 1, run: () => zoomTimelineTo(1) },
         { label: 'Reset timeline', icon: <RotateCcw size={14} />, disabled, run: resetTimeline },
       ] })
       return
@@ -3965,7 +3954,7 @@ export function App() {
     if (target.closest('.stage') && hasSource) {
       setContextMenu({ ...at, title: 'Preview', items: [
         { label: playerPlaying ? 'Pause' : 'Play', icon: playerPlaying ? <Pause size={14} /> : <Play size={14} />, shortcut: 'Space', run: togglePlay },
-        { label: 'Add clip from In–Out', icon: <Plus size={14} />, shortcut: 'Enter', disabled: trimDisabled || !canSaveRange || editingCaptionJob, run: addClip },
+        { label: 'Add clip from In–Out', icon: <Plus size={14} />, shortcut: ck('add-clip'), disabled: trimDisabled || !canSaveRange || editingCaptionJob, run: addClip },
         'separator',
         { label: 'Center picture', icon: <Move size={14} />, disabled: !canPosition, run: () => setFramePosition(CENTER) },
         { label: 'Frame settings', icon: <Crop size={14} />, run: () => togglePanel('frame') },
@@ -3976,9 +3965,9 @@ export function App() {
       return
     }
     setContextMenu({ ...at, items: [
-      { label: 'New project…', icon: <FolderPlus size={14} />, shortcut: 'Ctrl O', disabled: busy || loading, run: () => void chooseVideo() },
+      { label: 'New project…', icon: <FolderPlus size={14} />, shortcut: ck('open'), disabled: busy || loading, run: () => void chooseVideo() },
       { label: 'Go home', icon: <Film size={14} />, disabled: !hasSource || projectBusy, run: () => void goHome() },
-      { label: 'Find clips with AI…', icon: <Sparkles size={14} />, shortcut: '/', disabled: !hasSource, run: () => { setMomentsOpen(true); askInput.current?.focus() } },
+      { label: 'Find clips with AI…', icon: <Sparkles size={14} />, shortcut: ck('find'), disabled: !hasSource, run: () => { setMomentsOpen(true); askInput.current?.focus() } },
       { label: 'All actions…', icon: <Search size={14} />, shortcut: 'Ctrl K', run: () => setPaletteOpen(true) },
       'separator',
       { label: 'Export…', icon: <ArrowDownToLine size={14} />, disabled: !hasSource || loading, run: openExport },
@@ -4034,34 +4023,34 @@ export function App() {
     return { id: 'edit:' + action.id, group: 'Edits · ' + action.group, label: action.label, detail: why ?? action.description, keywords: action.keywords, shortcut: keysLabel(editHost.keymap[action.id] ?? action.keys), disabled: !!why, run: () => { editHost.run(action.id) } }
   }) : []
   const commands: PaletteCommand[] = [
-    { id: 'open', group: 'Video', label: 'Open video…', icon: <FolderOpen size={16} />, shortcut: 'Ctrl O', keywords: 'import file new project', run: () => void chooseVideo() },
+    { id: 'open', group: 'Video', label: 'Open video…', icon: <FolderOpen size={16} />, shortcut: ck('open'), keywords: 'import file new project', run: () => void chooseVideo() },
     { id: 'new-project', group: 'Project', label: 'Turn a long video into shorts…', icon: <FolderPlus size={16} />, keywords: 'start create another video new project clips', disabled: projectBusy, run: () => void chooseVideo() },
     { id: 'new-edit', group: 'Project', label: 'Edit a video…', icon: <Layers size={16} />, keywords: 'timeline tracks new edit start', run: () => askEdits({ kind: 'new' }) },
     { id: 'switch-project', group: 'Project', label: 'Go home', icon: <Film size={16} />, keywords: 'all projects switch open recent home back', disabled: noVideo || projectBusy, run: () => void goHome() },
     { id: 'rename-project', group: 'Project', label: 'Rename project…', icon: <Pencil size={16} />, keywords: 'projects name', disabled: noVideo, run: () => setRenameSignal(count => count + 1) },
     { id: 'play', group: 'Video', label: playerPlaying ? 'Pause' : 'Play', icon: <Play size={16} />, shortcut: 'Space', disabled: noVideo, run: togglePlay },
     { id: 'mute', group: 'Video', label: muted ? 'Unmute preview' : 'Mute preview', icon: <Volume2 size={16} />, disabled: noVideo, run: () => setMuted(value => !value) },
-    { id: 'find', group: 'Find', label: 'Find clips with AI…', icon: <Sparkles size={16} />, shortcut: '/', keywords: 'smart split moments search', disabled: noVideo, run: () => showSplit() },
+    { id: 'find', group: 'Find', label: 'Find clips with AI…', icon: <Sparkles size={16} />, shortcut: ck('find'), keywords: 'smart split moments search', disabled: noVideo, run: () => showSplit() },
     { id: 'clear-find', group: 'Find', label: 'Clear clip suggestions', icon: <Trash2 size={16} />, disabled: !moments.length || momentRunning, run: clearMoments },
     { id: 'listen', group: 'Find', label: 'Show what is said on the timeline', icon: <AudioLines size={16} />, keywords: 'transcript words listen', disabled: noVideo || listening !== null, run: () => void listenToVideo() },
-    { id: 'add', group: 'Edit', label: selectedLocked ? 'New clip' : 'Add current range as clip', icon: <Plus size={16} />, shortcut: 'Enter', disabled: trimDisabled || !canSaveRange, run: addClip },
-    { id: 'mark-in', group: 'Edit', label: 'Mark In at playhead', icon: <ChevronLeft size={16} />, shortcut: 'I', disabled: trimDisabled, run: () => editBoundary('start', activeTime()) },
-    { id: 'mark-out', group: 'Edit', label: 'Mark Out at playhead', icon: <ChevronRight size={16} />, shortcut: 'O', disabled: trimDisabled, run: () => editBoundary('end', activeTime()) },
+    { id: 'add', group: 'Edit', label: selectedLocked ? 'New clip' : 'Add current range as clip', icon: <Plus size={16} />, shortcut: ck('add-clip'), disabled: trimDisabled || !canSaveRange, run: addClip },
+    { id: 'mark-in', group: 'Edit', label: 'Mark In at playhead', icon: <ChevronLeft size={16} />, shortcut: ck('mark-in'), disabled: trimDisabled, run: () => editBoundary('start', activeTime()) },
+    { id: 'mark-out', group: 'Edit', label: 'Mark Out at playhead', icon: <ChevronRight size={16} />, shortcut: ck('mark-out'), disabled: trimDisabled, run: () => editBoundary('end', activeTime()) },
     { id: 'reset-range', group: 'Edit', label: 'Reset trim range', icon: <RotateCcw size={16} />, disabled: trimDisabled, run: resetRange },
     { id: 'split-playhead', group: 'Edit', label: 'Split range at playhead', detail: splitDetail, icon: <Split size={16} />, disabled: trimDisabled || !canSaveRange, run: splitAtPlayhead },
     ...[15, 30, 60, 120, 300].map(seconds => ({ id: `split-${seconds}`, group: 'Edit', label: `Split range every ${seconds < 60 ? `${seconds} seconds` : `${seconds / 60} min`}`,
       icon: <Split size={16} />, keywords: splitMode === 'add' ? 'split and add clips' : 'mark sections', disabled: trimDisabled || !canSaveRange, run: () => splitParts(splitRange(range, seconds)) })),
     { id: 'split-mode', group: 'Edit', label: splitMode === 'mark' ? 'Splits add clips instead of marking' : 'Splits only mark sections', icon: <Split size={16} />, run: () => setSplitMode(mode => mode === 'mark' ? 'add' : 'mark') },
     { id: 'delete-range', group: 'Edit', label: 'Delete range from the video (ripple)', icon: <ScissorsLineDashed size={16} />, keywords: 'trim remove cut', disabled: !canTrim, run: trimSection },
-    { id: 'add-marker', group: 'Markers', label: 'Add a marker at the playhead', icon: <Flag size={16} />, shortcut: 'M', keywords: 'flag bookmark chapter mark', disabled: noVideo, run: () => addMarkAt(activeTime()) },
+    { id: 'add-marker', group: 'Markers', label: 'Add a marker at the playhead', icon: <Flag size={16} />, shortcut: ck('add-marker'), keywords: 'flag bookmark chapter mark', disabled: noVideo, run: () => addMarkAt(activeTime()) },
     { id: 'next-marker', group: 'Markers', label: 'Go to the next marker', icon: <ChevronRight size={16} />, disabled: noVideo || !marks.length, run: () => stepMarkFrom(false) },
     { id: 'prev-marker', group: 'Markers', label: 'Go to the previous marker', icon: <ChevronLeft size={16} />, disabled: noVideo || !marks.length, run: () => stepMarkFrom(true) },
     { id: 'clear-markers', group: 'Markers', label: 'Remove all markers', icon: <Trash2 size={16} />, disabled: noVideo || !marks.length, run: clearAllMarks },
     { id: 'undo', group: 'Edit', label: 'Undo', icon: <Undo2 size={16} />, shortcut: 'Ctrl Z', disabled: !canUndo, run: undoEdit },
     { id: 'redo', group: 'Edit', label: 'Redo', icon: <Redo2 size={16} />, shortcut: 'Ctrl Shift Z', disabled: !canRedo, run: redoEdit },
-    { id: 'zoom-in', group: 'Timeline', label: 'Zoom in', icon: <ZoomIn size={16} />, shortcut: 'Ctrl +', disabled: noVideo, run: () => zoomTimelineTo(timelineZoom * 2) },
-    { id: 'zoom-out', group: 'Timeline', label: 'Zoom out', icon: <ZoomOut size={16} />, shortcut: 'Ctrl -', disabled: noVideo, run: () => zoomTimelineTo(timelineZoom / 2) },
-    { id: 'zoom-fit', group: 'Timeline', label: 'Fit entire timeline', icon: <Minus size={16} />, shortcut: 'Ctrl 0', disabled: noVideo, run: () => zoomTimelineTo(1) },
+    { id: 'zoom-in', group: 'Timeline', label: 'Zoom in', icon: <ZoomIn size={16} />, shortcut: ck('zoom-in'), disabled: noVideo, run: () => zoomTimelineTo(timelineZoom * 2) },
+    { id: 'zoom-out', group: 'Timeline', label: 'Zoom out', icon: <ZoomOut size={16} />, shortcut: ck('zoom-out'), disabled: noVideo, run: () => zoomTimelineTo(timelineZoom / 2) },
+    { id: 'zoom-fit', group: 'Timeline', label: 'Fit entire timeline', icon: <Minus size={16} />, shortcut: ck('zoom-fit'), disabled: noVideo, run: () => zoomTimelineTo(1) },
     { id: 'reset-timeline', group: 'Timeline', label: 'Reset timeline', detail: 'Rewind, fit the whole video, and reset In and Out', icon: <RotateCcw size={16} />, disabled, run: resetTimeline },
     ...(sections.length ? [
       { id: 'next-section', group: 'Timeline', label: 'Review next marked section', icon: <ChevronRight size={16} />, run: () => reviewSection(sections, reviewIndex === null ? 0 : Math.min(sections.length - 1, reviewIndex + 1)) },
@@ -4089,7 +4078,7 @@ export function App() {
     { id: 'center-speaker', group: 'Output', label: 'Center the frame on the speaker', detail: CENTER_OUTCOME, icon: <ScanFace size={16} />, keywords: 'face reframe crop vertical track', disabled: !canPosition || findingSpeaker, run: () => void centerOnSpeaker() },
     { id: 'framing', group: 'Output', label: framing === 'fill' ? 'Fit the whole picture' : 'Fill the frame', icon: <Crop size={16} />, disabled: selectedLocked, run: () => setFraming(framing === 'fill' ? 'fit' : 'fill') },
     { id: 'center', group: 'Output', label: 'Center picture in frame', icon: <Move size={16} />, disabled: !canPosition, run: () => setFramePosition(CENTER) },
-    { id: 'export', group: 'Output', label: 'Export clips…', icon: <ArrowDownToLine size={16} />, shortcut: 'Ctrl E', disabled: noVideo, run: openExport },
+    { id: 'export', group: 'Output', label: 'Export clips…', icon: <ArrowDownToLine size={16} />, shortcut: ck('export'), disabled: noVideo, run: openExport },
     { id: 'edit-selected', group: 'Project', label: 'Open selected clip in Edits', icon: <Layers size={16} />, disabled: noVideo || !selectedClip || busy, run: () => { if (selectedClip) void openInEdits(selectedClip) } },
     { id: 'export-selected', group: 'Output', label: 'Export only the selected clip', icon: <ArrowDownToLine size={16} />, disabled: noVideo || !selectedClip || busy, run: () => { if (selectedClip) exportOnly(selectedClip) } },
     { id: 'cancel-export', group: 'Output', label: 'Cancel export', icon: <X size={16} />, disabled: !busy || cancelingExport, run: cancelExport },

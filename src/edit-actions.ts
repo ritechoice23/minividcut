@@ -4,6 +4,7 @@
 // context and returns the next document (or throws a message that says how to fix the request).
 // Times are in seconds.
 
+import { actionForKey as sharedActionForKey, type KeyMap } from './shared/keys.ts'
 import {
   addText, addTrack, deleteItem, EFFECTS, editDuration, findItem, isClip, isLayer, isShape, isText, isVisual, laneOf, LAYER_EFFECTS, mediaById, SHAPES, moveItem, placeMedia, removeTrack,
   renameTrack, rippleDelete, setEditName, setFormat, setTransition, splitAt, toggleEffect, topVisualAt, TRANSITIONS, updateText, DEFAULT_TRANSITION,
@@ -765,31 +766,11 @@ export function runCalls(doc: EditDocument, calls: readonly ActionCall[], contex
 
 // ----------------------------------------------------------------------- shortcuts
 
-/** The canonical key string for a keyboard event, such as "s", "ctrl+d" or "ctrl+shift+z". */
-export function keyOf(event: { key: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }): string {
-  const key = event.key.toLowerCase()
-  if (['control', 'shift', 'alt', 'meta'].includes(key)) return ''
-  const parts: string[] = []
-  if (event.ctrlKey || event.metaKey) parts.push('ctrl')
-  if (event.altKey) parts.push('alt')
-  if (event.shiftKey && key.length > 1) parts.push('shift')
-  else if (event.shiftKey && /[a-z]/.test(key)) parts.push('shift')
-  parts.push(key === ' ' ? 'space' : key)
-  return parts.join('+')
-}
-
-export type KeyMap = Record<string, readonly string[]>
+export { keyOf, keysLabel, type KeyMap } from './shared/keys.ts'
 
 /** The action a key press runs, honouring a person's own bindings over the defaults. */
 export function actionForKey(key: string, custom: KeyMap = {}): ActionDef | undefined {
-  if (!key) return undefined
-  for (const action of ACTIONS) if ((custom[action.id] ?? action.keys ?? []).includes(key)) return action
-  return undefined
-}
-
-export function keysLabel(keys: readonly string[] | undefined): string {
-  if (!keys?.length) return ''
-  return keys[0].split('+').map(part => part === 'ctrl' ? 'Ctrl' : part.length === 1 ? part.toUpperCase() : part[0].toUpperCase() + part.slice(1)).join(' ')
+  return sharedActionForKey(ACTIONS, key, custom)
 }
 
 // ------------------------------------------------------------------- for the assistant

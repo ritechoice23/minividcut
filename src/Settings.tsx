@@ -9,7 +9,7 @@ import type { AppUpdate } from './useAppUpdate'
 import { fileNameExample, QUALITY_OPTIONS } from './preferences'
 import { Choice } from './ui/controls'
 import type { FileNameParts, Preferences } from './preferences'
-import { useShortcuts } from './shortcuts'
+import { useFixedShortcuts, useShortcuts } from './shortcuts'
 import { AgentSetup } from './AgentSetup'
 import { YouTubeSetup } from './YouTubeSetup'
 import { TikTokSetup } from './TikTokSetup'
@@ -18,6 +18,8 @@ import { agentMeta } from './agents'
 import { megabytes as modelBytes, useCutoutModels } from './recording/cutout'
 import { ModelPicker } from './recording/ModelPicker'
 import { EditKeysSettings } from './EditKeysSettings'
+import { KeysSettings } from './KeysSettings'
+import { CLIP_ACTIONS, CLIP_FIXED_KEYS, clipKeyOf } from './clip-actions'
 import { EXPORT_PRESETS, presetFor } from './edit-presets'
 
 const MODEL_INFO = {
@@ -82,7 +84,8 @@ export function Settings({
   autoTitles: boolean; onToggleAutoTitles: () => void
   exportFolder: string; onChooseExportFolder: () => void; onClearExportFolder: () => void
 }) {
-  const SHORTCUTS = useShortcuts()
+  const SHORTCUTS = useShortcuts(preferences.clipKeys)
+  const FIXED_SHORTCUTS = useFixedShortcuts()
   const [query, setQuery] = useState('')
   const [active, setActive] = useState<Section>('exporting')
   const [models, setModels] = useState<LocalModel[]>([])
@@ -355,7 +358,9 @@ export function Settings({
           </section>}
           {shown.shortcuts && <section className="settings-card" id="settings-shortcuts">
             <h2>Shortcuts</h2>
-            <dl className="shortcut-list">{SHORTCUTS.filter(([label, key]) => match(label, key, 'shortcuts keyboard keys')).map(([label, key]) =>
+            <KeysSettings title="Clips shortcuts" intro="Each action can have up to three keys. Press Escape to cancel. Space, Esc, Ctrl K, undo and redo stay as they are."
+              actions={CLIP_ACTIONS} keys={preferences.clipKeys} onChange={next => set('clipKeys', next)} query={query} fixed={CLIP_FIXED_KEYS} read={clipKeyOf} />
+            <dl className="shortcut-list">{FIXED_SHORTCUTS.filter(([label, key]) => match(label, key, 'shortcuts keyboard keys')).map(([label, key]) =>
               <div key={label}><dt>{label}</dt><dd><kbd>{key}</kbd></dd></div>)}</dl>
             <EditKeysSettings keys={preferences.editKeys} onChange={next => set('editKeys', next)} query={query} />
           </section>}

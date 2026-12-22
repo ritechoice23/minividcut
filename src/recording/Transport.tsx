@@ -94,6 +94,8 @@ export function Transport({ session, status, countdown, canStart, actions }: {
       <div className="rec-place"><FolderOpen size={21} aria-hidden="true" />
         <div><b title={output.folder}>{folderLabel(output.folder)}</b>
           <small>{free === null ? 'Not available' : `${bytesLabel(free)} free`}　·　<button type="button" onClick={setup ? actions.chooseFolder : actions.reveal}>{setup ? 'Change folder' : 'Open folder'}</button></small></div></div>
+      <div className={`rec-status ${status.tone}${active ? ' active' : ''}`} role="status">{icon}
+        <span>{status.text}{active && status.tone === 'good' ? `　·　${bytesLabel(progress.bytes)}` : ''}</span></div>
       <div className="rec-transport">
         <time className="rec-clock" aria-label="Recorded time">{clockLabel(active || phase === 'finalizing' ? progress.seconds : 0)}</time>
         {active && <button type="button" className="ui-button rec-mark" title={capture.globalKeys ? "Mark this moment (M, or Ctrl + Shift + F10 from any app)" : "Mark this moment (M)"} onClick={actions.mark}>
@@ -109,13 +111,9 @@ export function Transport({ session, status, countdown, canStart, actions }: {
           <Choice inline label="Countdown before recording" title="Countdown before recording" value={countdown} onChange={actions.countdown}
             options={[{ value: 0, label: 'Off' }, { value: 3, label: '3s' }, { value: 5, label: '5s' }]} /></span>}
       </div>
-      <div className="rec-readouts">
-        <div className="rec-metrics">
-          <AudioSignal sources={session.sources} />
-          <UsageReadout usage={progress.usage} output={output} late={progress.late} waiting={progress.waiting} encoder={progress.encoder} />
-        </div>
-        <div className={`rec-status ${status.tone}${active ? ' active' : ''}`} role="status">{icon}
-          <span>{status.text}{active && status.tone === 'good' ? `　·　${bytesLabel(progress.bytes)}` : ''}</span></div>
+      <div className="rec-metrics">
+        <AudioSignal sources={session.sources} />
+        <UsageReadout usage={progress.usage} output={output} late={progress.late} waiting={progress.waiting} encoder={progress.encoder} />
       </div>
     </footer>
   </>

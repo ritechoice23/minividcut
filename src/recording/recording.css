@@ -184,14 +184,13 @@
 .rec-layouts [aria-pressed="true"] rect + rect { fill: var(--lime); }
 
 /* Transport */
-.rec-footer { position: relative; grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: minmax(0, 1fr) max-content minmax(max-content, 1fr); align-items: center; gap: 24px; padding: 0 24px; border-top: 1px solid var(--line); background: #171612; }
+.rec-footer { position: relative; grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: minmax(214px, 1fr) minmax(150px, 1fr) max-content minmax(max-content, 2fr); align-items: center; gap: 24px; padding: 0 24px; border-top: 1px solid var(--line); background: #171612; }
 .rec-place { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .rec-place b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
 .rec-place small { white-space: nowrap; }
 .rec-place button { padding: 0; border: 0; background: none; color: inherit; font-size: inherit; }
 .rec-place button:hover { color: var(--lime); }
 .rec-place > div { min-width: 0; }
-.rec-readouts { display: grid; gap: 4px; }
 .rec-metrics { justify-self: end; display: flex; align-items: center; gap: 12px; white-space: nowrap; }
 .rec-transport { display: flex; align-items: center; gap: 18px; }
 .rec-clock { font: 22px Consolas, var(--mono); }
@@ -204,7 +203,7 @@
 .rec-dot { width: 13px; height: 13px; border-radius: 50%; background: currentColor; }
 .rec-timer { position: relative; display: flex; align-items: center; gap: 4px; color: var(--soft); font-size: 13px; }
 .rec-timer > svg { flex: none; }
-.rec-status { display: flex; align-items: center; gap: 10px; min-width: 0; contain: inline-size; justify-content: end; color: var(--soft); font-size: 13px; }
+.rec-status { display: flex; align-items: center; gap: 10px; min-width: 0; border-left: 1px solid var(--line); padding-left: 18px; min-height: 34px; color: var(--soft); font-size: 13px; }
 .rec-status span { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .rec-status.good.active { color: var(--ink); font-size: 14px; }
 .rec-status.warn { color: #f3c56b; }
@@ -234,11 +233,12 @@
 .rec-pill span { font: 12px Consolas, var(--mono); }
 
 .rec-status > svg { flex: none; }
-@media (max-width: 1320px) {
+.rec-status.good:not(.active) > svg { color: var(--lime); }
+@media (max-width: 1500px) {
   .rec-view { --footer-height: 108px; }
   .rec-footer { grid-template-columns: minmax(0, 1fr) max-content; grid-template-rows: 56px 40px; align-content: center; gap: 0 16px; padding: 0 18px; }
-  .rec-readouts { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-  .rec-status { flex: 1; }
+  .rec-status { grid-area: 2 / 1; padding: 0; border: 0; }
+  .rec-metrics { grid-area: 2 / 2; }
 }
 
 /* Smaller windows: the panels become drawers and the transport always stays. */
@@ -304,14 +304,16 @@
 .rec-usage { position: relative; }
 .rec-usage-open { display: flex; align-items: center; gap: 12px; padding: 6px 10px; border: 1px solid transparent; border-radius: 9px; background: none; color: var(--soft); cursor: pointer; }
 .rec-usage-open:hover, .rec-usage-open[aria-expanded='true'] { border-color: var(--line); background: var(--raise); }
-.rec-signal { display: flex; align-items: center; gap: 8px; padding: 6px 10px; color: var(--soft); }
+.rec-signal { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px; padding: 6px 10px; color: var(--soft); }
 .rec-signal[data-live="1"] > svg { color: var(--lime); }
-.rec-signal .rec-meter { flex: none; width: 56px; height: 7px; margin: 0; }
+.rec-signal .rec-meter { grid-area: 2 / 1 / 3 / -1; height: 5px; margin: 0; }
 .rec-signal .rec-cost { min-width: 62px; }
 .rec-signal .rec-cost b { min-width: 34px; font-weight: 500; }
-.rec-cost { display: flex; align-items: baseline; gap: 5px; font-variant-numeric: tabular-nums; }
+.rec-usage-open .rec-cost { min-width: 72px; }
+.rec-cost { display: grid; grid-template-columns: auto auto; align-items: baseline; justify-content: space-between; gap: 6px 8px; font-variant-numeric: tabular-nums; }
 .rec-cost b { color: var(--text); font-size: 12px; font-weight: 600; }
-.rec-cost small { font-size: 10px; letter-spacing: .04em; text-transform: uppercase; opacity: .75; }
+.rec-cost small { grid-area: 1 / 1; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; opacity: .75; }
+.rec-cost .rec-load { grid-column: 1 / -1; width: 100%; height: 5px; }
 .rec-load { position: relative; align-self: center; width: 34px; height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .rec-load i { display: block; height: 100%; border-radius: inherit; background: var(--lime); transition: width .25s ease; }
 .rec-load.warm i { background: #e8b63a; }
@@ -374,8 +376,11 @@
 .rec-tab-dot { width: 7px; height: 7px; margin-left: -4px; border-radius: 50%; background: #ff4d4d; box-shadow: 0 0 0 2px #ff4d4d33; }
 .rec-live-badge { flex: none; padding: 2px 7px; border-radius: 5px; background: #e5383b; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .06em; font-variant-numeric: tabular-nums; }
 .rec-live { display: flex; flex-direction: column; gap: 12px; }
-.rec-live-add { flex: none; height: 28px; padding: 0 10px; font-size: 13px; }
-.rec-count { color: var(--soft); font-size: 12px; }
+.rec-live-heading { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 8px; font-variant-numeric: tabular-nums; }
+.rec-live-add { justify-self: end; height: 28px; padding: 0 10px; font-size: 13px; }
+.rec-count { color: var(--soft); font-size: 12px; white-space: nowrap; }
+.rec-live > .rec-hint { margin: 0; }
+.rec-live > .ui-field { margin-top: 6px; }
 .rec-field { display: grid; gap: 6px; margin-top: 14px; color: var(--mute); font-size: 12px; }
 .rec-field input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: #100f0d; color: var(--ink); font-size: 13px; }
 .rec-field input:focus-visible { outline: 2px solid var(--lime); outline-offset: 1px; }

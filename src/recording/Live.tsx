@@ -29,10 +29,12 @@ export function Live({ live, resolution, actions }: { live: LiveState; resolutio
   const count = chosen(live)
   const upload = uploadNeeded(live)
   return <section data-menu="live" className="rec-live">
-    <div className="rec-row"><strong>Destinations</strong>
-      {live.destinations.length > 0 && <span className="rec-count">{count} of {live.destinations.length} on</span>}<i />
+    <div className="rec-live-heading">
+      <strong>Destinations</strong>
+      <button type="button" className="ui-button rec-live-add" onClick={() => liveDraft.set({ open: true })}><Plus size={14} /> Add</button>
+      {live.destinations.length > 0 && <span className="rec-count">{count} of {live.destinations.length} enabled</span>}
       {live.on && <span className="rec-live-badge" role="status">LIVE {clockLabel(live.seconds)}</span>}
-      <button type="button" className="ui-button rec-live-add" onClick={() => liveDraft.set({ open: true })}><Plus size={14} /> Add</button></div>
+    </div>
     {asking && <AddDestination add={actions.add} close={liveDraft.clear} />}
     {!live.destinations.length && <p className="rec-hint">Add a place to stream to: paste the stream URL and key from YouTube, Twitch, Facebook, Kick or any RTMP service. Add as many as you like and they all go out together.</p>}
     {live.destinations.length > 0 && <div className="rec-destinations">{live.destinations.map(destination => {
@@ -74,7 +76,7 @@ export function Live({ live, resolution, actions }: { live: LiveState; resolutio
         : <button type="button" className="ui-button primary rec-go-live" disabled={!count || starting} aria-busy={starting}
           title={count ? undefined : 'Turn on at least one destination'} onClick={start}>
           <Radio size={15} /> {starting ? 'Starting the stream…' : count > 1 ? `Go live on ${count}` : 'Go live'}</button>}
-      <p className="rec-hint">Recording is separate: start and stop it whenever you like while live.</p>
+      <p className="rec-hint">You can start or stop recording without interrupting the stream.</p>
     </>}
   </section>
 }

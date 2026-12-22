@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.47.1
+
+- **Recording controls stay clear of the meters.** The recording bar gives sound, CPU and memory their own space and uses two rows in smaller windows.
+- **Clearer Live panel.** The enabled destination count stays on one line below the heading, with room for the Add button and live timer.
+
 ## 1.47.0
 
 - **No more accidental re-uploads.** Before you publish, MiniVidCut shows which clips look as if they are already on the chosen account: the same part of the same video that this PC uploaded before, or a video on your YouTube channel with a matching title and length. Watch the match, untick the clip, or choose to upload it again.

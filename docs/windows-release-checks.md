@@ -4,6 +4,11 @@ Run these checks on a fresh Windows x64 machine using the exact installer
 intended for release. Record the installer SHA-256, Windows version, GPU,
 driver version, source media, and results.
 
+- In Explorer check the download badge on the setup executable and the plain
+  scissors icon on the installed app. Open setup at 100% and 150% scaling.
+  Check the displayed version, per-user folder, Browse, keyboard navigation,
+  and Cancel. Try a fresh install with the desktop shortcut on and another
+  with it off. Verify that an in-app update skips the setup dialog.
 - Install without system FFmpeg or developer tools. Check the first launch
   and WebView2 installation if the runtime is missing.
 - Open a long phone recording that needs a compatibility preview. Time the
@@ -29,6 +34,24 @@ driver version, source media, and results.
 - On a trusted network, pair an iPhone in Safari and an Android phone in Chrome. Try QR and six digits, permission denial, expiry, a second scan, lens switching, a call, locking the screen and reconnecting. Repeat on isolated guest Wi-Fi and a hotspot. Confirm guest isolation never falls back to a relay.
 - Pair four phones at once and put them in a grid. Check that each is asked only for its own tile's size, that making one fill the frame raises that one alone, and that rearranging the layout mid-take never lowers what is being written. Compare Decode and CPU against one phone filling the frame.
 - Record a flash and clap with a local microphone. Check the saved file at 1080p30, 1080p60 and 2160p30. Compare Decode, Compose, Push, memory and CPU against the same scene without a phone. Hide the tile, leave Record, resume, then disconnect during a take. Check for a blank tile and uninterrupted audio.
+
+## Setup dialog checks for contributors
+
+The Windows bundle uses a custom NSIS template based on Tauri CLI 2.12.4.
+When upgrading the CLI, compare its stock template with
+`src-tauri/installer/installer.nsi` and bring over upstream fixes. Keep the
+setup dialog, directory fallback and desktop shortcut choice together.
+The NSIS build compiles the WPF helper using the Windows .NET Framework
+compiler. The installer embeds the helper and removes it with its temporary files.
+
+After a Windows bundle build, run the following from the project root on an
+interactive Windows desktop. The fixture uses the real setup dialog and an
+empty installation section. Pass `-MakeNsis` with the compiler path if the
+Tauri NSIS cache is in a different location.
+
+```powershell
+powershell.exe -NoProfile -File tests/windows-setup.ps1
+```
 
 ## Desktop recording checks
 

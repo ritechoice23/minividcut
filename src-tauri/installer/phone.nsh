@@ -1,3 +1,5 @@
+!define SETUP_DIR "${__FILEDIR__}"
+
 ; Per-user installs stay unelevated. Windows asks for access on first use if
 ; the install was not run by an administrator. Never open the public profile.
 !macro RemovePhoneRule

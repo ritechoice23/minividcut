@@ -2,6 +2,8 @@
   "bundle": {
     "windows": {
       "nsis": {
+        "template": "installer/installer.nsi",
+        "installerIcon": "installer/setup.ico",
         "installerHooks": "installer/phone.nsh"
       }
     },

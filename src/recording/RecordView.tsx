@@ -262,8 +262,15 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     return () => window.removeEventListener('keydown', key)
   }, [hidden, cropping, capturing, mark])
 
+  /** What the recording last confirmed it is drawing. A hidden source stays "Hiding…" until it leaves this. */
+  const [applied, setApplied] = useState<string[] | null>(null)
+  const hiding = applied ? applied.filter(id => !shown.includes(id)) : []
   const sendScene = useMemo(() => latest(async (next: Tile[]) => {
-    try { accept(await recorder.scene(++revision.current, next)) } catch (problem) { setError(reason(problem)) }
+    try {
+      accept(await recorder.scene(++revision.current, next))
+      // The recording now draws exactly these, so anything left out of them is gone from the picture.
+      setApplied(next.map(tile => tile.source))
+    } catch (problem) { setError(reason(problem)) }
   }), [accept])
   const tilesText = JSON.stringify(tiles)
   useEffect(() => { if (ready) void sendScene(JSON.parse(tilesText) as Tile[]) }, [ready, sendScene, tilesText])
@@ -286,6 +293,8 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     const cutout = preferences.cutouts[added.deviceId]
     if (cutout && (added.kind === 'camera' || added.kind === 'phone')) { patchSource(added.id, { cutout }); void run(recorder.cutout(added.id, cutout)) }
     if (gain) void run(recorder.mix(added.id, gain, false))
+    const boost = preferences.boosts[added.deviceId]
+    if (boost && added.kind === 'microphone') void run(recorder.boost(added.id, boost))
     if (added.kind === 'microphone' && preferences.clean.includes(added.deviceId)) void run(recorder.clean(added.id, true))
     if (added.kind === 'microphone' && preferences.cancel.includes(added.deviceId)) void run(recorder.cancel(added.id, true))
     if (added.kind === 'microphone' && preferences.unheard.includes(added.deviceId)) void run(recorder.hear(added.id, false))
@@ -494,6 +503,14 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
       if (deviceId) remember({ cancel: [...preferences.cancel.filter(item => item !== deviceId), ...on ? [deviceId] : []] })
       void run(recorder.cancel(id, on))
     },
+    boost: (id, boost) => {
+      const deviceId = before.find(source => source.id === id)?.deviceId
+      if (deviceId) remember({ boosts: Object.fromEntries(Object.entries({ ...preferences.boosts, [deviceId]: boost }).filter(([, value]) => value > 0)) })
+      patchSource(id, { boost, leveling: false, levelNote: null })
+      void run(recorder.boost(id, boost))
+    },
+    // The engine listens for a few seconds and reports the level it set. Remember what it chose.
+    level: (id, on) => void run(recorder.level(id, on)),
     rename: (id, label) => void run(recorder.rename(id, label)), menu: event => openMenu(event),
     monitor: on => void run(recorder.monitor(on, listening.device)),
     listenOn: device => {
@@ -625,7 +642,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     place: () => setArranging(value => !value), undo: stageActions.undo, reset: stageActions.reset,
     auto, look: inspectorActions.look, copy: setCopied, cursor: inspectorActions.cursor, pickScreen: inspectorActions.pickScreen,
     rename: id => { if (pictures.some(source => source.id === id)) { setSelected(id); if (window.innerWidth <= 1120) setDrawer('right') } setNaming(id) },
-    reconnect, remove, mix: sourceActions.mix, clean: sourceActions.clean, cancel: sourceActions.cancel,
+    reconnect, remove, mix: sourceActions.mix, clean: sourceActions.clean, cancel: sourceActions.cancel, boost: sourceActions.boost, level: sourceActions.level,
     alone: id => sounds.forEach(source => { if (source.muted !== (source.id !== id)) sourceActions.mix(source.id, source.gain, source.id !== id) }),
     muteAll: muted => sounds.forEach(source => { if (source.muted !== muted) sourceActions.mix(source.id, source.gain, muted) }),
     master: sourceActions.master, monitor: sourceActions.monitor, hear: sourceActions.hear, canMonitor: Boolean(listening.output) && !wouldEcho(before, listening), choose, swap: stageActions.swap, orient: stageActions.orient,
@@ -669,7 +686,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
       <button type="button" onClick={onShow} title="Go to the recording">● {phase === 'finalizing' ? 'Saving…' : phase === 'paused' ? 'Paused' : 'Recording'} <span>{clockLabel(seconds)}</span></button>
       {phase !== 'finalizing' && <button type="button" onClick={stop}><Square size={12} /> Stop & save</button>}</div>, titleHost)}
     <section className={`rec-view${drawer ? ` open-${drawer}` : ''}`} hidden={hidden} aria-label="Record" onContextMenu={openMenu}>
-      <Sources session={pendingArea ? { ...session, sources: session.sources.filter(item => item.id !== pendingArea) } : session} inputs={inputs} outputs={outputs} listening={listening} shown={shown} selected={selected} cropped={cropped} screenSupported={screenSupported} scanning={scanning}
+      <Sources session={pendingArea ? { ...session, sources: session.sources.filter(item => item.id !== pendingArea) } : session} inputs={inputs} outputs={outputs} listening={listening} shown={shown} hiding={hiding} selected={selected} cropped={cropped} screenSupported={screenSupported} scanning={scanning}
         naming={naming} setNaming={setNaming} actions={sourceActions} live={liveActions} />
       <Stage session={session} portrait={portrait} preset={scene.manual ? null : scene.preset} order={scene.order} tiles={tiles} selected={selected}
         arranging={arranging} canUndo={past.length > 0} setArranging={setArranging} frame={frame} actions={stageActions}

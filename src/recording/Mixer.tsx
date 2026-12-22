@@ -1,16 +1,17 @@
 import { useCapture } from './capabilities'
 import { useEffect, useRef } from 'react'
 import type { MouseEvent, RefObject } from 'react'
-import { AudioLines, Ellipsis, Headphones, Mic, MicOff, RefreshCw, RotateCw, SlidersVertical, Volume2, VolumeX, Waves } from 'lucide-react'
+import { AudioLines, Ellipsis, Gauge, Headphones, LoaderCircle, Mic, MicOff, RefreshCw, RotateCw, SlidersVertical, Volume2, VolumeX, Waves } from 'lucide-react'
 import { onLevels } from './client'
 import { Choice, NameInput, Slider, Switch } from './parts'
 import { sliderReach } from '../ui/figure'
-import { faderGain, faderPlace, gainLabel, levelLabel, LONG_DELAY, meterFill, USUAL_DELAY, wouldEcho, type Listening } from './studio'
+import { faderGain, faderPlace, gainLabel, INPUT_TOP, levelLabel, LONG_DELAY, meterFill, totalGain, USUAL_DELAY, wouldEcho, type Listening } from './studio'
 import type { Input, Session, Source, Speaker } from './types'
 
 export type MixerActions = {
   mix: (id: string, gain: number, muted: boolean) => void; master: (gain: number) => void; clean: (id: string, on: boolean) => void
   cancel: (id: string, on: boolean) => void
+  boost: (id: string, boost: number) => void; level: (id: string, on: boolean) => void
   monitorLevel: (gain: number) => void
   monitor: (on: boolean) => void; listenOn: (device: string) => void; delay: (milliseconds: number | null) => void; matchPreview: (on: boolean) => void; hear: (ids: string[], on: boolean) => void
   addSystem: () => void; add: (input: Input) => void; remove: (id: string) => void; refresh: () => void
@@ -80,21 +81,24 @@ function useLevel(id: string | undefined, off: string | null) {
 }
 
 /** A meter with the level control riding on it, so what is heard and what is set share one line. */
-function Fader({ label, gain, bar, disabled, onChange }: {
-  label: string; gain: number; bar: RefObject<HTMLDivElement | null>; disabled?: boolean; onChange: (gain: number) => void
+function Fader({ label, gain, bar, disabled, top, onChange }: {
+  label: string; gain: number; bar: RefObject<HTMLDivElement | null>; disabled?: boolean
+  /** The level at the far end, in decibels. */
+  top?: number; onChange: (gain: number) => void
 }) {
   return <div className="rec-fader" title={disabled ? undefined : `${gainLabel(gain)} · Double-click for 0 dB`}>
     <div className="rec-meter" ref={bar} aria-hidden="true"><div /><span /></div><i aria-hidden="true" />
-    <input type="range" min={0} max={1} step={.005} value={faderPlace(gain)} disabled={disabled} aria-label={label} aria-valuetext={gainLabel(gain)}
+    <input type="range" min={0} max={1} step={.005} value={faderPlace(gain, top)} disabled={disabled} aria-label={label} aria-valuetext={gainLabel(gain)}
       onChange={event => {
-        const next = faderGain(Number(event.target.value))
+        const next = faderGain(Number(event.target.value), top)
         // 0 dB is easy to land on.
         onChange(Math.abs(next) < .35 ? 0 : Math.round(next * 10) / 10)
       }} onDoubleClick={() => onChange(0)} />
   </div>
 }
 
-const Gain = ({ value }: { value: number }) => Math.round(value) ? <span className="rec-gain" title="Change made by the fader">{gainLabel(value)}</span> : null
+const Gain = ({ value, boost = 0 }: { value: number; boost?: number }) => Math.round(value + boost)
+  ? <span className="rec-gain" title={boost ? `Change made by the fader and a +${boost} dB boost. Change the boost in the More menu.` : 'Change made by the fader'}>{gainLabel(value + boost)}</span> : null
 
 /**
  * One input. With a `source` it is open and can be muted. With only an `input` it is a device the
@@ -118,17 +122,25 @@ function Channel({ source, input, label, naming, setNaming, actions }: {
       {naming && source
         ? <NameInput value={source.label} onDone={name => { if (name) actions.rename(source.id, name); setNaming(null) }} />
         : <b title={source?.device}>{label}</b>}<i />
-      {source && !broken && <Gain value={source.gain} />}
+      {source && !broken && <Gain value={source.gain} boost={source.boost} />}
       <span ref={text} className="rec-mono" hidden={broken} />
       {broken && source && <button type="button" className="ui-link bad" title={source.failure?.message} onClick={() => actions.reconnect(source.id)}>
         <RotateCw size={12} /> Reconnect</button>}
+      {source && !system && <button type="button" className={`ui-icon rec-clean${source.leveling ? ' on' : ''}`} aria-label={source.leveling ? `Stop setting the level of ${label}` : `Set the level of ${label} automatically`}
+        aria-pressed={source.leveling} disabled={Boolean(off) || broken}
+        title={source.leveling ? 'Listening… keep talking at your normal volume. Click to cancel.' : 'Auto level: talk normally for a few seconds and the level is set for you.'}
+        onClick={() => actions.level(source.id, !source.leveling)}>{source.leveling ? <LoaderCircle size={15} className="spin" /> : <Gauge size={15} />}</button>}
       {source && !system && <button type="button" className={`ui-icon rec-clean${source.clean ? ' on' : ''}`} aria-label={`Clean voice for ${label}`} aria-pressed={source.clean}
         title={`Clean voice: ${source.clean ? 'on' : 'off'}. Removes background noise and evens out how loud this person is.`} onClick={() => actions.clean(source.id, !source.clean)}><AudioLines size={15} /></button>}
       {source && !system && <button ref={echo} type="button" className={`ui-icon rec-clean${source.cancel ? ' on' : ''}`} aria-label={`Remove room echo for ${label}`}
         aria-pressed={source.cancel} onClick={() => actions.cancel(source.id, !source.cancel)}><Waves size={15} /></button>}
       {source && <button type="button" className="ui-icon" aria-label={`More for ${label}`} aria-haspopup="menu" title={`More for ${label}`} onClick={actions.menu}><Ellipsis size={15} /></button>}
     </div>
-    <Fader label={`${label} volume`} gain={source?.gain ?? 0} bar={bar} disabled={!source} onChange={gain => source && actions.mix(source.id, gain, source.muted)} />
+    <Fader label={`${label} volume`} gain={source?.gain ?? 0} bar={bar} disabled={!source} top={INPUT_TOP} onChange={gain => source && actions.mix(source.id, gain, source.muted)} />
+    {source?.leveling && <p className="rec-hint" role="status">Listening… talk at your normal volume for a few seconds.</p>}
+    {source && !source.leveling && source.levelNote && <p className="rec-hint" role="status">{source.levelNote}</p>}
+    {source && !system && !source.leveling && !source.levelNote && !source.clean && totalGain(source) >= 15 &&
+      <p className="rec-hint">A big boost raises the room noise too. <button type="button" className="ui-link" onClick={() => actions.clean(source.id, true)}>Turn on clean voice</button></p>}
   </div>
 }
 

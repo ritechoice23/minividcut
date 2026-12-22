@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
-import { Music2, ArrowDownToLine, ArrowUpFromLine, CheckCheck, ChevronDown, CopyPlus, Crop, DiamondPlus, Film, Flag, FoldHorizontal, Gauge, Link2, Magnet, Minus, MoreHorizontal, MousePointer2, Pause, Play, Plus, RectangleHorizontal, Redo2, Scan, Scissors, Settings2, SkipBack, SkipForward, Sparkles, SquarePen, StepBack, StepForward, Trash2, Type, Undo2, Volume2, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { GanttChart, FileText, Music2, ArrowDownToLine, ArrowUpFromLine, CheckCheck, ChevronDown, CopyPlus, Crop, DiamondPlus, Film, Flag, FoldHorizontal, Gauge, Link2, Magnet, Minus, MoreHorizontal, MousePointer2, Pause, Play, Plus, RectangleHorizontal, Redo2, Scan, Scissors, Settings2, SkipBack, SkipForward, Sparkles, SquarePen, StepBack, StepForward, Trash2, Type, Undo2, Volume2, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { EditAssistant, type AssistSelection } from './EditAssistant'
 import { EditLibrary, type WordSelection } from './EditLibrary'
 import { routeEdit, describeChange } from './edit-director'
@@ -221,8 +221,8 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   /** Media ids whose file is gone from disk (desktop only), so the timeline can say so and offer a relink. */
   const [missing,setMissing]=useState<ReadonlySet<string>>(()=>new Set())
   /** The scene strip above the timeline in AI mode; collapsed it gives the timeline the room. */
-  const [dockOpen,setDockOpen]=useState(()=>{try{return localStorage.getItem('edits-dock')!=='closed'}catch{return true}})
-  const toggleDock=()=>setDockOpen(open=>{const next=!open;try{localStorage.setItem('edits-dock',next?'open':'closed')}catch{/* a preference only */}return next})
+  /** What the bottom pane shows: the timeline, or the words of the speech to pick and cut. */
+  const [pane,setPane]=useState<'timeline'|'transcript'>('timeline')
   const review=proposal?.base===doc?proposal:null
   // The director stays live in Manual mode too, so a preview can be hand-edited there;
   // `ai` only decides which chrome is shown. It still pauses while a proposal is reviewed.
@@ -510,7 +510,8 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     const title = nameFromVideo(paths[0].split(/[\\/]/).pop() ?? '')
     startEdit(title, brief ? setFormat(newEdit({ id: crypto.randomUUID(), name: title, now: Date.now() }), brief.format) : undefined)
     await addPaths(paths)
-    if (brief && able.assistant.on) setFirstPass(briefPrompt(brief))
+    const started = docRef.current
+    if (brief && able.assistant.on && started) setFirstPass({ id: started.id, text: briefPrompt(brief) })
   }
 
   const useClips = async () => {
@@ -1044,7 +1045,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     director.add('✓ Kept '+run.label+' · '+preciseClock(editDuration(run.draft)))
     director.finish()
   }
-  const [firstPass,setFirstPass]=useState<string|null>(null)
+  const [firstPass,setFirstPass]=useState<{id:string;text:string}|null>(null)
   const requestEdit=(text:string)=>{
     setLibrary(undefined)
     const command=text.toLowerCase().trim().replace(/[.!?]+$/, '')
@@ -1061,9 +1062,12 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     return director.ask(text,scope)
   }
   useEffect(()=>{
-    if(!firstPass||!doc||adding||run||review||!doc.items.some(isClip))return
+    if(!firstPass)return
+    // The brief belongs to the edit it was made for; if another edit is open now, drop it.
+    if(doc&&doc.id!==firstPass.id){setFirstPass(null);return}
+    if(!doc||adding||run||review||!doc.items.some(isClip))return
     setFirstPass(null)
-    requestEdit(firstPass)
+    requestEdit(firstPass.text)
   })
   const panelDoc=run?.draft??doc
   const panelBlocked=!!(run?.stream||run?.before||((run||director.pins.length)&&(library==='Audio'||library==='Media'))||(!run&&director.pins.length&&library!=='Styles'))
@@ -1081,7 +1085,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
         {state.fill === null && exporting !== null && <i className="edit-export-fill indeterminate" role="progressbar" aria-label="Export progress" style={{ width: '100%' }} />}</button> })()}
   </>, actionHost) : null
 
-  return <section className={doc?(dockOpen?"edits-view cut-mode-on":"edits-view cut-mode-on dock-closed"):"edits-view"} hidden={hidden} aria-label="Edits" onContextMenu={openItemMenu}>
+  return <section className={doc?"edits-view cut-mode-on":"edits-view"} hidden={hidden} aria-label="Edits" onContextMenu={openItemMenu}>
     {crumbs}
     {heading}
     {exportKey}
@@ -1318,6 +1322,11 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
 
         <div className="edit-bottom" inert={!!review}>
           <div className="edit-toolbar" role="toolbar" aria-label="Edit tools">
+            <div className="pane-tabs" role="tablist" aria-label="Bottom pane">
+              <button type="button" role="tab" aria-selected={pane==='timeline'} onClick={()=>setPane('timeline')}><GanttChart size={14} aria-hidden="true" /> Timeline</button>
+              <button type="button" role="tab" aria-selected={pane==='transcript'} onClick={()=>{setPane('transcript');director.open('Transcript')}}><FileText size={14} aria-hidden="true" /> Transcript</button>
+            </div>
+            <span className="edit-head-bar" aria-hidden="true" />
             <span className="tool-mode" aria-hidden="true"><MousePointer2 size={16} /><ChevronDown size={13} /></span>
             <button type="button" className="icon-button" aria-label="Undo" title={`Undo (Ctrl Z) · ${history.current.past.length} step${history.current.past.length === 1 ? '' : 's'} back`} disabled={history.current.past.length === 0} onClick={undo}><Undo2 size={16} aria-hidden="true" /></button>
             <button type="button" className="icon-button" aria-label="Redo" title="Redo (Ctrl Shift Z)" disabled={history.current.future.length === 0} onClick={redo}><Redo2 size={16} aria-hidden="true" /></button>
@@ -1371,9 +1380,8 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
           </div>}
           <span className="sr-only" role="status" aria-live="polite">{run?.frame&&!run.before?run.frame.label:''}</span>
           {changeNotes.length>0&&<div className="edit-diff" role="status" aria-live="polite"><strong>Changed by the preview</strong>{changeNotes.map(note=><span key={note}>{note}</span>)}</div>}
-          <button type="button" className="cut-dock-toggle" aria-expanded={dockOpen} onClick={toggleDock}>{dockOpen?'Hide scenes and styles':'Show scenes and styles'}</button>
-          {dockOpen&&<div className="cut-dock"><Strip key={doc.id} d={director} doc={screen??doc} scope={scope} styles={able.styles.on} select={select} history={history.current.past} add={()=>void addFiles()} transcribe={id=>void transcribe(id)} picked={pickedRange} onPickWord={(start,extend)=>{const at=words.findIndex(w=>Math.abs(w.start-start)<1e-6);if(at>=0)pickWord(at,extend)}}/></div>}
-          {!hidden&&<EditTimeline key="edit-timeline" missing={missing} onRelink={id=>{const m=doc.media.find(x=>x.id===id);if(m)void relink(m)}} onPickWord={pickOnLane} picked={pickedRange} changed={highlight} frame={frameBand} multi={chosenIds} snap={snap} onTrack={id=>{settings(id);setSelected(null)}} onToggle={toggleTrack} doc={screen??doc} time={time} view={view} selected={selected} peaks={timelinePeaks} transcribing={transcribing}
+          {(pane==='transcript'||run)&&<div className={'cut-dock'+(pane==='transcript'?' only-words':'')}><Strip only={pane==='transcript'} key={doc.id} d={director} doc={screen??doc} scope={scope} styles={able.styles.on} select={select} history={history.current.past} add={()=>void addFiles()} transcribe={id=>void transcribe(id)} picked={pickedRange} onPickWord={(start,extend)=>{const at=words.findIndex(w=>Math.abs(w.start-start)<1e-6);if(at>=0)pickWord(at,extend)}}/></div>}
+          {!hidden&&pane==='timeline'&&<EditTimeline key="edit-timeline" missing={missing} onRelink={id=>{const m=doc.media.find(x=>x.id===id);if(m)void relink(m)}} onPickWord={pickOnLane} picked={pickedRange} changed={highlight} frame={frameBand} multi={chosenIds} snap={snap} onTrack={id=>{settings(id);setSelected(null)}} onToggle={toggleTrack} doc={screen??doc} time={time} view={view} selected={selected} peaks={timelinePeaks} transcribing={transcribing}
             onView={setView} onSeek={seek} onSelect={select} onMove={moveItem_} onResize={resizeItem_} onDropMedia={dropMedia}
             onAddTrack={addTrack_} onRemoveTrack={removeTrack_} onTranscribe={id => void transcribe(id)}
             onSelectMany={selectMany} onMarker={(id,what)=>{const marker=doc.markers?.find(m=>m.id===id);if(!marker)return;if(what==='remove')act('remove-marker',{id});else{const label=window.prompt('Marker name',marker.label);if(label!==null)act('rename-marker',{at:marker.at,label:label.trim()})}}} />}

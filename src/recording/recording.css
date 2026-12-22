@@ -66,6 +66,7 @@
 .rec-channel.off .rec-fader { opacity: .5; }
 .rec-gain { flex: none; padding: 1px 5px; border-radius: 4px; background: #cefa7218; color: var(--lime); font: 11px Consolas, var(--mono); white-space: nowrap; }
 .rec-clean.on { color: var(--lime); background: #cefa7218; }
+.rec-channel > .rec-hint { margin: 4px 0 0; }
 .rec-channel .rec-row { gap: 9px; }
 .rec-master { padding-top: 16px; border-top: 1px solid var(--line); }
 .rec-monitor { margin-top: 25px; }
@@ -294,6 +295,11 @@
 .rec-usage { position: relative; }
 .rec-usage-open { display: flex; align-items: center; gap: 12px; padding: 6px 10px; border: 1px solid transparent; border-radius: 9px; background: none; color: var(--soft); cursor: pointer; }
 .rec-usage-open:hover, .rec-usage-open[aria-expanded='true'] { border-color: var(--line); background: var(--raise); }
+.rec-signal { display: flex; align-items: center; gap: 8px; padding: 6px 10px; color: var(--soft); }
+.rec-signal[data-live="1"] > svg { color: var(--lime); }
+.rec-signal .rec-meter { flex: none; width: 56px; height: 7px; margin: 0; }
+.rec-signal .rec-cost { min-width: 62px; }
+.rec-signal .rec-cost b { min-width: 34px; font-weight: 500; }
 .rec-cost { display: flex; align-items: baseline; gap: 5px; font-variant-numeric: tabular-nums; }
 .rec-cost b { color: var(--text); font-size: 12px; font-weight: 600; }
 .rec-cost small { font-size: 10px; letter-spacing: .04em; text-transform: uppercase; opacity: .75; }

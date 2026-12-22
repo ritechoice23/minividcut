@@ -1,11 +1,11 @@
 import {
-  ArrowLeftRight, AudioLines, Circle, Copy, Crop, EarOff, Expand, Eye, EyeOff, Flag, FlipHorizontal2, FolderOpen, Headphones, LayoutGrid, Maximize, Mic, MicOff,
+  ArrowLeftRight, AudioLines, ChevronsUp, Circle, Copy, Crop, EarOff, Expand, Eye, EyeOff, Flag, FlipHorizontal2, FolderOpen, Gauge, Headphones, LayoutGrid, Maximize, Mic, MicOff,
   Monitor, MonitorUp, MousePointer2, Move, Paintbrush, Pause, Pencil, Play, Plus, RectangleHorizontal, RectangleVertical, RefreshCw, RotateCcw, RotateCw,
   Settings2, ShieldCheck, Square, SquareStack, Trash2, Undo2, Video, Volume2, VolumeX, WandSparkles, Waves,
 } from 'lucide-react'
 import type { MenuItem } from '../ContextMenu'
 import { isFull, PRESETS, type Preset } from './layout'
-import { NEUTRAL, sameLook } from './studio'
+import { NEUTRAL, nextBoost, sameLook } from './studio'
 import { isScreen, type Input, type Look, type Session, type Source, type Tile } from './types'
 
 /** Everything a right-click can reach. Each menu below picks what fits the thing that was clicked. */
@@ -19,7 +19,8 @@ export type MenuContext = {
   round: (id: string, circle: boolean) => void; raise: (id: string, forward: boolean) => void; place: () => void; undo: () => void; reset: () => void
   auto: (id: string) => void; look: (id: string, look: Look) => void; copy: (look: Look) => void; cursor: (id: string, shown: boolean) => void
   pickScreen: (id: string) => void; rename: (id: string) => void; reconnect: (id: string) => void; remove: (id: string) => void
-  mix: (id: string, gain: number, muted: boolean) => void; clean: (id: string, on: boolean) => void; cancel: (id: string, on: boolean) => void; alone: (id: string) => void; muteAll: (muted: boolean) => void
+  mix: (id: string, gain: number, muted: boolean) => void; clean: (id: string, on: boolean) => void; cancel: (id: string, on: boolean) => void
+  boost: (id: string, boost: number) => void; level: (id: string, on: boolean) => void; alone: (id: string) => void; muteAll: (muted: boolean) => void
   master: (gain: number) => void; monitor: (on: boolean) => void; canMonitor: boolean; hear: (ids: string[], on: boolean) => void
   choose: (preset: Preset) => void; swap: () => void; orient: (portrait: boolean) => void; fullScreen: () => void
   start: () => void; stop: () => void; pause: (paused: boolean) => void; mark: (undo?: boolean) => void; folder: () => void; reveal: () => void
@@ -102,6 +103,11 @@ function microphone(source: Source, c: MenuContext): MenuItem[] {
       { label: source.muted ? 'Unmute' : 'Mute', icon: source.muted ? <Mic size={S} /> : <MicOff size={S} />, run: () => c.mix(source.id, source.gain, !source.muted) },
       others && { label: 'Mute everything else', icon: <EarOff size={S} />, run: () => c.alone(source.id) },
       { label: 'Set volume to 0 dB', icon: <RotateCcw size={S} />, disabled: !source.gain, run: () => c.mix(source.id, 0, source.muted) },
+      source.kind === 'microphone' && { label: source.leveling ? 'Stop auto level' : 'Set level automatically', icon: <Gauge size={S} />, run: () => c.level(source.id, !source.leveling) },
+      source.kind === 'microphone' && {
+        label: source.boost === 20 ? 'Remove the +20 dB boost' : source.boost === 10 ? 'Boost by 20 dB instead of 10' : 'Boost by 10 dB',
+        icon: <ChevronsUp size={S} />, run: () => c.boost(source.id, nextBoost(source.boost)),
+      },
       { label: source.clean ? 'Turn off clean voice' : 'Clean voice', icon: <AudioLines size={S} />, run: () => c.clean(source.id, !source.clean) },
       track >= 0 && c.session.phase === 'setup' && { label: 'Improve voice in saved take…', icon: <WandSparkles size={S} />, run: () => c.studioVoice(track + 1) },
       { label: source.cancel ? 'Keep the room echo' : 'Remove room echo', icon: <Waves size={S} />, run: () => c.cancel(source.id, !source.cancel) },

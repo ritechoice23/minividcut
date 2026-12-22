@@ -65,6 +65,7 @@ export function WindowsPicker({ room, busy, problem, share, close }: {
     <p className="rec-hint">{room <= 0
       ? 'There is no room for another picture. Remove a camera or a screen first.'
       : `Up to ${room} more ${room === 1 ? 'picture' : 'pictures'} fit, cameras included. Protected video, such as some streaming sites, records as black.`}</p>
+    <p className="rec-hint">A browser is shared as one window: whichever tab is open in it is what gets recorded, so switching tabs shows the other ones. Keep private tabs in a different browser window.</p>
     {problem && <p role="alert">{problem}</p>}
     <footer>
       <button type="button" className="ui-button" disabled={busy} onClick={close}>Cancel</button>

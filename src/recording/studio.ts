@@ -49,10 +49,22 @@ export const adjustmentLabel = (value: number) => signed(Math.round(value))
 export const levelLabel = (decibels: number) => decibels <= -60 ? '−∞ dB' : `${signed(Math.min(0, Math.round(decibels)))} dB`
 export const gainLabel = (value: number) => value <= -60 ? '−∞ dB' : `${signed(Math.round(value))} dB`
 
-/** Faders run from silence to +12 dB, with 0 dB three quarters along where hands expect it. */
+/**
+ * Faders run from silence up to `top` dB, with 0 dB three quarters along where hands expect it.
+ * The master stops at +12 dB. An input goes to +24 dB, and a microphone that is still too quiet
+ * can add a boost ahead of it.
+ */
 const UNITY = .75
-export const faderGain = (place: number) => place >= UNITY ? (place - UNITY) / (1 - UNITY) * 12 : -60 * (1 - place / UNITY) ** 1.6
-export const faderPlace = (gain: number) => gain >= 0 ? UNITY + gain / 12 * (1 - UNITY) : UNITY * (1 - (Math.min(60, -gain) / 60) ** (1 / 1.6))
+export const FADER_TOP = 12
+export const INPUT_TOP = 24
+/** What a microphone's boost button steps through, in decibels. */
+export const BOOSTS = [0, 10, 20] as const
+export const faderGain = (place: number, top = FADER_TOP) => place >= UNITY ? (place - UNITY) / (1 - UNITY) * top : -60 * (1 - place / UNITY) ** 1.6
+export const faderPlace = (gain: number, top = FADER_TOP) => gain >= 0 ? Math.min(1, UNITY + gain / top * (1 - UNITY)) : UNITY * (1 - (Math.min(60, -gain) / 60) ** (1 / 1.6))
+/** The next boost after this one, wrapping back to none. */
+export const nextBoost = (boost: number) => BOOSTS[(BOOSTS.findIndex(step => step === boost) + 1) % BOOSTS.length]
+/** What an input's level adds up to: the fader and the boost. */
+export const totalGain = (source: { gain: number; boost?: number }) => source.gain + (source.boost ?? 0)
 /** How far the meter fills. The scale ends at −45 dB, so speech uses most of it. */
 export const meterFill = (decibels: number) => Math.min(100, Math.max(0, 100 + decibels * 2.2))
 
@@ -163,6 +175,8 @@ export type Preferences = {
   /** Looks someone saved by name, next to the built-in ones. */
   saved: SavedLook[]
   gains: Record<string, number>
+  /** The boost added to a microphone, by device. Left out when there is none. */
+  boosts: Record<string, number>
   /** Microphones that are cleaned up. */
   clean: string[]
   /** Microphones that have the sound of the speakers taken back off them. */
@@ -184,7 +198,7 @@ export type Preferences = {
 
 export const DEFAULTS: Preferences = {
   version: 1, name: 'Recording', folder: '', portrait: false, resolution: 1080, fps: 30, quality: 'high', container: 'mp4', separateTracks: false, countdown: 3,
-  presets: { landscape: 'side', portrait: 'stacked' }, looks: {}, cutouts: {}, saved: [], gains: {}, clean: [], cancel: [], unheard: [], monitorDevice: '', monitorDelays: {}, monitorLevel: 0, matchPreview: true, master: 0, shield: true, minimize: true,
+  presets: { landscape: 'side', portrait: 'stacked' }, looks: {}, cutouts: {}, saved: [], gains: {}, boosts: {}, clean: [], cancel: [], unheard: [], monitorDevice: '', monitorDelays: {}, monitorLevel: 0, matchPreview: true, master: 0, shield: true, minimize: true,
 }
 
 const pick = <T>(value: unknown, allowed: readonly T[], fallback: T) => allowed.includes(value as T) ? value as T : fallback
@@ -231,7 +245,8 @@ export function readPreferences(text: string | null): Preferences {
     looks: Object.fromEntries(looks.slice(-30)) as Record<string, Look>,
     cutouts: Object.fromEntries(Object.entries(record(data.cutouts)).flatMap(([id, value]) => { const cutout = readCutout(value); return cutout ? [[id, cutout] as const] : [] }).slice(-30)),
     saved: saved.slice(-MAX_SAVED_LOOKS),
-    gains: Object.fromEntries(Object.entries(record(data.gains)).filter(([, value]) => within(value, -60, 12)).slice(-30)) as Record<string, number>,
+    gains: Object.fromEntries(Object.entries(record(data.gains)).filter(([, value]) => within(value, -60, INPUT_TOP)).slice(-30)) as Record<string, number>,
+    boosts: Object.fromEntries(Object.entries(record(data.boosts)).filter(([, value]) => value === 10 || value === 20).slice(-30)) as Record<string, number>,
     clean: names(data.clean),
     cancel: names(data.cancel),
     unheard: names(data.unheard),

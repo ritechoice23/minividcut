@@ -9,7 +9,7 @@ use super::{
     feed::{lock, AudioFeed, Control, Failure, Status, VideoFeed},
     echo::{self, Canceller},
     live::{Live, LiveView},
-    mixer::{decibels, gain, ramp, to_pcm, Limiter, Ring, Sample},
+    mixer::{decibels, gain, ramp, to_pcm, Leveler, Limiter, Ring, Sample, Verdict},
     monitor::{Channel, Monitor},
     preview::Preview,
     scene::{Look, Scene, Tile},
@@ -37,6 +37,8 @@ pub(super) const DELAY: i64 = SECOND * 15 / 100;
 const _: () = assert!(DELAY < super::feed::HELD);
 const MAX_VIDEO: usize = 4;
 const MAX_AUDIO: usize = 4;
+/// The top of a microphone's or the system audio's fader, in decibels.
+const FADER_MAX: f64 = 24.0;
 /// Longer gaps mean the computer slept. The take pauses instead of filling them.
 const ASLEEP: i64 = SECOND * 3;
 const MAX_MARKS: usize = 99;
@@ -201,6 +203,12 @@ struct Source {
     /// camera is replaced, so it always belongs to the picture that is showing.
     stage: Option<Arc<cutout::Stage>>,
     gain: f64,
+    /// Extra level added ahead of the fader, in decibels: 0, 10 or 20. Microphones only.
+    boost: f64,
+    /// Listening to this microphone to set its level.
+    leveling: bool,
+    /// What the last automatic level did, until the level is changed by hand.
+    level_note: Option<String>,
     muted: bool,
     /// Removes background noise and evens out the level. Microphones only.
     clean: bool,
@@ -311,6 +319,9 @@ pub(crate) struct SourceView {
     cutout: Cutout,
     cutout_status: Option<cutout::Status>,
     gain: f64,
+    boost: f64,
+    leveling: bool,
+    level_note: Option<String>,
     muted: bool,
     clean: bool,
     cancel: bool,
@@ -386,6 +397,9 @@ impl State {
                 cutout: source.cutout.clone(),
                 cutout_status: source.stage.as_ref().map(|stage| stage.status()),
                 gain: source.gain,
+                boost: source.boost,
+                leveling: source.leveling,
+                level_note: source.level_note.clone(),
                 muted: source.muted,
                 clean: source.clean,
                 cancel: source.cancel,
@@ -535,7 +549,7 @@ impl State {
             Some(Input::Audio(feed)) => Some(Channel {
                 id: source.id.clone(),
                 feed: feed.clone(),
-                gain: if source.muted { 0.0 } else { gain(source.gain + self.master + self.monitor_level) },
+                gain: if source.muted { 0.0 } else { gain(source.gain + source.boost + self.master + self.monitor_level) },
                 clean: source.clean,
             }),
             _ => None,
@@ -593,6 +607,7 @@ struct Taken {
     id: String,
     feed: Arc<AudioFeed>,
     target: f32,
+    leveling: bool,
     clean: bool,
     /// What the speakers were given, for taking its echo back off this microphone.
     reference: Option<Arc<Mutex<Ring>>>,
@@ -770,7 +785,7 @@ impl Engine {
             let id = format!("s{}", state.next);
             state.next += 1;
             let input = Some(origin.open(&state.output, true, state.shield));
-            state.sources.push(Source { id, label: short(&label, 40), device, device_id, origin, input, look: Look::default(), cutout: Cutout::default(), stage: None, gain: 0.0, muted: false, clean: false, cancel: false, heard: true, cursor: true });
+            state.sources.push(Source { id, label: short(&label, 40), device, device_id, origin, input, look: Look::default(), cutout: Cutout::default(), stage: None, gain: 0.0, boost: 0.0, leveling: false, level_note: None, muted: false, clean: false, cancel: false, heard: true, cursor: true });
             if state.echoes(state.monitor_path.as_deref()) {
                 state.monitor = None;
             }
@@ -1006,11 +1021,14 @@ impl Engine {
     }
 
     pub fn set_mix(&self, id: &str, gain: f64, muted: bool) -> Result<Snapshot, String> {
-        if !(-60.0..=12.0).contains(&gain) {
+        if !(-60.0..=FADER_MAX).contains(&gain) {
             return Err("That level is out of range.".into());
         }
         self.change(|state| {
             let source = state.source(id)?;
+            if source.gain != gain {
+                (source.leveling, source.level_note) = (false, None);
+            }
             (source.gain, source.muted) = (gain, muted);
             if state.echoes(state.monitor_path.as_deref()) {
                 state.monitor = None;
@@ -1040,6 +1058,60 @@ impl Engine {
             state.tune();
             Ok(())
         })
+    }
+
+    /// Adds a fixed amount ahead of the fader, for a microphone that is simply too quiet.
+    pub fn set_boost(&self, id: &str, boost: f64) -> Result<Snapshot, String> {
+        if ![0.0, 10.0, 20.0].contains(&boost) {
+            return Err("That boost is not one of the choices.".into());
+        }
+        self.change(|state| {
+            let source = state.source(id)?;
+            if source.origin.kind() != Kind::Microphone {
+                return Err("Only a microphone can be boosted.".into());
+            }
+            (source.boost, source.leveling, source.level_note) = (boost, false, None);
+            state.tune();
+            Ok(())
+        })
+    }
+
+    /// Starts, or cancels, listening to a microphone for a few seconds to set its level.
+    pub fn set_leveling(&self, id: &str, on: bool) -> Result<Snapshot, String> {
+        self.change(|state| {
+            let source = state.source(id)?;
+            if source.origin.kind() != Kind::Microphone {
+                return Err("Only a microphone can be levelled.".into());
+            }
+            if on && source.input.is_none() {
+                return Err("Turn this microphone on first.".into());
+            }
+            (source.leveling, source.level_note) = (on, None);
+            Ok(())
+        })
+    }
+
+    /// Applies what listening concluded. A microphone that was changed meanwhile, or removed,
+    /// is left alone.
+    fn leveled(&self, id: &str, verdict: Verdict) {
+        let _ = self.change(|state| {
+            let source = state.source(id)?;
+            if !source.leveling {
+                return Ok(());
+            }
+            source.leveling = false;
+            match verdict {
+                Verdict::Level(total) => {
+                    // The fader goes to +24 dB. Past that, a boost carries the rest.
+                    let boost = if total > FADER_MAX + 10.0 { 20.0 } else if total > FADER_MAX { 10.0 } else { 0.0 };
+                    (source.boost, source.gain) = (boost, total - boost);
+                    source.level_note = Some(format!("Set to {}{:.0} dB{}.", if total > 0.5 { "+" } else { "" }, total, if boost > 0.0 { format!(", with a +{boost:.0} boost") } else { String::new() }));
+                }
+                Verdict::Quiet => source.level_note = Some("No one was heard talking. Speak for a few seconds and try again.".into()),
+            }
+            state.tune();
+            Ok(())
+        });
     }
 
     pub fn set_clean(&self, id: &str, on: bool) -> Result<Snapshot, String> {
@@ -1569,7 +1641,8 @@ impl Engine {
             Some(Input::Audio(feed)) => Some(Taken {
                 id: source.id.clone(),
                 feed: feed.clone(),
-                target: if source.muted { 0.0 } else { gain(source.gain) },
+                target: if source.muted { 0.0 } else { gain(source.gain + source.boost) },
+                leveling: source.leveling,
                 clean: source.clean,
                 reference: source.cancel.then(|| state.echo_taps.get(&source.id).cloned()).flatten(),
             }),
@@ -1867,12 +1940,14 @@ impl Engine {
         sound.voices.retain(|id, _| plan.sounds.iter().any(|taken| taken.id == *id && taken.clean));
         sound.cancellers.retain(|id, _| plan.sounds.iter().any(|taken| taken.id == *id && taken.reference.is_some()));
         let mut played = vec![[0.0; 2]; samples];
-        for Taken { id, feed, target, clean, reference } in &plan.sounds {
+        sound.levelers.retain(|id, _| plan.sounds.iter().any(|taken| taken.id == *id && taken.leveling));
+        let mut leveled = Vec::new();
+        for Taken { id, feed, target, leveling, clean, reference } in &plan.sounds {
             // Everything done on the way through has its own lag, so the sound is taken
             // from that much further ahead and comes out where it belongs. The echo
             // canceller goes first: the clean voice is not a straight line, and the filter
             // can only learn a straight one.
-            let ahead = if *clean { LATENCY } else { 0 } + if reference.is_some() { echo::DELAY } else { 0 };
+            let ahead = if *clean { LATENCY } else { 0 } + if reference.is_some() { echo::DELAY } else { 0 } + Limiter::DELAY;
             lock(&feed.ring).read(time + ahead, &mut block);
             if let Some(reference) = reference {
                 lock(reference).read(time + ahead, &mut played);
@@ -1883,6 +1958,13 @@ impl Engine {
             if *clean {
                 sound.voices.entry(id.clone()).or_default().clean(&mut block);
             }
+            if *leveling {
+                // What is heard here is the sound before any level is applied, so the answer
+                // does not depend on where the fader happens to be.
+                if let Some(verdict) = sound.levelers.entry(id.clone()).or_default().push(&block) {
+                    leveled.push((id.clone(), verdict));
+                }
+            }
             let level = sound.gains.insert(id.clone(), *target).unwrap_or(*target);
             let peak = ramp(&mut block, level, *target);
             let held = sound.peaks.entry(id.clone()).or_default();
@@ -1891,6 +1973,10 @@ impl Engine {
                 mix[0] += sample[0];
                 mix[1] += sample[1];
             }
+        }
+        for (id, verdict) in leveled {
+            sound.levelers.remove(&id);
+            self.leveled(&id, verdict);
         }
         let level = sound.master.replace(plan.master).unwrap_or(plan.master);
         let peak = ramp(&mut sound.mix, level, plan.master);
@@ -2076,6 +2162,7 @@ struct Sound {
     peaks: HashMap<String, f32>,
     voices: HashMap<String, Voice>,
     cancellers: HashMap<String, Canceller>,
+    levelers: HashMap<String, Leveler>,
     /// What each canceller is taking off, for the mixer to show.
     echo: HashMap<String, f64>,
     master: Option<f32>,

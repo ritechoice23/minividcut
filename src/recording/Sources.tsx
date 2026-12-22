@@ -2,7 +2,7 @@ import { unavailable } from '../workspace'
 import { useCapture } from './capabilities'
 import { useEffect, useRef, useState } from 'react'
 import {
-  AppWindow, ChevronDown, Crop, Eye, EyeOff, LockKeyhole, Mic, Monitor, MonitorUp, Plus, RefreshCw, RotateCw, Smartphone, Video, Volume2, Webcam,
+  AppWindow, ChevronDown, Crop, Eye, EyeOff, LoaderCircle, LockKeyhole, Mic, Monitor, MonitorUp, Plus, RefreshCw, RotateCw, Smartphone, Video, Volume2, Webcam,
 } from 'lucide-react'
 import { paint } from './client'
 import { Live, type LiveActions } from './Live'
@@ -35,8 +35,10 @@ function Thumbnail({ source }: { source: Source }) {
   </span>
 }
 
-export function Sources({ session, inputs, outputs, listening, shown, selected, cropped, screenSupported, scanning, naming, setNaming, actions, live }: {
-  session: Session; inputs: Input[]; outputs: Speaker[]; listening: Listening; shown: string[]; selected: string | null; cropped: (id: string) => boolean; screenSupported: boolean; scanning: boolean
+export function Sources({ session, inputs, outputs, listening, shown, hiding, selected, cropped, screenSupported, scanning, naming, setNaming, actions, live }: {
+  session: Session; inputs: Input[]; outputs: Speaker[]; listening: Listening; shown: string[]
+  /** Sources taken out of the picture here that the recording has not yet stopped drawing. */
+  hiding: string[]; selected: string | null; cropped: (id: string) => boolean; screenSupported: boolean; scanning: boolean
   naming: string | null; setNaming: (id: string | null) => void; actions: SourceActions; live: LiveActions
 }) {
   const capture = useCapture()!
@@ -54,8 +56,8 @@ export function Sources({ session, inputs, outputs, listening, shown, selected, 
     run: () => { setPanel('Video'); actions.phone() },
   })
   if (screenSupported) items.push(
-    { group: 'Capture', label: 'Screen or window…', detail: 'Choose what to share', icon: <MonitorUp size={17} />, run: actions.share },
-    ...capture.chosenWindows ? [{ group: 'Capture', label: 'Windows…', detail: 'Only the windows you tick', icon: <AppWindow size={17} />, run: () => { setPanel('Video'); actions.shareWindows() } }] : [],
+    { group: 'Capture', label: 'Screen or window…', detail: 'A whole display records everything on it', icon: <MonitorUp size={17} />, run: actions.share },
+    ...capture.chosenWindows ? [{ group: 'Capture', label: 'Windows…', detail: 'Only the windows you tick, nothing else', icon: <AppWindow size={17} />, run: () => { setPanel('Video'); actions.shareWindows() } }] : [],
     { group: 'Capture', label: 'Screen area…', detail: 'Draw a region before adding it', icon: <Crop size={17} />, run: actions.shareArea })
   for (const kind of ['camera', 'microphone']) {
     for (const input of spare.filter(device => device.kind === kind)) {
@@ -78,16 +80,18 @@ export function Sources({ session, inputs, outputs, listening, shown, selected, 
       {!pictures.length && !spare.some(input => input.kind === 'camera') && <p className="rec-hint">Use Add to choose a video source.</p>}
       {pictures.map(source => {
         const visible = shown.includes(source.id)
+        const leaving = hiding.includes(source.id)
         const broken = Boolean(source.failure) || source.status === 'lost'
         return <div key={source.id} data-menu={`source:${source.id}`} className={`rec-source${selected === source.id ? ' selected' : ''}${broken ? ' broken' : ''}`}>
           <button type="button" className="rec-source-main" aria-pressed={selected === source.id} onClick={() => actions.select(source.id)}>
             <Thumbnail source={source} />
-            <span><b>{source.label}</b><small title={source.failure?.message ?? source.device}>{sourceDetail(source)}</small></span>
+            <span><b>{source.label}</b><small title={source.failure?.message ?? source.device} role={leaving ? 'status' : undefined}>
+              {leaving ? 'Hiding…' : !visible && !broken ? `Hidden · ${sourceDetail(source)}` : sourceDetail(source)}</small></span>
           </button>
           {broken && <button type="button" className="ui-icon" aria-label={`Reconnect ${source.label}`} title="Reconnect" onClick={() => actions.reconnect(source.id)}><RotateCw size={16} /></button>}
-          <button type="button" className="ui-icon" aria-label={`${visible ? 'Hide' : 'Show'} ${source.label}`} aria-pressed={visible}
-            title={visible ? 'Hide from the recording. Sound is not affected.' : 'Show in the recording'} onClick={() => actions.toggle(source.id)}>
-            {visible ? <Eye size={16} /> : <EyeOff size={16} />}</button>
+          <button type="button" className="ui-icon" aria-label={`${visible ? 'Hide' : 'Show'} ${source.label}`} aria-pressed={visible} aria-busy={leaving}
+            title={leaving ? 'Hiding. It is still in the recording until this finishes.' : visible ? 'Hide from the recording. Sound is not affected.' : 'Show in the recording'} onClick={() => actions.toggle(source.id)}>
+            {leaving ? <LoaderCircle size={16} className="spin" /> : visible ? <Eye size={16} /> : <EyeOff size={16} />}</button>
         </div>
       })}
       {/* Cameras the computer can see but that are not open. Nothing is captured until one is turned on. */}
@@ -107,6 +111,10 @@ export function Sources({ session, inputs, outputs, listening, shown, selected, 
       {screens.length
         ? <div className="rec-row rec-muted rec-scope"><LockKeyhole size={16} /> {screens.some(source => source.kind === 'display' && !cropped(source.id)) ? 'Whole display is shared' : screens.some(source => source.kind === 'display') ? 'Only the chosen area is recorded' : 'Window capture only'}</div>
         : null}
+      {screens.some(source => source.kind === 'display' && !cropped(source.id)) &&
+        <p className="rec-hint warn" role="note">Everything on a shared display is recorded: other windows, notifications and chat. To record only certain windows, remove the display and use Add → Windows…</p>}
+      {screens.length > 0 && screens.every(source => source.kind === 'window') && system && !system.muted &&
+        <p className="rec-hint warn" role="note">System audio records every app, not only the windows you chose. Mute it in the Audio tab to keep other sound out.</p>}
     </section>}
     {panel === 'Audio' && <Mixer session={session} outputs={outputs} listening={listening} spare={spare.filter(input => input.kind === 'microphone')} scanning={scanning} naming={naming} setNaming={setNaming} actions={actions} />}
     {panel === 'Live' && <Live live={session.live} resolution={session.output.resolution} actions={live} />}

@@ -89,6 +89,8 @@ import { canRecord, TAB_LABELS, workspaceTabs, type AppTab } from './workspace'
 import { useCapture } from './recording/capabilities'
 import { cleanProjectName, isProjectId, nameFromVideo, newProjectId, readProjects, removeProject, uniqueName, upsertProject, writeProjects } from './projects'
 import type { ProjectMeta } from './projects'
+import { parseDraft } from './clip-draft'
+import type { Draft, VideoInfo } from './clip-draft'
 import type { ActivityJob } from './ActivityPanel'
 import { ExportDialog } from './ExportDialog'
 import { usePublisher } from './usePublisher'
@@ -106,53 +108,13 @@ import { activeTime, playbackClock, selectTimelineTime, useEditor, usePlaybackTi
 import { isPlaybackShortcut, isTextEditing } from './playback-shortcut'
 import type { Bookend, Bookends } from './bookends'
 
-type VideoInfo = { path: string; name: string; duration: number; width: number; height: number; bytes: number; linked?: boolean; partial?: boolean; episodeUrl?: string; episodeProjectId?: string }
 type LinkProgress = { received: number; total: number | null; preview?: string; duration?: number }
 type Panel = 'videos' | 'captions' | 'transcript' | 'design' | 'music' | 'bookends' | 'frame' | null
 type ExportSettings = { format: Format; framing: Framing; position: FramePosition; quality: Quality }
-type Draft = {
-  version: 2; /** The project this draft belongs to. */ projectId?: string; source: VideoInfo; range: Range; clips: Clip[]; sections: Range[]
-  playhead?: number
-  reviewClipId?: number | null
-  keptRanges?: Range[]
-  transcript?: { range: Range; cues: CaptionCue[] }[]
-  format: Format; quality: Quality; framing: Framing; positions: Record<Format, FramePosition>
-  captions: Record<string, CaptionTrack | undefined>; captionStyle: CaptionStyle | null
-  design?: DesignLayer[]
-  sharedDesign?: DesignLayer[]
-  texts?: TextOverlay[]
-  /** @deprecated v1.1.0 single-overlay draft format, read only for migration. */
-  text?: TextOverlay | null
-  music?: Music | null
-  bookends?: Bookends
-}
 const DRAFT_KEY = 'minividcut.draft'
 const AUTO_TITLES_KEY = 'minividcut.auto-titles'
 const TITLE_DOWNLOAD_KEY = 'minividcut.title-download-allowed'
 const EXPORT_FOLDER_KEY = 'minividcut.export-folder'
-
-function parseDraft(raw: string | null): Draft | null {
-  try {
-    const saved = JSON.parse(raw ?? 'null')
-    if ((saved?.version !== 1 && saved?.version !== 2) || typeof saved?.source?.path !== 'string') return null
-    const length = saved.source.duration
-    const clips = Array.isArray(saved.clips)
-      ? saved.clips.map((clip: Clip) => {
-        const normalized = Number.isFinite(length) ? normalizeClip(clip, length) : clip
-        if (!normalized) return null
-        const { text, texts, ...rest } = normalized
-        return { ...rest, reviewStatus: clipReviewStatus(rest.reviewStatus), design: normalizeDesignLayers(normalized.design, texts ?? text) }
-      }).filter(Boolean)
-      : []
-    const keptRanges = Array.isArray(saved.keptRanges) && saved.keptRanges.length
-      && saved.keptRanges.every((part: Range) => validRange(part, length))
-      ? saved.keptRanges
-      : [{ start: 0, end: length }]
-    return { ...saved, version: 2, clips, keptRanges }
-  } catch {
-    return null
-  }
-}
 
 function readDraft(): Draft | null {
   try { return parseDraft(localStorage.getItem(DRAFT_KEY)) } catch { return null }

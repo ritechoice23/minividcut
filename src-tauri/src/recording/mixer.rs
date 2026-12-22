@@ -121,25 +121,111 @@ pub(super) fn decibels(peak: f32) -> f64 {
 }
 
 /// Holds the mix just under full scale without changing anything quieter.
-pub(super) struct Limiter(f32);
+///
+/// It looks about a millisecond ahead, so the level is already coming down when a peak
+/// arrives and never overshoots, however far a fader or a boost has pushed the sound. The
+/// price is a delay of `Limiter::DELAY`, which the caller reads that much further ahead to
+/// cancel out.
+pub(super) struct Limiter {
+    gain: f32,
+    held: VecDeque<Sample>,
+    need: VecDeque<f32>,
+    low: VecDeque<f32>,
+}
 
 impl Default for Limiter {
     fn default() -> Self {
-        Self(1.0)
+        Self {
+            gain: 1.0,
+            held: std::iter::repeat_n([0.0; 2], Self::LOOK - 1).collect(),
+            need: std::iter::repeat_n(1.0, Self::LOOK).collect(),
+            low: std::iter::repeat_n(1.0, Self::LOOK).collect(),
+        }
     }
 }
 
 impl Limiter {
     const CEILING: f32 = 0.891; // -1 dBFS
+    const LOOK: usize = 48; // 1 ms
+    /// How much later than it was read the sound comes out, in shared-clock units.
+    pub const DELAY: i64 = (Self::LOOK as i64 - 1) * SECOND / RATE as i64;
+    const RELEASE: f32 = 0.0002;
+
     pub fn apply(&mut self, mix: &[Sample], out: &mut Vec<u8>) {
         out.clear();
         for sample in mix {
             let peak = sample[0].abs().max(sample[1].abs());
-            self.0 = (self.0 + (1.0 - self.0) * 0.0002).min(if peak > Self::CEILING { Self::CEILING / peak } else { 1.0 });
-            for value in sample {
-                out.extend(((value * self.0 * 32_767.0).clamp(-32_768.0, 32_767.0) as i16).to_le_bytes());
+            self.need.pop_front();
+            self.need.push_back(if peak > Self::CEILING { Self::CEILING / peak } else { 1.0 });
+            // The lowest level any of the last millisecond asked for, smoothed over the same
+            // millisecond: it reaches every peak in the window at or below what it needs.
+            let lowest = self.need.iter().copied().fold(1.0, f32::min);
+            self.low.pop_front();
+            self.low.push_back(lowest);
+            let smooth = self.low.iter().sum::<f32>() / Self::LOOK as f32;
+            self.gain = smooth.min(self.gain + (1.0 - self.gain) * Self::RELEASE);
+            self.held.push_back(*sample);
+            let Some(old) = self.held.pop_front() else { continue };
+            for value in old {
+                out.extend(((value * self.gain * 32_767.0).clamp(-32_768.0, 32_767.0) as i16).to_le_bytes());
             }
         }
+    }
+}
+
+/// What listening to a microphone for a few seconds concluded.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Verdict {
+    /// The level that brings this voice to a good loudness, in decibels, replacing any other.
+    Level(f64),
+    /// Nobody was heard talking.
+    Quiet,
+}
+
+/// Listens to one microphone before any fader touches it, and works out how loud it should
+/// be: the voice's average at a comfortable level, without its loudest moments getting
+/// closer to full scale than the limiter likes.
+#[derive(Default)]
+pub(super) struct Leveler {
+    /// Power and peak of each block heard so far.
+    blocks: Vec<(f64, f32)>,
+    samples: usize,
+}
+
+impl Leveler {
+    /// How long to listen, in samples.
+    pub const LISTEN: usize = RATE as usize * 6;
+    const TARGET: f64 = -20.0;
+    const PEAK: f64 = -3.0;
+    /// The most that can be added: the fader's reach plus the largest boost.
+    pub const MOST: f64 = 44.0;
+    pub const LEAST: f64 = -30.0;
+
+    pub fn push(&mut self, block: &[Sample]) -> Option<Verdict> {
+        if block.is_empty() {
+            return None;
+        }
+        let power = block.iter().map(|s| f64::from(s[0]).powi(2) + f64::from(s[1]).powi(2)).sum::<f64>() / (2 * block.len()) as f64;
+        let peak = block.iter().flatten().fold(0f32, |peak, value| peak.max(value.abs()));
+        self.blocks.push((power, peak));
+        self.samples += block.len();
+        (self.samples >= Self::LISTEN).then(|| self.verdict())
+    }
+
+    fn verdict(&self) -> Verdict {
+        let db = |power: f64| 10.0 * power.max(1e-12).log10();
+        let mut sorted: Vec<f64> = self.blocks.iter().map(|(power, _)| db(*power)).collect();
+        sorted.sort_by(f64::total_cmp);
+        // The room is the quietest tenth. Speech is what stands well above it.
+        let floor = sorted[sorted.len() / 10];
+        let talking: Vec<&(f64, f32)> = self.blocks.iter().filter(|(power, _)| db(*power) > floor + 12.0 && db(*power) > -70.0).collect();
+        if talking.len() * 5 < self.blocks.len() / 3 || talking.len() < 15 {
+            return Verdict::Quiet;
+        }
+        let average = db(talking.iter().map(|(power, _)| power).sum::<f64>() / talking.len() as f64);
+        let loudest = decibels(talking.iter().fold(0f32, |peak, (_, block)| peak.max(*block)));
+        let wanted = (Self::TARGET - average).min(Self::PEAK - loudest);
+        Verdict::Level((wanted.clamp(Self::LEAST, Self::MOST) * 2.0).round() / 2.0)
     }
 }
 
@@ -255,10 +341,77 @@ mod tests {
         assert_eq!(ramp(&mut block, 0.0, 1.0), 1.0);
         assert!(block.windows(2).all(|pair| pair[1][0] - pair[0][0] < 0.011));
         assert!((decibels(gain(-12.0)) + 12.0).abs() < 0.01);
-        let mut pcm = Vec::new();
-        Limiter::default().apply(&[[3.0, -3.0], [0.1, 0.1]], &mut pcm);
-        assert!(pcm.chunks_exact(2).all(|s| i16::from_le_bytes([s[0], s[1]]).unsigned_abs() <= 29_200));
-        Limiter::default().apply(&[[0.25, 0.25]], &mut pcm);
-        assert_eq!(i16::from_le_bytes([pcm[0], pcm[1]]), 8191);
+    }
+
+    fn pcm(samples: &[Sample]) -> Vec<i16> {
+        let mut out = Vec::new();
+        Limiter::default().apply(samples, &mut out);
+        out.chunks_exact(2).map(|pair| i16::from_le_bytes([pair[0], pair[1]])).collect()
+    }
+
+    #[test]
+    fn the_limiter_passes_quiet_sound_unchanged_a_millisecond_late() {
+        let read = pcm(&[[0.25; 2]; 400]);
+        assert_eq!(read.len(), 800);
+        let late = Limiter::LOOK - 1;
+        assert!(read[..late * 2].iter().all(|value| *value == 0));
+        assert!(read[late * 2..].iter().all(|value| *value == 8191));
+        assert_eq!(Limiter::DELAY, late as i64 * SECOND / i64::from(RATE));
+    }
+
+    #[test]
+    fn a_boosted_burst_never_goes_past_the_ceiling() {
+        // Quiet speech, a burst forty times louder than full scale, then quiet again.
+        let mut mix: Vec<Sample> = (0..4000).map(|i| [(i as f32 * 0.05).sin() * 0.1; 2]).collect();
+        mix.extend((0..300).map(|i| [if i % 2 == 0 { 40.0 } else { -40.0 }; 2]));
+        mix.extend((0..24_000).map(|i| [(i as f32 * 0.05).sin() * 0.1; 2]));
+        let read = pcm(&mix);
+        assert!(read.iter().all(|value| value.unsigned_abs() <= 29_200), "a peak got through");
+        // It comes back up afterwards instead of staying turned down.
+        let end = &read[read.len() - 400..];
+        assert!(end.iter().map(|value| value.unsigned_abs()).max().unwrap() > 3_000);
+    }
+
+    /// A voice made of bursts every quarter second over a steady hiss, at `level`.
+    fn voice(level: f32, seconds: usize, speaking: bool) -> Vec<Vec<Sample>> {
+        (0..seconds * 30).map(|block| {
+            let talking = speaking && (block % 8) < 5;
+            (0..1600).map(|i| {
+                let hiss = ((i * 7919 + block * 104_729) % 200) as f32 / 200.0 - 0.5;
+                let tone = if talking { (i as f32 * 0.21).sin() * level } else { 0.0 };
+                [tone + hiss * 0.002; 2]
+            }).collect()
+        }).collect()
+    }
+
+    fn listen(blocks: Vec<Vec<Sample>>) -> Option<Verdict> {
+        let mut leveler = Leveler::default();
+        blocks.iter().find_map(|block| leveler.push(block))
+    }
+
+    #[test]
+    fn a_quiet_voice_is_brought_up_and_a_loud_one_down() {
+        // A tone of amplitude a has a power of a²/2, so 0.01 sits at about -43 dB.
+        let Some(Verdict::Level(quiet)) = listen(voice(0.01, 7, true)) else { panic!("no verdict") };
+        let Some(Verdict::Level(loud)) = listen(voice(0.6, 7, true)) else { panic!("no verdict") };
+        assert!(quiet > 15.0, "{quiet}");
+        assert!(loud < 0.0, "{loud}");
+        // The quiet one lands near the target loudness once the gain is added.
+        let heard = 10.0 * (0.01f64.powi(2) / 2.0).log10() + quiet;
+        assert!((heard + 20.0).abs() < 5.0, "{heard}");
+        // The loud one is never taken past the peak allowance.
+        assert!(decibels(0.6) + loud <= -2.9, "{loud}");
+    }
+
+    #[test]
+    fn a_silent_room_is_not_mistaken_for_a_voice() {
+        assert_eq!(listen(voice(0.3, 7, false)), Some(Verdict::Quiet));
+    }
+
+    #[test]
+    fn the_leveler_waits_for_enough_sound() {
+        let mut leveler = Leveler::default();
+        assert_eq!(leveler.push(&[[0.1; 2]; 1600]), None);
+        assert_eq!(leveler.push(&[]), None);
     }
 }

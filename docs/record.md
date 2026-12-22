@@ -138,6 +138,23 @@ Every microphone and the system audio get a fader on their own live meter, with 
 level for the mix. **Clean voice** takes the room noise off a microphone and evens out its
 level.
 
+**A microphone that is too quiet.** A microphone's fader goes up to +24 dB, and the system audio's does too. Three things help beyond that:
+
+- **Auto level** (the gauge button) listens for about six seconds while you talk at your normal
+  volume, then sets the level for you. It aims for a comfortable speaking loudness and stops short of
+  anything getting close to full scale. If no one was heard, it says so and changes nothing. Moving the
+  fader yourself cancels it.
+- **Boost**, in the microphone's **More** menu, adds +10 or +20 dB before the fader, and the level
+  badge shows the total. It is remembered per microphone, and Auto level uses it when +24 dB is not enough.
+- **A limiter** at the end of the mix holds everything just under full scale, however much you add, so
+  a loud moment is turned down rather than crackling.
+
+Boosting also raises the room noise, so with +15 dB or more the strip offers to turn on **Clean voice**.
+
+A small **sound** meter in the footer, beside the CPU and memory readout, shows the level of the whole
+mix from any tab, so you can see that sound is working without opening the mixer. It says *Off* when no
+microphone or system audio is switched on.
+
 **Monitoring** plays the mix to the headphones or speakers you choose, so you can hear
 yourself as you record. Headphone level sets how loud that is without changing the
 recording. If what you hear arrives late — Bluetooth headphones usually do — the preview

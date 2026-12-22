@@ -25,6 +25,14 @@ export function freezeFrame(doc: EditDocument, id: string, time: number, seconds
   else if (at - clip.start <= 0.04) at = clip.start
   else at = clip.start + clip.length
   if (inside && next === doc) return null
+  // Sound or overlays running across the hold are cut there too, so their later halves move with the picture.
+  for (const other of doc.items) {
+    if (other.id === id || other.track !== clip.track || other.kind === 'clip') continue
+    if (other.start < at - 0.04 && other.start + other.length > at + 0.04) {
+      const cut = splitAt(next, other.id, at)
+      if (cut !== next) next = cut
+    }
+  }
   const moved: Item[] = next.items.map(entry => entry.track === clip.track && entry.start >= at - 1e-6 && !(inside && entry.id === id) ? { ...entry, start: round(entry.start + hold) } : entry)
   const props = { ...clip.props, freeze: true as const, muted: true as const }
   delete props.rate

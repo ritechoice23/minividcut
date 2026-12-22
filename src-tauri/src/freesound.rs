@@ -87,7 +87,13 @@ fn client() -> Result<reqwest::Client> {
     reqwest::Client::builder()
         .user_agent("MiniVidCut")
         .timeout(Duration::from_secs(30))
-        .redirect(reqwest::redirect::Policy::limited(3))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 3 || !trusted_sound_url(attempt.url().as_str()) {
+                attempt.stop()
+            } else {
+                attempt.follow()
+            }
+        }))
         .build()
         .map_err(|_| "Could not start a network connection.".to_string())
 }
@@ -268,10 +274,20 @@ pub async fn freesound_fetch(app: AppHandle, id: u64) -> Result<Taken> {
         if !looks_like_mp3 {
             return Err("Freesound sent audio the app cannot read.".into());
         }
-        let partial = path.with_extension("part");
+        // A name of its own, so two fetches of one sound never write the same file.
+        let mut unique = [0u8; 8];
+        getrandom::fill(&mut unique).map_err(|_| "Could not save the sound.".to_string())?;
+        let partial = path.with_extension(format!("{:016x}.part", u64::from_le_bytes(unique)));
         fs::write(&partial, &audio).map_err(|_| "Could not save the sound.".to_string())?;
-        fs::rename(&partial, &path).map_err(|_| "Could not save the sound.".to_string())?;
+        if fs::rename(&partial, &path).is_err() {
+            let _ = fs::remove_file(&partial);
+            // Another fetch finished first; its copy is just as good.
+            if !fs::metadata(&path).map(|m| m.len() > 0).unwrap_or(false) {
+                return Err("Could not save the sound.".into());
+            }
+        }
     }
+    app.asset_protocol_scope().allow_file(&path).map_err(|_| "Could not open the sound.".to_string())?;
     Ok(Taken { path: path.to_string_lossy().into_owned(), name: info.name, credit })
 }
 
@@ -283,8 +299,17 @@ pub fn write_credits(video: String, text: String) -> Result<String> {
     if !is_mp4 || !video.is_file() || text.len() > 20_000 || text.trim().is_empty() {
         return Err("Credits can only be saved next to an exported MP4.".into());
     }
-    let target = video.with_extension("credits.txt");
-    fs::write(&target, text).map_err(|_| "Could not save the credits.".to_string())?;
+    let mut target = video.with_extension("credits.txt");
+    let mut number = 1;
+    while target.exists() {
+        number += 1;
+        target = video.with_extension(format!("credits-{number}.txt"));
+        if number > 99 {
+            return Err("Too many credits files already sit beside this video.".into());
+        }
+    }
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&target).map_err(|_| "Could not save the credits.".to_string())?;
+    std::io::Write::write_all(&mut file, text.as_bytes()).map_err(|_| "Could not save the credits.".to_string())?;
     Ok(target.to_string_lossy().into_owned())
 }
 

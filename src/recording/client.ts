@@ -27,6 +27,9 @@ export const recorder = {
   monitorLevel: (gain: number) => call('monitor_level', { gain }),
   clean: (id: string, on: boolean) => call('clean', { id, on }),
   cancel: (id: string, on: boolean) => call('cancel', { id, on }),
+  boost: (id: string, boost: number) => call('boost', { id, boost }),
+  /** Listens to a microphone for a few seconds and sets its level, or stops listening. */
+  level: (id: string, on: boolean) => call('level', { id, on }),
   shield: (on: boolean) => call('shield', { on }),
   /** Previews one whole source for the crop tool. The file never changes. */
   focus: (id: string | null) => call('focus', { id }),

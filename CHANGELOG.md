@@ -1,13 +1,23 @@
 # Changelog
 
-## 1.45.0
+## 1.46.0
 
+- **Boost a quiet microphone.** Microphone and system audio faders now reach +24 dB. A **Boost** button adds +10 or +20 dB before the fader, and **Auto level** listens for a few seconds while you talk and sets the level for you. A look-ahead limiter keeps the mix under full scale however far you push it.
+- **A compact Edits workspace.** A slim tool rail, the AI chat on the left, the preview in the middle, the Inspector on the right and one full-width timeline underneath. The timeline has Timeline and Transcript tabs in place of the scene strip, one slim row per lane with V, A and T badges, and no empty audio rows, so many tracks stay readable.
 - **Every editing button is also an action the assistant can run.** Buttons, keys, the Ctrl K palette and the assistant all use one list of actions, so anything you can click you can also ask for. Keys can be changed in Settings → Shortcuts.
 - **New elements.** Shapes with fill, gradient and stroke, effect layers that apply to everything beneath them, a per-item effect stack you can reorder and switch off, and separating a video's sound onto its own track.
 - **More clip tools.** Speed from 0.25× to 4×, play backwards, freeze frame, masks (rectangle, ellipse, diamond, heart, star, split, cinematic bars, text), green screen, and bezier curves between keyframes.
 - **Timeline.** Markers, snapping with a visible line, Shift-drag selection and ripple delete.
 - **Sound and text.** Sound effects from Freesound (your own key, CC0 and CC BY only, credits saved beside the export), SRT, VTT and ASS import and SRT and ASS export, typography with outlines and text boxes, and an export loudness setting.
 - **Preview and start.** Guides for safe areas, short-video app zones, thirds and the centre with centre snapping, export presets, and a short brief before a new edit so the assistant can make a first pass.
+- **One timeline for AI and manual editing.** There is no AI edit or Manual edit switch any more: the preview, playhead, zoom and position are shared. Grab the timeline while changes stream in and they pause where they are, ready to edit by hand.
+- **See what the AI changed.** Changed items are outlined on the timeline, the latest step is marked on the ruler, and selecting an item shows what it was and what it is now.
+- **Edit the preview by hand.** Trim by dragging clip edges, use `[` and `]`, type exact start and length, and pick and cut words on the captions lane. Quick tools, badges and assistant results all preview the same way and are kept or discarded together.
+- **Local shot commands.** Type “delete scene 2”, “split this shot at 12 seconds”, “speed up scene 3” “mute track 2”, “move scene 3 before scene 1” or “move scene 2 to track 2” without an assistant.
+- **Clearer problems.** Missing files are flagged on the timeline with a Relink button, and edits that cannot be read say why instead of failing silently.
+
+## 1.45.0
+
 - **One timeline for AI and manual editing.** Switching between AI edit and Manual edit keeps your preview, playhead, zoom and position. Grab the timeline while changes stream in and they pause where they are, ready to edit by hand.
 - **See what the AI changed.** Changed items are outlined on the timeline, the latest step is marked on the ruler, and selecting an item shows what it was and what it is now.
 - **Edit the preview by hand.** Trim by dragging clip edges, use `[` and `]`, type exact start and length, and pick and cut words on the captions lane. Quick tools, badges and assistant results all preview the same way and are kept or discarded together.

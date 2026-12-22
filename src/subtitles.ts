@@ -6,7 +6,9 @@ export const MAX_SUBTITLE_CUES = 4000
 const MAX_CUE_TEXT = 400
 
 const clean = (raw: string) =>
+  // Cut first: the patterns below rescan from every opening mark when no closing mark follows.
   raw
+    .slice(0, 2000)
     .replace(/\{[^}]*\}/g, '')
     .replace(/<[^>]+>/g, '')
     .replace(/\\[Nn]/g, ' ')

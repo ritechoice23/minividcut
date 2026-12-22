@@ -96,6 +96,8 @@ pub fn run() {
             recording::commands::recording_master,
             recording::commands::recording_monitor_level,
             recording::commands::recording_clean,
+            recording::commands::recording_boost,
+            recording::commands::recording_level,
             recording::commands::recording_cancel,
             recording::commands::recording_shield,
             recording::commands::recording_focus,

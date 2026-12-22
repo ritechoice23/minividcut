@@ -273,7 +273,10 @@ export function Strip({
   transcribe,
   picked,
   onPickWord,
+  only,
 }: {
+  /** Show just the transcript, as the pane of its own. */
+  only?: boolean
   history: readonly Doc[]
   add: () => void
   transcribe: (id: string) => void
@@ -327,8 +330,8 @@ export function Strip({
   const library = tab === 'My presets' ? saved : recipes
   return (
     <div className={'cut-strip' + (expanded ? ' expanded' : '')}>
-      <div className="cut-tabs">
-        {(styles ? ['Styles', 'My presets', 'Scenes', 'Transcript'] : ['Scenes', 'Transcript']).map((t) => (
+      {!only && <div className="cut-tabs">
+        {(styles ? ['Styles', 'My presets', 'Transcript'] : ['Transcript']).map((t) => (
           <button key={t} aria-pressed={tab === t} onClick={() => open(t)}>
             {t}
             {t === 'Scenes' ? '　' + shots.length : ''}
@@ -340,7 +343,7 @@ export function Strip({
           </button>
         )}
         {tab === 'Styles' && <button onClick={() => expand(!expanded)}>{expanded ? 'Collapse' : 'Browse all'}</button>}
-      </div>
+      </div>}
       <div className="cut-items">
         {tab === 'Scenes' &&
           (shots.length ? (

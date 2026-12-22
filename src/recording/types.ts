@@ -34,7 +34,14 @@ export type Source = {
   failure: { reason: 'denied' | 'busy' | 'lost' | 'failed'; message: string } | null
   /** A phone that says it is working hard. */
   strained: boolean
-  mode: string; controls: Control[]; look: Look; cutout: Cutout; cutoutStatus: CutoutStatus | null; gain: number; muted: boolean; clean: boolean; cancel: boolean; heard: boolean; cursor: boolean
+  mode: string; controls: Control[]; look: Look; cutout: Cutout; cutoutStatus: CutoutStatus | null; gain: number
+  /** Added ahead of the fader: 0, 10 or 20 dB. Microphones only. */
+  boost: number
+  /** Listening to this microphone for a few seconds to set its level. */
+  leveling: boolean
+  /** What the last automatic level did, until the level is changed by hand. */
+  levelNote: string | null
+  muted: boolean; clean: boolean; cancel: boolean; heard: boolean; cursor: boolean
   /** A window chosen in Windows mode that is minimized, holding its last picture. */
   minimized?: boolean
   /** Pixels it delivers, or zero before the first picture. */

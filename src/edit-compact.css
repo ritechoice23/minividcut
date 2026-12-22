@@ -1,0 +1,118 @@
+/* The Edits workspace, compact: a slim rail, chat on the left, preview in the middle, the Inspector on
+   the right, and one full-width timeline underneath. Loaded after every other Edits stylesheet. */
+.edits-view.cut-mode-on {
+  grid-template-columns: 64px clamp(272px, 21vw, 340px) minmax(0, 1fr) clamp(250px, 19vw, 306px);
+  grid-template-rows: minmax(0, 1fr) clamp(196px, 31vh, 300px);
+  min-width: 0;
+}
+.edits-view.cut-mode-on > * { min-width: 0; min-height: 0; }
+.cut-mode-on > .studio-rail { grid-column: 1; grid-row: 1; padding: 6px 3px; gap: 2px; scrollbar-width: none !important; overflow-x: hidden; }
+.cut-mode-on > .studio-rail::-webkit-scrollbar { display: none; width: 0; }
+.cut-mode-on > .studio-rail button { height: 42px; font-size: 10px; letter-spacing: -.02em; overflow: hidden; gap: 2px; border-radius: 6px; }
+.cut-mode-on > .studio-rail button svg { width: 18px; height: 18px; }
+.cut-mode-on > .studio-rail button:first-child { margin-bottom: 4px; }
+.edits-view.cut-mode-on > .edit-side { grid-column: 2; grid-row: 1; }
+.edits-view.cut-mode-on > .edit-viewer { grid-column: 3; grid-row: 1; padding: 0 10px; display: flex; flex-direction: column; }
+.edits-view.cut-mode-on > .edit-inspect { grid-column: 4; grid-row: 1; }
+.edits-view.cut-mode-on > .edit-bottom {
+  grid-column: 1 / -1; grid-row: 2; display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+  border-top: 1px solid var(--hair); background: var(--panel);
+}
+
+/* Panel heads */
+.edits-view .edit-panel-head { min-height: 0; }
+.edits-view.cut-mode-on .edit-side .edit-panel-head, .edits-view.cut-mode-on .edit-inspect .edit-panel-head { height: 38px; padding: 0 10px; gap: 8px; font-size: 13px; }
+.edits-view .edit-chat { padding: 10px 12px; }
+.edits-view .preview-head { height: 38px; padding: 0 6px; gap: 8px; font-size: 12px; }
+.edits-view .edit-transport { height: 42px; padding: 0 8px; gap: 8px; }
+.transport-keys { gap: 10px; }
+.edits-view .edit-viewer .edit-stage { min-height: 0; flex: 1; }
+
+/* Toolbar */
+.edits-view .edit-toolbar { height: 36px; padding: 0 8px; gap: 4px; flex: none; border-bottom: 1px solid var(--hair); }
+.edits-view .edit-toolbar .icon-button { width: 26px; height: 26px; }
+.tool-text, .tool-ai { gap: 5px; font-size: 12px; padding: 0 6px; }
+.tool-mode { height: 26px; padding: 0 6px; }
+.edits-view .edit-toolbar .edit-head-bar { height: 16px; margin: 0 2px; }
+.pane-tabs { display: inline-flex; gap: 2px; background: #0003; border-radius: 7px; padding: 2px; }
+.pane-tabs button { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border: 0; border-radius: 5px; background: none; color: var(--ui-soft); font: inherit; font-size: 12px; cursor: pointer; }
+.pane-tabs button[aria-selected='true'] { background: #23271a; color: var(--lime); }
+.edits-view .edit-diff { padding: 3px 10px; font-size: 11px; }
+
+/* The words pane replaces the timeline; the strip is only for an AI preview otherwise */
+.edits-view .edit-bottom > .cut-dock { flex: none; height: auto; max-height: 96px; overflow: auto; }
+.edits-view .edit-bottom > .cut-dock.only-words { flex: 1; max-height: none; height: auto; }
+.cut-dock.only-words .cut-strip { height: 100%; }
+.cut-dock.only-words .cut-items { padding: 10px 14px; }
+
+/* Timeline: one slim row per lane, short labels */
+.edits-view .edit-timeline { flex: 1; min-height: 0; overflow: auto; }
+.edits-view .et-grid { grid-template-columns: 176px minmax(0, 1fr); }
+.edits-view .et-playhead-layer { left: 176px; }
+.edits-view .et-corner, .edits-view .et-ruler { height: 26px; }
+.edits-view .et-corner { padding: 0 8px; font-size: 11px; }
+.edits-view .et-head { padding: 0 6px; gap: 5px; font-size: 12px; }
+.edits-view .et-head.video, .edits-view .et-lane.video { height: 44px; }
+.edits-view .et-head.audio, .edits-view .et-lane.audio { height: 32px; }
+.edits-view .et-head.text, .edits-view .et-lane.text { height: 28px; }
+.edits-view .et-head.captions, .edits-view .et-lane.captions { height: 22px; }
+.edits-view .et-head > svg { width: 13px; height: 13px; }
+.edits-view .et-lane-name, .edits-view .studio-track { font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.edits-view .et-head .et-x { width: 18px; height: 18px; flex: none; }
+.edits-view .et-head { overflow: hidden; }
+.edits-view .et-head .studio-track { flex: 1 1 auto; min-width: 28px; text-align: left; }
+.edits-view .et-head .titlebar-space { flex: 1 1 0; min-width: 0; }
+.edits-view .et-head .et-x[aria-label^='Remove'] { display: none; }
+.edits-view .et-head:hover .et-x[aria-label^='Remove'] { display: grid; }
+.edits-view .et-name { top: 3px; left: 4px; font-size: 10px; padding: 1px 5px; }
+.et-badge { flex: none; display: inline-grid; place-items: center; min-width: 22px; height: 16px; padding: 0 4px; border-radius: 4px; background: #23271a; color: var(--lime); font-size: 10px; font-weight: 700; }
+.et-badge.audio { background: #2a2140; color: #c9b6ff; }
+.et-badge.text { background: #3a2a14; color: #ffd08a; }
+.et-badge.captions { background: #14303a; color: #8adfff; }
+.edits-view .et-block { border-radius: 4px; }
+
+@media (max-width: 1100px) {
+  .edits-view.cut-mode-on { grid-template-columns: 52px 240px minmax(0, 1fr) 230px; }
+}
+@media (max-width: 900px) {
+  .edits-view.cut-mode-on { grid-template-columns: 52px minmax(0, 1fr) 220px; }
+  .edits-view.cut-mode-on > .edit-side { grid-column: 2; grid-row: 1; }
+  .edits-view.cut-mode-on > .edit-viewer { display: none; }
+  .edits-view.cut-mode-on > .edit-inspect { grid-column: 3; }
+}
+
+/* The AI composer: chips, one small box, one row of controls */
+.edits-view .edit-ask { padding: 6px 8px 8px; flex: none; }
+.edits-view .edit-ask .compose { padding: 6px 8px; gap: 4px; border-radius: 10px; }
+.edits-view .edit-ask .cut-scope { gap: 4px; flex-wrap: wrap; }
+.edits-view .edit-ask .cut-scope :is(select, button) { height: 22px; min-height: 0; padding: 0 8px; font-size: 11px; border-radius: 6px; }
+.edits-view .edit-ask textarea { min-height: 38px; max-height: 96px; padding: 4px 2px; font-size: 12px; }
+.edits-view .edit-ask .compose-row { gap: 4px; min-height: 0; }
+.edits-view .edit-ask .compose-row .ui-select button { height: 24px; font-size: 11px; }
+.edits-view .edit-ask .compose-mic, .edits-view .edit-ask .compose-send { width: 26px; height: 26px; }
+.edits-view .cut-panel { margin-bottom: 4px; }
+.edits-view .edit-chat h2, .edits-view .edit-chat h3 { font-size: 16px; }
+
+/* Shelves: three small tiles across */
+.edits-view .studio-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.edits-view .studio-tile .studio-sample { height: 54px; }
+.edits-view .studio-tile-name { font-size: 11px; }
+.edits-view .studio-shelf { gap: 8px; }
+
+/* Inspector: label, slider and value on one row */
+.edits-view .edit-inspect .ui-slider { display: grid; grid-template-columns: 76px minmax(0, 1fr) 46px; align-items: center; column-gap: 8px; }
+.edits-view .edit-inspect .ui-slider > div { display: contents; }
+.edits-view .edit-inspect .ui-slider label { grid-column: 1; grid-row: 1; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.edits-view .edit-inspect .ui-slider input { grid-column: 2; grid-row: 1; margin: 0; }
+.edits-view .edit-inspect .ui-slider .ui-value { grid-column: 3; grid-row: 1; justify-self: end; font-size: 12px; }
+.edits-view .edit-inspect .ui-slider output { font-size: 12px; }
+.edits-view .edit-inspect, .edits-view .edit-inspect .edit-fields { gap: 6px; }
+.edits-view .edit-inspect .edit-fields { padding: 8px 10px; }
+.edits-view .edit-inspect summary { font-size: 12px; padding: 5px 0; }
+.edits-view .edit-inspect details { margin: 0; }
+.edits-view .edit-inspect :is(.ui-field, .studio-choice) { font-size: 12px; gap: 4px; }
+.edits-view .edit-inspect .ui-select button, .edits-view .edit-inspect select { height: 28px; font-size: 12px; }
+.edits-view .edit-inspect .button.small, .edits-view .edit-inspect .text-button { font-size: 12px; }
+.edits-view .edit-inspect fieldset { margin: 0; padding: 6px 0; }
+.edits-view .edit-inspect legend { font-size: 11px; }
+.edits-view .edit-inspect .edit-hint { font-size: 11px; margin: 2px 0; }

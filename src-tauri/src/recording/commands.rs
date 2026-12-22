@@ -281,6 +281,16 @@ pub(crate) async fn recording_clean(engine: Shared<'_>, id: String, on: bool) ->
 }
 
 #[tauri::command]
+pub(crate) async fn recording_boost(engine: Shared<'_>, id: String, boost: f64) -> Reply {
+    engine.set_boost(&id, boost)
+}
+
+#[tauri::command]
+pub(crate) async fn recording_level(engine: Shared<'_>, id: String, on: bool) -> Reply {
+    engine.set_leveling(&id, on)
+}
+
+#[tauri::command]
 pub(crate) async fn recording_cancel(engine: Shared<'_>, id: String, on: bool) -> Reply {
     engine.set_cancel(&id, on)
 }

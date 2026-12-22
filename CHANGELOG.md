@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.46.1
+
+- **Clips get the same tools as Edits.** Markers on the ruler with snapping of clip edges and handles to markers and other clips (M adds one), keyboard actions from one list with keys you can change, and a speed from 0.25× to 4× per clip that is used in the preview and the export.
+- **Captions and guides in Clips.** Import and save captions as SRT, VTT or ASS, and show picture guides on the preview.
+- **A tidier Record footer.** The footer is now three columns, with the record controls centred, the sound meter and CPU readout together on the right, and the status text on its own line in narrow windows, so nothing overlaps.
+
 ## 1.46.0
 
 - **Boost a quiet microphone.** Microphone and system audio faders now reach +24 dB. A **Boost** button adds +10 or +20 dB before the fader, and **Auto level** listens for a few seconds while you talk and sets the level for you. A look-ahead limiter keeps the mix under full scale however far you push it.

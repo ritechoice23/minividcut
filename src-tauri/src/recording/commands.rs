@@ -276,6 +276,11 @@ pub(crate) async fn recording_monitor_level(engine: Shared<'_>, gain: f64) -> Re
 }
 
 #[tauri::command]
+pub(crate) async fn recording_monitor_delay(engine: Shared<'_>, milliseconds: f64) -> Reply {
+    engine.set_monitor_delay(milliseconds)
+}
+
+#[tauri::command]
 pub(crate) async fn recording_clean(engine: Shared<'_>, id: String, on: bool) -> Reply {
     engine.set_clean(&id, on)
 }

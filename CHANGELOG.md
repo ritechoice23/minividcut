@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Hear yourself sooner on Windows.** Monitoring now plays your microphone about 13 ms earlier, and earlier still where the sound driver allows shorter steps. The recording is unchanged.
+- **Headphone delay changes only what you hear.** It starts at 0, which is as soon as possible, and goes as far as you like. It no longer holds the preview back, so Match preview to headphones is gone, and delays set before start again at 0.
+- **Your own voice comes back faster with Clean voice on.** Your headphones play the microphone as it is, 20 ms sooner. The recording is still cleaned.
+
 ## 1.48.1
 
 - **Speech is found for more of what you add.** Transcribing now runs from one place in Edits, covers titles dropped from the library, and keeps captions attached when you undo or redo.

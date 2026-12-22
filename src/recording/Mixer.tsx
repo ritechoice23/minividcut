@@ -1,11 +1,11 @@
 import { useCapture } from './capabilities'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent, RefObject } from 'react'
 import { AudioLines, Ellipsis, Gauge, Headphones, LoaderCircle, Mic, MicOff, RefreshCw, RotateCw, SlidersVertical, Volume2, VolumeX, Waves } from 'lucide-react'
 import { onLevels } from './client'
 import { Choice, NameInput, Slider, Switch } from './parts'
 import { sliderReach } from '../ui/figure'
-import { faderGain, faderPlace, gainLabel, INPUT_TOP, levelLabel, LONG_DELAY, meterFill, totalGain, USUAL_DELAY, wouldEcho, type Listening } from './studio'
+import { faderGain, faderPlace, gainLabel, INPUT_TOP, levelLabel, meterFill, totalGain, USUAL_DELAY, wouldEcho, type Listening } from './studio'
 import type { Input, Session, Source, Speaker } from './types'
 
 export type MixerActions = {
@@ -13,7 +13,7 @@ export type MixerActions = {
   cancel: (id: string, on: boolean) => void
   boost: (id: string, boost: number) => void; level: (id: string, on: boolean) => void
   monitorLevel: (gain: number) => void
-  monitor: (on: boolean) => void; listenOn: (device: string) => void; delay: (milliseconds: number | null) => void; matchPreview: (on: boolean) => void; hear: (ids: string[], on: boolean) => void
+  monitor: (on: boolean) => void; listenOn: (device: string) => void; delay: (milliseconds: number) => void; hear: (ids: string[], on: boolean) => void
   addSystem: () => void; add: (input: Input) => void; remove: (id: string) => void; refresh: () => void
   reconnect: (id: string) => void; rename: (id: string, label: string) => void; menu: (event: MouseEvent) => void
 }
@@ -131,7 +131,7 @@ function Channel({ source, input, label, naming, setNaming, actions }: {
         title={source.leveling ? 'Listening… keep talking at your normal volume. Click to cancel.' : 'Auto level: talk normally for a few seconds and the level is set for you.'}
         onClick={() => actions.level(source.id, !source.leveling)}>{source.leveling ? <LoaderCircle size={15} className="spin" /> : <Gauge size={15} />}</button>}
       {source && !system && <button type="button" className={`ui-icon rec-clean${source.clean ? ' on' : ''}`} aria-label={`Clean voice for ${label}`} aria-pressed={source.clean}
-        title={`Clean voice: ${source.clean ? 'on' : 'off'}. Removes background noise and evens out how loud this person is.`} onClick={() => actions.clean(source.id, !source.clean)}><AudioLines size={15} /></button>}
+        title={`Clean voice: ${source.clean ? 'on' : 'off'}. Removes background noise and evens out how loud this person is. Your headphones play the voice as it is, so you hear it sooner.`} onClick={() => actions.clean(source.id, !source.clean)}><AudioLines size={15} /></button>}
       {source && !system && <button ref={echo} type="button" className={`ui-icon rec-clean${source.cancel ? ' on' : ''}`} aria-label={`Remove room echo for ${label}`}
         aria-pressed={source.cancel} onClick={() => actions.cancel(source.id, !source.cancel)}><Waves size={15} /></button>}
       {source && <button type="button" className="ui-icon" aria-label={`More for ${label}`} aria-haspopup="menu" title={`More for ${label}`} onClick={actions.menu}><Ellipsis size={15} /></button>}
@@ -144,13 +144,16 @@ function Channel({ source, input, label, naming, setNaming, actions }: {
   </div>
 }
 
-/** Where to listen and how late it sounds. The delay is worked out by itself and can be corrected by ear. */
+/** Where to listen, how loud, and how late. None of it changes the preview or the recording. */
 function Listen({ session, outputs, listening, microphones, actions }: {
   session: Session; outputs: Speaker[]; listening: Listening; microphones: Source[]; actions: MixerActions
 }) {
-  const { device, output, wireless, automatic, delay, match } = listening
+  const { device, output, wireless, delay } = listening
   const echoes = wouldEcho(session.sources, listening)
   const on = session.monitoring
+  // The end of the slider stays put during a drag and moves out once it is let go.
+  const [dragged, setDragged] = useState<number | null>(null)
+  const reach = Math.max(dragged ?? sliderReach(USUAL_DELAY, delay), delay)
   const usual = outputs.find(item => item.default)
   const heard = microphones.some(source => source.heard)
   const ids = microphones.map(source => source.id)
@@ -162,20 +165,16 @@ function Listen({ session, outputs, listening, microphones, actions }: {
       options={[{ value: '', label: `System default${usual ? ` · ${usual.name}` : ''}` }, ...outputs.map(item => ({ value: item.id, label: item.name }))]} />
       : <p className="rec-hint">Connect headphones or speakers to listen.</p>}
     {echoes && <p className="rec-hint">System audio is recorded from this output. Choose another one to listen while you record.</p>}
-    {on && <Slider label="Headphone delay" shown={`${delay} ms`} note={automatic ? 'Auto' : undefined} value={delay} min={0}
-      max={sliderReach(USUAL_DELAY, delay, 10)} step={10}
+    {on && <Slider label="Headphone delay" shown={`${delay} ms`} note={delay ? undefined : 'Live'} value={delay} min={0}
+      max={reach} step={10}
       edit={{ value: delay, unit: 'ms', min: 0, step: 10, onChange: actions.delay }}
-      title="How late your headphones play. Type any delay your headphones need. Double-click for automatic."
-      onChange={actions.delay} onReset={() => actions.delay(null)} />}
-    {on && delay > 0 && <div className="rec-row rec-muted">Match preview to headphones <i />
-      <Switch label="Match preview to headphones" on={match} onChange={actions.matchPreview}
-        title={match ? `The preview waits ${delay} ms so the picture matches what you hear. Your recording is never changed.` : 'The preview shows every picture the moment it arrives, ahead of what you hear. Your recording is never changed.'} /></div>}
+      title="How much later you hear yourself. 0 is as soon as possible. The preview and the recording never change. Drag or type any delay. Double-click for 0."
+      onChange={value => { setDragged(reach); actions.delay(value) }} onCommit={() => setDragged(null)} onReset={() => actions.delay(0)} />}
     {on && <Slider label="Headphone level" shown={gainLabel(session.monitorLevel)} value={session.monitorLevel} min={-40} max={12} step={.5}
       title="How loud your headphones are. The recording keeps the levels the faders show."
       edit={{ value: session.monitorLevel, unit: 'dB', decimals: 1, min: -40, max: 12, step: 1, onChange: actions.monitorLevel }}
       onChange={actions.monitorLevel} onReset={() => actions.monitorLevel(0)} />}
-    {on && match && delay >= LONG_DELAY && <p className="rec-hint">The preview is held {(delay / 1000).toFixed(1)} s behind to match your headphones. The recording keeps its own timing.</p>}
-    {on && wireless && <p className="rec-hint">Wireless headphones play a little late{match ? ', so the preview waits for them' : ''}. Your recording stays in sync.
+    {on && wireless && <p className="rec-hint">Wireless headphones add their own delay to what you hear. Wired ones are quickest. The preview and recording stay in sync.
       {microphones.length > 0 && <> {heard ? 'If hearing yourself late is distracting, ' : 'Your microphones are left out. '}
         <button type="button" className="ui-link" onClick={() => actions.hear(ids, !heard)}>{heard ? 'leave your voice out' : 'Hear them again'}</button></>}</p>}
     {on && !wireless && !heard && microphones.length > 0 && <p className="rec-hint">Your microphones are left out of the headphones. <button type="button" className="ui-link" onClick={() => actions.hear(ids, true)}>Hear them again</button></p>}

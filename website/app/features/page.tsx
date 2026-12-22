@@ -22,7 +22,7 @@ const GROUPS: { id: string; title: string; intro: string; items: [string, string
       ["Four pictures at once", "Cameras, single windows or whole displays, in six live layouts, landscape or portrait. Record part of a screen or part of a camera, up to 4K or 8K where your encoder and sources allow."],
       ["Only the windows you choose", "On Windows, Add → Windows… lets you tick several windows. Each is recorded from its own pixels, so notifications and anything on top of it stay out. Follow my focus moves the window you click into to the main place."],
       ["Audio mixer", "Every microphone and the system audio have a fader on a live level meter, with a master level. Clean voice removes background noise and evens out the level."],
-      ["Monitoring", "Choose the headphones or speakers to listen on and hear yourself with little delay. With Bluetooth headphones the preview waits to match the sound."],
+      ["Monitoring", "Choose the headphones or speakers to listen on and hear yourself with little delay. Listening never holds back the preview or the recording."],
       ["Light and colour", "Looks, automatic correction and colour wheels for shadows, midtones and highlights on each camera. Save your own looks by name."],
       ["Moments", "Press M while recording to mark a good part. Each mark opens as a ready-made clip."],
       ["Safe recordings", "If the encoder falls behind, recording holds up to thirty seconds of video and catches up. Interrupted recordings can be recovered."],

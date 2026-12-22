@@ -218,27 +218,22 @@ test('corrections saved by an earlier version still load', () => {
   assert.ok(studio.LOOKS.every(({ look }) => look.balance.every(([x, y]) => Math.hypot(x, y) <= 1)))
 })
 
-test('monitoring picks the output and its delay by itself', () => {
+test('monitoring picks the output and is heard live unless a delay is set', () => {
   const outputs = [{ id: 'desk', name: 'Speakers', wireless: false, default: true }, { id: 'buds', name: 'Headphones', wireless: true, default: false }]
-  const on = (monitorDevice, monitorDelays = {}) => studio.listening(outputs, { monitorDevice, monitorDelays })
-  assert.deepEqual([on('').output.id, on('').delay, on('').automatic], ['desk', 0, true])
-  assert.deepEqual([on('buds').device, on('buds').delay, on('buds').wireless], ['buds', 200, true])
-  assert.deepEqual([on('buds', { buds: 0 }).delay, on('buds', { buds: 0 }).automatic], [0, false])
+  const on = (monitorDevice, hearDelays = {}) => studio.listening(outputs, { monitorDevice, hearDelays })
+  assert.deepEqual([on('').output.id, on('').delay], ['desk', 0])
+  assert.deepEqual([on('buds').device, on('buds').delay, on('buds').wireless], ['buds', 0, true])
   // Unplugged headphones leave the Windows default, with the delay of that one.
   assert.deepEqual([on('gone', { gone: 300 }).device, on('gone', { gone: 300 }).delay], ['', 0])
   assert.equal(studio.listening([], studio.DEFAULTS).output, undefined)
-  // The preview waits the whole delay, recording or not, unless it is told not to match.
-  assert.deepEqual([studio.previewHold(on('buds')), studio.previewHold(on('desk')), studio.previewHold(studio.listening(outputs, { monitorDevice: 'buds', monitorDelays: {}, matchPreview: false }))], [200, 0, 0])
   const system = [{ kind: 'system', muted: false }]
   assert.deepEqual([studio.wouldEcho(system, on('')), studio.wouldEcho(system, on('desk')), studio.wouldEcho(system, on('buds'))], [true, true, false])
   assert.equal(studio.wouldEcho([{ kind: 'system', muted: true }], on('')), false)
-  // A delay someone set by ear is kept however large, because headphones differ.
-  const read = studio.readPreferences(JSON.stringify({ version: 1, monitorDevice: 4, monitorDelays: { a: 120, b: -1, c: 9000, d: 'x' }, unheard: ['mic', 3] }))
-  assert.deepEqual([read.monitorDevice, read.monitorDelays, read.unheard], ['', { a: 120, c: 9000 }, ['mic']])
+  // A delay someone set is kept however large. One that used to hold the preview back is
+  // left behind, or it would make people hear themselves late.
+  const read = studio.readPreferences(JSON.stringify({ version: 1, monitorDevice: 4, monitorDelays: { old: 200 }, hearDelays: { a: 120, b: -1, c: 9000, d: 'x' }, unheard: ['mic', 3] }))
+  assert.deepEqual([read.monitorDevice, read.hearDelays, read.unheard], ['', { a: 120, c: 9000 }, ['mic']])
   assert.equal(on('buds', { buds: 2400 }).delay, 2400)
-  assert.equal(studio.previewHold(on('buds', { buds: 2400 })), 2400)
-  assert.equal(studio.readPreferences(JSON.stringify({ version: 1 })).matchPreview, true)
-  assert.equal(studio.readPreferences(JSON.stringify({ version: 1, matchPreview: false })).matchPreview, false)
   // Microphones that take the room's echo off themselves are remembered by device.
   assert.deepEqual(studio.readPreferences(JSON.stringify({ version: 1 })).cancel, [])
   assert.deepEqual(studio.readPreferences(JSON.stringify({ version: 1, cancel: ['mic-a', 7, 'mic-b'] })).cancel, ['mic-a', 'mic-b'])
@@ -267,9 +262,11 @@ test('a typed number is read, bounded only where there is a bound', () => {
   assert.equal(figure.stepFigure(1.2, 1, 0.1, false, { min: 1, max: 4, decimals: 1 }), 1.3)
   assert.equal(figure.stepFigure(200, 1, 10, true, { min: 0 }), 300)
   assert.equal(figure.stepFigure(0, -1, 10, false, { min: 0 }), 0)
-  // The slider reaches as far as it has been set, so a long delay stays draggable.
-  assert.equal(figure.sliderReach(600, 200, 10), 600)
-  assert.equal(figure.sliderReach(600, 905, 10), 910)
+  // The slider always has room past what is set, so a delay can be dragged without end.
+  assert.equal(figure.sliderReach(600, 200), 600)
+  assert.equal(figure.sliderReach(600, 600), 1200)
+  assert.equal(figure.sliderReach(600, 905), 1200)
+  assert.equal(figure.sliderReach(600, 5000), 9600)
 })
 
 test('the drop-down can be worked without a mouse', () => {

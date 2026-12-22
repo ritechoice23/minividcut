@@ -2,15 +2,14 @@ use crate::recording::{
     clock::{RATE, SECOND},
     feed::{lock, AudioFeed},
     mixer::{ramp, Ring, Sample},
-    voice::Voice,
 };
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     sync::{Arc, Mutex},
 };
 /// The wait between a sound arriving and being played starts here and then finds its own
 /// level, because every microphone delivers differently.
-const START: i64 = SECOND / 25;
+const START: i64 = SECOND * 3 / 100;
 const LONGEST: i64 = SECOND * 3 / 20;
 /// Kept in hand so ordinary jitter never leaves a hole.
 const SPARE: i64 = SECOND / 500;
@@ -20,14 +19,17 @@ pub(in crate::recording) struct Channel {
     pub id: String,
     pub feed: Arc<AudioFeed>,
     pub gain: f32,
-    pub clean: bool,
+    /// Samples it is heard later than it could be. Zero is as soon as possible.
+    pub delay: usize,
 }
 
 struct Heard {
     feed: Arc<AudioFeed>,
     ring: Arc<Mutex<Ring>>,
     level: f32,
-    voice: Option<Voice>,
+    /// Sound already taken, kept only while it is heard later on purpose.
+    past: VecDeque<Sample>,
+    delay: usize,
     /// Time between a sound being captured and being played.
     lag: i64,
     /// The least that was left over since `since`.
@@ -41,11 +43,38 @@ impl Heard {
             ring: channel.feed.tap(),
             feed: channel.feed.clone(),
             level: 0.0,
-            voice: None,
+            past: VecDeque::new(),
+            delay: 0,
             lag: START,
             least: i64::MAX,
             since: time,
         }
+    }
+
+    /// Swaps the block for the one from `delay` samples ago. A changed delay fades from the
+    /// old moment to the new one, so moving the slider never clicks. What is kept grows only
+    /// as sound comes in, so no delay is too long to ask for.
+    fn later(&mut self, block: &mut [Sample], delay: usize) {
+        if delay == 0 && self.delay == 0 {
+            return;
+        }
+        self.past.extend(block.iter());
+        let count = block.len();
+        let from = |delay: usize, index: usize| {
+            (self.past.len() + index).checked_sub(delay.saturating_add(count)).map_or([0.0; 2], |at| self.past[at])
+        };
+        for (index, sample) in block.iter_mut().enumerate() {
+            let new = from(delay, index);
+            *sample = if delay == self.delay {
+                new
+            } else {
+                let old = from(self.delay, index);
+                let part = (index + 1) as f32 / count as f32;
+                std::array::from_fn(|side| old[side] + (new[side] - old[side]) * part)
+            };
+        }
+        self.delay = delay;
+        self.past.drain(..self.past.len().saturating_sub(delay));
     }
 
     /// Waits longer as soon as sound is missing, and less once there was always some to spare.
@@ -101,11 +130,7 @@ impl Mix {
             }
             ring.read(time - heard.lag, &mut self.block);
             drop(ring);
-            if channel.clean {
-                heard.voice.get_or_insert_default().clean(&mut self.block);
-            } else {
-                heard.voice = None;
-            }
+            heard.later(&mut self.block, channel.delay);
             ramp(&mut self.block, heard.level, channel.gain);
             heard.level = channel.gain;
             for (mix, sample) in out.iter_mut().zip(&self.block) {

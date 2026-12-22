@@ -25,6 +25,7 @@ export const recorder = {
   mix: (id: string, gain: number, muted: boolean) => call('mix', { id, gain, muted }),
   master: (gain: number) => call('master', { gain }),
   monitorLevel: (gain: number) => call('monitor_level', { gain }),
+  monitorDelay: (milliseconds: number) => call('monitor_delay', { milliseconds }),
   clean: (id: string, on: boolean) => call('clean', { id, on }),
   cancel: (id: string, on: boolean) => call('cancel', { id, on }),
   boost: (id: string, boost: number) => call('boost', { id, boost }),
@@ -75,10 +76,6 @@ export function paint(id: string, painter: Painter) {
   return () => { group.delete(painter) }
 }
 
-let held = 0
-/** Shows the preview this many milliseconds later, so it matches sound that takes a while to reach the headphones. */
-export const holdPreview = (milliseconds: number) => { held = milliseconds }
-
 /** Starts the small pictures. One preview is on its way at a time, so a busy window only skips frames. */
 export function connectPreview() {
   const channel = new Channel<ArrayBuffer>()
@@ -87,12 +84,8 @@ export function connectPreview() {
     const id = new TextDecoder().decode(bytes.subarray(1, 1 + bytes[0]))
     try {
       const picture = await createImageBitmap(new Blob([bytes.subarray(1 + bytes[0])], { type: 'image/jpeg' }))
-      const show = () => {
-        painters.get(id)?.forEach(painter => painter(picture))
-        picture.close()
-      }
-      if (held && !id) setTimeout(show, held)
-      else show()
+      painters.get(id)?.forEach(painter => painter(picture))
+      picture.close()
     } catch { /* A damaged preview picture is replaced by the next one. */ }
     if (!id || id === 'whole') void invoke('recording_preview_shown').catch(() => {})
   }

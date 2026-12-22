@@ -255,6 +255,8 @@ struct State {
     monitor: Option<Monitor>,
     /// The output that was chosen for it. `None` follows Windows.
     monitor_path: Option<String>,
+    /// Samples the headphones play later than they could. Nothing else waits for them.
+    monitor_delay: usize,
     /// Trims the headphones alone, so you can turn yourself down and record the same take.
     monitor_level: f64,
     /// Sounds kept on their own tracks for this take, and the loopback the reference comes
@@ -550,7 +552,8 @@ impl State {
                 id: source.id.clone(),
                 feed: feed.clone(),
                 gain: if source.muted { 0.0 } else { gain(source.gain + source.boost + self.master + self.monitor_level) },
-                clean: source.clean,
+                // Heard as it is: cleaning a voice takes 20 ms, and the recording still gets it.
+                delay: self.monitor_delay,
             }),
             _ => None,
         });
@@ -679,6 +682,7 @@ impl Engine {
             monitor: None,
             monitor_path: None,
             monitor_level: 0.0,
+            monitor_delay: 0,
             spares: Vec::new(),
             reference: None,
             reference_path: None,
@@ -1055,6 +1059,18 @@ impl Engine {
         }
         self.change(|state| {
             state.monitor_level = gain;
+            state.tune();
+            Ok(())
+        })
+    }
+
+    /// How much later the headphones play, in milliseconds. The picture and the file never wait.
+    pub fn set_monitor_delay(&self, milliseconds: f64) -> Result<Snapshot, String> {
+        if !milliseconds.is_finite() || milliseconds < 0.0 {
+            return Err("That delay is out of range.".into());
+        }
+        self.change(|state| {
+            state.monitor_delay = (milliseconds * f64::from(RATE) / 1000.0) as usize;
             state.tune();
             Ok(())
         })

@@ -490,6 +490,8 @@ fn the_crop_preview_and_the_mixer_never_disturb_a_take() {
     studio.engine.set_master(-6.0).unwrap();
     // Turning the headphones down mid-take leaves the recording's own level alone.
     studio.engine.set_monitor_level(-18.0).unwrap();
+    assert!(studio.engine.set_monitor_delay(-1.0).is_err() && studio.engine.set_monitor_delay(f64::NAN).is_err());
+    studio.engine.set_monitor_delay(5000.0).unwrap();
     studio.engine.focus(None).unwrap();
     std::thread::sleep(Duration::from_millis(1500));
     let view = studio.engine.snapshot();

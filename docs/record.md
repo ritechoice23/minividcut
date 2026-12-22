@@ -157,8 +157,10 @@ microphone or system audio is switched on.
 
 **Monitoring** plays the mix to the headphones or speakers you choose, so you can hear
 yourself as you record. Headphone level sets how loud that is without changing the
-recording. If what you hear arrives late — Bluetooth headphones usually do — the preview
-waits to match it, and you can set the delay by ear to whatever your headphones need.
+recording. You hear yourself as soon as possible, without Clean voice, which takes time to
+work; the recording still gets it. Headphone delay makes what you hear later, by as much as
+you like, and never moves the preview or the recording. Wired headphones are quickest,
+because Bluetooth adds its own delay that no app can remove.
 
 Choose an output that is not the one being recorded, or the two would echo. MiniVidCut says
 so when they would.

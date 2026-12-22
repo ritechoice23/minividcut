@@ -477,7 +477,7 @@ fn virtual_output_round_trip() {
         id: "test".into(),
         feed: mic.clone(),
         gain: 1.0,
-        clean: false,
+        delay: 0,
     }]);
     let mut samples = [[0.0; 2]; 480];
     let mut heard = false;

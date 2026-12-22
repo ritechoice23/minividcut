@@ -28,8 +28,8 @@ export const stepFigure = (value: number, direction: number, step: number, big: 
   clampFigure(value + direction * step * (big ? 10 : 1), bounds)
 
 /**
- * How far a slider reaches. It is the usual range, stretched to whatever has actually been
- * set, so a value past the usual end is still draggable instead of pinned at the edge.
+ * How far a slider without a ceiling reaches. The usual range doubles each time its end is
+ * reached, so there is always room to drag further.
  */
-export const sliderReach = (usual: number, value: number, step: number) =>
-  value <= usual ? usual : Math.ceil(value / step) * step
+export const sliderReach = (usual: number, value: number) =>
+  value < usual ? usual : usual * 2 ** (Math.floor(Math.log2(value / usual)) + 1)

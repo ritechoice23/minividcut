@@ -19,7 +19,7 @@ The same happens when speakers play a video, a game or music while you talk.
 
 ## Fix it in this order
 
-**1. Use headphones.** Nothing reaches the microphone, so nothing needs removing. Wired is simplest. With Bluetooth, the preview in MiniVidCut waits to match the sound, and you can adjust or turn off that delay in settings.
+**1. Use headphones.** Nothing reaches the microphone, so nothing needs removing. Wired is simplest. Bluetooth works too, though you hear yourself a little late. The recording stays in sync.
 
 **2. Turn on Remove room echo for that microphone.** MiniVidCut learns how sound travels from your speakers across your room and removes it from the microphone while you record. A person talking into the microphone at the same moment comes through untouched. Point at the button to see how much is being removed. This is per microphone, so enable it on the one that hears the speakers.
 

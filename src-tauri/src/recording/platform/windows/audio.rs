@@ -6,11 +6,14 @@ use crate::recording::{
 };
 use std::{sync::Arc, time::Duration};
 use windows::{
-    core::{Result, HSTRING},
+    core::{w, Owned, Result, HSTRING},
     Win32::{
         Devices::FunctionDiscovery::{PKEY_Device_EnumeratorName, PKEY_Device_FriendlyName},
         Media::{Audio::*, Multimedia::WAVE_FORMAT_IEEE_FLOAT},
-        System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL, STGM_READ},
+        System::{
+            Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL, STGM_READ},
+            Threading::{AvSetMmThreadCharacteristicsW, CreateEventW, WaitForSingleObject},
+        },
     },
 };
 
@@ -63,7 +66,7 @@ pub(in crate::recording) unsafe fn device(path: Option<&str>) -> Result<IMMDevic
 unsafe fn client(device: &IMMDevice, loopback: bool) -> Result<IAudioClient> {
     let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
     let convert = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
-    let flags = convert | if loopback { AUDCLNT_STREAMFLAGS_LOOPBACK } else { 0 };
+    let flags = convert | if loopback { AUDCLNT_STREAMFLAGS_LOOPBACK } else { AUDCLNT_STREAMFLAGS_EVENTCALLBACK };
     client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, SECOND / 5, 0, &FORMAT, None)?;
     Ok(client)
 }
@@ -72,6 +75,13 @@ unsafe fn capture(path: Option<&str>, played: bool, feed: &AudioFeed) -> Result<
     let device = device(path)?;
     *lock(&feed.device) = identity(&device)?;
     let client = client(&device, played)?;
+    // A microphone wakes this thread the moment it has sound, because monitoring plays it
+    // straight away. A loopback is looked at on a timer, as nothing waits for it.
+    let _ = AvSetMmThreadCharacteristicsW(w!("Pro Audio"), &mut 0);
+    let heard = Owned::new(CreateEventW(None, false, false, None)?);
+    if !played {
+        client.SetEventHandle(*heard)?;
+    }
     let reader: IAudioCaptureClient = client.GetService()?;
     client.Start()?;
     if played {
@@ -95,7 +105,12 @@ unsafe fn capture(path: Option<&str>, played: bool, feed: &AudioFeed) -> Result<
             reader.ReleaseBuffer(frames)?;
             size = reader.GetNextPacketSize()?;
         }
-        std::thread::sleep(Duration::from_millis(5));
+        if played {
+            std::thread::sleep(Duration::from_millis(5));
+        } else {
+            // Also wakes without sound, so stopping never hangs on a stalled microphone.
+            let _ = WaitForSingleObject(*heard, 100);
+        }
     }
     client.Stop()
 }

@@ -9,7 +9,7 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { Square } from 'lucide-react'
 import { ContextMenu, type MenuState } from '../ContextMenu'
 import { ProjectTitle } from '../ProjectTitle'
-import { connectPreview, holdPreview, latest, onCloseRequest, onSession, recorder } from './client'
+import { connectPreview, latest, onCloseRequest, onSession, recorder } from './client'
 import { CropTool } from './CropTool'
 import { Inspector, type InspectorActions } from './Inspector'
 import {
@@ -21,7 +21,7 @@ import { Ask, type Question } from './parts'
 import { Sources, type SourceActions } from './Sources'
 import type { LiveActions } from './Live'
 import { Stage, type StageActions } from './Stage'
-import { clockLabel, DEFAULTS, health, listening as listeningOn, MAX_SAVED_LOOKS, nextLabel, previewHold, readPreferences, wouldEcho, type Preferences } from './studio'
+import { clockLabel, DEFAULTS, health, listening as listeningOn, MAX_SAVED_LOOKS, nextLabel, readPreferences, wouldEcho, type Preferences } from './studio'
 import { Transport, type TransportActions } from './Transport'
 import { StudioVoice, type VoiceSource } from './StudioVoice'
 import { WindowsPicker } from './WindowsPicker'
@@ -219,8 +219,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   }, [active, onShow, session])
 
   const listening = useMemo(() => listeningOn(outputs, preferences), [outputs, preferences])
-  const hold = session?.monitoring ? previewHold(listening) : 0
-  useEffect(() => holdPreview(hold), [hold])
+  useEffect(() => { if (ready) void recorder.monitorDelay(listening.delay).catch(() => {}) }, [ready, listening.delay])
 
   const sources = session?.sources
   const portrait = session?.output.portrait ?? preferences.portrait
@@ -521,10 +520,8 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     delay: milliseconds => {
       const id = listening.output?.id
       if (!id) return
-      const { [id]: _, ...others } = preferences.monitorDelays
-      remember({ monitorDelays: milliseconds === null ? others : { ...others, [id]: milliseconds } })
+      remember({ hearDelays: { ...preferences.hearDelays, [id]: milliseconds } })
     },
-    matchPreview: on => remember({ matchPreview: on }),
     hear: (ids, on) => {
       const devices = before.filter(source => ids.includes(source.id)).map(source => source.deviceId)
       remember({ unheard: [...preferences.unheard.filter(item => !devices.includes(item)), ...on ? [] : devices] })

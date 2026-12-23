@@ -31,7 +31,7 @@ export type ExportBatchInput = {
   design: DesignLayer[] | undefined
 }
 
-export type ExportBatch = {
+export type PlannedExport = {
   batch: Clip[]
   /** Clips that were entirely inside deleted video, by title. */
   skipped: string[]
@@ -40,7 +40,7 @@ export type ExportBatch = {
 }
 
 /** The clips one export makes, or null when there is nothing valid to make. */
-export function planExportBatch(input: ExportBatchInput): ExportBatch | null {
+export function planExportBatch(input: ExportBatchInput): PlannedExport | null {
   const { clips, keptRanges, hasKeptEdit, duration } = input
   // A ripple-deleted video is one edited timeline, not a set of separate
   // clips. Export it as a single file containing every kept range.

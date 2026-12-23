@@ -18,7 +18,7 @@ import type { Clip, Range } from './clip'
 import { joinedRanges, timelineAxis, visiblePieces } from './timeline-axis'
 import { extendReadyFootage, labelRows, MAX_TIMELINE_ZOOM, panTimeline, snapTime, timelineFrames, timelineOverlaps, timelineTime, timelineWindow, zoomTimeline } from './timeline'
 import { CENTER, frameTravel, panPosition, positionOnFace } from './framing'
-import type { FramePosition, Framing } from './framing'
+import type { FramePosition } from './framing'
 import { cutTotal, findCuts, removeCuts, wordsIn } from './tighten'
 import { groupExportStates, summarizeExport } from './export-progress'
 import { exportChoice, resultIsCurrent } from './export-selection'
@@ -101,9 +101,8 @@ import type { PreparedClip } from './clips/prepared-clip'
 import { clipRate, outputSeconds, rateLabel, scaleCaptions, withRate } from './clip-speed'
 import { GUIDES, type Guide } from './edit-guides'
 import { actionForKey, needsFreeTyping } from './shared/keys'
-import type { ImportedTrack } from './MusicMenu'
-import { DEFAULT_MUSIC_VOLUME, effectiveMusic, kainoKey, musicGain, musicPosition, musicTrackKey, mixStorageKey } from './music'
-import type { KainoCollection, Music, MusicTrack } from './music'
+import { effectiveMusic, musicTrackKey } from './music'
+import type { Music } from './music'
 import type { EditSnapshot } from './clip-history'
 import { BookendsMenu } from './BookendsMenu'
 import { effectiveBookends } from './bookends'
@@ -113,6 +112,11 @@ import { activeTime, playbackClock, useEditor } from './editor-store'
 import { AccessibleScrubber, TimelinePlayhead } from './clips/playback'
 import { FramePanel } from './clips/FramePanel'
 import { FORMATS, ImportPrompt, Transport } from './clips/ViewerParts'
+import {
+  AUTO_TITLES_KEY, TITLE_DOWNLOAD_KEY, EXPORT_FOLDER_KEY, EXTENSIONS, musicTrackName, message, Key, setRange, setClips, setSections,
+  setKeptRanges, setDraftCaptions, setDraftDesign, setSharedDesign, setMarks, setSelectedDesignId, setSelectedId, setReviewIndex,
+  setReviewClipId, setFraming, setPositions, type ExportBatch, type LinkProgress, type Panel,
+} from './clips/editor-shared'
 import { planExportBatch, prepareExportClip, skippedNotice } from './clips/export-batch'
 import { listenToVideo as listenToVideoFor, type ListenJob } from './clips/listen'
 import { runCaptionJob as runCaptionJobFor, type CaptionAction, type CaptionJob, type CaptionTarget } from './clips/caption-job'
@@ -126,33 +130,9 @@ import { WindowControls } from './clips/WindowControls'
 import { createSpeechQueue } from './clips/speech-queue'
 import { useClipPictures, useFilmstrip, useSoundPeaks } from './clips/useTimelinePictures'
 import { useTimelineWheel } from './clips/useTimelineWheel'
-import { clipDocument, documentSetters, mapHistory, openDocument, openedDocument, recordStep, redoStep, undoStep, useClipDocument } from './clips/document-store'
+import { clipDocument, mapHistory, openDocument, openedDocument, recordStep, redoStep, undoStep, useClipDocument } from './clips/document-store'
 import { isPlaybackShortcut, isTextEditing } from './playback-shortcut'
-import type { Bookend, Bookends } from './bookends'
-
-type LinkProgress = { received: number; total: number | null; preview?: string; duration?: number }
-type Panel = 'videos' | 'captions' | 'transcript' | 'design' | 'music' | 'bookends' | 'frame' | 'color' | null
-type ExportSettings = { format: Format; framing: Framing; position: FramePosition; quality: Quality }
-const AUTO_TITLES_KEY = 'minividcut.auto-titles'
-const TITLE_DOWNLOAD_KEY = 'minividcut.title-download-allowed'
-const EXPORT_FOLDER_KEY = 'minividcut.export-folder'
-
-type ExportBatch = {
-  ranges: readonly Clip[]; states: ExportState[]; weights: Range[]; running: boolean; options: ExportSettings
-}
-
-const EXTENSIONS = ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'mts', 'm2ts', 'wmv', 'mpg', 'mpeg', 'ts', '3gp']
-const musicTrackName = (track: MusicTrack) => track.kind === 'library' ? track.id : track.name
-const message = (error: unknown) => error instanceof Error ? error.message : String(error)
-
-function Key({ children }: { children: ReactNode }) {
-  return <kbd>{children}</kbd>
-}
-
-const {
-  setRange, setClips, setSections, setKeptRanges, setDraftCaptions, setDraftDesign, setSharedDesign, setMarks,
-  setProjectMusic, setProjectBookends, setSelectedDesignId, setSelectedId, setReviewIndex, setReviewClipId, setFraming, setPositions,
-} = documentSetters
+import { useClipMusic } from './clips/useClipMusic'
 
 export function App() {
   const capture = useCapture()
@@ -261,17 +241,7 @@ export function App() {
   const [muted, setMuted] = useState(false)
   const [previewVolume, setPreviewVolume] = useState(100)
   const projectMusic = useClipDocument(state => state.projectMusic)
-  const [musicCacheRevision, setMusicCacheRevision] = useState(0)
-  const [importedTracks, setImportedTracks] = useState<ImportedTrack[]>([])
   const projectBookends = useClipDocument(state => state.projectBookends)
-  const musicPlayer = useRef<HTMLAudioElement>(null)
-  const setMusicPlayer = useCallback((audio: HTMLAudioElement | null) => {
-    if (musicPlayer.current !== audio) musicPlayer.current?.pause()
-    musicPlayer.current = audio
-  }, [])
-  const musicPaths = useRef(new Map<string, string>())
-  const importMusicRef = useRef<(path: string, scope: 'project' | 'clip') => Promise<void>>(async () => {})
-  const [previewMusic, setPreviewMusic] = useState<{ key: string; path: string } | null>(null)
   const [preferences, setPreferencesState] = useState(() => readPreferences(localStorage))
   const SHORTCUTS = useShortcuts(preferences.clipKeys)
   /** The keys an action answers to now, for menus and the palette. */
@@ -604,157 +574,14 @@ export function App() {
   }
   const canUndo = useClipDocument(state => state.past.length > 0)
   const canRedo = useClipDocument(state => state.future.length > 0)
-
-  const activeMusic = effectiveMusic(projectMusic, selectedClip?.music)
-  const musicTrack = activeMusic?.track
-  const musicKey = musicTrack ? musicTrackKey(musicTrack) : ''
-  const musicPath = previewMusic?.key === musicKey ? previewMusic.path : ''
-  const canMixPreview = preview !== 'preparing' && preview !== 'unavailable'
-
-  useEffect(() => {
-    if (!musicKey || !musicTrack) return
-    const cached = musicPaths.current.get(musicKey)
-    if (cached) {
-      setPreviewMusic({ key: musicKey, path: cached })
-      return
-    }
-    let active = true
-    void invoke<string>('open_music', { track: musicTrack }).then(path => {
-      if (active) setPreviewMusic({ key: musicKey, path })
-    }).catch(error => {
-      if (active) setNotice(message(error))
-    })
-    return () => { active = false }
-  }, [musicKey, musicTrack, musicCacheRevision])
-
-  useEffect(() => {
-    void invoke<ImportedTrack[]>('local_imported_tracks')
-      .then(setImportedTracks)
-      .catch(() => {})
-  }, [])
-
-  const refreshKainoTrack = (id: string, removed: boolean, collection: KainoCollection = 'music') => {
-    const key = kainoKey(id, collection)
-    if (removed) {
-      musicPaths.current.delete(key)
-      setPreviewMusic(current => current?.key === key ? null : current)
-    }
-    if (musicKey === key) {
-      if (!removed) setNotice('')
-      setMusicCacheRevision(revision => revision + 1)
-    }
-  }
-
-  const syncMusic = useCallback((force = false) => {
-    const audio = musicPlayer.current
-    const player = video.current
-    if (!audio || !player) return
-    // The music runs in the exported file's time, which is the footage's time divided by the clip's speed.
-    const fileTime = range.start + Math.max(0, player.currentTime - range.start) / previewRate
-    const fileEnd = range.start + (range.end - range.start) / previewRate
-    const gain = musicGain(fileTime, range.start, fileEnd, activeMusic?.fade)
-    audio.volume = (activeMusic?.volume ?? 0) * previewVolume / 10_000 * gain
-    audio.muted = muted
-    if (audio.readyState === 0) return
-    const target = musicPosition(fileTime, range.start, audio.duration, activeMusic?.start)
-    const drift = Math.abs(audio.currentTime - target)
-    if (force || Math.min(drift, Math.max(0, audio.duration - drift)) > 0.25) audio.currentTime = target
-    if (player.paused || player.ended || player.seeking || player.readyState < 3 ||
-        player.currentTime < range.start || player.currentTime >= range.end) {
-      audio.pause()
-    } else if (audio.paused) {
-      void audio.play().catch(error => {
-        if (error?.name !== 'AbortError') setNotice('Could not play the music preview.')
-      })
-    }
-  }, [activeMusic?.volume, activeMusic?.start, activeMusic?.fade, muted, previewVolume, range.start, range.end, previewRate])
-
-  useEffect(() => {
-    syncMusic()
-  }, [syncMusic, musicPath])
-
-  // Plays the footage at the selected clip's speed only while the playhead is inside it; outside the clip it is normal.
-  // The joined preview (intro, outro or cuts) is drawn by its own clock and plays at normal speed.
-  useEffect(() => {
-    const player = video.current
-    if (!player) return
-    player.preservesPitch = true
-    const apply = () => {
-      const inside = player.currentTime >= range.start - 0.05 && player.currentTime < range.end
-      const wanted = inside ? previewRate : 1
-      if (player.playbackRate !== wanted) player.playbackRate = wanted
-      syncMusic()
-    }
-    apply()
-    for (const name of ['timeupdate', 'play', 'seeked', 'loadedmetadata']) player.addEventListener(name, apply)
-    return () => {
-      for (const name of ['timeupdate', 'play', 'seeked', 'loadedmetadata']) player.removeEventListener(name, apply)
-      player.playbackRate = 1
-    }
-  }, [previewRate, range.start, range.end, previewPath, syncMusic])
-
-  const musicSourceRevision = sourceRequest.current
-  // `mix` marks slider/toggle tweaks: they update the running preview live and
-  // do not spam undo history or rebuild the composition.
-  const changeMusic = (scope: 'project' | 'clip', music: Music | null | undefined, path?: string, mix = false) => {
-    if (musicSourceRevision !== sourceRequest.current || exportLock.current || importLock.current) return
-    if (!mix) recordRapidEdit()
-    if (path && music) musicPaths.current.set(musicTrackKey(music.track), path)
-    let resolved = music
-    if (music && mix) {
-      try {
-        localStorage.setItem(mixStorageKey(music.track), JSON.stringify({ volume: music.volume, fade: music.fade }))
-      } catch { /* storage may be unavailable */ }
-    } else if (music) {
-      try {
-        const saved = localStorage.getItem(mixStorageKey(music.track))
-        if (saved) {
-          const persisted = JSON.parse(saved) as Partial<Music>
-          resolved = {
-            ...music,
-            volume: typeof persisted.volume === 'number' ? persisted.volume : music.volume,
-            fade: typeof persisted.fade === 'boolean' ? persisted.fade : music.fade,
-          }
-        }
-      } catch { /* ignore malformed saved mix */ }
-    }
-    if (scope === 'project') setProjectMusic(resolved ?? null)
-    else if (selectedClip) {
-      setClips(items => items.map(clip => clip.id === selectedClip.id ? { ...clip, music: resolved } : clip))
-    }
-  }
-  const changeMusicMix = (scope: 'project' | 'clip', music: Music | null | undefined) => {
-    changeMusic(scope, music, undefined, true)
-  }
-  const importMusic = async (path: string, scope: 'project' | 'clip') => {
-    const imported = await invoke<ImportedTrack>('import_music', { path })
-    setImportedTracks(current => [imported, ...current.filter(track => track.id !== imported.id)])
-    changeMusic(scope, {
-      track: { kind: 'file', path: imported.path, name: imported.name },
-      volume: DEFAULT_MUSIC_VOLUME,
-    }, imported.path)
-  }
-  importMusicRef.current = importMusic
-  const removeImportedMusic = (id: string) => {
-    const imported = importedTracks.find(track => track.id === id)
-    if (!imported) return
-    if (activeMusic?.track.kind === 'file' && activeMusic.track.path === imported.path) {
-      setNotice('Remove this music from the project before deleting the imported file.')
-      return
-    }
-    void invoke('remove_imported_music', { id })
-      .then(() => setImportedTracks(current => current.filter(track => track.id !== id)))
-      .catch(error => setNotice(message(error)))
-  }
-  const changeBookend = (scope: 'project' | 'clip', end: keyof Bookends, value: Bookend | null | undefined) => {
-    if (musicSourceRevision !== sourceRequest.current || exportLock.current || importLock.current) return
-    recordEdit()
-    if (scope === 'project') setProjectBookends(previous => ({ ...previous, [end]: value }))
-    else if (selectedClip) {
-      setClips(items => items.map(clip => clip.id === selectedClip.id
-        ? { ...clip, bookends: { ...clip.bookends, [end]: value } } : clip))
-    }
-  }
+  const {
+    musicCacheRevision, importedTracks, musicPlayer, setMusicPlayer, importMusicRef, activeMusic, musicTrack, musicPath,
+    canMixPreview, refreshKainoTrack, syncMusic, musicSourceRevision, changeMusic, changeMusicMix, importMusic,
+    removeImportedMusic, changeBookend,
+  } = useClipMusic({
+    exportLock, importLock, muted, preview, previewPath, previewRate, previewVolume, projectMusic, range, recordEdit,
+    recordRapidEdit, selectedClip, setNotice, sourceRequest, video,
+  })
   const reviewed = reviewIndex === null ? undefined : sections[reviewIndex]
   const captionKey = selectedClip ? `clip-${selectedClip.id}` : reviewed ? `section-${reviewed.start}-${reviewed.end}` : 'range'
   const currentCaptions = selectedClip ? selectedClip.captions : draftCaptions[captionKey]

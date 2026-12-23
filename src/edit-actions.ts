@@ -17,6 +17,8 @@ import { DEFAULT_FREEZE, freezeFrame, MAX_FREEZE } from './edit-retime.ts'
 import { addLayer, addShape, effectAmount, enableEffect, moveEffect, separateAudio, updateLayer, updateShape, SHAPE_DEFAULTS } from './edit-elements.ts'
 import { MARK_STATES, type MarkState } from './shared/marks.ts'
 import { addMarker, clearMarkers, markerNear, markersOf, removeMarker, rippleRemove, setMarkerState, updateMarker } from './edit-markers.ts'
+import { findStyle, ownStyles, recipes, styleDraft, type Group } from './edit-styles.ts'
+import { CAPTION_CASES, CAPTION_EMPHASIS, CAPTION_MOTIONS, withCaptionStyle } from './edit-caption-look.ts'
 import { ALIGNS, captions, CURVE_PRESETS, FONTS, WEIGHTS, filters, MASK_SHAPES, parseCurve, position, ranges, titles, type Curve, type Mask, type MaskShape, type Numeric, type Props } from './edit-properties.ts'
 
 export type Value = number | string | boolean
@@ -165,7 +167,9 @@ const itemParams: readonly Param[] = [
   { name: 'scene', type: 'number', hint: 'Scene number (1 is the first picture on the timeline), instead of an item id', optional: true, min: 1 },
 ]
 const trackParam: Param = { name: 'track', type: 'text', hint: 'Track number (1 is the bottom track) or its name', optional: true }
-const numeric = Object.keys(ranges) as Numeric[]
+const STYLE_PARTS = ['Colour', 'Transitions', 'Captions', 'Titles'] as const
+/** Captions have an action of their own. */
+const numeric = (Object.keys(ranges) as Numeric[]).filter(name => !name.startsWith('caption'))
 
 const trackFlag = (id: string, label: string, key: 'muted' | 'locked' | 'hidden', on: boolean): ActionDef => ({
   id, label, group: 'Tracks', description: `${label} a track`, params: [{ name: 'track', type: 'text', hint: 'Track number (1 is the bottom track) or its name' }],
@@ -417,7 +421,7 @@ export const ACTIONS: readonly ActionDef[] = [
       const only = args.item !== undefined || args.scene !== undefined ? clipTarget(ctx, args).id : undefined
       const clips = ctx.doc.items.filter(isClip).filter(item => !only || item.id === only)
       if (!clips.length) fail('There are no clips to caption.')
-      return { ...ctx.doc, updatedAt: Date.now(), items: ctx.doc.items.map(item => isClip(item) && (!only || item.id === only) ? { ...item, props: { ...item.props, caption: style } } : item) }
+      return { ...ctx.doc, updatedAt: Date.now(), items: ctx.doc.items.map(item => isClip(item) && (!only || item.id === only) ? { ...item, props: withCaptionStyle(item.props, style) } : item) }
     },
   },
   {
@@ -428,6 +432,57 @@ export const ACTIONS: readonly ActionDef[] = [
       const clips = ctx.doc.items.filter(isClip).filter(item => !only || item.id === only)
       if (!clips.length) fail('There are no clips with captions.')
       return clips.reduce((doc, item) => setNumeric({ ...ctx, doc }, args, item, 'captionSize', num(args, 'percent')), ctx.doc)
+    },
+  },
+  {
+    id: 'apply-style', label: 'Apply an edit style', group: 'Picture', keywords: 'look template preset theme',
+    description: `Dress the whole edit, or one shot when it is given, in an edit style: colour, transitions, captions and the look of titles together. Built in: ${recipes.map(recipe => recipe.name).join(', ')}. The person's own styles work by their name too. It does not cut unless pacing is on.`,
+    params: [{ name: 'style', type: 'text', hint: 'Name of the style' }, { name: 'item', type: 'text', hint: 'Only this shot', optional: true },
+      choose('only', 'Just one part of the style', STYLE_PARTS, true),
+      { name: 'pacing', type: 'flag', hint: 'Also shorten silent shots to the pace of the style', optional: true }, { name: 'shape', type: 'flag', hint: 'Also turn the edit vertical when the style is vertical', optional: true }],
+    run: (ctx, args) => {
+      const name = str(args, 'style')
+      const recipe = findStyle(name) ?? fail(`There is no style called “${name}”. There are: ${[...ownStyles(), ...recipes].map(entry => entry.name).join(', ')}.`)
+      const only = has(args, 'only') ? oneOf(args, 'only', STYLE_PARTS) : undefined
+      const shot = has(args, 'item') ? visualTarget(ctx, args) : undefined
+      if (!ctx.doc.items.some(isVisual)) fail('Put footage on the timeline first.')
+      const picks: Group[] = only ? [only === 'Colour' ? 'Color' : only] : ['Transitions', 'Color', 'Captions', ...(!shot && ctx.doc.items.some(entry => entry.kind === 'text' && !entry.props?.sticker) ? ['Titles' as const] : [])]
+      if (!shot && flag(args, 'pacing', false)) picks.push('Pacing')
+      if (!shot && flag(args, 'shape', false) && recipe.portrait) picks.push('Portrait')
+      return { ...styleDraft(ctx.doc, recipe, picks, undefined, shot && new Set([shot.id])), updatedAt: Date.now() }
+    },
+  },
+  {
+    id: 'set-captions', label: 'Change how captions look', group: 'Text', keywords: 'subtitles uppercase capitals lowercase font colour position words outline box animation',
+    description: 'Change caption settings on every clip, or on one clip when it is given: capitals, typeface, colours, place, how many words show at once, how the spoken word stands out, outline, box and movement. The words themselves are not touched, so use this for uppercase. Only what you give changes; picking a style first resets the colours and typeface.',
+    params: [...itemParams, { name: 'style', type: 'text', hint: 'Caption look to start from, one of those set-caption-style takes', optional: true }, choose('letters', 'Capitals', CAPTION_CASES, true),
+      { name: 'size', type: 'number', hint: 'Percent, 100 is normal', optional: true, min: 50, max: 200 }, choose('font', 'Typeface', FONTS, true), choose('weight', 'Weight', WEIGHTS, true),
+      { name: 'italic', type: 'flag', hint: 'Slanted', optional: true }, { name: 'color', type: 'text', hint: 'Letter colour, #rrggbb or a plain name', optional: true },
+      { name: 'accent', type: 'text', hint: 'Colour of the spoken word', optional: true }, choose('emphasis', 'What happens to the spoken word', CAPTION_EMPHASIS, true),
+      { name: 'words', type: 'number', hint: 'Most words shown at once, 0 for the whole line', optional: true, min: 0, max: 12 },
+      { name: 'position', type: 'number', hint: 'Percent from the top: 13 top, 50 middle, 84 normal', optional: true, min: 5, max: 95 },
+      { name: 'outline', type: 'number', hint: '0 to 30', optional: true, min: 0, max: 30 }, { name: 'outlineColor', type: 'text', hint: 'Outline colour', optional: true },
+      { name: 'shadow', type: 'number', hint: '0 to 100', optional: true, min: 0, max: 100 }, { name: 'box', type: 'number', hint: 'How solid the box behind is, 0 for none, to 100', optional: true, min: 0, max: 100 },
+      { name: 'boxColor', type: 'text', hint: 'Box colour', optional: true }, choose('motion', 'How words arrive', CAPTION_MOTIONS, true)],
+    run: (ctx, args) => {
+      const only = has(args, 'item') || has(args, 'scene') ? clipTarget(ctx, args).id : undefined
+      const clips = ctx.doc.items.filter(isClip).filter(item => !only || item.id === only)
+      if (!clips.length) fail('There are no clips with captions.')
+      const patch: Record<string, string | number | boolean> = {}
+      const numbers = { size: 'captionSize', words: 'captionWords', position: 'captionY', outline: 'captionOutline', shadow: 'captionShadow', box: 'captionBox' } as const
+      for (const [name, key] of Object.entries(numbers)) if (has(args, name)) {
+        const [min, max] = ranges[key], value = num(args, name)
+        if (value < min || value > max) fail(`${name} goes from ${min} to ${max}.`)
+        patch[key] = key === 'captionWords' ? Math.round(value) : value
+      }
+      const lists = { letters: ['captionCase', CAPTION_CASES], font: ['captionFont', FONTS], weight: ['captionWeight', WEIGHTS], emphasis: ['captionEmphasis', CAPTION_EMPHASIS], motion: ['captionMotion', CAPTION_MOTIONS] } as const
+      for (const [name, [key, list]] of Object.entries(lists)) if (has(args, name)) patch[key] = oneOf(args, name, list as readonly string[])
+      for (const [name, key] of Object.entries({ color: 'captionColor', accent: 'captionAccent', outlineColor: 'captionOutlineColor', boxColor: 'captionBoxColor' })) if (has(args, name)) patch[key] = colour(args, name)
+      if (has(args, 'italic')) patch.captionItalic = flag(args, 'italic', true)
+      const style = has(args, 'style') ? oneOf(args, 'style', captions) : undefined
+      if (!style && !Object.keys(patch).length) fail('Say what to change, such as letters, size, color or position.')
+      const ids = new Set(clips.map(clip => clip.id))
+      return { ...ctx.doc, updatedAt: Date.now(), items: ctx.doc.items.map(item => !ids.has(item.id) ? item : { ...item, props: { ...(style ? withCaptionStyle(item.props, style) : item.props), ...patch } as Props }) }
     },
   },
   {
@@ -639,7 +694,7 @@ export const ACTIONS: readonly ActionDef[] = [
   {
     id: 'edit-shape', label: 'Change a shape', group: 'Shapes', needs: 'item', keywords: 'fill outline stroke corner radius gradient',
     description: 'Change the kind, size, fill, outline or corners of a shape item.',
-    params: [...itemParams, choose('shape', 'Which shape', SHAPES.map(entry => entry.kind), true),
+    params: [...itemParams, { name: 'shape', type: 'text', hint: 'Another shape, one of those add-shape takes', optional: true },
       { name: 'color', type: 'text', hint: 'Fill colour', optional: true }, { name: 'color2', type: 'text', hint: 'Second colour for a gradient; "none" goes back to a flat fill', optional: true },
       { name: 'angle', type: 'number', hint: 'Gradient angle in degrees', optional: true, min: -360, max: 360 },
       { name: 'width', type: 'number', hint: 'Percent of frame width', optional: true, min: 1, max: 200 }, { name: 'height', type: 'number', hint: 'Percent of frame width', optional: true, min: 1, max: 200 },
@@ -700,7 +755,7 @@ export const ACTIONS: readonly ActionDef[] = [
   },
   {
     id: 'move-effect', label: 'Reorder an effect', group: 'Picture', needs: 'visual', keywords: 'stack order earlier later',
-    description: 'Move one of a picture\'s effects earlier or later in its stack.', params: [...itemParams, choose('kind', 'Which effect', EFFECTS.map(entry => entry.kind)), choose('direction', 'Earlier or later', ['earlier', 'later'])],
+    description: 'Move one of a picture\'s effects earlier or later in its stack.', params: [...itemParams, { name: 'kind', type: 'text', hint: 'An effect already on the picture' }, choose('direction', 'Earlier or later', ['earlier', 'later'])],
     run: (ctx, args) => {
       const item = visualTarget(ctx, args)
       const kind = oneOf(args, 'kind', EFFECTS.map(entry => entry.kind)) as EffectKind
@@ -711,7 +766,7 @@ export const ACTIONS: readonly ActionDef[] = [
   },
   {
     id: 'set-effect-state', label: 'Switch an effect on or off, or set its strength', group: 'Picture', needs: 'visual', keywords: 'toggle amount intensity disable',
-    description: 'Keep an effect on a picture but switch it off or on, or set how strongly it shows (0 to 100).', params: [...itemParams, choose('kind', 'Which effect', EFFECTS.map(entry => entry.kind)),
+    description: 'Keep an effect on a picture but switch it off or on, or set how strongly it shows (0 to 100).', params: [...itemParams, { name: 'kind', type: 'text', hint: 'An effect already on the picture' },
       { name: 'on', type: 'flag', hint: 'true to switch on, false to switch off', optional: true }, { name: 'amount', type: 'number', hint: 'Strength, 0 to 100', optional: true, min: 0, max: 100 }],
     run: (ctx, args) => {
       const item = visualTarget(ctx, args)
@@ -824,7 +879,7 @@ export function timelineSummary(ctx: ActionContext): string {
       const state = [
         item.kind === 'clip' && `plays ${sec(item.sourceStart)}-${sec(item.sourceStart + item.length * (props.rate ?? 1))} of ${item.media}`,
         props.rate && props.rate !== 1 && `speed ${props.rate}x`, props.filter && `filter ${props.filter}`,
-        item.kind === 'clip' && `captions ${props.caption ?? captions[0]}${props.captionSize ? ` at ${props.captionSize}%` : ''}`, isSound && props.muted && 'muted', isSound && props.gain && `volume ${props.gain} dB`,
+        item.kind === 'clip' && `captions ${props.caption ?? captions[0]}${props.captionSize ? ` at ${props.captionSize}%` : ''}${props.captionCase && props.captionCase !== 'As written' ? ` in ${props.captionCase.toLowerCase()}` : ''}`, isSound && props.muted && 'muted', isSound && props.gain && `volume ${props.gain} dB`,
         isSound && props.enhance && 'sound cleaned up', isSound && props.duck && 'lowered under speech', props.fadeIn && `fades in ${props.fadeIn}s`, props.fadeOut && `fades out ${props.fadeOut}s`,
         isVisual(item) && item.transition && `enters with ${item.transition.kind}`, props.scale && props.scale !== 100 && `scale ${props.scale}%`,
       ].filter(Boolean).join(', ')

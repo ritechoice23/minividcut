@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import { ArrowDownToLine, ArrowUpFromLine, Music2, RotateCcw, Scissors, Trash2 } from 'lucide-react'
 import { isLook, resetItem, resetTab, setLook, stackEffects, type InspectorTab } from '../edit-workspace'
@@ -15,11 +15,12 @@ import { setProps } from '../edit-render'
 import type { Args } from '../edit-actions'
 import type { MenuState } from '../ContextMenu'
 import { Choice, Figure, Slider, Toggle } from '../ui/controls'
+import { CaptionPanel } from './CaptionPanel'
 import { clock } from './edits-format.ts'
 import { hearItem } from './edit-store.ts'
 
 /** The Inspector beside the player: the settings of the chosen track, or of the selected item, tab by tab. */
-export function EditInspectorPane({ doc, screenDoc, item, currentTrack, trackIndex, time, inspecting, inspect, targetDoc, applyEdit, act, endRun, seek, split, remove, setMenu, preview }: {
+export function EditInspectorPane({ doc, screenDoc, item, currentTrack, trackIndex, time, inspecting, inspect, captioning, targetDoc, applyEdit, act, endRun, seek, split, remove, setMenu, preview }: {
   doc: EditDocument
   /** What is on screen: the preview draft while one is open, else the saved doc. */
   screenDoc: EditDocument | null
@@ -29,6 +30,8 @@ export function EditInspectorPane({ doc, screenDoc, item, currentTrack, trackInd
   time: number
   inspecting: InspectorTab | undefined
   inspect: (tab: InspectorTab) => void
+  /** The Captions library is open, so their settings belong here. */
+  captioning: boolean
   targetDoc: () => EditDocument | null
   applyEdit: (next: EditDocument, label?: string, runKey?: string) => boolean
   act: (id: string, args?: Args) => boolean
@@ -40,6 +43,11 @@ export function EditInspectorPane({ doc, screenDoc, item, currentTrack, trackInd
   /** Shows a draft from the item's quick analysis as a preview. */
   preview: (draft: EditDocument, name: string) => void
 }): ReactNode {
+  const clip = item && isClip(item) ? item.id : undefined
+  const show = useRef(inspect)
+  show.current = inspect
+  useEffect(() => { if (captioning && clip) show.current('Captions') }, [captioning, clip])
+  const captions = <CaptionPanel doc={screenDoc ?? doc} item={item} targetDoc={targetDoc} applyEdit={applyEdit} endRun={endRun} />
   const moveTrack=(dir:number)=>{
     const current = targetDoc()
     if(!current||!currentTrack)return
@@ -51,14 +59,14 @@ export function EditInspectorPane({ doc, screenDoc, item, currentTrack, trackInd
     applyEdit({...current,tracks},'Move track')
   }
   return <>
-    <div className="edit-panel-head"><b>Inspector</b></div>
+    <div className="edit-panel-head"><b>{captioning && !item && !currentTrack ? 'Captions' : 'Inspector'}</b></div>
     {currentTrack&&<div className="edit-panel-body">
       <b>Track settings</b>
       <input key={currentTrack.id} defaultValue={currentTrack.name} aria-label="Track name" onBlur={e=>{const current=targetDoc();if(current)applyEdit(renameTrack(current,currentTrack.id,e.target.value),'Rename track')}}/>
       <button className="button outline small" disabled={trackIndex===doc.tracks.length-1} onClick={()=>moveTrack(1)}>Move up</button>
       <button className="button outline small" disabled={trackIndex===0} onClick={()=>moveTrack(-1)}>Move down</button>
     </div>}
-    {!currentTrack&&!item&&<p className="edit-hint">Select a timeline item to adjust it.</p>}
+    {!currentTrack&&!item&&(captioning?<div className="edit-panel-body edit-fields">{captions}</div>:<p className="edit-hint">Select a timeline item to adjust it.</p>)}
     {!currentTrack&&item && <aside className="edit-inspector" aria-label="Inspector">
       <header className="edit-panel-head"><b>{item.kind === 'clip' ? 'Clip' : item.kind === 'image' ? 'Picture' : item.kind === 'audio' ? 'Sound' : item.kind === 'shape' ? 'Shape' : item.kind === 'layer' ? 'Effect layer' : 'Text'}</b>
         <small>{clock(item.start)} to {clock(item.start + item.length)}</small></header>
@@ -101,6 +109,7 @@ export function EditInspectorPane({ doc, screenDoc, item, currentTrack, trackInd
             max={mediaById(doc,item.media)!.duration} decimals={2} step={0.1}
             onChange={sourceStart=>{const current=targetDoc();if(current)applyEdit({...current,updatedAt:Date.now(),items:current.items.map(i=>i.id===item.id?{...i,sourceStart}:i)},'Offset','offset-'+item.id)}} />
         </div>}
+        {tab === 'Captions' && captions}
         <AnalyzeItem key={'quick'+item.id+tab} tab={tab} doc={screenDoc??doc} item={item} preview={preview}/>
         {tab === 'Text' && isText(item) && <>
           <label>Text<textarea rows={3} maxLength={200} value={item.text} onChange={event => {const current=targetDoc();if(current)applyEdit(updateText(current, item.id, { text: event.target.value }),'Text',`text-${item.id}`)}} onBlur={endRun} /></label>

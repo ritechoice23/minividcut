@@ -1,15 +1,9 @@
-export const filters = {
-  'Golden hour': 'sepia(.32) saturate(1.32) contrast(1.08)',
-  Nordic: 'saturate(.62) hue-rotate(18deg)',
-  Vivid: 'contrast(1.32) saturate(1.45)',
-  Noir: 'grayscale(1) contrast(1.25)',
-  'Faded film': 'contrast(.75) sepia(.2)',
-  Amber: 'sepia(.55) saturate(1.8)',
-  'Deep sea': 'hue-rotate(-25deg) brightness(.8)',
-  Airy: 'brightness(1.25) saturate(.68)',
-}
+import { filters } from './edit-filters.ts'
+import { CAPTION_BOXES, CAPTION_CASES, CAPTION_EMPHASIS, CAPTION_MOTIONS, captionStyles } from './edit-caption-look.ts'
+
+export { filters }
 export const titles = ['Bold', 'Journal', 'Editorial', 'Highlight', 'Typewriter', 'Motion', 'Lower third', 'Callout']
-export const captions = ['Highlight', 'Soft box', 'Serif', 'Bold yellow', 'Minimal', 'Word by word', 'Off']
+export const captions = [...captionStyles, 'Off']
 export const stickers = ['Alpine stamp', 'Location', 'Explore', 'Compass', 'Sunshine', 'Flight', 'Camera', 'Arrow']
 export const symbols = ['⛰', '📍', 'Explore!', '🧭', '☀️', '✈️', '📷', '↗']
 export const ranges = {
@@ -34,6 +28,15 @@ export const ranges = {
   noise: [3, 30, 10],
   /** Size of the captions against how they are normally drawn, in percent. */
   captionSize: [50, 200, 100],
+  /** How far down the picture captions sit, in percent. */
+  captionY: [5, 95, 84],
+  /** The most caption words shown at once; 0 shows the whole line. */
+  captionWords: [0, 12, 0],
+  captionOutline: [0, 30, 0],
+  captionShadow: [0, 100, 70],
+  captionBox: [0, 100, 0],
+  captionRound: [0, 50, 0],
+  captionSpacing: [-10, 50, 0],
   tracking: [-10, 50, 0],
   outline: [0, 30, 0],
   boxOpacity: [0, 100, 0],
@@ -81,6 +84,19 @@ export type Props = Partial<Record<Numeric, number>> & {
   filter?: string
   title?: string
   caption?: string
+  captionFont?: string
+  captionWeight?: string
+  captionItalic?: boolean
+  /** Capitals, lowercase or as written. The transcript itself never changes. */
+  captionCase?: string
+  captionEmphasis?: string
+  captionMotion?: string
+  captionBoxShape?: string
+  captionColor?: string
+  captionAccent?: string
+  captionOutlineColor?: string
+  captionShadowColor?: string
+  captionBoxColor?: string
   sticker?: string
   badgeOrigin?:string
   color?: string
@@ -110,13 +126,19 @@ export type Props = Partial<Record<Numeric, number>> & {
   /** Look effects kept on the item but switched off. */
   fxOff?: string[]
 }
-export const FONTS = ['Arial', 'Georgia', 'Open Sans', 'Consolas', 'Impact', 'Segoe UI', 'Verdana', 'Trebuchet MS', 'Courier New']
+export const FONTS = ['Arial', 'Georgia', 'Open Sans', 'Consolas', 'Impact', 'Segoe UI', 'Verdana', 'Trebuchet MS', 'Courier New', 'Bahnschrift', 'Tahoma', 'Calibri', 'Candara', 'Franklin Gothic Medium', 'Times New Roman', 'Cambria', 'Constantia', 'Palatino Linotype', 'Comic Sans MS', 'Segoe Print', 'Segoe Script', 'Ink Free']
 export const WEIGHTS = ['Light', 'Regular', 'Bold', 'Black']
 export const ALIGNS = ['Left', 'Center', 'Right']
 const choices = {
   filter: Object.keys(filters),
   title: titles,
   caption: captions,
+  captionFont: FONTS,
+  captionWeight: WEIGHTS,
+  captionCase: [...CAPTION_CASES],
+  captionEmphasis: [...CAPTION_EMPHASIS],
+  captionMotion: [...CAPTION_MOTIONS],
+  captionBoxShape: [...CAPTION_BOXES],
   sticker: [...stickers,'Badge'],
   badgeOrigin:['assistant','manual'],
   font: FONTS,
@@ -127,6 +149,7 @@ const choices = {
   animation: ['None', 'Fade', 'Pop', 'Rise'],
   blend: ['source-over', 'screen', 'multiply', 'overlay'],
 }
+const COLORS = ['color', 'outlineColor', 'boxColor', 'captionColor', 'captionAccent', 'captionOutlineColor', 'captionShadowColor', 'captionBoxColor']
 export function properties(raw: unknown): Props {
   if (!raw || typeof raw !== 'object') throw Error('Invalid item properties')
   const out: Props = {}
@@ -137,7 +160,7 @@ export function properties(raw: unknown): Props {
       const [min, max] = ranges[k as Numeric]
       if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) throw Error('Invalid item value')
       out[k as Numeric] = v
-    } else if (Object.hasOwn(choices, k) && choices[k as keyof typeof choices].includes(v)) {
+    } else if (Object.hasOwn(choices, k) && typeof v === 'string' && (choices[k as keyof typeof choices] as readonly string[]).includes(v)) {
       out[k as keyof typeof choices] = v
     } else if (k === 'chroma' && v && typeof v === 'object') {
       const { color, tolerance, softness } = v as Record<string, unknown>
@@ -150,12 +173,12 @@ export function properties(raw: unknown): Props {
       out.mask = { shape: m.shape as MaskShape, x: m.x, y: m.y, size: m.size, rotation: m.rotation, feather: m.feather, invert: m.invert, ...(typeof m.text === 'string' && m.text.trim() ? { text: m.text.slice(0, 40) } : {}) }
     } else if (k === 'fx' && v && typeof v === 'object' && !Array.isArray(v)) {
       const entries = Object.entries(v as Record<string, unknown>)
-      if (entries.length > 16 || entries.some(([name, amount]) => !/^[a-z-]{1,24}$/.test(name) || typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0 || amount > 100)) throw Error('Invalid item value')
+      if (entries.length > 80 || entries.some(([name, amount]) => !/^[a-z-]{1,24}$/.test(name) || typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0 || amount > 100)) throw Error('Invalid item value')
       out.fx = Object.fromEntries(entries) as Record<string, number>
-    } else if (k === 'fxOff' && Array.isArray(v) && v.length <= 16 && v.every(name => typeof name === 'string' && /^[a-z-]{1,24}$/.test(name))) {
+    } else if (k === 'fxOff' && Array.isArray(v) && v.length <= 80 && v.every(name => typeof name === 'string' && /^[a-z-]{1,24}$/.test(name))) {
       out.fxOff = [...new Set(v as string[])]
-    } else if ((k === 'color' || k === 'outlineColor' || k === 'boxColor') && typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) out[k] = v
-    else if ((k === 'muted' || k === 'duck' || k === 'enhance' || k === 'fit' || k === 'reverse' || k === 'freeze' || k === 'italic') && typeof v === 'boolean') out[k] = v
+    } else if (COLORS.includes(k) && typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) out[k as 'color'] = v
+    else if ((k === 'muted' || k === 'duck' || k === 'enhance' || k === 'fit' || k === 'reverse' || k === 'freeze' || k === 'italic' || k === 'captionItalic') && typeof v === 'boolean') out[k] = v
     else if (k === 'motion' && Array.isArray(v) && v.length <= 2000) {
       out.motion = v
         .map(({ at, x, y, scale, rotation, opacity, curve }) => {
@@ -172,7 +195,7 @@ export function properties(raw: unknown): Props {
 }
 /** The CSS filter for a picture's look, warmth, contrast, saturation and brightness. */
 export function colorFilter(p: Props) {
-  const look = filters[p.filter as keyof typeof filters]
+  const look = p.filter ? filters[p.filter] : ''
   return [
     look,
     p.warmth ? 'sepia(' + Math.abs(p.warmth) / 150 + ') hue-rotate(' + (p.warmth < 0 ? 165 : 0) + 'deg)' : '',

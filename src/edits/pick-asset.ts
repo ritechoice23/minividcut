@@ -1,16 +1,18 @@
 import type { Director } from '../useDirector'
-import { DEFAULT_TRANSITION, EFFECTS, findItem, isClip, isVisual, LAYER_EFFECTS, SHAPES, setTransition, toggleEffect, topVisualAt, trackHasWords, TRANSITIONS, type EditDocument } from '../edit-doc.ts'
+import { DEFAULT_TRANSITION, EFFECTS, findItem, isClip, isVisual, SHAPES, setTransition, toggleEffect, topVisualAt, TRANSITIONS, type EditDocument } from '../edit-doc.ts'
 import { lookOf, placeTitle, setLook } from '../edit-workspace'
 import { captionTargets } from '../edit-tiles'
 import { exportSrt } from '../EditAnalysis'
-import { recipes, type Group, type Recipe } from '../edit-styles'
+import { findStyle, type Group, type Recipe } from '../edit-styles'
 import { setProps } from '../edit-render'
 import type { Args } from '../edit-actions'
 import type { PickAsset } from '../EditShelf'
+import { withCaptionStyle } from '../edit-caption-look'
+import { captionScope } from './caption-scope'
 import { message } from './edits-format.ts'
 
 /**
- * What a tile picked in the library does: a style, a sound, a shape or layer, a title, or a
+ * What a tile picked in the library does: a style, a sound, a shape, a title, or a
  * transition, effect, caption look or filter for the selected picture (else the one showing).
  */
 export function assetPicker({ run, doc, selected, time, wordTrack, scope, able, director, applyEdit, act, place, previewStyle, select, reveal, targetTrack, seek, hint, setLibrary, setNotice }: {
@@ -42,11 +44,11 @@ export function assetPicker({ run, doc, selected, time, wordTrack, scope, able, 
     const focus=findItem(active,selected)
     const apply=(draft:EditDocument)=>applyEdit(draft,label)
     if(tab==='Captions'&&label==='SRT'){void exportSrt(active,wordTrack).catch(e=>setNotice(message(e)));return}
-    if(tab==='Styles'){const recipe=recipes.find(r=>r.name===label);if(recipe){if(able.assistant.on){setLibrary(undefined);director.style(recipe,scope)}else previewStyle(recipe)}return}
+    if(tab==='Styles'){const recipe=findStyle(label);if(recipe){if(able.assistant.on){setLibrary(undefined);director.style(recipe,scope)}else previewStyle(recipe)}return}
     if(tab==='Audio'){place(label);return}
-    if(tab==='Shapes'||tab==='Layers'){
-      const kind=tab==='Shapes'?SHAPES.find(x=>x.label===label)?.kind:LAYER_EFFECTS.find(x=>x.label===label)?.kind
-      if(kind)act(tab==='Shapes'?'add-shape':'add-layer',tab==='Shapes'?{shape:kind}:{effect:kind})
+    if(tab==='Shapes'){
+      const kind=SHAPES.find(x=>x.label===label)?.kind
+      if(kind)act('add-shape',{shape:kind})
       return
     }
     if(tab==='Text'){
@@ -58,6 +60,13 @@ export function assetPicker({ run, doc, selected, time, wordTrack, scope, able, 
       if(!added||!apply(added.doc))return
       reveal.current = added.id
       select(added.id)
+      return
+    }
+    if(tab==='Captions'){
+      const targets=new Set(captionTargets(active.items.filter(isClip).map(i=>i.id),focus?.id,captionScope()))
+      if(!targets.size){hint('Put a video on the timeline first.');return}
+      apply({...active,items:active.items.map(i=>isClip(i)&&targets.has(i.id)?{...i,props:withCaptionStyle(i.props,label)}:i)})
+      hint(active.media.some(m=>m.transcript.length)?'':'Generate a transcript for this video to see captions.')
       return
     }
     const visual=focus&&isVisual(focus)?focus:topVisualAt(active,time)
@@ -73,11 +82,6 @@ export function assetPicker({ run, doc, selected, time, wordTrack, scope, able, 
     }else if(tab==='Effects'){
       const entry=EFFECTS.find(x=>x.label===label)
       if(entry)apply(toggleEffect(active,visual.id,entry.kind))
-    }else if(tab==='Captions'){
-      const targets=new Set(captionTargets(active.items.filter(isClip).map(i=>i.id),focus?.id))
-      apply({...active,items:active.items.map(i=>isClip(i)&&targets.has(i.id)?{...i,props:{...i.props,caption:label}}:i)})
-      hint(targets.size===1&&active.items.filter(isClip).length>1?'Applied to the selected clip. Select nothing to apply it to every clip.':'')
-      if(label!=='Off'&&!trackHasWords(active,visual.track))hint('Generate a transcript for this video to see captions.')
     }else apply(setLook(active,visual.id,lookOf(visual)===label?'':label))
   }
 }

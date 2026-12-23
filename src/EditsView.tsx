@@ -341,7 +341,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
         </div>
 
         <div className="edit-inspect" aria-label="Inspector">
-          <EditInspectorPane doc={doc} screenDoc={screenDoc} item={item} currentTrack={currentTrack} trackIndex={trackIndex} time={time} inspecting={inspecting} inspect={inspect}
+          <EditInspectorPane doc={doc} screenDoc={screenDoc} item={item} currentTrack={currentTrack} trackIndex={trackIndex} time={time} inspecting={inspecting} inspect={inspect} captioning={shelf==='Captions'}
             targetDoc={targetDoc} applyEdit={applyEdit} act={act} endRun={endRun} seek={seek} split={split} remove={remove} setMenu={setMenu}
             preview={(draft,name)=>{if(run){director.amend(draft,name);return}showDraft(draft,name)}} />
         </div>

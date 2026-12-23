@@ -9,7 +9,10 @@ import {
   type EditDocument,
   type TransitionKind,
   type EffectKind,
+  EFFECTS, MAX_TRANSITION, MIN_TRANSITION, TRANSITIONS,
 } from './edit-doc.ts'
+import { CAPTION_SETTINGS, withCaptionStyle } from './edit-caption-look.ts'
+import { captions, filters, properties, titles, type Props } from './edit-properties.ts'
 import { lockedChange } from './edit-render.ts'
 
 export type Recipe = {
@@ -17,7 +20,8 @@ export type Recipe = {
   name: string
   category: string
   shot: number
-  transition: TransitionKind
+  /** How shots join; 'none' for straight cuts. */
+  transition: TransitionKind | 'none'
   filter: string
   title: string
   caption: string
@@ -30,6 +34,13 @@ export type Recipe = {
   closing?: boolean
   /** An effect put on the footage with the colour. */
   effect?: EffectKind
+  /** Further settings of its captions and titles, on top of the named looks. */
+  captionSet?: Props
+  titleSet?: Props
+  /** How strongly the colour shows, 0 to 100. */
+  intensity?: number
+  /** How long a transition lasts, in seconds. */
+  blend?: number
   /** The style whose picture a saved one is shown with. */
   art?: string
 }
@@ -40,6 +51,18 @@ const extras: Record<string, Partial<Recipe>> = {
   'Quiet moments': { effect: 'slow-zoom' },
   'Gameplay montage': { effect: 'punch-in' },
   'Motivational speech': { effect: 'vignette' },
+  'Sunday message': { effect: 'vignette', captionSet: { captionWords: 6 }, titleSet: { animation: 'Rise' }, intensity: 60 },
+  'Kitchen story': { beats: true },
+  'Street interview': { captionSet: { captionY: 80 } },
+  'News update': { intensity: 55 },
+  'Old tape': { effect: 'tape', blend: 0.3 },
+  'Night drive': { effect: 'bokeh', beats: true },
+  Workout: { beats: true, effect: 'pulse' },
+  'Wedding day': { effect: 'petals', closing: true, blend: 0.9, intensity: 65 },
+  'Dark trailer': { effect: 'letterbox', blend: 0.8, titleSet: { font: 'Georgia', tracking: 20 } },
+  'Birthday party': { effect: 'confetti' },
+  'House tour': { blend: 0.6 },
+  'Bedtime tale': { effect: 'fireflies', blend: 0.8 },
 }
 export const recipes: Recipe[] = [
   ['Travel film', 'Travel', 4.5, 'crossfade', 'Golden hour', 'Editorial', 'Serif'],
@@ -55,18 +78,76 @@ export const recipes: Recipe[] = [
   ['Educational tutorial', 'Story', 30, 'push', 'Airy', 'Typewriter', 'Soft box'],
   ['Gameplay montage', 'Social', 3, 'quick-zoom', 'Vivid', 'Motion', 'Bold yellow'],
   ['Motivational speech', 'Social', 5, 'blur', 'Amber', 'Bold', 'Highlight', true],
+  ['Sunday message', 'Story', 14, 'crossfade', 'Honey', 'Lower third', 'Big caps'],
+  ['Kitchen story', 'Travel', 4, 'cover', 'Fresh food', 'Journal', 'Paper label'],
+  ['Street interview', 'Story', 9, 'none', 'Crisp', 'Highlight', 'Marker'],
+  ['News update', 'Story', 8, 'swipe', 'Clean white', 'Lower third', 'News bar'],
+  ['Old tape', 'Travel', 6, 'flash', 'Drive-in', 'Typewriter', 'Typewriter'],
+  ['Night drive', 'Travel', 5, 'blur', 'Neon night', 'Motion', 'Neon'],
+  ['Workout', 'Social', 2.5, 'quick-zoom', 'Low key', 'Bold', 'One big word', true],
+  ['Wedding day', 'Story', 7, 'crossfade', 'Peach', 'Editorial', 'Cinema'],
+  ['Dark trailer', 'Story', 5, 'dip-black', 'Storm', 'Editorial', 'Cinema'],
+  ['Birthday party', 'Social', 3.5, 'heart', 'Candy shop', 'Callout', 'Comic'],
+  ['House tour', 'Travel', 7, 'doors', 'Airy', 'Editorial', 'Minimal'],
+  ['Bedtime tale', 'Story', 10, 'iris', 'Dusk', 'Journal', 'Soft pastel'],
 ].map(([name, category, shot, transition, filter, title, caption, portrait]) => ({
   ...extras[String(name)],
   version:1,
   name: String(name),
   category: String(category),
   shot: Number(shot),
-  transition: transition as TransitionKind,
+  transition: transition as Recipe['transition'],
   filter: String(filter),
   title: String(title),
   caption: String(caption),
   portrait: !!portrait,
 }))
+
+/** A saved or shared style, with only what can be used of it; nothing when it is not a style. */
+export function readRecipe(raw: unknown): Recipe | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  const name = typeof r.name === 'string' ? r.name.trim() : ''
+  const between = (value: unknown, min: number, max: number) => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max ? value : undefined
+  const shot = between(r.shot, 0.5, 30)
+  if (r.version !== 1 || !name || name.length > 60 || shot === undefined) return null
+  if (typeof r.filter !== 'string' || (r.filter && !Object.hasOwn(filters, r.filter))) return null
+  if (typeof r.title !== 'string' || !titles.includes(r.title) || typeof r.caption !== 'string' || !captions.includes(r.caption)) return null
+  if (r.transition !== 'none' && !TRANSITIONS.some(entry => entry.kind === r.transition)) return null
+  const set = (value: unknown, own: (key: string) => boolean): Props | undefined => {
+    if (!value || typeof value !== 'object') return undefined
+    const kept: Props = {}
+    // One setting that no longer fits must not take the others with it.
+    for (const [key, entry] of Object.entries(value)) if (own(key)) try { Object.assign(kept, properties({ [key]: entry })) } catch { /* left out */ }
+    return Object.keys(kept).length ? kept : undefined
+  }
+  // Styles saved before these were kept with them take them from the style they came from.
+  const from = recipes.find(entry => entry.transition === r.transition && entry.caption === r.caption && entry.title === r.title)
+  const old = !('art' in r) && !('own' in r) ? from : undefined
+  const recipe: Recipe = {
+    version: 1, name, category: 'Saved', shot, transition: r.transition as Recipe['transition'], filter: r.filter, title: r.title, caption: r.caption, portrait: r.portrait === true,
+    beats: typeof r.beats === 'boolean' ? r.beats : old?.beats,
+    closing: typeof r.closing === 'boolean' ? r.closing : old?.closing,
+    total: between(r.total, 5, 600) ?? old?.total,
+    effect: EFFECTS.find(entry => entry.kind === r.effect)?.kind ?? old?.effect,
+    captionSet: set(r.captionSet, key => (CAPTION_SETTINGS as readonly string[]).includes(key)),
+    titleSet: set(r.titleSet, key => TITLE_SETTINGS.includes(key)),
+    intensity: between(r.intensity, 0, 100), blend: between(r.blend, MIN_TRANSITION, MAX_TRANSITION),
+    art: typeof r.art === 'string' && r.art.length <= 60 ? r.art : from?.name,
+  }
+  return Object.fromEntries(Object.entries(recipe).filter(([, value]) => value !== undefined)) as Recipe
+}
+/** What a style may set on a title besides its look. */
+const TITLE_SETTINGS = ['font', 'weight', 'italic', 'size', 'color', 'align', 'tracking', 'outline', 'outlineColor', 'boxOpacity', 'boxColor', 'animation']
+
+let own: () => readonly Recipe[] = () => []
+/** Says where the person's own styles are kept, so that everything that takes a style by name finds them. */
+export const provideStyles = (read: () => readonly Recipe[]) => { own = read }
+export const ownStyles = () => own()
+export const findStyle = (name: string) => {
+  const wanted = name.trim().toLowerCase()
+  return [...own(), ...recipes].find(recipe => recipe.name.toLowerCase() === wanted)
+}
 
 export const groups = ['Pacing', 'Transitions', 'Titles', 'Color', 'Captions', 'Mix', 'Portrait'] as const
 export type Group = (typeof groups)[number]
@@ -131,26 +212,27 @@ export function styleDraft(doc: EditDocument, recipe: Recipe, picks: readonly Gr
   const captioned = recipe.caption !== 'Off' && next.items.some((i) => isClip(i) && i.props?.caption !== 'Off' && mediaById(next, i.media)?.transcript.length)
   const items = next.items.map((item) => {
     let i = item
-    const props = { ...i.props }
+    let props: Props = { ...i.props }
     if (i.kind === 'audio' && has('Mix')&&!mediaById(doc,i.media)?.transcript.length)
       Object.assign(props, { duck: true, fadeIn: 0.4, fadeOut: Math.min(2, i.length / 2), gain: -6 })
     if (i.kind === 'text' && !props.sticker && has('Titles'))
-      Object.assign(props, { title: recipe.title, animation: 'Fade' },
+      Object.assign(props, { title: recipe.title, animation: 'Fade', ...recipe.titleSet },
         // A lower third sits where captions go, so it moves up when there are words to show.
         captioned && recipe.title === 'Lower third' && !props.y ? { y: -14 } : {})
     if (isVisual(i)) {
       if(visualIds&&!visualIds.has(i.id))return i
-      if (has('Color')) Object.assign(props, { filter: recipe.filter, intensity: 80 })
+      if (has('Color')) Object.assign(props, { filter: recipe.filter || undefined, intensity: recipe.intensity ?? 80 })
       if (has('Color') && recipe.effect && (i.kind === 'clip' || i.kind === 'image') && !i.effects.includes(recipe.effect)) {
         i = { ...i, effects: [...i.effects, recipe.effect] }
       }
-      if (has('Captions') && isClip(i)) props.caption = recipe.caption
+      if (has('Captions') && isClip(i)) props = withCaptionStyle(props, recipe.caption, recipe.captionSet)
       if (
         has('Transitions') &&
         i.length >= 0.2 &&
         next.items.some((b) => isVisual(b) && b.track === i.track && Math.abs(b.start + b.length - i.start) < 0.001)
       ) {
-        return { ...i, props, transition: { kind: recipe.transition, length: Math.min(0.4, i.length / 2) } }
+        const { transition: _old, ...straight } = i
+        return recipe.transition === 'none' ? { ...straight, props } : { ...i, props, transition: { kind: recipe.transition, length: Math.min(recipe.blend ?? 0.4, i.length / 2) } }
       }
     }
     return Object.keys(props).length ? { ...i, props } : i

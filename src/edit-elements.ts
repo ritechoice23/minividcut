@@ -6,6 +6,9 @@ import {
   type AudioItem, type EditDocument, type EffectKind, type Item, type LayerEffect, type LayerItem, type Paint, type ShapeItem, type ShapeKind,
 } from './edit-doc.ts'
 
+import { shapeStart } from './edit-shapes.ts'
+export { polygonPoints } from './edit-shapes.ts'
+
 const round = (value: number) => Math.round(value * 1000) / 1000
 const touch = (doc: EditDocument, items: Item[]): EditDocument => ({ ...doc, items, updatedAt: Date.now() })
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
@@ -22,12 +25,10 @@ function freeSpot(doc: EditDocument, track: string, length: number, wanted: numb
 
 export type ShapeSpec = Partial<Pick<ShapeItem, 'width' | 'height' | 'sides' | 'corner' | 'fill' | 'stroke'>>
 
-export const SHAPE_DEFAULTS: Record<ShapeKind, Required<Pick<ShapeItem, 'width' | 'height' | 'sides' | 'corner'>> & { fill: Paint }> = {
-  rectangle: { width: 50, height: 28, sides: 4, corner: 0, fill: { kind: 'solid', color: '#cefa72' } },
-  ellipse: { width: 34, height: 34, sides: 4, corner: 0, fill: { kind: 'solid', color: '#ff7a59' } },
-  polygon: { width: 34, height: 34, sides: 6, corner: 0, fill: { kind: 'gradient', from: '#6cc4ff', to: '#d28bff', angle: 45 } },
-  star: { width: 34, height: 34, sides: 5, corner: 0, fill: { kind: 'solid', color: '#f5c542' } },
-}
+export const SHAPE_DEFAULTS = Object.fromEntries(SHAPES.map(({ kind }) => {
+  const { width, height, color } = shapeStart(kind)
+  return [kind, { width, height, sides: kind === 'polygon' ? 6 : 5, corner: 0, fill: kind === 'polygon' ? { kind: 'gradient', from: '#6cc4ff', to: '#d28bff', angle: 45 } : { kind: 'solid', color } }]
+})) as Record<ShapeKind, Required<Pick<ShapeItem, 'width' | 'height' | 'sides' | 'corner'>> & { fill: Paint }>
 
 export function addShape(doc: EditDocument, shape: ShapeKind, where: { track: string; start: number; length?: number }, spec: ShapeSpec = {}): { doc: EditDocument; id: string } | null {
   if (doc.items.length >= MAX_EDIT_ITEMS || !doc.tracks.some(track => track.id === where.track) || !SHAPES.some(entry => entry.kind === shape)) return null
@@ -110,19 +111,6 @@ export function separateAudio(doc: EditDocument, id: string): EditDocument | nul
   }
   if (!Object.keys(sound.props!).length) delete sound.props
   return touch(doc, [...doc.items.map(entry => entry.id === id ? { ...clip, props: { ...p, muted: true } } : entry), sound])
-}
-
-/** The corners of a regular polygon (or a star, with points alternating out and in) inside a w by h box centred on 0,0. */
-export function polygonPoints(sides: number, width: number, height: number, star = false, inner = 0.45): [number, number][] {
-  const count = Math.round(clamp(sides, 3, 12))
-  const total = star ? count * 2 : count
-  const points: [number, number][] = []
-  for (let i = 0; i < total; i++) {
-    const angle = -Math.PI / 2 + (i * 2 * Math.PI) / total
-    const radius = star && i % 2 ? inner : 1
-    points.push([Math.cos(angle) * radius * width / 2, Math.sin(angle) * radius * height / 2])
-  }
-  return points
 }
 
 /** The start and end of the line a gradient runs along inside a w by h box centred on 0,0. */

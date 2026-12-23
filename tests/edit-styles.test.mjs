@@ -42,7 +42,7 @@ for (const recipe of recipes)
     assert.equal(copy.id, 'copy')
     assert.deepEqual(parseEdit(serializeEdit(copy)), copy)
     assert.equal(copy.items[0].props.filter, recipe.filter)
-    assert.equal(copy.items.filter((x) => x.transition).length, 6)
+    assert.equal(copy.items.filter((x) => x.transition).length, recipe.transition === 'none' ? 0 : 6)
     assert.equal(
       copy.items.some((i) => i.kind === 'text'),
       true,

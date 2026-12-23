@@ -18,10 +18,11 @@ test('the Captions tile says it reaches every clip, and SRT only exports', () =>
   assert.equal(tileAction('Text', 'Bold').verb, 'Add')
 })
 
-test('a caption look goes to the selected clip, or to every clip when none is selected', () => {
-  assert.deepEqual(captionTargets(['a', 'b', 'c'], 'b'), ['b'])
-  assert.deepEqual(captionTargets(['a', 'b', 'c'], null), ['a', 'b', 'c'])
-  assert.deepEqual(captionTargets(['a', 'b'], 'title-1'), ['a', 'b'])
+test('a caption look goes to every clip, or to the selected one when that is asked for', () => {
+  assert.deepEqual(captionTargets(['a', 'b', 'c'], 'b', 'one'), ['b'])
+  assert.deepEqual(captionTargets(['a', 'b', 'c'], 'b'), ['a', 'b', 'c'])
+  assert.deepEqual(captionTargets(['a', 'b', 'c'], null, 'one'), ['a', 'b', 'c'])
+  assert.deepEqual(captionTargets(['a', 'b'], 'title-1', 'one'), ['a', 'b'])
   assert.match(tileAction('Captions', 'Bold', true).title, /selected clip/)
   assert.match(tileAction('Captions', 'Bold').title, /every clip/)
 })

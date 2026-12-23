@@ -6,6 +6,11 @@ import type { Mask } from './edit-properties.ts'
 import { colorFilter, position, stickers, symbols, type Props } from './edit-properties.ts'
 import { layoutDesign, paintDesign } from './design-artwork.ts'
 import { captionDimensions } from './caption-artwork.ts'
+import { bendPicture, drawOverlay, effectDrift, effectFilter } from './edit-effect-canvas.ts'
+import { enterWith, finishWith } from './edit-transition-canvas.ts'
+import { shapeOutline } from './edit-shapes.ts'
+import { drawCaption } from './edit-caption-canvas.ts'
+import { captionLook } from './edit-caption-look.ts'
 import { drawSticker } from './edit-stickers.ts'
 type Context = CanvasRenderingContext2D
 type Picture = HTMLVideoElement | HTMLImageElement
@@ -142,16 +147,7 @@ function drawShape(ctx: Context, item: ShapeItem, time: number) {
   const h = (ctx.canvas.width * item.height) / 100
   ctx.save()
   transform(ctx, item, t)
-  ctx.beginPath()
-  if (item.shape === 'rectangle') {
-    const r = (Math.min(w, h) * item.corner) / 100
-    if (r > 0) ctx.roundRect(-w / 2, -h / 2, w, h, r)
-    else ctx.rect(-w / 2, -h / 2, w, h)
-  } else if (item.shape === 'ellipse') ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2)
-  else {
-    polygonPoints(item.sides, w, h, item.shape === 'star').forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
-    ctx.closePath()
-  }
+  const outline = new Path2D(shapeOutline(item.shape, w, h, item.sides, item.corner))
   if (item.fill.kind === 'solid') ctx.fillStyle = item.fill.color
   else {
     const [x0, y0, x1, y1] = gradientLine(item.fill.angle, w, h)
@@ -160,12 +156,12 @@ function drawShape(ctx: Context, item: ShapeItem, time: number) {
     g.addColorStop(1, item.fill.to)
     ctx.fillStyle = g
   }
-  ctx.fill()
+  ctx.fill(outline)
   if (item.stroke && item.stroke.width > 0) {
     ctx.lineJoin = 'round'
     ctx.lineWidth = (item.stroke.width * ctx.canvas.width) / 480
     ctx.strokeStyle = item.stroke.color
-    ctx.stroke()
+    ctx.stroke(outline)
   }
   ctx.restore()
 }
@@ -194,21 +190,7 @@ function keyedPicture(img: Picture, width: number, height: number, key: NonNulla
   }
   return { canvas }
 }
-/** Height of a caption line against the size of its letters. */
-const CAPTION_STEP = 1.25
-/** How big a caption is drawn and which line each word is on. `percent` is against one line shrunk to fit `room`. */
-export function captionLines(words: readonly number[], room: number, percent: number): { scale: number; rows: number[]; widths: number[] } {
-  const total = words.reduce((sum, width) => sum + width, 0)
-  // One very long word still has to fit.
-  const scale = Math.min(Math.min(1, room / total) * percent / 100, room / Math.max(...words, 1))
-  const widths = [0]
-  const rows = words.map(width => {
-    if (widths.at(-1)! > 0 && (widths.at(-1)! + width) * scale > room * 1.0001) widths.push(0)
-    widths[widths.length - 1] += width
-    return widths.length - 1
-  })
-  return { scale, rows, widths }
-}
+export { captionLines } from './edit-caption-canvas.ts'
 
 export function captionMap(doc: EditDocument) {
   return new Map(doc.tracks.map((t) => [t.id, trackCaptions(doc, t.id)]))
@@ -240,28 +222,7 @@ export function paint(
     const kind = item.transition?.kind
     ctx.save()
     if (outgoing) ctx.translate(-outgoing * w, 0)
-    if (f < 1) {
-      if (kind === 'swipe' || kind === 'iris' || kind === 'diagonal') {
-        ctx.beginPath()
-        if (kind === 'iris') ctx.arc(w / 2, h / 2, (Math.hypot(w, h) * f) / 2, 0, Math.PI * 2)
-        else if (kind === 'diagonal') {
-          ctx.moveTo(w, 0)
-          ctx.lineTo(w * 1.3 * (1 - f), 0)
-          ctx.lineTo(w * (1 - 1.3 * f), h)
-          ctx.lineTo(w, h)
-        } else if (p.direction === 'Right') ctx.rect(0, 0, w * f, h)
-        else if (p.direction === 'Up' || p.direction === 'Down')
-          ctx.rect(0, p.direction === 'Up' ? h * (1 - f) : 0, w, h * f)
-        else ctx.rect(w * (1 - f), 0, w * f, h)
-        ctx.clip()
-      } else if (kind === 'push') ctx.translate((1 - f) * w, 0)
-      else if (kind === 'dip-black') {
-        ctx.fillStyle = 'black'
-        ctx.globalAlpha = Math.min(1, 2 * f)
-        ctx.fillRect(0, 0, w, h)
-        ctx.globalAlpha = Math.max(0, 2 * f - 1)
-      } else ctx.globalAlpha = f
-    }
+    if (f < 1) enterWith(ctx, kind, f, p.direction)
     if (p.fit && f < 1) {
       ctx.fillStyle = '#000'
       ctx.fillRect(0, 0, w, h)
@@ -273,27 +234,27 @@ export function paint(
       ctx.rect(-w * (0.5 - p.crop / 100), -h * (0.5 - p.crop / 100), w * (1 - p.crop / 50), h * (1 - p.crop / 50))
       ctx.clip()
     }
+    const drift = effectDrift(effects, power, t, item.length)
     const zoom =
       (p.fit ? Math.min(w / iw, h / ih) : Math.max(w / iw, h / ih)) *
-      (effects.includes('punch-in') ? 1 + 0.15 * power('punch-in') : 1) *
-      (effects.includes('slow-zoom') ? 1 + (0.15 * power('slow-zoom') * t) / item.length : 1) *
+      drift.zoom *
       (kind === 'quick-zoom' ? 1 + 0.4 * (1 - f) : 1)
     const filter = [
       original ? '' : colorFilter(p),
-      effects.includes('black-white') ? 'grayscale(' + power('black-white') + ')' : '',
-      effects.includes('colour-pop')
-        ? 'saturate(' + (1 + power('colour-pop') * 0.55) + ') contrast(' + (1 + power('colour-pop') * 0.15) + ')'
-        : '',
-      effects.includes('glow') ? 'brightness(' + (1 + power('glow') * 0.32) + ') blur(2px)' : '',
+      effectFilter(effects, power, t, h),
       kind === 'blur' && f < 1 ? 'blur(' + (1 - f) * 20 + 'px)' : '',
     ]
       .filter(Boolean)
       .join(' ')
     const key = original ? undefined : p.chroma
     const keyed = key ? keyedPicture(img, iw * zoom, ih * zoom, key, w, h) : undefined
+    const shown = bendPicture(keyed?.canvas ?? img, iw * zoom, ih * zoom, w, h, effects, power, t) ?? keyed?.canvas ?? img
     const draw = (c: Context = ctx) => {
-      if (keyed) c.drawImage(keyed.canvas, (-iw * zoom) / 2, (-ih * zoom) / 2, iw * zoom, ih * zoom)
-      else c.drawImage(img, (-iw * zoom) / 2, (-ih * zoom) / 2, iw * zoom, ih * zoom)
+      c.save()
+      c.translate(drift.x * w, drift.y * h)
+      c.rotate(drift.turn)
+      c.drawImage(shown, (-iw * zoom) / 2, (-ih * zoom) / 2, iw * zoom, ih * zoom)
+      c.restore()
     }
     const mask = original ? undefined : p.mask
     const hardMask = mask && mask.shape !== 'text' && !mask.feather
@@ -336,27 +297,7 @@ export function paint(
       draw()
       ctx.filter = 'none'
     }
-    for (const fx of effects) {
-      if (fx === 'leak' || fx === 'vignette') {
-        const g =
-          fx === 'leak'
-            ? ctx.createLinearGradient(-w / 2, 0, 0, 0)
-            : ctx.createRadialGradient(0, 0, h * 0.12, 0, 0, Math.hypot(w, h) / 2)
-        g.addColorStop(0, fx === 'leak' ? '#ff7427bf' : 'transparent')
-        g.addColorStop(1, fx === 'leak' ? 'transparent' : '#000c')
-        ctx.fillStyle = g
-        ctx.save()
-        ctx.globalAlpha *= power(fx)
-        ctx.fillRect(-w / 2, -h / 2, w, h)
-        ctx.restore()
-      }
-      if (fx === 'grain') {
-        let seed = Math.floor(time * 30) + 1
-        const rand = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
-        ctx.fillStyle = 'rgba(255,255,255,' + power('grain') * 0.28 + ')'
-        for (let j = 0; j < 5000; j++) ctx.fillRect((rand() - 0.5) * w, (rand() - 0.5) * h, 2, 2)
-      }
-    }
+    for (const fx of effects) drawOverlay(ctx, fx, power(fx), w, h, time, t, item.length)
     ctx.restore()
     if (item.kind === 'clip' && item.design?.length) {
       const frame = captionDimensions(doc.format)
@@ -365,6 +306,7 @@ export function paint(
       paintDesign(ctx, layoutDesign(ctx, item.design, doc.format, artwork))
     }
     ctx.restore()
+    finishWith(ctx, kind, f)
   }
   const showing = (item: Item) => active(item, time) && !doc.tracks.find((t) => t.id === item.track)?.hidden
   if (!original) for (const item of doc.items.filter(isLayer)) if (showing(item)) drawLayer(ctx, item, time)
@@ -383,45 +325,6 @@ export function paint(
     ctx.translate(w * ((entering ? 1 - captionLayer.progress : 0) - captionLayer.outgoing), 0)
     ctx.globalAlpha *= (entering ? 1 : captionLayer.progress) * (above?.item.transition?.kind === 'crossfade' ? 1 - above.progress : 1)
   }
-  const words = cue.words.filter((word) => mode !== 'Word by word' || (time >= word.start && time < word.end))
-    // A line without a time for each word comes as one long word, which could not wrap.
-    .flatMap(word => word.text.trim().split(/\s+/).map(text => ({ ...word, text })))
-  // Minimal is quieter than the rest: smaller, regular weight, a thin shadow and no highlight.
-  const minimal = mode === 'Minimal'
-  const size = h * (minimal ? 0.041 : 0.052)
-  ctx.font = (minimal ? '400 ' : 'bold ') + size + 'px ' + (mode === 'Serif' ? 'Georgia' : 'Arial')
-  ctx.textBaseline = 'middle'
-  ctx.translate(w / 2, h * 0.84)
-  const wanted = (captionLayer ?? layers.at(-1))?.item.props?.captionSize ?? 100
-  // One line, shrunk until it fits, is the normal size. Anything bigger wraps instead of shrinking again.
-  const lines = captionLines(words.map(word => ctx.measureText(word.text.trim() + ' ').width), w * 0.92, wanted)
-  ctx.scale(lines.scale, lines.scale)
-  if (mode === 'Soft box') {
-    ctx.fillStyle = '#111c'
-    const widest = Math.max(...lines.widths)
-    ctx.fillRect(-widest / 2 - size * 0.2, -size * (0.75 + (lines.widths.length - 1) * CAPTION_STEP), widest + size * 0.4, size * (1.5 + (lines.widths.length - 1) * CAPTION_STEP))
-  }
-  let x = 0
-  let y = 0
-  let row = -1
-  for (const [at, word] of words.entries()) {
-    const str = word.text.trim() + ' '
-    if (lines.rows[at] !== row) {
-      row = lines.rows[at]
-      x = -lines.widths[row] / 2
-      // The last line stays where a single line sits, so more lines grow upwards.
-      y = -(lines.widths.length - 1 - row) * size * CAPTION_STEP
-    }
-    ctx.shadowColor = minimal ? '#0009' : '#000'
-    ctx.shadowBlur = minimal ? 3 : 7
-    ctx.fillStyle =
-      mode === 'Bold yellow'
-        ? '#ffda55'
-        : mode === 'Highlight' && time >= word.start && time < word.end
-          ? '#cefa72'
-          : 'white'
-    ctx.fillText(str, x, y)
-    x += ctx.measureText(str).width
-  }
+  drawCaption(ctx, cue.words, captionLook((captionLayer ?? layers.at(-1))?.item.props), time)
   ctx.restore()
 }

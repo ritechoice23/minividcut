@@ -10,6 +10,7 @@ import {type CaptionCue} from './captions'
 export function EditCaptions({doc,media,commit}:{doc:EditDocument;media:Media;commit:(next:EditDocument)=>void}){
  const [query,search]=useState('')
  const [note,say]=useState('')
+ const [open_,unfold]=useState(!media.transcript.length)
  const language=media.language??''
  const active=media.translations?.find(t=>t.language===language)
  const lines=active?.cues??media.transcript
@@ -42,7 +43,7 @@ export function EditCaptions({doc,media,commit}:{doc:EditDocument;media:Media;co
      say('Saved '+path)
    }catch(error){say(error instanceof Error?error.message:String(error))}
  }
- return <details className="studio-cues" open={!lines.length}><summary>Edit caption text · {lines.length}</summary>
+ return <details className="studio-cues" open={open_} onToggle={e=>unfold(e.currentTarget.open)}><summary>Caption text · {lines.length} {lines.length===1?'line':'lines'}</summary>{open_&&<>
   <div className="reference-editor">
    <button type="button" className="button outline small" onClick={()=>void importFile()}>Import subtitles (SRT, VTT, ASS)</button>
    {!!lines.length&&<><button type="button" className="button outline small" onClick={()=>void exportFile('srt')}>Save as SRT</button><button type="button" className="button outline small" onClick={()=>void exportFile('ass')}>Save as ASS</button></>}
@@ -55,5 +56,5 @@ export function EditCaptions({doc,media,commit}:{doc:EditDocument;media:Media;co
     {cue.start.toFixed(2)} – {cue.end.toFixed(2)} s
     <textarea defaultValue={cue.text} maxLength={200} onBlur={e=>change(j,cue,e.target.value)}/>
   </label>)}
- </details>
+ </>}</details>
 }

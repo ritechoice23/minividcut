@@ -10,11 +10,10 @@ import {
   type EditDocument as Doc,
   type Item,
 } from './edit-doc.ts'
-import { recipes, styleDraft, styleGroups, type Recipe, type Group } from './edit-styles.ts'
+import { provideStyles, readRecipe, recipes, styleDraft, styleGroups, type Recipe, type Group } from './edit-styles.ts'
 import { commitStep, emptyHistory } from './edit-history.ts'
 import { alignCuts, detectBeats } from './edit-analysis.ts'
-import { filters } from './edit-properties.ts'
-import { EFFECTS } from './edit-doc.ts'
+import { captionProps } from './edit-caption-look.ts'
 
 export const presetKey = 'minividcut.reference-styles.v1'
 export function presets() {
@@ -22,43 +21,18 @@ export function presets() {
     const list: unknown = JSON.parse(localStorage.getItem(presetKey) ?? '[]')
     if (!Array.isArray(list)) return []
     return list
-      .flatMap((r): Recipe[] => {
-        const template = recipes.find(
-          (b) => r?.transition === b.transition && r.caption === b.caption && r.title === b.title,
-        )
-        if (
-          !template ||
-          r.version !== 1 ||
-          typeof r.name !== 'string' ||
-          !r.name.trim() ||
-          r.name.length > 60 ||
-          typeof r.filter !== 'string' ||
-          !Object.hasOwn(filters, r.filter) ||
-          !Number.isFinite(r.shot) ||
-          r.shot < 0.5 ||
-          r.shot > 30
-        )
-          return []
-        return [
-          {
-            ...template,
-            art: template.name,
-            name: r.name.trim(),
-            category: 'Saved',
-            filter: r.filter,
-            shot: r.shot,
-            portrait: r.portrait === true,
-            beats: typeof r.beats === 'boolean' ? r.beats : template.beats,
-            closing: typeof r.closing === 'boolean' ? r.closing : template.closing,
-            total: Number.isFinite(r.total) && r.total >= 5 && r.total <= 600 ? r.total : template.total,
-            effect: EFFECTS.some((e) => e.kind === r.effect) ? r.effect : template.effect,
-          },
-        ]
-      })
+      .flatMap((r): Recipe[] => { const recipe = readRecipe(r); return recipe ? [recipe] : [] })
       .slice(0, 30)
   } catch {
     return []
   }
+}
+provideStyles(presets)
+
+export const MAX_PRESETS = 30
+/** Keeps the person's own styles on this device. False when the device refuses. */
+export function keepPresets(list: readonly Recipe[]): boolean {
+  try { localStorage.setItem(presetKey, JSON.stringify(list.slice(0, MAX_PRESETS))); return true } catch { return false }
 }
 
 export const scenes = (d: Doc) => d.items.filter(isVisual).sort((a, b) => a.start - b.start)
@@ -115,7 +89,7 @@ export function validate(base: Doc, draft: Doc, pins: Pin[]) {
         if ((pin === 'Titles' && i.kind === 'text') || (pin === 'Mix' && i.kind === 'audio') || pin === 'scene:' + i.id)
           return [i]
         if (isVisual(i) && pin === 'Color') return [[i.id, i.props?.filter, i.props?.intensity]]
-        if (i.kind === 'clip' && pin === 'Captions') return [[i.id, i.props?.caption, i.props?.captionSize]]
+        if (i.kind === 'clip' && pin === 'Captions') return [[i.id, captionProps(i.props)]]
         return []
       })
     if (JSON.stringify(part(base)) !== JSON.stringify(part(draft)))

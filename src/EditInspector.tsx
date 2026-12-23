@@ -5,7 +5,7 @@ import { DiamondPlus } from 'lucide-react'
 import { isTimed, isVisual, type Item } from './edit-doc'
 import { SPEED_PRESETS } from './edit-retime'
 import { EditCurve } from './EditCurve'
-import { ALIGNS, captions, FONTS, MASK_SHAPES, WEIGHTS, position, ranges, titles, type Chroma, type Mask, type Numeric, type Props } from './edit-properties'
+import { ALIGNS, FONTS, MASK_SHAPES, WEIGHTS, position, ranges, titles, type Chroma, type Mask, type Numeric, type Props } from './edit-properties'
 
 /** The tab stays the same from one item to the next, wherever that item has it. */
 export function InspectorTabs({ item, wanted, choose, footer, children }: {
@@ -225,8 +225,6 @@ export function EditInspector({
           </>}
         </details>
       )}
-      {tab === 'Look' && item.kind === 'clip' && choice('caption', 'Caption style', captions)}
-      {tab === 'Look' && item.kind === 'clip' && p.caption !== 'Off' && slider('captionSize', 'Captions %', 5)}
       {tab === 'Motion' && isVisual(item) && item.transition?.kind === 'swipe' && choice('direction', 'Swipe', ['Left', 'Right', 'Up', 'Down'])}
       {tab === 'Timing' && isTimed(item) && (
         <>

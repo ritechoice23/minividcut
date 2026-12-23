@@ -1,5 +1,6 @@
 import { addText, EFFECTS, isVisual, mediaById, setMediaTranscript, type EditDocument, type EffectKind, type Item, type Media } from './edit-doc.ts'
 import { filters, titles, type Props } from './edit-properties.ts'
+import { CAPTION_SETTINGS } from './edit-caption-look.ts'
 import { setProps } from './edit-render.ts'
 import type { CaptionCue } from './captions.ts'
 
@@ -25,7 +26,7 @@ export function placeTitle(doc: EditDocument, style: string, where: { track: str
 }
 
 const panels = {
-  clip: ['Layout', 'Look', 'Effects', 'Motion', 'Audio', 'Timing'],
+  clip: ['Layout', 'Look', 'Captions', 'Effects', 'Motion', 'Audio', 'Timing'],
   image: ['Layout', 'Look', 'Effects', 'Motion', 'Timing'],
   audio: ['Audio', 'Timing'],
   text: ['Text', 'Layout', 'Motion', 'Timing'],
@@ -38,7 +39,8 @@ export const inspectorTabs = (kind: Item['kind']): readonly InspectorTab[] => pa
 /** The properties each tab holds, so a tab can be reset without touching the others. */
 const tabProps: Record<InspectorTab, readonly (keyof Props)[]> = {
   Layout: ['scale', 'x', 'y', 'rotation', 'opacity', 'crop', 'blend', 'fit'],
-  Look: ['filter', 'intensity', 'warmth', 'contrast', 'saturation', 'brightness', 'caption', 'captionSize'],
+  Look: ['filter', 'intensity', 'warmth', 'contrast', 'saturation', 'brightness'],
+  Captions: ['caption', ...CAPTION_SETTINGS],
   Effects: ['mask', 'chroma', 'fx', 'fxOff'],
   Motion: ['animation', 'motion', 'easing', 'direction'],
   Audio: ['gain', 'fadeIn', 'fadeOut', 'muted', 'duck', 'duckLevel', 'enhance'],

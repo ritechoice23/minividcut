@@ -13,6 +13,8 @@ import type { CaptionCue, CaptionWord } from './captions'
 import { MARK_STATES, MAX_MARKS, type Mark, type MarkState } from './shared/marks.ts'
 import type { Range } from './clip'
 import { normalizeDesignLayers, DESIGN_MAX_LAYERS, type DesignLayer } from './design-layers.ts'
+import { EFFECTS, TRANSITIONS, type EffectKind, type TransitionKind } from './edit-effects.ts'
+import { SHAPES, type ShapeKind } from './edit-shapes.ts'
 import { properties, position, type Props } from './edit-properties.ts'
 import { isWholeCaption, wordsIn } from './tighten.ts'
 
@@ -30,31 +32,11 @@ export const MAX_TRANSITION = 1.5
 export const MIN_TRANSITION = 0.1
 export const DEFAULT_TRANSITION = 0.3
 
-export type EffectKind = 'punch-in' | 'slow-zoom' | 'colour-pop' | 'black-white' | 'glow' | 'grain' | 'leak' | 'vignette'
-export type TransitionKind = 'crossfade' | 'dip-black' | 'quick-zoom' | 'swipe' | 'push' | 'blur' | 'iris' | 'diagonal'
+export { EFFECTS, TRANSITIONS, type EffectKind, type TransitionKind } from './edit-effects.ts'
+export { SHAPES, type ShapeKind } from './edit-shapes.ts'
 export type MediaKind = 'video' | 'audio' | 'image'
 export type Lane = 'video' | 'audio' | 'captions' | 'text'
 
-export const EFFECTS: readonly { kind: EffectKind; label: string; hint: string }[] = [
-  { kind: 'punch-in', label: 'Punch-in', hint: 'Zooms in a little for emphasis' },
-  { kind: 'slow-zoom', label: 'Slow zoom', hint: 'Drifts closer over the clip' },
-  { kind: 'colour-pop', label: 'Colour pop', hint: 'More contrast and colour' },
-  { kind: 'glow', label: 'Soft glow', hint: 'Lighten the highlights' },
-  { kind: 'grain', label: 'Film grain', hint: 'Add moving texture' },
-  { kind: 'leak', label: 'Light leak', hint: 'Add warm edge light' },
-  { kind: 'vignette', label: 'Vignette', hint: 'Darken the edges' },
-  { kind: 'black-white', label: 'Black & white', hint: 'Removes the colour' },
-]
-export const TRANSITIONS: readonly { kind: TransitionKind; label: string }[] = [
-  { kind: 'crossfade', label: 'Crossfade' },
-  { kind: 'dip-black', label: 'Dip to black' },
-  { kind: 'quick-zoom', label: 'Quick zoom' },
-  { kind: 'push', label: 'Push' },
-  { kind: 'blur', label: 'Blur' },
-  { kind: 'iris', label: 'Iris' },
-  { kind: 'diagonal', label: 'Diagonal wipe' },
-  { kind: 'swipe', label: 'Swipe' },
-]
 const EFFECT_KINDS = new Set<string>(EFFECTS.map(item => item.kind))
 const TRANSITION_KINDS = new Set<string>(TRANSITIONS.map(item => item.kind))
 const MEDIA_KINDS = new Set<string>(['video', 'audio', 'image'])
@@ -89,10 +71,6 @@ export type ClipItem = Placed & { kind: 'clip'; media: string; sourceStart: numb
 export type ImageItem = Placed & { kind: 'image'; media: string; effects: EffectKind[]; transition?: Transition }
 export type AudioItem = Placed & { kind: 'audio'; media: string; sourceStart: number; loop?: boolean }
 export type TextItem = Placed & { kind: 'text'; text: string }
-export type ShapeKind = 'rectangle' | 'ellipse' | 'polygon' | 'star'
-export const SHAPES: readonly { kind: ShapeKind; label: string }[] = [
-  { kind: 'rectangle', label: 'Rectangle' }, { kind: 'ellipse', label: 'Ellipse' }, { kind: 'polygon', label: 'Polygon' }, { kind: 'star', label: 'Star' },
-]
 /** A flat colour, or a blend from one colour to another along an angle (degrees, 0 = left to right). */
 export type Paint = { kind: 'solid'; color: string } | { kind: 'gradient'; from: string; to: string; angle: number }
 /** A drawn shape. `width` and `height` are percentages of the frame; `sides` matters for polygons and stars. */

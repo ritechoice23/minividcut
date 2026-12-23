@@ -18,7 +18,7 @@ test('every style has a scene of its own and a sample made by the real style cod
       if (recipe.effect) assert.ok(shot.effects.includes(recipe.effect))
       seen.add(pictures.get(shot.id))
     }
-    assert.equal(shots[1].transition.kind, recipe.transition)
+    assert.equal(shots[1].transition?.kind ?? 'none', recipe.transition)
     assert.equal(doc.items.find(item => item.kind === 'text').props.title, recipe.title)
     assert.equal(doc.format, recipe.portrait ? 'portrait' : 'landscape')
     assert.ok(Math.abs(editDuration(doc) - seconds) < 0.001)

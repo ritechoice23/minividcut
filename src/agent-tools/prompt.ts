@@ -1,5 +1,6 @@
 // What the assistant is told when it works in the editor with its tools.
 
+import { ownStyles } from '../edit-styles.ts'
 import { timelineSummary } from '../edit-actions.ts'
 import type { EditDocument } from '../edit-doc.ts'
 
@@ -146,6 +147,7 @@ export function workTurn({ request, doc, time, selection, words, locks = [], mis
   extra?: string
 }) {
   const timeline = timelineSummary({ doc, time, selection }).split('\n')
+  const styles = ownStyles()
   return [
     'Timeline now (times in seconds):', ...timeline.slice(0, 150),
     ...(timeline.length > 150 ? [`(${timeline.length - 150} more lines: use read-edit.)`] : []), '',
@@ -156,6 +158,7 @@ export function workTurn({ request, doc, time, selection, words, locks = [], mis
     ...(always.length ? [`What they like in all their videos: ${always.map(note => plain(note, 600)).join(' / ')}`] : []),
     ...(past.length ? [`Asked and done on this edit before (the timeline shows what they kept): ${past.map(line => plain(line, 200)).join(' / ')}`] : []),
     ...(notes.length ? [`What they liked before for this video: ${notes.map(note => plain(note, 200)).join(' / ')}`] : []),
+    ...(styles.length ? [`Edit styles they made themselves, for apply-style: ${styles.map(style => plain(style.name, 60)).join(', ')}.`] : []),
     ...(pictures ? [] : ['You cannot see the picture; say so if it matters.']),
     `Request: ${plain(request, 2000)}`,
     ...(extra ? ['', extra] : []),

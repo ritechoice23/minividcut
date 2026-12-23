@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { captionMap, paint } from './edit-canvas.ts'
 import type { Recipe } from './edit-styles'
-import { styleSample } from './style-sample.ts'
+import { styleSample, type Sample } from './style-sample.ts'
 
 const loaded = new Map<string, Promise<HTMLImageElement>>()
 const picture = (url: string) => {
@@ -16,14 +16,22 @@ const picture = (url: string) => {
 /** Stops the sample that is playing, so only one ever moves. */
 let quiet: (() => void) | undefined
 
-/** A style shown on its own scene, drawn by the renderer that draws and exports real edits. */
-export function StyleSample({ recipe, playing, onStop }: { recipe: Recipe; playing: boolean; onStop?: () => void }) {
+/** Draws a tiny edit with the renderer that draws and exports real ones. Nothing is drawn until it scrolls into view. */
+export function SampleCanvas({ sample, playing, onStop, width = 480 }: { sample: Sample; playing: boolean; onStop?: () => void; width?: number }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const sample = useMemo(() => styleSample(recipe), [recipe])
+  const [seen, see] = useState(false)
   const ended = useRef(onStop)
   ended.current = onStop
   const portrait = sample.doc.format === 'portrait'
+  const long = width, short = Math.round(width * 9 / 16)
   useEffect(() => {
+    if (seen || !canvas.current) return
+    const watch = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) see(true) }, { rootMargin: '150px' })
+    watch.observe(canvas.current)
+    return () => watch.disconnect()
+  }, [seen])
+  useEffect(() => {
+    if (!seen) return
     let gone = false
     let frame = 0
     const stop = () => { cancelAnimationFrame(frame); gone = true; ended.current?.() }
@@ -33,7 +41,7 @@ export function StyleSample({ recipe, playing, onStop }: { recipe: Recipe; playi
       const images = new Map(entries)
       const cues = captionMap(sample.doc)
       const draw = (time: number) => paint(context, sample.doc, time, id => images.get(id), cues)
-      if (!playing) { draw(sample.still); return }
+      if (!playing) { frame = requestAnimationFrame(() => draw(sample.still)); return }
       quiet?.()
       quiet = stop
       const began = performance.now()
@@ -44,8 +52,14 @@ export function StyleSample({ recipe, playing, onStop }: { recipe: Recipe; playi
       frame = requestAnimationFrame(step)
     }).catch(() => { /* the card keeps its name */ })
     return () => { gone = true; cancelAnimationFrame(frame); if (quiet === stop) quiet = undefined }
-  }, [sample, playing])
-  return <canvas ref={canvas} className="style-sample" width={portrait ? 270 : 480} height={portrait ? 480 : 270} aria-hidden="true" />
+  }, [sample, playing, seen])
+  return <canvas ref={canvas} className="style-sample" width={portrait ? short : long} height={portrait ? long : short} aria-hidden="true" />
+}
+
+/** A style shown on its own scene. */
+export function StyleSample({ recipe, playing, onStop }: { recipe: Recipe; playing: boolean; onStop?: () => void }) {
+  const sample = useMemo(() => styleSample(recipe), [recipe])
+  return <SampleCanvas sample={sample} playing={playing} onStop={onStop} />
 }
 
 export const stillPreferred = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false

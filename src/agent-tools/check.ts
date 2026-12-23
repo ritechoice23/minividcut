@@ -1,6 +1,7 @@
 // Looks for mistakes in an edit the way a careful editor would before exporting. It works from
 // the edit itself, so it is the same check whoever or whatever made the change.
 
+import { captionLook } from '../edit-caption-look.ts'
 import { editDuration, isClip, isText, isVisual, mediaById, trackCaptions, type ClipItem, type EditDocument, type TextItem } from '../edit-doc.ts'
 import { wordsIn } from '../tighten.ts'
 import type { Range } from '../clip'
@@ -136,8 +137,12 @@ export function checkEdit(doc: EditDocument, sounds: Sounds = new Map(), target?
   const texts = doc.items.filter(isText).filter(item => shown(item.track) && !item.props?.sticker)
   const captions: Range[] = doc.tracks.filter(track => !track.hidden).flatMap(track => trackCaptions(doc, track.id).filter(cue =>
     clips.some(clip => clip.track === track.id && clip.props?.caption !== 'Off' && cue.start >= clip.start - 0.01 && cue.start < clip.start + clip.length)))
-  // Bigger captions wrap, and grow upwards from where a single line sits.
-  const captionTop = 78 - Math.max(0, Math.max(100, ...clips.map(clip => clip.props?.captionSize ?? 100)) - 100) * 0.1
+  // Bigger captions wrap. Low ones grow upwards and high ones downwards from where a single line sits.
+  const bands = clips.filter(clip => clip.props?.caption !== 'Off').map(clip => {
+    const { y, size } = captionLook(clip.props)
+    const more = Math.max(0, size - 100) * 0.1
+    return [y - 6 - (y < 40 ? 0 : more), y + 7 + (y > 60 ? 0 : more)]
+  })
   for (const item of texts) {
     const letters = item.text.replace(/\s+/g, ' ').length
     const needed = 0.6 + letters / 18
@@ -149,7 +154,7 @@ export function checkEdit(doc: EditDocument, sounds: Sounds = new Map(), target?
     const [middle, half] = [middleOf(item), heightOf(item) / 2]
     const [across, wideHalf] = [50 + (item.props?.x ?? 0), Math.min(50, wide / (doc.format === 'portrait' ? 9 / 16 : 16 / 9) * 50)]
     if (middle - half < -2 || middle + half > 102 || across - wideHalf * 0.7 < -8 || across + wideHalf * 0.7 > 108) add('text-off', item.start, `“${item.text.slice(0, 40)}” (${item.id}) runs over the edge of the frame. Move it inwards.`)
-    if (middle + half > captionTop && middle - half < 91 && captions.some(cue => cue.start < item.start + item.length && cue.end > item.start)) add('text-overlap', item.start, `“${item.text.slice(0, 40)}” (${item.id}) sits on top of the captions.`)
+    if (bands.some(([top, bottom]) => middle + half > top && middle - half < bottom) && captions.some(cue => cue.start < item.start + item.length && cue.end > item.start)) add('text-overlap', item.start, `“${item.text.slice(0, 40)}” (${item.id}) sits on top of the captions.`)
     for (const other of texts) {
       if (other.id <= item.id || other.start >= item.start + item.length || other.start + other.length <= item.start) continue
       if (Math.abs(middleOf(other) - middle) < (heightOf(other) / 2 + half) * 0.8 && Math.abs((other.props?.x ?? 0) - (item.props?.x ?? 0)) < 40) add('text-overlap', Math.max(item.start, other.start), `${item.id} and ${other.id} are texts on top of each other.`)

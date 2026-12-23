@@ -43,6 +43,8 @@ export function styleSample(recipe: Recipe): Sample {
   return { doc: styled, seconds: length * 3, still: Math.min(length - 0.15, 0.8), pictures }
 }
 
+const letters: Record<string, string> = { Uppercase: 'all capitals', Lowercase: 'all lowercase', 'Title case': 'title case' }
+
 /** What a style does, in the words of someone who does not edit for a living. */
 export function styleDetails(recipe: Recipe): { label: string; value: string }[] {
   const shot = +recipe.shot.toFixed(1)
@@ -51,8 +53,8 @@ export function styleDetails(recipe: Recipe): { label: string; value: string }[]
     { label: 'Pace', value: `${recipe.shot <= 3 ? 'Quick' : recipe.shot <= 7 ? 'Steady' : 'Unhurried'}: a new shot about every ${shot} ${shot === 1 ? 'second' : 'seconds'}${recipe.beats ? ', on the beat of your music' : ''}` },
     { label: 'Between shots', value: TRANSITIONS.find(entry => entry.kind === recipe.transition)?.label ?? 'Straight cuts' },
     { label: 'Titles', value: recipe.title },
-    { label: 'Captions', value: recipe.caption },
-    { label: 'Colour', value: recipe.filter },
+    { label: 'Captions', value: [recipe.caption, recipe.caption !== 'Off' && letters[recipe.captionSet?.captionCase ?? 'As written']].filter(Boolean).join(', ') },
+    { label: 'Colour', value: recipe.filter || 'As filmed' },
     ...(effect ? [{ label: 'Effect', value: effect.label }] : []),
     { label: 'Shape', value: recipe.portrait ? 'Turns the edit vertical (9:16)' : 'Keeps the shape of your edit' },
     ...(recipe.total ? [{ label: 'Length', value: `Aims for about ${recipe.total} seconds` }] : []),

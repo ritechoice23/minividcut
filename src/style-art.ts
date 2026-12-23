@@ -1,17 +1,8 @@
 // The pictures behind the edit styles. Every scene is drawn here for MiniVidCut, so there is
 // nothing to download, credit or license, and each one suits the style it stands for.
 
-const fade = (id: string, stops: string, turn = 'x2="0" y2="1"') =>
-  `<linearGradient id="${id}" x1="0" y1="0" ${turn}>${stops.split(' ').map((color, at, all) => `<stop offset="${at / (all.length - 1)}" stop-color="${color}"/>`).join('')}</linearGradient>`
-const glow = (id: string, color: string) =>
-  `<radialGradient id="${id}"><stop offset="0" stop-color="${color}"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></radialGradient>`
-const sky = (stops: string, extra = '') => `<defs>${fade('s', stops)}${extra}</defs><rect width="320" height="180" fill="url(#s)"/>`
-const row = (count: number, draw: (at: number) => string) => Array.from({ length: count }, (_, at) => draw(at)).join('')
-/** A person from the chest up, standing at x, with their shoulders resting on `floor`. */
-const person = (x: number, floor: number, size: number, coat: string, skin: string, hair: string) =>
-  `<g transform="translate(${x} ${floor}) scale(${size})"><path d="M-34 0c0-26 14-36 34-36s34 10 34 36z" fill="${coat}"/><path d="M-7-46h14v14q-7 7-14 0z" fill="${skin}"/><ellipse cy="-58" rx="14" ry="17" fill="${skin}"/><path d="M-15-58c-2-18 8-24 16-23 10 0 17 8 14 23-3-8-7-12-12-13-7 1-15 3-18 13z" fill="${hair}"/></g>`
-
-type Scene = { art: string; /** Where the closer second shot looks: x, y and width of a 16:9 window. */ close: [number, number, number]; title: string; lines: [string, string] }
+import { moreScenes } from './style-art-more.ts'
+import { fade, glow, person, row, sky, type Scene } from './style-art-parts.ts'
 
 const scenes: Record<string, Scene> = {
   'Travel film': {
@@ -122,6 +113,7 @@ const scenes: Record<string, Scene> = {
       '<g fill="#120806"><circle cx="160" cy="68" r="10"/><path d="M144 142v-46q2-15 16-15t16 15v46h-12v-28h-8v28z"/><path d="M174 90l26-34 6 5-24 40zM146 90l-20 18-14-12 5-5 9 6 16-16z"/></g>' +
       row(18, at => `<g fill="#0a0403"><circle cx="${6 + at * 18.5}" cy="${168 + (at % 2) * 5}" r="7.5"/><path d="M${-5 + at * 18.5} 190v-8q11-10 22 0v8z"/></g>`),
   },
+  ...moreScenes,
 }
 
 const svg = (view: string, art: string) => `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="${view}">${art}</svg>`)}`
@@ -142,3 +134,6 @@ export function styleArt(name: string): StyleArt {
   made.set(name, result)
   return result
 }
+
+/** Every scene there is, to choose one for a style. */
+export const artNames: readonly string[] = Object.keys(scenes)

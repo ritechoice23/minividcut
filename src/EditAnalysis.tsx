@@ -14,7 +14,7 @@ import {toAss,toSrt} from './subtitles'
 
 import {presets as saved,presetKey as storage} from './edit-director'
 /** Measures a video the person likes and makes a style of it. With a `title` it is also the head of its panel, and the saved styles are listed by that panel. */
-export function ReferenceStyle({preview,title,onSaved}:{preview:(r:Recipe)=>void;title?:string;onSaved?:()=>void}){
+export function ReferenceStyle({preview,onDraft}:{preview?:(r:Recipe)=>void;/** Takes what was measured to the style maker instead of the small form here. */onDraft?:(r:Recipe,found:string)=>void}){
  const [list,setList]=useState(saved)
  const [draft,setDraft]=useState<Recipe>()
  const [status,note]=useState('')
@@ -32,27 +32,29 @@ export function ReferenceStyle({preview,title,onSaved}:{preview:(r:Recipe)=>void
       const bytes=await invoke<ArrayBuffer>('edit_samples',{path,start:0,seconds,count:Math.min(180,Math.ceil(seconds*4))})
       return analyzeShots(new Uint8Array(bytes),seconds)
     })
-    setDraft(referenceRecipe(stats,'My style '+(list.length+1)))
-    note(stats.cuts.length+' likely cuts in '+seconds.toFixed(1)+' seconds. Timing and color are estimates. Typography and transitions use preset defaults.')
+    const found=stats.cuts.length+' likely cuts in '+seconds.toFixed(1)+' seconds. Timing and color are estimates. Titles, captions and transitions start from a style with that pace.'
+    const recipe=referenceRecipe(stats,'My style '+(list.length+1))
+    if(onDraft){note('');onDraft(recipe,found);return}
+    setDraft(recipe)
+    note(found)
    }catch(e){note(String(e))}finally{setBusy(false)}
  }
- const start=<button disabled={busy} className="button small outline" title="Measures the cuts and colour of a video you like, on this computer" onClick={()=>void read()}><Sparkles size={14}/><span className="reference-verb">Create from reference</span></button>
- return <>{title&&<div className="shelf-head"><h2>{title}</h2>{start}</div>}
- {(!title||status||draft)&&<div className="reference-editor">
-  {!title&&start}
+ const start=<button disabled={busy} className="button small outline" title="Measures the cuts and colour of a video you like, on this computer" onClick={()=>void read()}><Sparkles size={14}/><span className="reference-verb">Copy from a video</span></button>
+ return <div className="reference-editor">
+  {start}
   {status&&<p className="edit-hint">{status}</p>}
   {draft&&<>
     <input aria-label="Style name" maxLength={60} value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/>
     <Slider label="Shot length" shown={draft.shot+' s'} min={.5} max={30} step={.1} value={draft.shot} onChange={shot=>setDraft({...draft,shot})} />
     <Choice label="Reference grade" value={draft.filter} options={Object.keys(filters).map(f=>({value:f,label:f}))} onChange={filter=>setDraft({...draft,filter})} />
-    <button className="button small outline" onClick={()=>preview(draft)}>Preview</button>
+    <button className="button small outline" onClick={()=>preview?.(draft)}>Preview</button>
     <button className="button small primary" disabled={!draft.name.trim()} onClick={()=>{
        const next=[draft,...list.filter(r=>r.name!==draft.name)].slice(0,30)
-       try{localStorage.setItem(storage,JSON.stringify(next));setList(next);setDraft(undefined);note('Style saved locally.');onSaved?.()}catch{note('Unable to save the style.')}
+       try{localStorage.setItem(storage,JSON.stringify(next));setList(next);setDraft(undefined);note('Style saved locally.')}catch{note('Unable to save the style.')}
     }}>Save style</button>
   </>}
-  {!title&&list.map(r=><button className="text-button" key={r.name} onClick={()=>preview(r)}>▶ {r.name}</button>)}
- </div>}</>
+  {!onDraft&&list.map(r=><button className="text-button" key={r.name} onClick={()=>preview?.(r)}>▶ {r.name}</button>)}
+ </div>
 }
 
 export function AnalyzeItem({doc,item,tab,preview}:{doc:EditDocument;item:Item;tab:InspectorTab;preview:(d:EditDocument,name:string)=>void}){

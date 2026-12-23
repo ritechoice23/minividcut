@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **The AI now works in the editor, step by step.** With Claude Code, a request in Edits is carried out with the editor's own tools. It reads what is said, makes a change, sees the result and goes on, while you watch the timeline change. One Undo takes the whole request back.
+- **Finish this video.** Type / in the AI box to go from raw footage to ready to export. You get a short plan first, and nothing changes until you say “go”.
+- **Cuts that do not clip words.** The AI's cuts land in the quiet between words, measured from the sound. Joins in the sound no longer click.
+- **Checked before it says done.** MiniVidCut looks for clipped words, long silences, unreadable text and loud music, and has the AI fix what it finds.
+- **Nothing lost halfway.** If the app closes or the AI stops during a request, the steps it had done are still there.
+- **Let it see your edit** now sends the moments Claude Code asks to look at, up to 24 small stills with a request instead of 8. It is still off unless you turned it on.
+
 ## 1.49.1
 
 - **AI edits always reach your video.** If the project changed while the assistant was thinking, its whole answer was dropped without a word. It now goes onto the edit as it is. If something is in the way, the answer waits with a **Show on my video** button.

@@ -232,7 +232,7 @@ export function AgentSetup({ preferences, onPreferences, localReady, only, onDon
         onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />
       <datalist id="agent-models">{models.map(entry => <option key={entry.id} value={entry.id} />)}</datalist>
     </div>}
-    {chosen && <Toggle label="Let it see your edit" detail={`In Edits, sends up to 8 small still pictures of the timeline to ${agentMeta(chosen).name} with each request, so it can judge the picture and check its work. Slower, and needs a model that reads images.`}
+    {chosen && <Toggle label="Let it see your edit" detail={`In Edits, sends ${chosen === 'claude' ? 'small still pictures of the timeline to Claude Code when it asks to look, up to 24' : `up to 8 small still pictures of the timeline to ${agentMeta(chosen).name}`} with each request, so it can judge the picture and check its work. Slower, and needs a model that reads images.`}
       on={preferences.aiFrames[chosen]} onChange={on => onPreferences({ ...latest.current, aiFrames: { ...latest.current.aiFrames, [chosen]: on } })} />}
     {!only && <p className="agent-note">An assistant receives text: what is said, and in Edits your request, file names and the timeline. It never receives your video or audio files{chosen && preferences.aiFrames[chosen] ? '. You also let it see small still pictures of your edits' : ', or any picture unless you turn that on'}. MiniVidCut never sees your sign-in.</p>}
   </div>

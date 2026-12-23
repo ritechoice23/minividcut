@@ -25,17 +25,16 @@ import {
 } from './editor-shared'
 import { nextId, selectDuration, sourceRequest, useSession, videoElement } from './session-store'
 import { setCaptionsOpen, setClipActions, setDragRanges, setEditStatus, setGrabbingTimeline, setMomentsOpen, setNotice, setPanning, setPlaying, setRenaming, setTimelineStart, setTimelineZoom, useUi } from './ui-store'
+import { selectBusy, useClipLocked, useExportState } from './export-store'
 
 export type TimelineEditingContext = {
   activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
   activeFormat: { ratio: string; aspect: number; size: string; label: string; icon: LucideIcon; } | { ratio: string; aspect: number; size: string; label: string; icon: LucideIcon; }
-  busy: boolean
   canPosition: boolean
   canTrim: boolean
   captionJob: RefObject<CaptionJob | null>
   captionKey: string
   clipEdgeDrag: RefObject<{ clip: Clip; side: "start" | "end"; axisPointer: number; value: number; recorded: boolean; } | null>
-  clipLocked: (id: number) => boolean
   clips: Clip[]
   compact: boolean
   format: Format
@@ -82,13 +81,15 @@ export type TimelineEditingContext = {
 
 export function useTimelineEditing(context: TimelineEditingContext) {
   const {
-    activeCaptions, activeFormat, busy, canPosition, canTrim, captionJob, captionKey, clipEdgeDrag, clipLocked, clips,
-    compact, format, frameDrag, framing, joined, keptRanges, localDesign, marks, markShown, musicPlayer, pct,
-    playheadOffset, playingMoment, playUntil, position, previewAspect, range, recordEdit, resetWheelZoom,
-    revealTimelineTime, reviewIndex, seek, selectedClip, selectedId, selectedLocked, sendSpeakerCancellation, sequence,
-    setClipPreview, setSpeakerProgress, snapView, speakerJob, stopSequence, timelineDrag, timelineDuration,
-    timelinePanned, toSource, toView, track, transcript, trimDrag, visibleTime,
+    activeCaptions, activeFormat, canPosition, canTrim, captionJob, captionKey, clipEdgeDrag, clips, compact, format,
+    frameDrag, framing, joined, keptRanges, localDesign, marks, markShown, musicPlayer, pct, playheadOffset,
+    playingMoment, playUntil, position, previewAspect, range, recordEdit, resetWheelZoom, revealTimelineTime,
+    reviewIndex, seek, selectedClip, selectedId, selectedLocked, sendSpeakerCancellation, sequence, setClipPreview,
+    setSpeakerProgress, snapView, speakerJob, stopSequence, timelineDrag, timelineDuration, timelinePanned, toSource,
+    toView, track, transcript, trimDrag, visibleTime,
   } = context
+  const busy = useExportState(selectBusy)
+  const clipLocked = useClipLocked()
   const splitMode = useUi(state => state.splitMode)
   const timelineZoom = useUi(state => state.timelineZoom)
   const source = useSession(state => state.source)

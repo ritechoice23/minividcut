@@ -11,27 +11,22 @@ import type { usePublisher } from '../usePublisher'
 import { message } from './editor-shared'
 import { useSession } from './session-store'
 import { setNotice } from './ui-store'
+import { selectBusy, setExportChecked, setExportOpen, useExportState } from './export-store'
 
 export type ClipsExportDialogProps = {
   activeFormat: { ratio: string; aspect: number; size: string; label: string; icon: LucideIcon; } | { ratio: string; aspect: number; size: string; label: string; icon: LucideIcon; }
   addCaptionsFor: (id: number) => void
-  busy: boolean
   cancelClipExport: (clipId: number) => void
   cancelExport: () => void
-  cancelingExport: boolean
   checkedExports: Set<number>
   chooseExportFolder: () => Promise<void>
   draftFormat: Format
   draftQuality: Quality
-  exportFolder: string
   exportIsCurrent: boolean
   exportItems: ExportItem[]
-  exportOpen: boolean
   preferences: Preferences
   publisher: ReturnType<typeof usePublisher>
   selectedClip: Clip | undefined
-  setExportChecked: Dispatch<SetStateAction<Set<number> | null>>
-  setExportOpen: Dispatch<SetStateAction<boolean>>
   setFormat: Dispatch<SetStateAction<Format>>
   setQuality: Dispatch<SetStateAction<Quality>>
   setSettingsOpen: Dispatch<SetStateAction<boolean>>
@@ -42,11 +37,14 @@ export type ClipsExportDialogProps = {
 
 export function ClipsExportDialog(props: ClipsExportDialogProps) {
   const {
-    activeFormat, addCaptionsFor, busy, cancelClipExport, cancelExport, cancelingExport, checkedExports,
-    chooseExportFolder, draftFormat, draftQuality, exportFolder, exportIsCurrent, exportItems, exportOpen, preferences,
-    publisher, selectedClip, setExportChecked, setExportOpen, setFormat, setQuality, setSettingsOpen,
-    setSettingsSection, startExport, summary,
+    activeFormat, addCaptionsFor, cancelClipExport, cancelExport, checkedExports, chooseExportFolder, draftFormat,
+    draftQuality, exportIsCurrent, exportItems, preferences, publisher, selectedClip, setFormat, setQuality,
+    setSettingsOpen, setSettingsSection, startExport, summary,
   } = props
+  const exportOpen = useExportState(state => state.exportOpen)
+  const exportFolder = useExportState(state => state.exportFolder)
+  const cancelingExport = useExportState(state => state.cancelingExport)
+  const busy = useExportState(selectBusy)
   const source = useSession(state => state.source)
   return (
     <ExportDialog open={exportOpen} items={exportItems} checked={checkedExports} aspect={activeFormat.aspect}

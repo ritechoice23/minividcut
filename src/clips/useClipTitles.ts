@@ -11,15 +11,13 @@ import { writeClipTitle } from './clip-titles'
 import { AUTO_TITLES_KEY, message, setClips, TITLE_DOWNLOAD_KEY } from './editor-shared'
 import { importLock, sourceRequest, useSession } from './session-store'
 import { setNotice, useUi } from './ui-store'
+import { selectBusy, useClipLocked, useExportState } from './export-store'
 
 export type ClipTitlesContext = {
   autoTitles: boolean
-  busy: boolean
   captionsRunning: boolean
-  clipLocked: (id: number) => boolean
   clips: Clip[]
   describedClips: RefObject<Set<string>>
-  exportOpen: boolean
   momentRunning: boolean
   preferences: Preferences
   refreshCaptionModel: () => Promise<CaptionModel>
@@ -38,10 +36,13 @@ export type ClipTitlesContext = {
 
 export function useClipTitles(context: ClipTitlesContext) {
   const {
-    autoTitles, busy, captionsRunning, clipLocked, clips, describedClips, exportOpen, momentRunning, preferences,
-    refreshCaptionModel, requestedTitle, setAutoTitles, setRequestedTitle, settingsOpen, setTitleError,
-    setTitleProgress, titledClips, titleError, titleJob, titleProgress, withSpeech,
+    autoTitles, captionsRunning, clips, describedClips, momentRunning, preferences, refreshCaptionModel,
+    requestedTitle, setAutoTitles, setRequestedTitle, settingsOpen, setTitleError, setTitleProgress, titledClips,
+    titleError, titleJob, titleProgress, withSpeech,
   } = context
+  const exportOpen = useExportState(state => state.exportOpen)
+  const busy = useExportState(selectBusy)
+  const clipLocked = useClipLocked()
   const renaming = useUi(state => state.renaming)
   const source = useSession(state => state.source)
   const loading = useSession(state => state.loading)

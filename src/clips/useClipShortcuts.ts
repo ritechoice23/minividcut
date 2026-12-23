@@ -1,6 +1,6 @@
 // Keyboard shortcuts in Clips: what each key action does, and the listeners that run them.
 // The listeners read the latest state through a ref, so they are attached once.
-import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 import type { Range } from '../clip'
 import { CLIP_ACTIONS, clipKeyOf } from '../clip-actions'
 import type { Draft } from '../clip-draft'
@@ -10,6 +10,7 @@ import type { Preferences } from '../preferences'
 import { actionForKey, needsFreeTyping } from '../shared/keys'
 import { useSession } from './session-store'
 import { selectCaptionsOpen, setMomentsOpen, setPaletteOpen, setPanel, setShortcuts, useUi } from './ui-store'
+import { exportLock, setExportChecked, setExportOpen, useExportState } from './export-store'
 
 export type ClipShortcutsContext = {
   addClip: () => void
@@ -18,13 +19,9 @@ export type ClipShortcutsContext = {
   chooseVideo: (draft?: Draft) => Promise<void>
   closeCaptions: () => void
   editBoundary: (side: keyof Range, value: number, original?: Range) => boolean
-  exportLock: RefObject<boolean>
-  exportOpen: boolean
   preferences: Preferences
   redoEdit: () => void
   seekPlayback: (offset: number) => void
-  setExportChecked: Dispatch<SetStateAction<Set<number> | null>>
-  setExportOpen: Dispatch<SetStateAction<boolean>>
   settingsOpen: boolean
   togglePlay: () => void
   undoEdit: () => void
@@ -33,9 +30,10 @@ export type ClipShortcutsContext = {
 
 export function useClipShortcuts(context: ClipShortcutsContext) {
   const {
-    addClip, addMarkAt, askInput, chooseVideo, closeCaptions, editBoundary, exportLock, exportOpen, preferences,
-    redoEdit, seekPlayback, setExportChecked, setExportOpen, settingsOpen, togglePlay, undoEdit, zoomTimelineTo,
+    addClip, addMarkAt, askInput, chooseVideo, closeCaptions, editBoundary, preferences, redoEdit, seekPlayback,
+    settingsOpen, togglePlay, undoEdit, zoomTimelineTo,
   } = context
+  const exportOpen = useExportState(state => state.exportOpen)
   const paletteOpen = useUi(state => state.paletteOpen)
   const shortcuts = useUi(state => state.shortcuts)
   const timelineZoom = useUi(state => state.timelineZoom)

@@ -1,7 +1,7 @@
 // Music and intro/outro for the Clips editor: which track plays, keeping the preview's music in step
 // with the video, and changing the project's or a clip's music and bookends.
 import { invoke } from '@tauri-apps/api/core'
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Bookend, Bookends } from '../bookends'
 import type { Clip, Range } from '../clip'
 import {
@@ -12,9 +12,9 @@ import type { ImportedTrack } from '../MusicMenu'
 import { message, setClips, setProjectBookends, setProjectMusic } from './editor-shared'
 import { importLock, sourceRequest, useSession, videoElement } from './session-store'
 import { setNotice, useUi } from './ui-store'
+import { exportLock } from './export-store'
 
 export type ClipMusicContext = {
-  exportLock: RefObject<boolean>
   previewRate: number
   projectMusic: Music | null
   range: Range
@@ -24,7 +24,7 @@ export type ClipMusicContext = {
 }
 
 export function useClipMusic(context: ClipMusicContext) {
-  const { exportLock, previewRate, projectMusic, range, recordEdit, recordRapidEdit, selectedClip } = context
+  const { previewRate, projectMusic, range, recordEdit, recordRapidEdit, selectedClip } = context
   const muted = useUi(state => state.muted)
   const previewVolume = useUi(state => state.previewVolume)
   const previewPath = useSession(state => state.previewPath)

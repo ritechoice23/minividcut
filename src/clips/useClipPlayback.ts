@@ -10,9 +10,10 @@ import type { Moment } from '../moments'
 import type { Music } from '../music'
 import type { Format } from '../preferences'
 import type { useSequenceCompositor } from '../sequence-compositor'
-import { message, type ExportBatch } from './editor-shared'
+import { message } from './editor-shared'
 import { selectDuration, useSession, videoElement } from './session-store'
 import { setNotice, useUi } from './ui-store'
+import { useExportState } from './export-store'
 
 export type ClipPlaybackContext = {
   activeMusic: Music | null
@@ -20,7 +21,6 @@ export type ClipPlaybackContext = {
   clips: Clip[]
   closeClipPreview: () => void
   currentCaptions: CaptionTrack | undefined
-  exportBatch: ExportBatch | null
   format: Format
   framing: Framing
   ignoreTimeUpdateUntil: RefObject<number>
@@ -45,11 +45,11 @@ export type ClipPlaybackContext = {
 
 export function useClipPlayback(context: ClipPlaybackContext) {
   const {
-    activeMusic, bookends, clips, closeClipPreview, currentCaptions, exportBatch, format, framing,
-    ignoreTimeUpdateUntil, musicPath, musicPlayer, playingMoment, playUntil, position, previewSegments, range,
-    reviewIndex, sections, selectedId, sequence, sequenceActive, sequenceKey, setPlaybackTime, stopSequence, toSource,
-    toView,
+    activeMusic, bookends, clips, closeClipPreview, currentCaptions, format, framing, ignoreTimeUpdateUntil, musicPath,
+    musicPlayer, playingMoment, playUntil, position, previewSegments, range, reviewIndex, sections, selectedId,
+    sequence, sequenceActive, sequenceKey, setPlaybackTime, stopSequence, toSource, toView,
   } = context
+  const exportBatch = useExportState(state => state.exportBatch)
   const muted = useUi(state => state.muted)
   const source = useSession(state => state.source)
   const loading = useSession(state => state.loading)

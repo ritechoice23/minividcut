@@ -24,12 +24,12 @@ import { clipDocument } from './document-store'
 import { message, setClips, setReviewClipId, setSelectedDesignId, setSelectedId } from './editor-shared'
 import { nextId, selectDuration, sourceRequest, useSession, videoElement } from './session-store'
 import { closeClipActions, closeToolbarMenu, setCaptionsOpen, setClipActions, setClipReviewOpen, setEditStatus, setMomentsOpen, setNotice, setPanel, setRenaming, useUi } from './ui-store'
+import { exportLock, selectBusy, setExportChecked, setExportOpen, setHandoff, useExportState } from './export-store'
 
 export type ClipListContext = {
   activeMusic: Music | null
   askEdits: (ask: EditAsk, show?: boolean) => void
   bookends: Bookends
-  busy: boolean
   canMixPreview: boolean
   captionClip: (clip: Clip) => void
   captionJob: RefObject<CaptionJob | null>
@@ -41,10 +41,8 @@ export type ClipListContext = {
   disabled: boolean
   draftFormat: Format
   draftFraming: Framing
-  exportLock: RefObject<boolean>
   format: Format
   framing: Framing
-  handoff: { name: string; jobId: string; percent?: number; stopping?: boolean; } | null
   hasKeptEdit: boolean
   heardCues: CaptionCue[]
   keptRanges: Range[]
@@ -67,9 +65,6 @@ export type ClipListContext = {
   selectedId: number | null
   sequence: ReturnType<typeof useSequenceCompositor>
   setClipPreview: Dispatch<SetStateAction<{ id: number; remaining: number[]; } | null>>
-  setExportChecked: Dispatch<SetStateAction<Set<number> | null>>
-  setExportOpen: Dispatch<SetStateAction<boolean>>
-  setHandoff: Dispatch<SetStateAction<{ name: string; jobId: string; percent?: number; stopping?: boolean; } | null>>
   sharedDesign: DesignLayer[]
   stopSequence: () => void
   tightenClips: (targets: Clip[]) => void
@@ -79,13 +74,14 @@ export type ClipListContext = {
 
 export function useClipList(context: ClipListContext) {
   const {
-    activeMusic, askEdits, bookends, busy, canMixPreview, captionClip, captionJob, captionsRunning, clipName,
-    clipPreview, clips, currentCaptions, disabled, draftFormat, draftFraming, exportLock, format, framing, handoff,
-    hasKeptEdit, heardCues, keptRanges, momentRunning, musicPath, musicPlayer, playUntil, position, positions,
-    previewSegments, projectBookends, projectMusic, range, recordEdit, renameClick, renameClip, resetRange,
-    reviewClipId, selectClip, selectedId, sequence, setClipPreview, setExportChecked, setExportOpen, setHandoff,
-    sharedDesign, stopSequence, tightenClips, titleClip, updateClip,
+    activeMusic, askEdits, bookends, canMixPreview, captionClip, captionJob, captionsRunning, clipName, clipPreview,
+    clips, currentCaptions, disabled, draftFormat, draftFraming, format, framing, hasKeptEdit, heardCues, keptRanges,
+    momentRunning, musicPath, musicPlayer, playUntil, position, positions, previewSegments, projectBookends,
+    projectMusic, range, recordEdit, renameClick, renameClip, resetRange, reviewClipId, selectClip, selectedId,
+    sequence, setClipPreview, sharedDesign, stopSequence, tightenClips, titleClip, updateClip,
   } = context
+  const handoff = useExportState(state => state.handoff)
+  const busy = useExportState(selectBusy)
   const clipReviewOpen = useUi(state => state.clipReviewOpen)
   const muted = useUi(state => state.muted)
   const source = useSession(state => state.source)

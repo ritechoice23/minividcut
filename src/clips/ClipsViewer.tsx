@@ -20,12 +20,12 @@ import { setSelectedDesignId } from './editor-shared'
 import { ImportPrompt, Transport } from './ViewerParts'
 import { selectDuration, selectHasSource, sourceRequest, useSession, videoElement } from './session-store'
 import { setMuted, setNotice, setPlaying, setPreviewVolume, setVisibleHint, useUi } from './ui-store'
+import { selectBusy, useExportState } from './export-store'
 
 export type ClipsViewerProps = {
   activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
   activeDesign: DesignLayer[]
   addDesignKey: string
-  busy: boolean
   canMixPreview: boolean
   canPosition: boolean
   changeDesign: (entry: DesignEntry, next: DesignLayer) => void
@@ -77,14 +77,15 @@ export type ClipsViewerProps = {
 
 export function ClipsViewer(props: ClipsViewerProps) {
   const {
-    activeCaptions, activeDesign, addDesignKey, busy, canMixPreview, canPosition, changeDesign, chooseVideo,
-    clipFrames, clipName, closeClipPreview, compact, designEntries, designImages, disabled, editingCaptionJob, endPan,
-    format, framing, ignoreTimeUpdateUntil, movePan, musicPath, musicPlayer, nextClip, objectPosition, playerPlaying,
+    activeCaptions, activeDesign, addDesignKey, canMixPreview, canPosition, changeDesign, chooseVideo, clipFrames,
+    clipName, closeClipPreview, compact, designEntries, designImages, disabled, editingCaptionJob, endPan, format,
+    framing, ignoreTimeUpdateUntil, movePan, musicPath, musicPlayer, nextClip, objectPosition, playerPlaying,
     playUntil, previousClip, resumeAfterSourceSwap, saveCaptionStyle, seek, seekPlayback, selectClip, selectedClip,
     selectedLayerId, selectedLocked, sequence, sequenceActive, sequenceKey, setFormat, setMusicPlayer, setPlaybackTime,
     setPreviewAspect, showCaptionEditor, startPan, stopSequence, syncMusic, timelineDuration, togglePlay, toView,
     useProxy,
   } = props
+  const busy = useExportState(selectBusy)
   const panel = useUi(state => state.panel)
   const guide = useUi(state => state.guide)
   const panning = useUi(state => state.panning)

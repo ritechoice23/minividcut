@@ -20,9 +20,9 @@ import { listenToVideo as listenToVideoFor, type ListenJob } from './listen'
 import type { MomentCache } from './moment-search'
 import { importLock, selectDuration, setSourceHasNoAudio, sourceRequest, useSession, videoElement } from './session-store'
 import { setEditStatus, setNotice, useUi } from './ui-store'
+import { exportLock, selectBusy, useExportState } from './export-store'
 
 export type ClipTranscriptContext = {
-  busy: boolean
   cancelSpeech: (owner: string) => void
   canMixPreview: boolean
   captionJob: RefObject<CaptionJob | null>
@@ -32,7 +32,6 @@ export type ClipTranscriptContext = {
   compact: boolean
   currentCaptions: CaptionTrack | undefined
   disabled: boolean
-  exportLock: RefObject<boolean>
   folderTarget: FolderTarget | null
   format: Format
   framing: Framing
@@ -63,12 +62,13 @@ export type ClipTranscriptContext = {
 
 export function useClipTranscript(context: ClipTranscriptContext) {
   const {
-    busy, cancelSpeech, canMixPreview, captionJob, captionsRunning, clips, closeClipPreview, compact, currentCaptions,
-    disabled, exportLock, folderTarget, format, framing, joined, keptRanges, listenJob, momentCache, musicPlayer,
-    position, preferences, recordEdit, recordingNow, refreshCaptionModel, seek, selectedClip, sequence, setClipPreview,
+    cancelSpeech, canMixPreview, captionJob, captionsRunning, clips, closeClipPreview, compact, currentCaptions,
+    disabled, folderTarget, format, framing, joined, keptRanges, listenJob, momentCache, musicPlayer, position,
+    preferences, recordEdit, recordingNow, refreshCaptionModel, seek, selectedClip, sequence, setClipPreview,
     setListening, setListeningCanceling, settingsOpen, setTranscriptRevision, stopSequence, toSource, transcript,
     transcriptRevision, withSpeech,
   } = context
+  const busy = useExportState(selectBusy)
   const panel = useUi(state => state.panel)
   const muted = useUi(state => state.muted)
   const source = useSession(state => state.source)

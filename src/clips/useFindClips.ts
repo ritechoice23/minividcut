@@ -12,6 +12,7 @@ import { momentKey, type FindTab } from './FindPanel'
 import { searchMoments as runMomentSearch, type MomentCache, type MomentJob } from './moment-search'
 import { importLock, nextId, sourceRequest, useSession, videoElement } from './session-store'
 import { setEditStatus, setMomentsOpen, setNotice, useUi } from './ui-store'
+import { exportLock } from './export-store'
 
 export type FindClipsContext = {
   cancelSpeech: (owner: string) => void
@@ -19,7 +20,6 @@ export type FindClipsContext = {
   confirmSpeechDownload: (hasTranscript: boolean) => Promise<boolean>
   confirmTitleDownload: (automatic: boolean, hasTranscript?: boolean, searching?: boolean) => Promise<boolean>
   draftCaptions: Record<string, CaptionTrack | undefined>
-  exportLock: RefObject<boolean>
   folderSearch: { request: string; limit: number; total: number; } | null
   playUntil: RefObject<number | null>
   preferences: Preferences
@@ -38,9 +38,9 @@ export type FindClipsContext = {
 
 export function useFindClips(context: FindClipsContext) {
   const {
-    cancelSpeech, clips, confirmSpeechDownload, confirmTitleDownload, draftCaptions, exportLock, folderSearch,
-    playUntil, preferences, recordEdit, refreshCaptionModel, revealTimelineTime, searchFolder, sections, seek,
-    setAgentIssue, setFolderSearch, setTranscriptRevision, sharedCaptionStyle, withSpeech,
+    cancelSpeech, clips, confirmSpeechDownload, confirmTitleDownload, draftCaptions, folderSearch, playUntil,
+    preferences, recordEdit, refreshCaptionModel, revealTimelineTime, searchFolder, sections, seek, setAgentIssue,
+    setFolderSearch, setTranscriptRevision, sharedCaptionStyle, withSpeech,
   } = context
   const momentsOpen = useUi(state => state.momentsOpen)
   const source = useSession(state => state.source)

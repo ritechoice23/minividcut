@@ -19,12 +19,12 @@ import type { CaptionJob } from './caption-job'
 import type { Panel } from './editor-shared'
 import { selectDuration, selectHasSource, setVoiceSource, useSession, videoElement } from './session-store'
 import { setContextMenu, setMomentsOpen, setPaletteOpen, setRenaming, useUi } from './ui-store'
+import { selectBusy, useClipLocked, useExportState } from './export-store'
 
 export type ClipMenusContext = {
   addClip: () => void
   addMarkAt: (at: number) => void
   askInput: RefObject<HTMLInputElement | null>
-  busy: boolean
   canMixPreview: boolean
   canPosition: boolean
   canSaveRange: boolean
@@ -33,7 +33,6 @@ export type ClipMenusContext = {
   captionJob: RefObject<CaptionJob | null>
   chooseVideo: (draft?: Draft) => Promise<void>
   ck: (id: string) => string | undefined
-  clipLocked: (id: number) => boolean
   clipName: (clip: Clip) => string
   clips: Clip[]
   disabled: boolean
@@ -76,13 +75,15 @@ export type ClipMenusContext = {
 
 export function useClipMenus(context: ClipMenusContext) {
   const {
-    addClip, addMarkAt, askInput, busy, canMixPreview, canPosition, canSaveRange, canTrim, captionClip, captionJob,
-    chooseVideo, ck, clipLocked, clipName, clips, disabled, duplicateClip, editBoundary, editingCaptionJob, exportOnly,
-    goHome, marks, markShown, musicPlayer, openExport, openInEdits, playerPlaying, previewClip, projectBusy, range,
+    addClip, addMarkAt, askInput, canMixPreview, canPosition, canSaveRange, canTrim, captionClip, captionJob,
+    chooseVideo, ck, clipName, clips, disabled, duplicateClip, editBoundary, editingCaptionJob, exportOnly, goHome,
+    marks, markShown, musicPlayer, openExport, openInEdits, playerPlaying, previewClip, projectBusy, range,
     recordingNow, removeClip, removeMarkId, resetTimeline, seek, selectClip, sequence, setFramePosition,
     setSettingsOpen, splitAtPlayhead, TABS, timelineBody, titleClip, togglePanel, togglePlay, toSource, trimDisabled,
     trimSection, updateClip, visibleTime, zoomTimelineTo,
   } = context
+  const busy = useExportState(selectBusy)
+  const clipLocked = useClipLocked()
   const timelineZoom = useUi(state => state.timelineZoom)
   const source = useSession(state => state.source)
   const loading = useSession(state => state.loading)

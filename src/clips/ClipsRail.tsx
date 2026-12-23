@@ -4,9 +4,9 @@ import type { ReactNode } from 'react'
 import type { Panel } from './editor-shared'
 import { selectHasSource, useSession } from './session-store'
 import { setMomentsOpen, useUi } from './ui-store'
+import { selectBusy, useExportState } from './export-store'
 
 export type ClipsRailProps = {
-  busy: boolean
   canOpenPanels: boolean
   folderSearch: { request: string; limit: number; total: number; } | null
   momentRunning: boolean
@@ -16,7 +16,8 @@ export type ClipsRailProps = {
 }
 
 export function ClipsRail(props: ClipsRailProps) {
-  const { busy, canOpenPanels, folderSearch, momentRunning, multipleVideos, items, togglePanel } = props
+  const { canOpenPanels, folderSearch, momentRunning, multipleVideos, items, togglePanel } = props
+  const busy = useExportState(selectBusy)
   const panel = useUi(state => state.panel)
   const momentsOpen = useUi(state => state.momentsOpen)
   const loading = useSession(state => state.loading)

@@ -14,11 +14,11 @@ import type { AppUpdate } from './useAppUpdate'
 import { TAB_LABELS, type AppTab } from './workspace'
 import { selectBaseName, selectDuration, selectHasSource, useSession } from './clips/session-store'
 import { setMomentsOpen, setNotice, setPaletteOpen, setVisibleHint } from './clips/ui-store'
+import { selectBusy, useExportState } from './clips/export-store'
 
 export type AppTopBarProps = {
   activeProjectId: RefObject<string | null>
   appTab: AppTab
-  busy: boolean
   canExport: boolean
   clips: Clip[]
   folderTarget: FolderTarget | null
@@ -48,10 +48,11 @@ export type AppTopBarProps = {
 
 export function AppTopBar(props: AppTopBarProps) {
   const {
-    activeProjectId, appTab, busy, canExport, clips, folderTarget, homeStats, linkPercent, multipleVideos, nextStep,
-    onHome, openExport, projectBusy, recordingNow, renameProject, renameSignal, setActionHost, setAppTab, setCrumbHost,
+    activeProjectId, appTab, canExport, clips, folderTarget, homeStats, linkPercent, multipleVideos, nextStep, onHome,
+    openExport, projectBusy, recordingNow, renameProject, renameSignal, setActionHost, setAppTab, setCrumbHost,
     setSettingsOpen, settingsOpen, setTitleHost, showHint, stepButton, summary, tabs, togglePanel, updates,
   } = props
+  const busy = useExportState(selectBusy)
   const source = useSession(state => state.source)
   const linkProgress = useSession(state => state.linkProgress)
   const projectName = useSession(state => state.projectName)

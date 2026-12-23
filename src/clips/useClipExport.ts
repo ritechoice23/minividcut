@@ -2,7 +2,6 @@
 // export window offers and has checked.
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
-import type { Dispatch, RefObject, SetStateAction } from 'react'
 import { effectiveBookends, type Bookends } from '../bookends'
 import { prepareCaptionOverlay, prepareDesignOverlay } from '../caption-export'
 import { captionSlice, clipsNeedingCaptions, type CaptionCue, type CaptionStyle, type CaptionTrack } from '../captions'
@@ -19,16 +18,15 @@ import type { Music } from '../music'
 import type { Format, Preferences, Quality } from '../preferences'
 import { defaultPublishTitle } from '../publish'
 import type { usePublisher } from '../usePublisher'
-import { message, setSelectedId, type ExportBatch } from './editor-shared'
+import { message, setSelectedId } from './editor-shared'
 import { planExportBatch, prepareExportClip, skippedNotice } from './export-batch'
 import type { PreparedClip } from './prepared-clip'
 import { fileDialog, importLock, selectBaseName, selectDuration, selectHasSource, useSession } from './session-store'
 import { setEditStatus, setMomentsOpen, setNotice, setPanel } from './ui-store'
+import { cancelRequested, exportClipIds, exportLock, exportOwners, exportReady, exportRequest, pendingFileCancels, selectBusy, setCancelingExport, setExportBatch, setExportChecked, setExportOpen, setPreparingExportArtwork, useExportState } from './export-store'
 
 export type ClipExportContext = {
   activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
-  busy: boolean
-  cancelRequested: RefObject<boolean>
   clipFrames: Record<number, string>
   clipName: (clip: Clip) => string
   clips: Clip[]
@@ -37,17 +35,8 @@ export type ClipExportContext = {
   draftFormat: Format
   draftFraming: Framing
   draftQuality: Quality
-  exportBatch: ExportBatch | null
-  exportChecked: Set<number> | null
-  exportClipIds: RefObject<number[]>
-  exportFolder: string
-  exportLock: RefObject<boolean>
-  exportOwners: RefObject<number[]>
-  exportReady: RefObject<string | null>
-  exportRequest: RefObject<number>
   hasKeptEdit: boolean
   keptRanges: Range[]
-  pendingFileCancels: RefObject<number[]>
   positions: Record<Format, FramePosition>
   preferences: Preferences
   projectBookends: Bookends
@@ -56,22 +45,19 @@ export type ClipExportContext = {
   range: Range
   sections: Range[]
   selectedClip: Clip | undefined
-  setCancelingExport: Dispatch<SetStateAction<boolean>>
-  setExportBatch: Dispatch<SetStateAction<ExportBatch | null>>
-  setExportChecked: Dispatch<SetStateAction<Set<number> | null>>
-  setExportOpen: Dispatch<SetStateAction<boolean>>
-  setPreparingExportArtwork: Dispatch<SetStateAction<boolean>>
   sharedDesign: DesignLayer[]
 }
 
 export function useClipExport(context: ClipExportContext) {
   const {
-    activeCaptions, busy, cancelRequested, clipFrames, clipName, clips, draftCaptions, draftDesign, draftFormat,
-    draftFraming, draftQuality, exportBatch, exportChecked, exportClipIds, exportFolder, exportLock, exportOwners,
-    exportReady, exportRequest, hasKeptEdit, keptRanges, pendingFileCancels, positions, preferences, projectBookends,
-    projectMusic, publisher, range, sections, selectedClip, setCancelingExport, setExportBatch, setExportChecked,
-    setExportOpen, setPreparingExportArtwork, sharedDesign,
+    activeCaptions, clipFrames, clipName, clips, draftCaptions, draftDesign, draftFormat, draftFraming, draftQuality,
+    hasKeptEdit, keptRanges, positions, preferences, projectBookends, projectMusic, publisher, range, sections,
+    selectedClip, sharedDesign,
   } = context
+  const exportChecked = useExportState(state => state.exportChecked)
+  const exportFolder = useExportState(state => state.exportFolder)
+  const exportBatch = useExportState(state => state.exportBatch)
+  const busy = useExportState(selectBusy)
   const source = useSession(state => state.source)
   const duration = useSession(selectDuration)
   const hasSource = useSession(selectHasSource)

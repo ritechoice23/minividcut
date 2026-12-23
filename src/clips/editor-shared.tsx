@@ -12,7 +12,7 @@ export type Panel = 'videos' | 'captions' | 'transcript' | 'design' | 'music' | 
 export type ExportSettings = { format: Format; framing: Framing; position: FramePosition; quality: Quality }
 export const AUTO_TITLES_KEY = 'minividcut.auto-titles'
 export const TITLE_DOWNLOAD_KEY = 'minividcut.title-download-allowed'
-export const EXPORT_FOLDER_KEY = 'minividcut.export-folder'
+export { EXPORT_FOLDER_KEY } from './export-store'
 
 export type ExportBatch = {
   ranges: readonly Clip[]; states: ExportState[]; weights: Range[]; running: boolean; options: ExportSettings

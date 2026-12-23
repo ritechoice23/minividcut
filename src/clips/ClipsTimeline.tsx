@@ -22,14 +22,13 @@ import { AccessibleScrubber, TimelinePlayhead } from './playback'
 import { SectionReview, TimelineStatus, TimelineToolbar } from './TimelineParts'
 import { selectDuration, selectHasSource, useSession, videoElement } from './session-store'
 import { closeToolbarMenu, setDragRanges, setGrabbingTimeline, setNotice, setShowGaps, setTimelineStart, setTimelineZoom, setToolbarMenu, setVisibleHint, useUi } from './ui-store'
+import { selectBusy, useExportState } from './export-store'
 
 export type ClipsTimelineProps = {
   activeJob: ActivityJob
   activeMusic: Music | null
   activityJobs: ActivityJob[]
   addClip: () => void
-  busy: boolean
-  cancelingExport: boolean
   canCloseGaps: boolean
   canSaveRange: boolean
   canTrim: boolean
@@ -67,7 +66,6 @@ export type ClipsTimelineProps = {
   overviewTiles: { index: number; time: number; left: number; }[]
   pct: (value: number) => number
   playheadOffset: RefObject<number>
-  preparingExportArtwork: boolean
   previewMoment: (moment: Moment) => void
   range: Range
   redoEdit: () => void
@@ -117,18 +115,20 @@ export type ClipsTimelineProps = {
 
 export function ClipsTimeline(props: ClipsTimelineProps) {
   const {
-    activeJob, activeMusic, activityJobs, addClip, busy, cancelingExport, canCloseGaps, canSaveRange, canTrim,
-    clipEdgeDrag, clipName, clips, compact, deletedRanges, disabled, editBoundary, editingCaptionJob, filmTiles,
-    finishTrackDrag, footerRedo, footerUndo, frames, hasKeptEdit, inView, keptRanges, labelRowCount, labelRowOf,
-    linkPercent, listening, listenToVideoStable, markOnScreen, marks, moments, moveClipEdgeDrag, moveTrackDrag,
-    musicMarks, musicPath, musicTrack, nextStep, overlaps, overviewTiles, pct, playheadOffset, preparingExportArtwork,
-    previewMoment, range, redoEdit, removeMarkId, renameMark, resetRange, resetTimeline, reviewed, reviewSection,
-    scrollEcho, scrub, sections, seek, seekFromRuler, seekTimeline, selectClip, selectedClip, selectedId,
-    selectedLocked, showHint, soundPeaks, startClipEdgeDrag, startPlayheadDrag, startScrub, startTrackDrag, status,
-    stopSequence, summary, timelineBody, timelineCues, timelineDrag, timelineDuration, timelinePanned, timelinePeaks,
-    timelineScroll, togglePanel, toView, track, trimDisabled, trimDrag, trimSection, undoEdit, viewRange, visibleTime,
-    zoomTimelineTo,
+    activeJob, activeMusic, activityJobs, addClip, canCloseGaps, canSaveRange, canTrim, clipEdgeDrag, clipName, clips,
+    compact, deletedRanges, disabled, editBoundary, editingCaptionJob, filmTiles, finishTrackDrag, footerRedo,
+    footerUndo, frames, hasKeptEdit, inView, keptRanges, labelRowCount, labelRowOf, linkPercent, listening,
+    listenToVideoStable, markOnScreen, marks, moments, moveClipEdgeDrag, moveTrackDrag, musicMarks, musicPath,
+    musicTrack, nextStep, overlaps, overviewTiles, pct, playheadOffset, previewMoment, range, redoEdit, removeMarkId,
+    renameMark, resetRange, resetTimeline, reviewed, reviewSection, scrollEcho, scrub, sections, seek, seekFromRuler,
+    seekTimeline, selectClip, selectedClip, selectedId, selectedLocked, showHint, soundPeaks, startClipEdgeDrag,
+    startPlayheadDrag, startScrub, startTrackDrag, status, stopSequence, summary, timelineBody, timelineCues,
+    timelineDrag, timelineDuration, timelinePanned, timelinePeaks, timelineScroll, togglePanel, toView, track,
+    trimDisabled, trimDrag, trimSection, undoEdit, viewRange, visibleTime, zoomTimelineTo,
   } = props
+  const cancelingExport = useExportState(state => state.cancelingExport)
+  const preparingExportArtwork = useExportState(state => state.preparingExportArtwork)
+  const busy = useExportState(selectBusy)
   const notice = useUi(state => state.notice)
   const toolbarMenu = useUi(state => state.toolbarMenu)
   const timelineZoom = useUi(state => state.timelineZoom)

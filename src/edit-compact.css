@@ -1,21 +1,21 @@
-/* The Edits workspace, compact: a slim rail, chat on the left, preview in the middle, the Inspector on
-   the right, and one full-width timeline underneath. Loaded after every other Edits stylesheet. */
+/* The Edits workspace, compact: a slim rail and the panel it opens fill the left from top to bottom, so the
+   chat has room to work. The preview, the Inspector and the timeline under them share the rest. Loaded after every other Edits stylesheet. */
 .edits-view.cut-mode-on {
   grid-template-columns: 64px clamp(272px, 21vw, 340px) minmax(0, 1fr) clamp(250px, 19vw, 306px);
   grid-template-rows: minmax(0, 1fr) clamp(196px, 31vh, 300px);
   min-width: 0;
 }
 .edits-view.cut-mode-on > * { min-width: 0; min-height: 0; }
-.cut-mode-on > .studio-rail { grid-column: 1; grid-row: 1; padding: 4px 2px; gap: 1px; scrollbar-width: none !important; overflow-x: hidden; }
+.cut-mode-on > .studio-rail { grid-column: 1; grid-row: 1 / -1; padding: 6px 4px; gap: 3px; border-right: 1px solid var(--hair); scrollbar-width: none !important; overflow-x: hidden; }
 .cut-mode-on > .studio-rail::-webkit-scrollbar { display: none; width: 0; }
-.cut-mode-on > .studio-rail button { height: 40px; padding: 0; font-size: 10px; letter-spacing: -.02em; overflow: hidden; gap: 2px; border-radius: 6px; }
+.cut-mode-on > .studio-rail button { height: clamp(40px, 6.4vh, 52px); flex: none; padding: 0; font-size: 10px; letter-spacing: -.02em; overflow: hidden; gap: 2px; border-radius: 6px; }
 .cut-mode-on > .studio-rail button svg { width: 18px; height: 18px; }
 .cut-mode-on > .studio-rail button:first-child { margin-bottom: 4px; }
-.edits-view.cut-mode-on > .edit-side { grid-column: 2; grid-row: 1; }
+.edits-view.cut-mode-on > .edit-side { grid-column: 2; grid-row: 1 / -1; }
 .edits-view.cut-mode-on > .edit-viewer { grid-column: 3; grid-row: 1; padding: 0 10px; display: flex; flex-direction: column; }
 .edits-view.cut-mode-on > .edit-inspect { grid-column: 4; grid-row: 1; }
 .edits-view.cut-mode-on > .edit-bottom {
-  grid-column: 1 / -1; grid-row: 2; display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+  grid-column: 3 / -1; grid-row: 2; display: flex; flex-direction: column; min-height: 0; overflow: hidden;
   border-top: 1px solid var(--hair); background: var(--panel);
 }
 

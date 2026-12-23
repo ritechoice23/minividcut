@@ -31,6 +31,7 @@
 - **A clearer Edits screen.** The panel on the right is named after what you selected. Buttons that add something sit at the top of their panel. Filters is now called **Colors**. Tighten moved from the timeline to the AI panel.
 - **A tidy Media panel.** Files show their whole picture, whatever its shape, as a grid or a list, and say when they are in use, being transcribed or missing.
 - **The AI can transcribe.** It writes down what is said in footage that has no words yet, on your computer.
+- **A steadier link to the assistant.** On a busy computer, an answer from the editor could get lost on its way to the assistant.
 - **Turn your phone while it is a camera.** The picture follows, even while recording, and is no longer squashed.
 - **Rotate any camera or screen** from its settings or the right-click menu.
 - **Use your phone's microphone.** Tap **Unmute mic** on the phone and it appears in the Audio tab. It is off until you do.

@@ -16,7 +16,10 @@ import {
 } from './clip'
 import type { Clip, Range } from './clip'
 import { joinedRanges, timelineAxis, visiblePieces } from './timeline-axis'
-import { extendReadyFootage, labelRows, MAX_TIMELINE_ZOOM, panTimeline, snapTime, timelineFrames, timelineOverlaps, timelineTime, timelineWindow, zoomTimeline } from './timeline'
+import {
+  extendReadyFootage, labelRows, MAX_TIMELINE_ZOOM, panTimeline, snapTime, timelineFrames, timelineOverlaps,
+  timelineTime, timelineWindow, zoomTimeline,
+} from './timeline'
 import { CENTER, frameTravel, panPosition, positionOnFace } from './framing'
 import type { FramePosition } from './framing'
 import { cutTotal, findCuts, removeCuts, wordsIn } from './tighten'
@@ -41,11 +44,8 @@ import { CaptionEditor, progressLabel } from './CaptionEditor'
 import { CaptionPreview } from './CaptionPreview'
 import { prepareCaptionOverlay, prepareDesignOverlay } from './caption-export'
 import { DesignMenu } from './DesignMenu'
-import type { DesignEntry, ProjectLayerEntry } from './DesignMenu'
-import { DesignPreview, useDesignImages } from './DesignPreview'
-import { importDesignImage } from './design-assets'
-import { copyDesignText, createDesignLayer, DESIGN_MAX_LAYERS, designLayersFor, designVisible, reorderDesignLayer } from './design-layers'
-import type { DesignImage, DesignLayer } from './design-layers'
+import { DesignPreview } from './DesignPreview'
+import { designLayersFor, designVisible, reorderDesignLayer } from './design-layers'
 import type { CaptionModel, CaptionProgress } from './CaptionEditor'
 import { captionSlice, captionsForKept, clipsNeedingCaptions, DEFAULT_CAPTION_STYLE, restyleCaptionedClip } from './captions'
 import type { CaptionCue, CaptionStyle, CaptionTrack } from './captions'
@@ -78,7 +78,9 @@ import { momentClips } from './recording/studio'
 import { canRecord, TAB_LABELS, workspaceTabs, type AppTab } from './workspace'
 
 import { useCapture } from './recording/capabilities'
-import { cleanProjectName, isProjectId, newProjectId, readProjects, removeProject, uniqueName, upsertProject, writeProjects } from './projects'
+import {
+  cleanProjectName, isProjectId, newProjectId, readProjects, removeProject, uniqueName, upsertProject, writeProjects,
+} from './projects'
 import { parseDraft } from './clip-draft'
 import { DRAFT_KEY, draftProject, readDraft, saveProjectFile, startupWork, touchProject } from './clips/drafts'
 import { addMark, markNear, removeMark, stepMark, updateMark } from './shared/marks'
@@ -114,8 +116,8 @@ import { FramePanel } from './clips/FramePanel'
 import { FORMATS, ImportPrompt, Transport } from './clips/ViewerParts'
 import {
   AUTO_TITLES_KEY, TITLE_DOWNLOAD_KEY, EXPORT_FOLDER_KEY, EXTENSIONS, musicTrackName, message, Key, setRange, setClips, setSections,
-  setKeptRanges, setDraftCaptions, setDraftDesign, setSharedDesign, setMarks, setSelectedDesignId, setSelectedId, setReviewIndex,
-  setReviewClipId, setFraming, setPositions, type ExportBatch, type LinkProgress, type Panel,
+  setKeptRanges, setDraftCaptions, setDraftDesign, setMarks, setSelectedDesignId, setSelectedId, setReviewIndex, setReviewClipId,
+  setFraming, setPositions, type ExportBatch, type LinkProgress, type Panel,
 } from './clips/editor-shared'
 import { planExportBatch, prepareExportClip, skippedNotice } from './clips/export-batch'
 import { listenToVideo as listenToVideoFor, type ListenJob } from './clips/listen'
@@ -130,9 +132,12 @@ import { WindowControls } from './clips/WindowControls'
 import { createSpeechQueue } from './clips/speech-queue'
 import { useClipPictures, useFilmstrip, useSoundPeaks } from './clips/useTimelinePictures'
 import { useTimelineWheel } from './clips/useTimelineWheel'
-import { clipDocument, mapHistory, openDocument, openedDocument, recordStep, redoStep, undoStep, useClipDocument } from './clips/document-store'
+import {
+  clipDocument, mapHistory, openDocument, openedDocument, recordStep, redoStep, undoStep, useClipDocument,
+} from './clips/document-store'
 import { isPlaybackShortcut, isTextEditing } from './playback-shortcut'
 import { useClipMusic } from './clips/useClipMusic'
+import { useClipDesign } from './clips/useClipDesign'
 
 export function App() {
   const capture = useCapture()
@@ -366,7 +371,6 @@ export function App() {
     setGuideState(next)
     try { localStorage.setItem('minividcut.clip-guide', next) } catch { /* the guide still shows for this session */ }
   }
-  const [sharedAddTarget, setSharedAddTarget] = useState<string | null>(null)
   const selectedDesignId = useClipDocument(state => state.selectedDesignId)
   const sharedCaptionStyle = useRef<CaptionStyle | null>(null)
   const captionJob = useRef<CaptionJob | null>(null)
@@ -543,7 +547,6 @@ export function App() {
 
   // Editing history lives in the document store. recordEdit() is called before a change so undo restores the state before it.
   const captionEditAt = useRef(0)
-  const designTextEdit = useRef<{ id: string; at: number } | null>(null)
   const recordEdit = (includeFrame = false) => {
     designTextEdit.current = null
     recordStep(includeFrame)
@@ -553,12 +556,6 @@ export function App() {
     const now = performance.now()
     if (now - captionEditAt.current > 800) recordEdit()
     captionEditAt.current = now
-  }
-  const recordDesignTyping = (id: string) => {
-    const now = performance.now()
-    const prior = designTextEdit.current
-    if (prior?.id !== id || now - prior.at > 800) recordEdit()
-    designTextEdit.current = { id, at: now }
   }
   const undoEdit = () => {
     designTextEdit.current = null
@@ -586,28 +583,14 @@ export function App() {
   const captionKey = selectedClip ? `clip-${selectedClip.id}` : reviewed ? `section-${reviewed.start}-${reviewed.end}` : 'range'
   const currentCaptions = selectedClip ? selectedClip.captions : draftCaptions[captionKey]
   const activeCaptions = useMemo(() => captionSlice(currentCaptions, range), [currentCaptions, range])
-  const localDesign = selectedClip ? selectedClip.design : draftDesign
-  const activeDesign = useMemo(() => designLayersFor(sharedDesign, localDesign ?? []), [sharedDesign, localDesign])
-  const designImages = useDesignImages(activeDesign)
-  const selectedLayerId = activeDesign.some(layer => layer.id === selectedDesignId) ? selectedDesignId : null
-  const addDesignKey = `${musicSourceRevision}:${captionKey}`
-  const addSharedDesign = sharedAddTarget === addDesignKey
-  const designEntries = useMemo<DesignEntry[]>(() => [
-    ...(localDesign ?? []).map(layer => ({ layer, scope: 'local' as const })).reverse(),
-    ...sharedDesign.map(layer => ({ layer, scope: 'shared' as const })).reverse(),
-  ], [localDesign, sharedDesign])
-  const projectDesignEntries = useMemo<ProjectLayerEntry[]>(() => [
-    ...sharedDesign.map(layer => ({ key: `shared:${layer.id}`, layer, scope: 'shared' as const, clipId: null, label: 'All clips' })),
-    ...clips.flatMap((clip, index) => (clip.design ?? []).map(layer => ({
-      key: `${clip.id}:${layer.id}`, layer, scope: 'local' as const,
-      clipId: clip.id, label: clip.title || `Clip ${index + 1}`,
-    }))),
-    ...draftDesign.map(layer => ({ key: `range:${layer.id}`, layer, scope: 'local' as const, clipId: null, label: 'Current range' })),
-  ], [clips, draftDesign, sharedDesign])
-  useEffect(() => {
-    if (selectedDesignId && !selectedLayerId) setSelectedDesignId(null)
-  }, [selectedDesignId, selectedLayerId])
-  useEffect(() => { setSharedAddTarget(null) }, [addDesignKey])
+  const {
+    setSharedAddTarget, designTextEdit, recordDesignTyping, localDesign, activeDesign, designImages, selectedLayerId,
+    addDesignKey, addSharedDesign, designEntries, projectDesignEntries, updateDesign, addDesign, changeDesign,
+    importImageDesign, shareDesign, copyTextDesign, jumpToDesign,
+  } = useClipDesign({
+    captionKey, clips, draftDesign, exportLock, importLock, musicSourceRevision, recordEdit,
+    selectClip: (...args: Parameters<typeof selectClip>) => selectClip(...args), selectedClip, selectedDesignId, selectedId, setEditStatus, sharedDesign, sourceRequest, video,
+  })
   const bookends = useMemo(() => effectiveBookends(projectBookends, selectedClip?.bookends), [projectBookends, selectedClip?.bookends])
   const hasKeptEdit = keptRanges.length > 0 && (keptRanges.length > 1
     || keptRanges[0].start > 0.000001 || keptRanges[keptRanges.length - 1].end < duration - 0.000001)
@@ -1340,23 +1323,6 @@ export function App() {
   const saveCaptionStyle = useCallback((style: CaptionStyle) => {
     if (currentCaptions) saveCaptions({ ...currentCaptions, style })
   }, [currentCaptions, saveCaptions])
-
-  const updateDesign = (scope: DesignEntry['scope'], clipId: number | null,
-    change: (items: DesignLayer[]) => DesignLayer[], typing?: string) => {
-    if (musicSourceRevision !== sourceRequest.current || exportLock.current || importLock.current) return false
-    const state = clipDocument.getState()
-    const clip = state.clips.find(item => item.id === clipId)
-    if (scope === 'local' && clipId !== null && !clip) return false
-    const layers = scope === 'shared' ? state.sharedDesign : clipId === null ? state.draftDesign : clip?.design ?? []
-    const next = change(layers)
-    if (next === layers) return false
-    if (typing) recordDesignTyping(typing)
-    else recordEdit()
-    if (scope === 'shared') setSharedDesign(next)
-    else if (clipId === null) setDraftDesign(next)
-    else setClips(items => items.map(item => item.id === clipId ? { ...item, design: next } : item))
-    return true
-  }
   const setClipSpeed = (rate: number) => {
     if (!selectedClip || selectedLocked || exportLock.current || importLock.current || previewRate === rate) return
     recordEdit()
@@ -1366,68 +1332,6 @@ export function App() {
     if (busy || exportLock.current || importLock.current) return
     typing ? recordDesignTyping(typing) : recordEdit()
     setClips(items => items.map(item => all || item.id === selectedId ? withColor(item, color) : item))
-  }
-  const targetDesignScope = addSharedDesign ? 'shared' : 'local'
-  const appendDesign = (layers: DesignLayer[], layer: DesignLayer) => (
-    layers.length < DESIGN_MAX_LAYERS ? [...layers, layer] : layers
-  )
-  const addDesign = (kind: 'text' | 'shape') => {
-    const layer = kind === 'text' ? createDesignLayer('text') : createDesignLayer('shape')
-    if (!updateDesign(targetDesignScope, selectedId, layers => {
-      if (layers.length >= DESIGN_MAX_LAYERS) return layers
-      const selected = layers.findIndex(item => item.id === selectedLayerId && item.kind === 'text')
-      if (kind !== 'shape' || selected < 0) return appendDesign(layers, layer)
-      const { x, y, anchor } = layers[selected]
-      return [...layers.slice(0, selected), { ...layer, x, y, anchor }, ...layers.slice(selected)]
-    })) return undefined
-    setSelectedDesignId(layer.id)
-    return layer.id
-  }
-  const changeDesign = (entry: DesignEntry, next: DesignLayer) => {
-    const typing = entry.layer.kind === 'text' && next.kind === 'text' && entry.layer.text !== next.text
-    updateDesign(entry.scope, selectedId, layers => layers.map(layer => layer.id === next.id ? next : layer),
-      typing ? `${entry.scope}:${selectedId}:${next.id}` : undefined)
-  }
-  const importImageDesign = async (file: File, replacing?: DesignImage) => {
-    if (musicSourceRevision !== sourceRequest.current || exportLock.current || importLock.current) return
-    const scope = replacing ? designEntries.find(entry => entry.layer.id === replacing.id)?.scope : targetDesignScope
-    if (!scope) return
-    const asset = await importDesignImage(file)
-    const layer = createDesignLayer('image', asset)
-    const updated = updateDesign(scope, selectedId, layers => {
-      if (!replacing) return appendDesign(layers, layer)
-      if (!layers.some(item => item.id === replacing.id && item.kind === 'image')) return layers
-      return layers.map(item => item.id === replacing.id ? { ...item, ...asset } : item)
-    })
-    if (!updated) throw new Error('The original design target is unavailable. Choose an image again.')
-    if (clipDocument.getState().selectedId === selectedId) setSelectedDesignId(replacing?.id ?? layer.id)
-  }
-  /** Moves a layer made for one clip to "All clips", so it shows on every clip and edits to it update them all. */
-  const shareDesign = (entry: DesignEntry) => {
-    if (entry.scope !== 'local') return
-    if (sharedDesign.length >= DESIGN_MAX_LAYERS) { setEditStatus('All clips already have the most design layers allowed.'); return }
-    const moved = updateDesign('local', selectedId, layers => layers.filter(layer => layer.id !== entry.layer.id))
-    if (!moved) return
-    setSharedDesign(layers => layers.some(layer => layer.id === entry.layer.id) ? layers : [...layers, entry.layer])
-    setEditStatus('Applied to all clips.')
-  }
-  const copyTextDesign = (entry: DesignEntry) => {
-    const layer = entry.layer
-    if (layer.kind !== 'text' || exportLock.current || importLock.current) return
-    const updatedClips = clips.map(clip => {
-      const current = clip.design ?? []
-      const next = copyDesignText(current, layer)
-      return next !== current ? { ...clip, design: next } : clip
-    })
-    const updatedRange = copyDesignText(draftDesign, layer)
-    const count = updatedClips.filter((clip, index) => clip !== clips[index]).length
-    if (!count && updatedRange === draftDesign) { setEditStatus('No new text copies were needed or could fit.'); return }
-    recordEdit()
-    setClips(updatedClips)
-    setDraftDesign(updatedRange)
-    const target = count ? `${count} clip${count === 1 ? '' : 's'}` : ''
-    const rangeLabel = updatedRange !== draftDesign ? 'the current range' : ''
-    setEditStatus(`Copied text to ${[target, rangeLabel].filter(Boolean).join(' and ')}.`)
   }
 
   const applyCaptionStyle = useCallback((style: CaptionStyle) => {
@@ -1890,23 +1794,6 @@ export function App() {
     setReviewIndex(null)
     revealTimelineTime(clip.start)
     seek(clip.start)
-  }
-
-  const jumpToDesign = ({ scope, clipId, layer }: ProjectLayerEntry) => {
-    if (scope === 'shared') {
-      setSelectedDesignId(layer.id)
-      return
-    }
-    if (clipId !== null) {
-      const clip = clips.find(item => item.id === clipId)
-      if (!clip) return
-      selectClip(clip)
-    } else {
-      video.current?.pause()
-      setSelectedId(null)
-      setReviewIndex(null)
-    }
-    setSelectedDesignId(layer.id)
   }
 
   // Captions are written automatically; this only opens them for editing, where the one

@@ -25,7 +25,9 @@ function silence(seconds: number) {
 
 const calls: { command: string; args: unknown }[] = []
 const unhandled = new Set<string>()
-Object.assign(window, { isTauri: true, smoke: { calls, unhandled } })
+// Set `window.smoke.accept = true` to answer Yes to every confirmation; by default they are declined.
+const smoke = { calls, unhandled, accept: false }
+Object.assign(window, { isTauri: true, smoke })
 
 /** A pretend assistant that writes its answer piece by piece, as the real one does. */
 async function pretendEditor({ request, events }: any) {
@@ -75,6 +77,16 @@ const answers: Record<string, (args: any) => unknown> = {
     for (let at = 0; at <= 10; at++) { progress.onmessage({ stage: 'downloading', fraction: at / 10 }); await new Promise(resolve => setTimeout(resolve, 100)) }
     speech = true
   },
+  // Speech for a range, in seconds from its start; the on-device model picks the first excerpt it is shown.
+  generate_captions: ({ request }) => said.map((text, at) => ({ start: at * 10 + 1, end: at * 10 + 8, text }))
+    .filter(cue => cue.start >= request.range.start && cue.end <= request.range.end)
+    .map(cue => ({ ...cue, start: cue.start - request.range.start, end: cue.end - request.range.start })),
+  select_moment: () => ({ index: 0, confident: true, strength: 1 }),
+  // The assistant picks the third and fourth lines of the transcript as clips (cue numbers in its prompt).
+  run_agent_search: ({ task }) => task === 'clips'
+    ? JSON.stringify({ clips: [{ start: 2, end: 2, score: 9, reason: 'Names the one thing' }, { start: 3, end: 3, score: 8, reason: 'A clear benefit' }] })
+    : null,
+  'plugin:dialog|message': ({ buttons }) => smoke.accept ? buttons?.OkCancelCustom?.[0] ?? buttons?.OkCustom ?? (buttons === 'YesNo' ? 'Yes' : 'Ok') : null,
   dictate: () => 'make it black and white',
   agent_models: () => [{ id: 'smoke-model', name: 'Smoke model', efforts: ['low', 'high'] }],
   'plugin:dialog|open': args => (JSON.stringify(args).includes('mp3') ? track.path : intro),

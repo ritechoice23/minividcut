@@ -1,37 +1,35 @@
 // Editing on the timeline: the In and Out range, panning, marks, adding, selecting, splitting,
 // trimming and tightening clips, dragging clip edges, the playhead and the range, and where
 // the frame sits in the picture.
-import { Channel, invoke } from '@tauri-apps/api/core'
 import type { LucideIcon } from 'lucide-react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
 import { captionSlice, type CaptionCue } from '../captions'
 import {
-  clipSegments, deleteFromRanges, keptDuration, keptParts, MAX_CLIPS, MIN_RANGE, moveBoundary, resizeClipEdge, stamp,
-  validRange, withSegments, type Clip, type Range,
+  clipSegments, deleteFromRanges, keptDuration, keptParts, MAX_CLIPS, MIN_RANGE, moveBoundary, stamp, validRange, withSegments,
+  type Clip, type Range,
 } from '../clip'
 import type { DesignLayer } from '../design-layers'
-import { activeTime, playbackClock } from '../editor-store'
-import { frameTravel, panPosition, positionOnFace, type FramePosition } from '../framing'
-import { addMark, removeMark, stepMark, updateMark } from '../shared/marks'
+import { activeTime } from '../editor-store'
 import { cutTotal, findCuts, removeCuts, wordsIn } from '../tighten'
-import { panTimeline, timelineTime } from '../timeline'
 import {
-  message, setClips, setDraftCaptions, setDraftDesign, setFraming, setKeptRanges, setMarks, setPositions, setRange,
-  setReviewIndex, setSections, setSelectedDesignId, setSelectedId,
+  setClips, setDraftCaptions, setDraftDesign, setKeptRanges, setRange, setReviewIndex, setSections, setSelectedDesignId,
+  setSelectedId,
 } from './editor-shared'
-import { nextId, playUntil, selectDuration, sourceRequest, useSession, videoElement } from './session-store'
-import { clipEdgeDrag, frameDrag, playheadOffset, setCaptionsOpen, setClipActions, setClipPreview, setDragRanges, setEditStatus, setGrabbingTimeline, setMomentsOpen, setNotice, setPanning, setPlaying, setRenaming, setTimelineStart, setTimelineZoom, timelineDrag, timelinePanned, timelineTrack, trimDrag, useUi } from './ui-store'
-import { selectBusy, useClipLocked, useExportState } from './export-store'
-import { playingMoment, setSpeakerProgress, speakerJob } from './speech-store'
-import { selectSelectedClip, useClipDocument } from './document-store'
+import { nextId, playUntil, selectDuration, useSession, videoElement } from './session-store'
+import { setCaptionsOpen, setClipActions, setClipPreview, setEditStatus, setMomentsOpen, setNotice, setPlaying, setRenaming, setTimelineStart, setTimelineZoom, timelinePanned, useUi } from './ui-store'
+import { useClipLocked } from './export-store'
+import { playingMoment } from './speech-store'
+import { useClipDocument } from './document-store'
 import { recordEdit } from './edit-actions'
-import { useCanPosition, useCanTrim, useOutputFormat, useOutputFraming, useOutputPosition, useSelectedLocked, useTimelineScale } from './derived'
-import { seek, sequenceNow, stopSequence } from './playback-actions'
+import { useCanTrim, useSelectedLocked, useTimelineScale } from './derived'
+import { seek, stopSequence } from './playback-actions'
 import { revealTimelineTime, selectClip } from './timeline-actions'
 import { useTimelineWindow } from './useTimelineView'
 import { captionJob, useActiveCaptions, useCaptionKey } from './caption-store'
 import { musicPlayer } from './music-store'
 import { registerClipActions } from './action-registry'
+import { useTimelineDrag } from './useTimelineDrag'
+import { useTimelineMarks } from './useTimelineMarks'
+import { useFraming } from './useFraming'
 
 export type TimelineEditingContext = {
   activeFormat: { ratio: string; aspect: number; size: string; label: string; icon: LucideIcon; } | { ratio: string; aspect: number; size: string; label: string; icon: LucideIcon; }
@@ -42,30 +40,20 @@ export type TimelineEditingContext = {
 }
 
 export function useTimelineEditing(context: TimelineEditingContext) {
-  const { activeFormat, localDesign, resetWheelZoom, sendSpeakerCancellation, transcript } = context
+  const { localDesign, resetWheelZoom, sendSpeakerCancellation, transcript } = context
   const canTrim = useCanTrim()
   const activeCaptions = useActiveCaptions()
   const captionKey = useCaptionKey()
-  const previewAspect = useSession(state => state.previewAspect)
-  const canPosition = useCanPosition()
   const { toView, toSource, joined, compact, duration: timelineDuration } = useTimelineScale()
   const { pct, visibleTime, markShown, snapView } = useTimelineWindow()
-  const track = timelineTrack
   const selectedLocked = useSelectedLocked()
-  const format = useOutputFormat()
-  const framing = useOutputFraming()
-  const position = useOutputPosition()
   const range = useClipDocument(state => state.range)
   const clips = useClipDocument(state => state.clips)
   const selectedId = useClipDocument(state => state.selectedId)
   const keptRanges = useClipDocument(state => state.keptRanges)
   const reviewIndex = useClipDocument(state => state.reviewIndex)
-  const marks = useClipDocument(state => state.marks)
-  const selectedClip = useClipDocument(selectSelectedClip)
-  const busy = useExportState(selectBusy)
   const clipLocked = useClipLocked()
   const splitMode = useUi(state => state.splitMode)
-  const timelineZoom = useUi(state => state.timelineZoom)
   const source = useSession(state => state.source)
   const loading = useSession(state => state.loading)
   const duration = useSession(selectDuration)
@@ -85,73 +73,7 @@ export function useTimelineEditing(context: TimelineEditingContext) {
     return true
   }
 
-  const setFramePosition = (next: FramePosition) => {
-    setPositions(current => ({ ...current, [format]: next }))
-  }
-
-  // Moves the picture so the speaker's face is in the middle of the frame. The position is
-  // shared by every clip, so it looks at the selected clip, or the video's range if none is selected.
-  const centerOnSpeaker = async () => {
-    if (!source || !canPosition || speakerJob.current) return
-    const span = selectedClip ? { start: selectedClip.start, end: selectedClip.end }
-      : validRange(range, duration) ? { ...range } : { start: 0, end: duration }
-    const revision = sourceRequest.current
-    const job = { id: crypto.randomUUID(), ready: false, canceled: false }
-    speakerJob.current = job
-    setSpeakerProgress({ percent: 0, canceling: false })
-    setNotice('')
-    const progress = new Channel<number>()
-    progress.onmessage = percent => {
-      if (speakerJob.current !== job) return
-      if (!job.ready) {
-        job.ready = true
-        if (job.canceled) sendSpeakerCancellation(job.id)
-      }
-      if (!job.canceled) setSpeakerProgress({ percent, canceling: false })
-    }
-    try {
-      const face = await invoke<{ x: number; y: number } | null>('find_speaker', { path: source.path, span, jobId: job.id, progress })
-      if (job.canceled || revision !== sourceRequest.current) return
-      if (!face) {
-        setNotice('No face was found to center on. Drag the picture to place it yourself.')
-        return
-      }
-      recordEdit(true)
-      // Following a face only means something when the picture is cropped, so Fit becomes Fill.
-      setFraming('fill')
-      setPositions(current => ({
-        ...current,
-        [format]: positionOnFace(face, activeFormat.aspect, previewAspect, 'fill', current[format]),
-      }))
-      setEditStatus('Centered the frame on the speaker for every clip.')
-    } catch (error) {
-      if (!job.canceled && revision === sourceRequest.current) setNotice(message(error))
-    } finally {
-      speakerJob.current = null
-      setSpeakerProgress(null)
-    }
-  }
-
-  const startPan = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!canPosition || event.button !== 0) return
-    const { width, height } = event.currentTarget.getBoundingClientRect()
-    frameDrag.current = {
-      x: event.clientX, y: event.clientY, travel: frameTravel(width, height, previewAspect, framing), position,
-    }
-    event.currentTarget.setPointerCapture(event.pointerId)
-    setPanning(true)
-  }
-
-  const movePan = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const start = frameDrag.current
-    if (!canPosition || !start || !event.currentTarget.hasPointerCapture(event.pointerId)) return
-    setFramePosition(panPosition(start.position, start.travel, event.clientX - start.x, event.clientY - start.y))
-  }
-
-  const endPan = () => {
-    frameDrag.current = null
-    setPanning(false)
-  }
+  const { setFramePosition, centerOnSpeaker, startPan, movePan, endPan } = useFraming({ sendSpeakerCancellation })
 
   const resetRange = () => {
     setSelectedId(null)
@@ -183,38 +105,7 @@ export function useTimelineEditing(context: TimelineEditingContext) {
 
   // A new selection on the joined ruler must not restore footage hidden between its endpoints.
   const selectedParts = () => compact ? keptParts({ id: 0, ...range }, joined, duration) : [{ ...range }]
-  const addMarkAt = (at: number) => {
-    if (!source || loading) return
-    const next = addMark(marks, Math.max(0, Math.min(duration, at)))
-    if (next === marks) { setEditStatus('There is already a marker here.'); return }
-    recordEdit()
-    setMarks([...next])
-    setEditStatus('Marker added.')
-  }
-  const removeMarkId = (id: string) => {
-    const next = removeMark(marks, id)
-    if (next === marks) return
-    recordEdit()
-    setMarks([...next])
-    setEditStatus('Marker removed.')
-  }
-  const renameMark = (id: string, label: string) => {
-    const next = updateMark(marks, id, { label })
-    if (next === marks) return
-    recordEdit()
-    setMarks([...next])
-  }
-  const clearAllMarks = () => {
-    if (!marks.length) return
-    recordEdit()
-    setMarks([])
-    setEditStatus('Markers cleared.')
-  }
-  const stepMarkFrom = (back: boolean) => {
-    const found = stepMark(marks.filter(mark => markShown(mark.at)), activeTime(), back)
-    if (found) seek(found.at)
-    else setEditStatus(back ? 'No marker before the playhead.' : 'No marker after the playhead.')
-  }
+  const { addMarkAt, removeMarkId, renameMark, clearAllMarks, stepMarkFrom } = useTimelineMarks({ markShown })
   const addClip = () => {
     if (selectedLocked) return
     if (!validRange(range, duration)) return
@@ -375,113 +266,9 @@ export function useTimelineEditing(context: TimelineEditingContext) {
     setRenaming(null)
   }
 
-  const startClipEdgeDrag = (event: ReactPointerEvent, clip: Clip, side: 'start' | 'end') => {
-    if (!source || loading || selectedLocked || busy || event.button !== 0 || !track.current) return
-    event.stopPropagation()
-    event.currentTarget.setPointerCapture(event.pointerId)
-    video.current?.pause()
-    const rect = track.current.getBoundingClientRect()
-    const pointer = timelineTime(visibleTime.start, visibleTime.span, (event.clientX - rect.left) / rect.width)
-    if (compact) setDragRanges(joined)
-    clipEdgeDrag.current = { clip, side, axisPointer: pointer, value: toView(clip[side]), recorded: false }
-    seek(clip[side])
-  }
-
-  const moveClipEdgeDrag = (event: ReactPointerEvent) => {
-    const drag = clipEdgeDrag.current
-    if (!drag || busy || !track.current || !event.currentTarget.hasPointerCapture(event.pointerId)) return
-    const rect = track.current.getBoundingClientRect()
-    const pointer = timelineTime(visibleTime.start, visibleTime.span, (event.clientX - rect.left) / rect.width)
-    const raw = toSource(snapView(drag.value + pointer - drag.axisPointer, drag.clip.id, event.altKey))
-    const value = Math.max(0, Math.min(duration, raw))
-    const next = resizeClipEdge(drag.clip, drag.side, value, duration)
-    if (!next) return
-    if (!drag.recorded) {
-      recordEdit()
-      drag.recorded = true
-    }
-    const updated = { ...next, captions: captionSlice(next.captions, next) }
-    setClips(items => items.map(clip => clip.id === next.id ? updated : clip))
-    setRange({ start: next.start, end: next.end })
-    seek(value)
-  }
-
-  const scrub = (event: ReactPointerEvent, edge?: keyof Range, offset = 0) => {
-    if (!track.current || !source || loading || (edge && selectedLocked)) return
-    const rect = track.current.getBoundingClientRect()
-    const pointer = timelineTime(visibleTime.start, visibleTime.span, (event.clientX - rect.left - offset) / rect.width)
-    const drag = edge ? trimDrag.current : null
-    const wanted = pointer - (drag?.offset ?? 0)
-    const raw = toSource(edge && drag ? snapView(wanted, null, event.altKey) : wanted)
-    const time = Math.max(0, Math.min(duration, raw))
-    if (edge && drag) editBoundary(edge, time, drag.range)
-    seek(time)
-  }
-
-  const startScrub = (event: ReactPointerEvent, edge?: keyof Range) => {
-    if (!source || !track.current || loading || (edge && selectedLocked) || event.button !== 0) return
-    event.stopPropagation()
-    event.currentTarget.setPointerCapture(event.pointerId)
-    video.current?.pause()
-    timelinePanned.current = true
-    if (edge) {
-      const rect = track.current.getBoundingClientRect()
-      const pointer = timelineTime(visibleTime.start, visibleTime.span, (event.clientX - rect.left) / rect.width)
-      trimDrag.current = { range, offset: pointer - toView(range[edge]) }
-      seek(range[edge])
-    } else scrub(event)
-  }
-
-  const startPlayheadDrag = (event: ReactPointerEvent) => {
-    if (!track.current || loading || event.button !== 0) return
-    event.stopPropagation()
-    event.currentTarget.setPointerCapture(event.pointerId)
-    video.current?.pause()
-    if (sequenceNow().path) sequenceNow().player.current.pause()
-    timelinePanned.current = true
-    const rect = track.current.getBoundingClientRect()
-    playheadOffset.current = event.clientX - rect.left - pct(playbackClock.get()) * rect.width / 100
-  }
-
-  const startTrackDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (timelineZoom === 1) {
-      startScrub(event)
-      return
-    }
-    if (!source || loading || event.button !== 0) return
-    timelineDrag.current = { x: event.clientX, start: visibleTime.start, width: event.currentTarget.clientWidth, moved: false }
-    event.currentTarget.setPointerCapture(event.pointerId)
-  }
-
-  const moveTrackDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
-    const drag = timelineDrag.current
-    if (!drag) {
-      scrub(event)
-      return
-    }
-    const delta = drag.x - event.clientX
-    if (!drag.moved && Math.abs(delta) < (event.pointerType === 'mouse' ? 5 : 10)) return
-    drag.moved = true
-    setGrabbingTimeline(true)
-    timelinePanned.current = true
-    setTimelineStart(panTimeline(timelineDuration, timelineZoom, drag.start, delta / drag.width))
-  }
-
-  const finishTrackDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const drag = timelineDrag.current
-    if (drag && !drag.moved && event.currentTarget.hasPointerCapture(event.pointerId)) {
-      video.current?.pause()
-      const rect = event.currentTarget.getBoundingClientRect()
-      seek(toSource(timelineTime(drag.start, visibleTime.span, (drag.x - rect.left) / rect.width)))
-    }
-  }
-
-  const seekFromRuler = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!source || loading || event.button !== 0) return
-    video.current?.pause()
-    scrub(event)
-  }
+  const { startClipEdgeDrag, moveClipEdgeDrag, scrub, startScrub, startPlayheadDrag, startTrackDrag, moveTrackDrag, finishTrackDrag, seekFromRuler } = useTimelineDrag({
+    compact, editBoundary, joined, pct, snapView, timelineDuration, toSource, toView, visibleTime,
+  })
   registerClipActions({
     addClip, addMarkAt, centerOnSpeaker, clearAllMarks, editBoundary, endPan, finishTrackDrag, moveClipEdgeDrag,
     movePan, moveTrackDrag, removeMarkId, renameMark, resetRange, resetTimeline, reviewSection, scrub,

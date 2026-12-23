@@ -9,7 +9,7 @@ const LIMITS = {
   'src/clips/ClipsScreen.tsx': 607,
   'src/EditsView.tsx': 370,
   'src/clips/useClipsProject.ts': 296,
-  'src/clips/useTimelineEditing.ts': 497,
+  'src/clips/useTimelineEditing.ts': 284,
   'src/recording/RecordView.tsx': 278,
 }
 

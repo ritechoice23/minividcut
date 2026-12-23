@@ -36,10 +36,9 @@ import { ContextMenu } from './ContextMenu'
 import type { MenuItem, MenuState } from './ContextMenu'
 import { Settings } from './Settings'
 import type { Section } from './Settings'
-import { agentChoice } from './agent-choice'
 import { AgentSetup } from './AgentSetup'
 import { PercentInput } from './PercentInput'
-import { AgentFormatError, agentMessage, agentMeta, buildTitlePrompt, parseAgentDescription, parseAgentTitle } from './agents'
+import { agentMessage, agentMeta } from './agents'
 import { UpdatePrompt } from './UpdatePrompt'
 import { useAppUpdate } from './useAppUpdate'
 import { exportFileName, readEditorGuidance, readPreferences, RECENT_COMMAND_LIMIT, writeEditorGuidance, writePreferences } from './preferences'
@@ -119,6 +118,8 @@ import { useSequenceCompositor } from './sequence-compositor'
 import { activeTime, playbackClock, useEditor } from './editor-store'
 import { AccessibleScrubber, ClockDisplay, TimelinePlayhead } from './clips/playback'
 import { TimeField } from './clips/TimeField'
+import { runCaptionJob as runCaptionJobFor, type CaptionAction, type CaptionJob, type CaptionTarget } from './clips/caption-job'
+import { writeClipTitle } from './clips/clip-titles'
 import { searchMoments as runMomentSearch, type MomentCache, type MomentJob } from './clips/moment-search'
 import { ClipsSheet } from './clips/ClipsSheet'
 import { CaptionsSheet, type CaptionTab } from './clips/CaptionsSheet'
@@ -405,7 +406,7 @@ export function App() {
   const [sharedAddTarget, setSharedAddTarget] = useState<string | null>(null)
   const selectedDesignId = useClipDocument(state => state.selectedDesignId)
   const sharedCaptionStyle = useRef<CaptionStyle | null>(null)
-  const captionJob = useRef<{ keys: Set<string>; cancelled: boolean } | null>(null)
+  const captionJob = useRef<CaptionJob | null>(null)
   const listenJob = useRef<{ canceled: boolean } | null>(null)
   // The speech engine transcribes one range at a time. Captions, titles,
   // Find clips and the timeline transcript share it through this queue, one
@@ -1465,52 +1466,13 @@ export function App() {
     const stale = () => revision !== sourceRequest.current ||
       (!wasRequested && !describing && localStorage.getItem(AUTO_TITLES_KEY) !== 'on')
     const generate = async () => {
-      setTitleProgress('Preparing clip title…')
-      let transcript = clip.captions?.cues.map(cue => cue.text).join(' ').trim()
-      if (!transcript) {
-        setTitleProgress('Transcribing clip for its title…')
-        const progress = new Channel<CaptionProgress>()
-        progress.onmessage = update => {
-          if (!stale() && update.stage === 'downloading') {
-            setTitleProgress(`Downloading speech model… ${Math.round(update.fraction * 100)}%`)
-          }
-        }
-        const cues = await withSpeech('title', () => invoke<CaptionCue[]>('generate_captions', {
-          request: { path: source.path, range: { start: clip.start, end: clip.end }, duration: source.duration, allowDownload: true },
-          progress,
-        }))
-        transcript = cues.map(cue => cue.text).join(' ').trim()
-      }
-      if (stale()) return
-      if (!transcript) {
+      const written = await writeClipTitle({ clip, source, titleAgent, preferences, withSpeech, stale, onProgress: setTitleProgress })
+      if (written === 'no-speech') {
         if (requestedTitle) setNotice('No speech detected in this clip.')
         return
       }
-      let title: string | undefined
-      let description = ''
-      if (titleAgent) {
-        setTitleProgress('Writing a title…')
-        // An answer in the wrong shape gets one more try.
-        for (let attempt = 0; attempt < 2 && !title; attempt++) {
-          const raw = await invoke<string>('run_agent_search', {
-            provider: titleAgent, ...agentChoice(preferences, titleAgent), task: 'titles', prompt: buildTitlePrompt(transcript),
-          })
-          if (stale()) return
-          try {
-            title = parseAgentTitle(raw)
-            description = parseAgentDescription(raw)
-          } catch (error) {
-            if (!(error instanceof AgentFormatError) || attempt) throw error
-          }
-        }
-      } else {
-        const progress = new Channel<string>()
-        progress.onmessage = status => { if (!stale()) setTitleProgress(status) }
-        title = await invoke<string>('generate_title', { transcript, gpu: preferences.aiUseGpu, progress })
-      }
-      if (stale() || !title) return
-      const finalTitle = title
-      const finalDescription = description
+      if (!written) return
+      const { title: finalTitle, description: finalDescription } = written
       // A clip that already has a title only gets its description.
       setClips(items => items.map(item =>
         item.id === clip.id && item.start === clip.start && item.end === clip.end &&
@@ -1654,92 +1616,10 @@ export function App() {
     return true
   }, [])
 
-  const runCaptionJob = async (targets: { key: string; range: Range; clip?: Clip; track?: CaptionTrack }[], action: 'editor' | 'clip' | 'stack') => {
-    if (!source || !targets.length || importLock.current) return
-    if (!targets.every(target => validRange(target.range, duration))) return
-    // A second caption request waits for the first instead of being ignored.
-    const waitRevision = sourceRequest.current
-    while (captionJob.current) {
-      await new Promise(resolve => setTimeout(resolve, 200))
-      if (waitRevision !== sourceRequest.current) return
-    }
-    const job = { keys: new Set(targets.map(target => target.key)), cancelled: false }
-    captionJob.current = job
-    const request = sourceRequest.current
-    const batch = action === 'stack'
-    const statusKey = batch ? 'batch' : targets[0].key
-    const stale = () => job.cancelled || request !== sourceRequest.current
-    let saved = 0
-    let empty = 0
-    let noAudio = false
-    const failures: string[] = []
-    try {
-      const model = captionModel ?? await refreshCaptionModel()
-      if (stale()) return
-      if (action !== 'editor' && !model.installed && !await confirm(
-        `Download the ${Math.round(model.bytes / 1_000_000)} MB speech model to generate captions on this device?`,
-        { title: 'Download caption model?', okLabel: 'Download & generate' },
-      )) return
-      if (action === 'editor' && targets[0].track?.cues.some(cue => cue.text.trim()) &&
-        !await confirm('Generate a new transcript and replace the captions for this shot?', {
-          title: 'Regenerate captions?', okLabel: 'Regenerate',
-        })) return
-      if (stale()) return
-      setCaptionStatus(null)
-      for (const [index, target] of targets.entries()) {
-        if (stale()) break
-        const position = { index, total: targets.length }
-        setCaptionProgress({ stage: 'starting', ...position })
-        const progress = new Channel<CaptionProgress>()
-        progress.onmessage = update => {
-          if (captionJob.current === job && !stale()) setCaptionProgress({ ...update, ...position })
-        }
-        try {
-          const { start, end } = target.range
-          const cues = await withSpeech('captions', () => stale() ? Promise.resolve([] as CaptionCue[])
-            : invoke<CaptionCue[]>('generate_captions', {
-              request: { path: source.path, range: { start, end }, duration: source.duration, allowDownload: !model.installed },
-              progress,
-            }))
-          if (stale()) break
-          if (!cues.length) { empty++; continue }
-          const track: CaptionTrack = {
-            style: target.track?.style ?? sharedCaptionStyle.current ?? { ...DEFAULT_CAPTION_STYLE, mode: 'highlight', font: 'Segoe UI' },
-            cues: cues.map(cue => offsetCaption(cue, start)),
-          }
-          if (target.clip) {
-            setClips(items => items.map(clip => clip.id === target.clip?.id ? { ...clip, captions: track } : clip))
-          } else {
-            setDraftCaptions(items => ({ ...items, [target.key]: track }))
-          }
-          saved++
-        } catch (error) {
-          if (stale()) break
-          if (message(error) === 'This video has no audio track to caption.') {
-            noAudio = true
-            empty += targets.length - index
-            break
-          }
-          failures.push(message(error))
-          if (!model.installed && !await refreshCaptionModel().then(info => info.installed).catch(() => false)) break
-        }
-      }
-      if (request !== sourceRequest.current) return
-      if (batch) {
-        const details = [`${saved} captioned`, empty ? `${empty} with no speech` : '', failures.length ? `${failures.length} failed` : '',
-          job.cancelled ? 'Canceled' : saved + empty + failures.length < targets.length ? 'Batch stopped' : ''].filter(Boolean)
-        setCaptionStatus({ key: statusKey, text: details.join(' · ') + (failures.length ? `. ${failures[0]}` : '') })
-      } else if (failures.length || empty) {
-        setCaptionStatus({ key: statusKey, text: failures[0] ?? (noAudio ? 'This video has no audio track to caption.' : 'No speech detected in this clip.') })
-      }
-    } catch (error) {
-      if (!stale()) setCaptionStatus({ key: statusKey, text: message(error) })
-    } finally {
-      captionJob.current = null
-      setCaptionProgress(null)
-      if (request === sourceRequest.current) void refreshCaptionModel().catch(() => {})
-    }
-  }
+  const runCaptionJob = (targets: CaptionTarget[], action: CaptionAction) => runCaptionJobFor({
+    source, duration, sourceRequest, importLock, captionJob, captionModel, refreshCaptionModel, sharedCaptionStyle, withSpeech,
+    setCaptionStatus, setCaptionProgress,
+  }, targets, action)
 
   const generateCaptions = () => void runCaptionJob([{ key: captionKey, range, clip: selectedClip, track: activeCaptions }], 'editor')
 

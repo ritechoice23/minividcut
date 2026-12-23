@@ -79,13 +79,13 @@ const answers: Record<string, (args: any) => unknown> = {
   },
   // Speech for a range, in seconds from its start; the on-device model picks the first excerpt it is shown.
   generate_captions: ({ request }) => said.map((text, at) => ({ start: at * 10 + 1, end: at * 10 + 8, text }))
-    .filter(cue => cue.start >= request.range.start && cue.end <= request.range.end)
-    .map(cue => ({ ...cue, start: cue.start - request.range.start, end: cue.end - request.range.start })),
+    .filter(cue => cue.end > request.range.start && cue.start < request.range.end)
+    .map(cue => ({ ...cue, start: Math.max(0, cue.start - request.range.start), end: Math.min(request.range.end, cue.end) - request.range.start })),
   select_moment: () => ({ index: 0, confident: true, strength: 1 }),
   // The assistant picks the third and fourth lines of the transcript as clips (cue numbers in its prompt).
   run_agent_search: ({ task }) => task === 'clips'
     ? JSON.stringify({ clips: [{ start: 2, end: 2, score: 9, reason: 'Names the one thing' }, { start: 3, end: 3, score: 8, reason: 'A clear benefit' }] })
-    : null,
+    : task === 'titles' ? JSON.stringify({ titles: [{ title: 'One Thing That Saves An Hour', description: 'A quick tip.' }] }) : null,
   'plugin:dialog|message': ({ buttons }) => smoke.accept ? buttons?.OkCancelCustom?.[0] ?? buttons?.OkCustom ?? (buttons === 'YesNo' ? 'Yes' : 'Ok') : null,
   dictate: () => 'make it black and white',
   agent_models: () => [{ id: 'smoke-model', name: 'Smoke model', efforts: ['low', 'high'] }],

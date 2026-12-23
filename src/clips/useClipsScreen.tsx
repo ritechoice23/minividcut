@@ -129,14 +129,11 @@ export function useClipsScreen(context: ClipsScreenContext) {
   const dragging = useSession(state => state.dragging)
   const range = useClipDocument(state => state.range)
   const clips = useClipDocument(state => state.clips)
-  const reviewClipId = useClipDocument(state => state.reviewClipId)
   const clipReviewOpen = useUi(state => state.clipReviewOpen)
   const selectedId = useClipDocument(state => state.selectedId)
   const timelineZoom = useUi(state => state.timelineZoom)
-  const grabbingTimeline = useUi(state => state.grabbingTimeline)
   const playing = useUi(state => state.playing)
   const sequencePlaying = useEditor(state => state.sequencePlaying)
-  const muted = useUi(state => state.muted)
   const previewVolume = useUi(state => state.previewVolume)
   const projectMusic = useClipDocument(state => state.projectMusic)
   const projectBookends = useClipDocument(state => state.projectBookends)
@@ -152,15 +149,11 @@ export function useClipsScreen(context: ClipsScreenContext) {
     ...current,
     recentCommandIds: [id, ...current.recentCommandIds.filter(recent => recent !== id)].slice(0, RECENT_COMMAND_LIMIT),
   }))
-  const draftQuality = useApp(state => state.draftQuality)
   const [previewAspect, setPreviewAspect] = useState(0)
   const speakerProgress = useSpeech(state => state.speakerProgress)
   const findingSpeaker = speakerProgress !== null
-  const panning = useUi(state => state.panning)
   const exportOpen = useExportState(state => state.exportOpen)
-  const exportChecked = useExportState(state => state.exportChecked)
   const paletteOpen = useUi(state => state.paletteOpen)
-  const notice = useUi(state => state.notice)
   const editStatus = useUi(state => state.editStatus)
   const sendSpeakerCancellation = useCallback((jobId: string) => {
     void invoke('cancel_speaker_search', { jobId }).catch(error => setNotice(message(error)))
@@ -175,7 +168,6 @@ export function useClipsScreen(context: ClipsScreenContext) {
   const autoTitles = useSpeech(state => state.autoTitles)
   const titleProgress = useSpeech(state => state.titleProgress)
   const titleError = useSpeech(state => state.titleError)
-  const requestedTitle = useSpeech(state => state.requestedTitle)
   const exportBatch = useExportState(state => state.exportBatch)
   // Uploads exported clips to YouTube while later clips are still encoding.
   const publisher = usePublisher({ active: exportOpen, preferences, onPreferences: setPreferences })
@@ -201,7 +193,6 @@ export function useClipsScreen(context: ClipsScreenContext) {
   const listening = useSpeech(state => state.listening)
   const listeningCanceling = useSpeech(state => state.listeningCanceling)
   const sourceHasNoAudio = useSession(state => state.sourceHasNoAudio)
-  const reviewIndex = useClipDocument(state => state.reviewIndex)
   const renaming = useUi(state => state.renaming)
   const clipActions = useUi(state => state.clipActions)
   const toolbarMenu = useUi(state => state.toolbarMenu)
@@ -214,12 +205,8 @@ export function useClipsScreen(context: ClipsScreenContext) {
 
   const captionsOpen = panel === 'captions'
   const draftCaptions = useClipDocument(state => state.draftCaptions)
-  const draftDesign = useClipDocument(state => state.draftDesign)
-  const sharedDesign = useClipDocument(state => state.sharedDesign)
-  const marks = useClipDocument(state => state.marks)
   // Picture guides on the preview (safe area, short-video app zones, thirds, centre). A view setting, never saved in a project.
   const guide = useUi(state => state.guide)
-  const selectedDesignId = useClipDocument(state => state.selectedDesignId)
   // The speech engine transcribes one range at a time. Captions, titles,
   // Find clips and the timeline transcript share it through this queue, one
   // short request each, so they take turns instead of refusing to start.

@@ -13,11 +13,11 @@ import { ProjectTitle } from './ProjectTitle'
 import { ContextMenu, type MenuState } from './ContextMenu'
 import { captionTargets } from './edit-tiles'
 import {
-  addMedia, addText, addTrack, DEFAULT_TRANSITION, deleteItem, EFFECTS, editDuration, findItem, isClip, isLayer, isShape, isText, isVisual, LAYER_EFFECTS, MAX_TRANSITION, SHAPES,
-  mediaById, MIN_TRANSITION, moveItem, newEdit, placeMedia, relinkMedia, removeMedia, removeTrack, rippleDelete,
-  setEditName, setFormat, setMediaPreview, setMediaTranscript, setTransition, splitAt, toggleEffect, topVisualAt,
+  addText, addTrack, DEFAULT_TRANSITION, deleteItem, EFFECTS, editDuration, findItem, isClip, isLayer, isShape, isText, isVisual, LAYER_EFFECTS, MAX_TRANSITION, SHAPES,
+  mediaById, MIN_TRANSITION, moveItem, newEdit, placeMedia, removeMedia, removeTrack, rippleDelete,
+  setEditName, setFormat, setTransition, splitAt, toggleEffect, topVisualAt,
   trackHasWords, trackWords, TRANSITIONS, updateText,
-  type EditDocument, type Media, type EditMeta, type TransitionKind,
+  type EditDocument, type EditMeta, type TransitionKind,
 } from './edit-doc.ts'
 import { closeRun } from './edit-history.ts'
 import { editCapabilities } from './edit-capabilities.ts'
@@ -50,9 +50,10 @@ import { selectionRange } from './transcript-edit.ts'
 import { MAX_TIMELINE_ZOOM } from './timeline.ts'
 import type { CaptionCue } from './captions'
 import type { Preferences } from './preferences'
-import { hearItem, type MediaInfo } from './edits/edit-store.ts'
+import { hearItem } from './edits/edit-store.ts'
 import { useEditSession } from './edits/useEditSession.ts'
-import { clock, fileName, MEDIA_TYPES, mediaKindOf, message, preciseClock } from './edits/edits-format.ts'
+import { useEditMedia, useMediaPeaks, useMissingMedia } from './edits/useEditMedia.ts'
+import { clock, fileName, MEDIA_TYPES, message, preciseClock } from './edits/edits-format.ts'
 import { assistSelection, changedItemIds, nextMulti, pickedRangeOf, pickWordAt, ZOOM_STEP, zoomViewBy } from './edits/edit-selection.ts'
 
 /** A video open in Clips that Edits can bring in, with the words already heard there. */
@@ -107,7 +108,6 @@ export type EditRequest = EditAsk & { token: number }
   /** The magnet in the timeline toolbar: on, an item settles against its neighbours. */
   const [snap, setSnap] = useState(true)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
-  const [peaks, setPeaks] = useState<Record<string, number[]>>({})
   const [adding, setAdding] = useState(false)
   const [seed,seedPrompt]=useState('')
   const [askSignal, setAskSignal] = useState(0)
@@ -139,18 +139,17 @@ export type EditRequest = EditAsk & { token: number }
     }catch(error){setNotice(job.signal.aborted?'Export cancelled.':message(error))}
     finally{controller.current=null;setExporting(null)}
   }
-  const peaksAsked = useRef(new Set<string>())
 
   const [proposal,setProposal]=useState<{base:EditDocument;draft:EditDocument;name:string;note?:string;recipe?:Recipe;picks?:Group[];groups?:Group[];target?:number}|null>(null)
   const [before,setBefore]=useState(false)
   const savingCopy=useRef(false)
   const [help,setHelp]=useState(false)
-  /** Media ids whose file is gone from disk (desktop only), so the timeline can say so and offer a relink. */
-  const [missing,setMissing]=useState<ReadonlySet<string>>(()=>new Set())
   /** The scene strip above the timeline in AI mode; collapsed it gives the timeline the room. */
   /** What the bottom pane shows: the timeline, or the words of the speech to pick and cut. */
   const [pane,setPane]=useState<'timeline'|'transcript'>('timeline')
   const review=proposal?.base===doc?proposal:null
+  const peaks = useMediaPeaks(doc, hidden)
+  const missing = useMissingMedia(doc, hidden)
   // The director stays live in Manual mode too, so a preview can be hand-edited there;
   // `ai` only decides which chrome is shown. It still pauses while a proposal is reviewed.
   const director=useDirector(doc,review&&!before?review.draft:doc,able.assistant.on&&!review,able.styles.on,hidden,peaks)
@@ -219,63 +218,6 @@ export type EditRequest = EditAsk & { token: number }
     else void removeEdit(request.id)
   }, [request])
 
-  // ------------------------------------------------------------------ media
-  const addPaths = async (paths: string[], startTimeline = false) => {
-    if (runRef.current) { setNotice('Keep or discard the preview before changing media.'); return }
-    if (!docRef.current) return
-    setAdding(true)
-    const initial = docRef.current
-    const failures: string[] = []
-    let next = docRef.current
-    try {
-      for (const path of paths) {
-        if (!mediaKindOf(path)) { failures.push(`${fileName(path)} is not a video, sound or picture I can use.`); continue }
-        try {
-          const info = await invoke<MediaInfo>('probe_media', { path })
-          const result = addMedia(next, { kind: info.kind, path: info.path, name: info.name, duration: info.duration, width: info.width, height: info.height })
-          if (!result) { failures.push('This edit already holds as many files as it can.'); continue }
-          next = result.doc
-          if (startTimeline && info.kind !== 'audio') {
-            const onTimeline = placeMedia(next, result.id, { track: next.tracks[next.tracks.length - 1].id, start: editDuration(next) })
-            if (onTimeline) next = onTimeline.doc
-          }
-        } catch (error) { failures.push(`${fileName(path)}: ${message(error)}`) }
-      }
-    } finally { setAdding(false) }
-    if (docRef.current !== initial) { setNotice("Edit changed during import. Please import again."); return }
-    commit(next)
-    queueImports(initial, next)
-    setNotice(failures.join(' '))
-  }
-
-  useEffect(()=>{
-    if(!doc||!isTauri()||hidden){setMissing(new Set());return}
-    const media=doc.media.filter(m=>m.path)
-    let stale=false
-    invoke<string[]>('edit_missing_media',{paths:media.map(m=>m.path)}).then(gone=>{
-      if(!stale)setMissing(new Set(media.filter(m=>gone.includes(m.path)).map(m=>m.id)))
-    }).catch(()=>{if(!stale)setMissing(new Set())})
-    return()=>{stale=true}
-  },[doc?.id,doc?.media,hidden])
-  const relink=async(media:Media)=>{
-    if(runRef.current){setNotice('Keep or discard the preview before relinking media.');return}
-    if(!doc||!isTauri()){setNotice('Relink local media in the desktop app.');return}
-    try{
-      const path=await open({title:'Locate '+media.name,multiple:false})
-      if(!path)return
-      const info=await invoke<MediaInfo>('probe_media',{path})
-      if(doc!==docRef.current)throw Error('Edit changed during relink.')
-      commit(relinkMedia(doc,media.id,info))
-    }catch(error){setNotice(message(error))}
-  }
-  const addFiles = async () => {
-    if (!isTauri()) { setNotice('Open MiniVidCut as a desktop app to choose files.'); return }
-    try {
-      const chosen = await open({ title: 'Add files to this edit', multiple: true, filters: [{ name: 'Videos, sounds and pictures', extensions: MEDIA_TYPES }] })
-      if (chosen) await addPaths(Array.isArray(chosen) ? chosen : [chosen])
-    } catch (error) { setNotice(message(error)) }
-  }
-
   /** "Edit a video" on the home screen: choose the files first, then open an edit holding them. */
   const [briefing,setBriefing]=useState(false)
   const startFromFiles = async (brief: Brief | null = null) => {
@@ -292,39 +234,6 @@ export type EditRequest = EditAsk & { token: number }
     const started = docRef.current
     if (brief && able.assistant.on && started) setFirstPass({ id: started.id, text: briefPrompt(brief) })
   }
-
-  const useClips = async () => {
-    if (runRef.current) { setNotice('Keep or discard the preview before changing media.'); return }
-    const current = docRef.current
-    if (!current || !fromClips) return
-    if (isTauri()) {
-      await invoke('allow_asset', { path: fromClips.path }).catch(() => {})
-      if (fromClips.previewPath && fromClips.previewPath !== fromClips.path) await invoke('allow_asset', { path: fromClips.previewPath }).catch(() => {})
-    }
-    const result = addMedia(current, { kind: 'video', path: fromClips.path, name: fromClips.name, duration: fromClips.duration, width: fromClips.width, height: fromClips.height })
-    if (!result) { setNotice('This edit already holds as many files as it can.'); return }
-    let next = result.doc
-    const media = mediaById(next, result.id)
-    if (media && !media.transcript.length && fromClips.transcript.length) next = setMediaTranscript(next, result.id, fromClips.transcript)
-    if (fromClips.previewPath && fromClips.previewPath !== fromClips.path) next = setMediaPreview(next, result.id, fromClips.previewPath)
-    if (next.items.length === 0) next = placeMedia(next, result.id, { track: next.tracks[next.tracks.length - 1].id, start: 0 })?.doc ?? next
-    commit(next)
-    queueImports(current, next)
-  }
-
-  // Waveforms for every sound in the edit.
-  useEffect(() => {
-    if(hidden)return
-    for (const media of doc?.media ?? []) {
-      const key=doc?.id+':'+media.path
-      if (media.kind === 'image' || peaksAsked.current.has(key) || !isTauri()) continue
-      peaksAsked.current.add(key)
-      const count = Math.min(4000, Math.max(800, Math.ceil(media.duration * (media.kind==="audio"?32:4))))
-      void invoke<number[]>('audio_peaks', { path: media.path, duration: media.duration, count })
-        .then(values => setPeaks(current => ({ ...current, [key]: values })))
-        .catch(() => { peaksAsked.current.delete(key) })
-    }
-  }, [doc?.media,hidden])
 
   // ----------------------------------------------------------------- derived
   const total = screen ? editDuration(screen) : 0
@@ -425,6 +334,7 @@ export type EditRequest = EditAsk & { token: number }
     setSelected(id)
     if(id)setWordSelection(null)
   }, [selected])
+  const { addPaths, relink, addFiles, addFromClips, placeTake } = useEditMedia({ doc, docRef, previewing: () => !!runRef.current, commit, queueImports, setNotice, setAdding, fromClips, time, select })
   const dropMedia = useCallback((mediaId: string, track: string, start: number, title?: string) => {
     const current = targetDoc()
     if (!current || current.tracks.find(t => t.id === track)?.locked) { hint('Unlock this track before dropping an item.'); return }
@@ -521,23 +431,6 @@ export type EditRequest = EditAsk & { token: number }
       if(docRef.current===proposal.base){setProposal(null);await open_(copy.id)}
     }catch{setNotice('Could not save the new edit. Your original is unchanged.')}
     finally{savingCopy.current=false}
-  }
-  const placeTake=async(path:string,credit?:string)=>{
-    if(runRef.current){setNotice('Keep or discard the preview before adding a voiceover.');return}
-    if(!doc||docRef.current!==doc)return
-    try{
-      const info=await invoke<MediaInfo>('probe_media',{path})
-      if(docRef.current!==doc)throw Error('The active edit changed.')
-      const media=addMedia(doc,credit?{...info,credit}:info)
-      if(!media)throw Error('The media bin is full.')
-      const track=addTrack(media.doc)
-      if(!track)throw Error('Remove a track before placing narration.')
-      const placed=placeMedia(track.doc,media.id,{start:time,track:track.id})
-      if(!placed)throw Error('Voiceover could not be placed.')
-      commit(placed.doc)
-      queueImports(doc, placed.doc)
-      select(placed.id)
-    }catch(error){setNotice(message(error))}
   }
   const pickAsset:PickAsset=(tab,label)=>{
     const active=run?.draft??doc
@@ -783,7 +676,7 @@ export type EditRequest = EditAsk & { token: number }
   const panelDoc=run?.draft??doc
   const panelBlocked=!!(run?.stream||run?.before||((run||director.pins.length)&&(library==='Audio'||library==='Media'))||(!run&&director.pins.length&&library!=='Styles'))
   const bin=panelDoc?<EditLibrary panel={shelf??'Media'} onRelink={media=>void relink(media)} commit={next=>{applyEdit(next,'Captions')}} key={panelDoc.id+String(hidden)} onTake={(path,credit)=>void placeTake(path,credit)} onStyle={able.assistant.on?recipe=>{setLibrary(undefined);director.style(recipe,scope)}:previewStyle} pick={pickAsset} doc={panelDoc} selectedItem={findItem(panelDoc,selected)??(shelf!=='Captions'?topVisualAt(panelDoc,time):undefined)} fromClips={fromClipsInfo} transcribing={transcribing} adding={adding}
-          onAddFiles={() => void addFiles()} onUseClips={() => void useClips()} onPlace={place}
+          onAddFiles={() => void addFiles()} onUseClips={() => void addFromClips()} onPlace={place}
           onRemoveMedia={id => {const current=targetDoc(); if(current)applyEdit(removeMedia(current, id), 'Remove media')}} onTranscribe={id => {if(run){setLibrary(undefined);director.report('Keep or discard this preview before transcribing.')}else void transcribe(id)}} onCancelTranscribe={cancelTranscribe} />:null
   const exportKey = actionHost && !hidden ? createPortal(<>
     {doc && (() => { const state = exportButton(exporting); return <button type="button" className={'button primary small edit-export' + (exporting === null ? '' : ' running')}

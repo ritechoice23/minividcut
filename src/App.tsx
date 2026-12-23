@@ -3,8 +3,8 @@ import type { ReactNode } from 'react'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { confirm, open, save } from '@tauri-apps/plugin-dialog'
 import {
-  ArrowDownToLine, AudioLines, Clapperboard, Crop, Film, FolderOpen, Keyboard, Layers, LoaderCircle, Music2, Palette, Scissors,
-  Search, Settings as SettingsIcon, Sparkles, Split, Subtitles, WandSparkles, X, Video,
+  AudioLines, Clapperboard, Crop, Film, FolderOpen, Keyboard, Layers, LoaderCircle, Music2, Palette, Scissors, Sparkles, Split,
+  Subtitles, WandSparkles, X, Video,
 } from 'lucide-react'
 import { clipSegments, keptDuration, keptParts, MAX_CLIPS, segmentAt, splitRange, stamp, validRange } from './clip'
 import type { Clip, Range } from './clip'
@@ -19,11 +19,10 @@ import { ContextMenu } from './ContextMenu'
 import type { MenuState } from './ContextMenu'
 import { Settings } from './Settings'
 import type { Section } from './Settings'
-import { UpdatePrompt } from './UpdatePrompt'
 import { useAppUpdate } from './useAppUpdate'
 import { readEditorGuidance, readPreferences, RECENT_COMMAND_LIMIT, writeEditorGuidance, writePreferences } from './preferences'
 import type { AgentId, EditorStep, Format, Preferences, Quality } from './preferences'
-import { editorStep, splitOutcome, TIGHTEN_OUTCOME } from './editor-guidance'
+import { editorStep, splitOutcome } from './editor-guidance'
 import { progressLabel } from './CaptionEditor'
 import { DesignMenu } from './DesignMenu'
 import { DesignPreview } from './DesignPreview'
@@ -34,20 +33,19 @@ import { MusicMenu } from './MusicMenu'
 import { TranscriptEditor } from './TranscriptEditor'
 import { CommandPalette } from './CommandPalette'
 import { unavailable } from './edit-actions'
-import { ActivityPanel, EDITOR_ACTIVITY_ID } from './ActivityPanel'
+import { ActivityPanel } from './ActivityPanel'
 import { ProjectsHome } from './ProjectsHome'
 import { FolderProject } from './FolderProject'
 import type { FolderTarget } from './FolderProject'
 import { readLibraries } from './library'
 import { shotsToClips } from './folder-shots'
-import { ProjectTitle } from './ProjectTitle'
 import { EditsView } from './EditsView'
 import type { EditAsk, EditRequest } from './EditsView'
 import type { EditMeta } from './edit-doc'
 import { RecordView } from './recording/RecordView'
 import { StudioVoice, type VoiceSource } from './recording/StudioVoice'
 import { momentClips } from './recording/studio'
-import { canRecord, TAB_LABELS, workspaceTabs, type AppTab } from './workspace'
+import { canRecord, workspaceTabs, type AppTab } from './workspace'
 
 import { useCapture } from './recording/capabilities'
 import { newProjectId, readProjects } from './projects'
@@ -78,7 +76,6 @@ import { type ListenJob } from './clips/listen'
 import { ClipsSheet } from './clips/ClipsSheet'
 import { CaptionsSheet } from './clips/CaptionsSheet'
 import { FindPanel } from './clips/FindPanel'
-import { WindowControls } from './clips/WindowControls'
 import { createSpeechQueue } from './clips/speech-queue'
 import { useClipPictures, useFilmstrip, useSoundPeaks } from './clips/useTimelinePictures'
 import { useTimelineWheel } from './clips/useTimelineWheel'
@@ -99,6 +96,7 @@ import { useClipMenus } from './clips/useClipMenus'
 import { useClipCommands } from './clips/useClipCommands'
 import { ClipsViewer } from './clips/ClipsViewer'
 import { ClipsTimeline } from './clips/ClipsTimeline'
+import { AppTopBar } from './AppTopBar'
 
 export function App() {
   const capture = useCapture()
@@ -1000,57 +998,18 @@ export function App() {
   return (
     <div className="app" onContextMenu={openContextMenu}>
       {voiceSource && <StudioVoice source={voiceSource} close={() => setVoiceSource(null)} />}
-      <header className={`topbar${!onHome ? ' framed' : ''}`}>
-        <div className="brand" data-tauri-drag-region><span className="brand-mark"><Scissors size={17} /></span><b className="brand-name">MiniVidCut</b></div>
-        {(!onHome || homeStats) && <span className="brand-bar" aria-hidden="true" />}
-        {/* Home stays plain: the workspace tabs and the search box appear once something is open. */}
-        {!onHome && <nav className="app-tabs" aria-label="Workspace">
-          {TABS.map(tab => <button key={tab} type="button" aria-pressed={appTab === tab}
-            onClick={() => { setAppTab(tab); setSettingsOpen(false) }}>{TAB_LABELS[tab]}</button>)}
-        </nav>}
-        {onHome && homeStats && <small className="project-stats" data-tauri-drag-region>{homeStats}</small>}
-        {appTab === 'clips' && source && <ProjectTitle name={projectName || baseName} disabled={projectBusy} renameSignal={renameSignal}
-          onRename={name => { if (activeProjectId.current) renameProject(activeProjectId.current, name) }} />}
-        {appTab === 'clips' && source && <small className="project-stats" data-tauri-drag-region title={source.name}>{stamp(duration)} · {clips.length} {clips.length === 1 ? 'clip' : 'clips'}</small>}
-        <div className="title-centre" ref={setCrumbHost} hidden={appTab !== 'edits'} />
-        <div className="title-slot" data-tab={appTab} ref={setTitleHost} hidden={appTab !== 'edits' && appTab !== 'record' && !recordingNow} />
-        {linkProgress && <button type="button" className="icon-button link-import-progress"
-          aria-label={linkPercent === undefined ? 'Video import in progress. Show Activity' : `Video import ${linkPercent}%. Show Activity`}
-          title="Show import progress" popoverTarget={EDITOR_ACTIVITY_ID}>
-          <span className={`export-ring${linkPercent === undefined ? ' link-import-spinning' : ''}`} aria-hidden="true">
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" />
-              <circle cx="12" cy="12" r="9" pathLength="100" strokeDasharray={`${linkPercent ?? 25} 100`} /></svg>
-          </span>
-        </button>}
-        <div className="titlebar-space" data-tauri-drag-region />
-        {!onHome && <button type="button" className="ask" aria-label="Search actions" onClick={() => setPaletteOpen(true)} aria-haspopup="dialog" title="Search every action (Ctrl K)">
-          <Search size={16} aria-hidden="true" />
-          <span>Search actions</span>
-          <kbd aria-hidden="true">Ctrl K</kbd>
-        </button>}
-        {!onHome && <div className="titlebar-space" data-tauri-drag-region />}
-        <div className="top-actions">
-          <UpdatePrompt update={updates} />
-          {appTab === 'clips' && hasSource && folderTarget && !multipleVideos && <button className="button outline small" onClick={() => togglePanel('videos')}>Folder</button>}
-          <div className="title-action" ref={setActionHost} hidden={appTab !== 'edits'} />
-          <button className="icon-button pill-icon settings-trigger" aria-label="Settings" title="Settings"
-            aria-pressed={settingsOpen} onClick={() => { setMomentsOpen(false); setSettingsOpen(open => !open) }}><SettingsIcon size={16} /></button>
-          {appTab === 'clips' && hasSource && <button type="button" className={`button ${nextStep === 'export' ? 'primary' : 'outline'} export-trigger`} aria-haspopup="dialog"
-            aria-describedby={showHint && nextStep === 'export' ? 'editor-guidance' : undefined}
-            disabled={!canExport} onClick={() => { setVisibleHint(null); openExport() }}>
-            {busy ? <span className="export-ring" role="progressbar" aria-label="Export progress" aria-valuenow={summary?.percent ?? 0}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" />
-                <circle cx="12" cy="12" r="9" pathLength="100" strokeDasharray={`${summary?.percent ?? 0} 100`} /></svg>
-            </span> : <ArrowDownToLine size={15} />}
-            {busy ? `Exporting ${summary?.percent ?? 0}%` : `Export${clips.length ? ` ${clips.length}` : ''}`}
-          </button>}
-          {appTab === 'clips' && hasSource && stepButton && <button type="button" className="button primary next-step" disabled={stepButton.disabled}
-            title={nextStep === 'tighten' ? TIGHTEN_OUTCOME : undefined}
-            aria-describedby={showHint ? 'editor-guidance' : undefined}
-            onClick={() => { setVisibleHint(null); stepButton.run() }}>{stepButton.icon} {stepButton.label}</button>}
-        </div>
-        <WindowControls onError={error => setNotice(message(error))} />
-      </header>
+      <AppTopBar
+        activeProjectId={activeProjectId} appTab={appTab} baseName={baseName} busy={busy} canExport={canExport}
+        clips={clips} duration={duration} folderTarget={folderTarget} hasSource={hasSource} homeStats={homeStats}
+        linkPercent={linkPercent} linkProgress={linkProgress} multipleVideos={multipleVideos} nextStep={nextStep}
+        onHome={onHome} openExport={openExport} projectBusy={projectBusy} projectName={projectName}
+        recordingNow={recordingNow} renameProject={renameProject} renameSignal={renameSignal}
+        setActionHost={setActionHost} setAppTab={setAppTab} setCrumbHost={setCrumbHost} setMomentsOpen={setMomentsOpen}
+        setNotice={setNotice} setPaletteOpen={setPaletteOpen} setSettingsOpen={setSettingsOpen}
+        settingsOpen={settingsOpen} setTitleHost={setTitleHost} setVisibleHint={setVisibleHint} showHint={showHint}
+        source={source} stepButton={stepButton} summary={summary} tabs={TABS} togglePanel={togglePanel}
+        updates={updates}
+      />
       <Settings open={settingsOpen} onClose={() => { setSettingsOpen(false); setSettingsSection(undefined) }} section={settingsSection} update={updates}
         preferences={preferences} onPreferences={setPreferences} projectName={source ? projectName || baseName : ''} projectMeta={source ? `${stamp(duration)} · ${clips.length} ${clips.length === 1 ? 'clip' : 'clips'}` : ''}
         autoTitles={autoTitles} onToggleAutoTitles={() => void toggleAutoTitles()}

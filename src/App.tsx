@@ -21,9 +21,7 @@ import {
 import { CENTER, frameTravel, panPosition, positionOnFace } from './framing'
 import type { FramePosition } from './framing'
 import { cutTotal, findCuts, removeCuts, wordsIn } from './tighten'
-import { groupExportStates, summarizeExport } from './export-progress'
-import { exportChoice, resultIsCurrent } from './export-selection'
-import type { ExportProgress, ExportState } from './export-progress'
+import { summarizeExport } from './export-progress'
 import { ClipRow, clipColor } from './ClipRow'
 import type { ClipRowActions } from './ClipRow'
 import { keptClipIds, reviewPosition } from './clip-review'
@@ -40,10 +38,9 @@ import type { AgentId, EditorStep, Format, Preferences, Quality } from './prefer
 import { CENTER_OUTCOME, EDITOR_HINTS, editorStep, splitOutcome, TIGHTEN_OUTCOME } from './editor-guidance'
 import { CaptionEditor, progressLabel } from './CaptionEditor'
 import { CaptionPreview } from './CaptionPreview'
-import { prepareCaptionOverlay, prepareDesignOverlay } from './caption-export'
 import { DesignMenu } from './DesignMenu'
 import { DesignPreview } from './DesignPreview'
-import { designLayersFor, designVisible, reorderDesignLayer } from './design-layers'
+import { designLayersFor, reorderDesignLayer } from './design-layers'
 import type { CaptionProgress } from './CaptionEditor'
 import { captionSlice, captionsForKept, clipsNeedingCaptions, DEFAULT_CAPTION_STYLE } from './captions'
 import type { CaptionCue } from './captions'
@@ -53,7 +50,6 @@ import { Waveform } from './Waveform'
 import { SoundLane } from './SoundLane'
 import { WordsLane } from './WordsLane'
 import { TranscriptEditor } from './TranscriptEditor'
-import { prepareClipExport } from './clip-export'
 import { CommandPalette } from './CommandPalette'
 import { ACTIONS, keysLabel, unavailable } from './edit-actions'
 import { useEditHost } from './edit-bridge'
@@ -83,22 +79,18 @@ import type { VideoInfo } from './clip-draft'
 import type { ActivityJob } from './ActivityPanel'
 import { ExportDialog } from './ExportDialog'
 import { usePublisher } from './usePublisher'
-import { defaultPublishTitle } from './publish'
-import type { ExportItem } from './ExportDialog'
 import { useShortcuts } from './shortcuts'
 import { CLIP_ACTIONS, clipKeyLabel, clipKeyOf } from './clip-actions'
 import { EditGuides } from './EditGuides'
 import { clipColorCss, withColor, type ClipColor } from './clip-color'
 import { ClipColorPanel } from './ClipColorPanel'
-import type { PreparedClip } from './clips/prepared-clip'
-import { clipRate, outputSeconds, rateLabel, scaleCaptions, withRate } from './clip-speed'
+import { clipRate, rateLabel, withRate } from './clip-speed'
 import { GUIDES, type Guide } from './edit-guides'
 import { actionForKey, needsFreeTyping } from './shared/keys'
 import { effectiveMusic, musicTrackKey } from './music'
 import type { Music } from './music'
 import { BookendsMenu } from './BookendsMenu'
 import { effectiveBookends } from './bookends'
-import { footageOf } from './duplicates'
 import { useSequenceCompositor } from './sequence-compositor'
 import { activeTime, playbackClock, useEditor } from './editor-store'
 import { AccessibleScrubber, TimelinePlayhead } from './clips/playback'
@@ -109,7 +101,6 @@ import {
   setKeptRanges, setDraftCaptions, setDraftDesign, setMarks, setSelectedDesignId, setSelectedId, setReviewIndex, setReviewClipId,
   setFraming, setPositions, type ExportBatch, type LinkProgress, type Panel,
 } from './clips/editor-shared'
-import { planExportBatch, prepareExportClip, skippedNotice } from './clips/export-batch'
 import { listenToVideo as listenToVideoFor, type ListenJob } from './clips/listen'
 import { writeClipTitle } from './clips/clip-titles'
 import { ClipsSheet } from './clips/ClipsSheet'
@@ -127,6 +118,7 @@ import { useClipDesign } from './clips/useClipDesign'
 import { useClipCaptions } from './clips/useClipCaptions'
 import { useFindClips } from './clips/useFindClips'
 import { useClipsProject } from './clips/useClipsProject'
+import { useClipExport } from './clips/useClipExport'
 
 export function App() {
   const capture = useCapture()
@@ -363,6 +355,7 @@ export function App() {
   const duration = source?.duration ?? 0
   const sourceSpan = source?.partial ? Math.max(duration, linkProgress?.duration ?? 0) : duration
   const hasSource = Boolean(source)
+  const baseName = source ? source.name.replace(/\.[^.]+$/, '') : ''
   const busy = exportBatch?.running ?? false
   const batchIndices = new Map(exportBatch?.ranges.map((clip, index) => [clip.id, index]))
   const clipLocked = (id: number) => busy && batchIndices.has(id)
@@ -1262,190 +1255,6 @@ export function App() {
     seek(value)
   }
 
-  const exportVideos = async (includeWhole: boolean, picked: Clip[]) => {
-    if (!source || exportLock.current || importLock.current || fileDialog.current) return
-    if (!clips.length && sections.length) return
-    const plan = planExportBatch({ clips, picked, includeWhole, keptRanges, hasKeptEdit, duration, range,
-      activeCaptions, rangeCaptions: draftCaptions.range, design: draftDesign })
-    if (!plan) return
-    const { batch, joined: isJoined } = plan
-    const options = { format: draftFormat, framing: draftFraming, position: positions[draftFormat], quality: draftQuality, levelAudio: preferences.levelAudio }
-    exportLock.current = true
-    setNotice(skippedNotice(plan.skipped))
-    setEditStatus('')
-    cancelRequested.current = false
-    exportReady.current = null
-    pendingFileCancels.current = []
-    const request = ++exportRequest.current
-    let started = false
-    // True when this export's files are also being uploaded to YouTube.
-    let publishing = false
-    // The files exist only to be uploaded (and deleted afterwards), not to be kept.
-    const stagedOnly = publisher.publishOnly
-    const streamed = publisher.streams
-    const overlays: string[] = []
-    try {
-      // Clips made only to be uploaded go to a temporary folder, so nobody is asked where to save them.
-      const folder = publisher.publishOnly ? await invoke<string>('youtube_stage_folder')
-        : exportFolder || await open({ directory: true, title: 'Choose where to save your clips' })
-      if (!folder) return
-      started = true
-      // Each source segment becomes one FFmpeg file, but the UI keeps one
-      // status and one lock per clip (see groupExportStates).
-      // Each selected clip owns one file and one upload per destination.
-      const owners = batch.map((_, index) => index)
-      // summarizeExport pairs one weight with one displayed clip status.
-      const weights: Range[] = batch.map(clip => ({ start: 0,
-        end: clipSegments(clip).reduce((total, segment) => total + segment.end - segment.start, 0) }))
-      let unitStates: ExportState[] = owners.map(() => ({ status: 'queued' }))
-      const syncStates = () => setExportBatch(current => current && {
-        ...current, states: groupExportStates(unitStates, owners, batch.length),
-      })
-      exportOwners.current = owners
-      exportClipIds.current = batch.map(clip => clip.id)
-      setExportBatch({ ranges: batch, states: batch.map(() => ({ status: 'queued' })), weights, running: true, options })
-      publishing = publisher.begin({
-        owners, clipIds: batch.map(clip => clip.id),
-        clipFootage: batch.map(clip => footageOf(source, clipSegments(clip))),
-        episodeUrl: options.format === 'portrait' ? source.episodeUrl : undefined,
-        episodeProjectId: source.episodeProjectId,
-        // The same default titles the export window shows. Anything edited there wins.
-        clipTitles: batch.map(clip => defaultPublishTitle(
-          { title: clip.title, whole: clip.id === 0 }, baseName, Math.max(0, clips.findIndex(item => item.id === clip.id)) + 1)),
-        clipSuggestions: batch.map(clip => clip.description ?? ''),
-      })
-      if (!publishing) {
-        publisher.reset()
-        // Nothing would upload them and they are not kept, so stop before encoding anything.
-        if (stagedOnly) throw new Error('Could not start publishing, so nothing was exported.')
-      }
-      const hasArtwork = batch.some(clip => clip.captions?.cues.some(cue => cue.text.trim())
-        || clip.design?.some(designVisible)) || sharedDesign.some(designVisible)
-      if (hasArtwork) setPreparingExportArtwork(true)
-      const jobId = crypto.randomUUID()
-      const channel = new Channel<ExportProgress | null>()
-      channel.onmessage = event => {
-        if (request !== exportRequest.current || !exportLock.current) return
-        if (event === null) {
-          exportReady.current = jobId
-          if (cancelRequested.current) void sendExportCancellation(jobId)
-          else if (pendingFileCancels.current.length) void sendExportCancellation(jobId, pendingFileCancels.current)
-          return
-        }
-        const { index, ...state } = event
-        if (index < 0 || index >= unitStates.length) return
-        // This clip can be uploaded while it is still being made. It is not a progress update.
-        if (state.status === 'streaming') {
-          if (publishing) publisher.streamReady(index, state.id)
-          return
-        }
-        const previous = unitStates[index]
-        if (previous.status === 'saved' || previous.status === 'failed' || previous.status === 'canceled') return
-        if (state.status === 'encoding' && previous.status === 'encoding' && previous.fraction >= state.fraction) return
-        unitStates[index] = state
-        syncStates()
-        // The file exists now, so its upload can start while the other clips encode.
-        if (publishing && state.status === 'saved' && state.path) publisher.saved(index, state.path)
-      }
-      const prepared: PreparedClip[] = []
-      const designs = new Map<string, Promise<string | undefined>>()
-      const canceled = () => cancelRequested.current
-      const trackOverlay = (id: string | undefined) => {
-        if (id) overlays.push(id)
-        return id
-      }
-      const OVERLAY_CONCURRENCY = 3
-      for (let index = 0; index < batch.length; index += OVERLAY_CONCURRENCY) {
-        if (cancelRequested.current) break
-        const chunk = batch.slice(index, index + OVERLAY_CONCURRENCY)
-        const rendered = await Promise.allSettled(chunk.map(async clip => {
-          const rate = clipRate(clip)
-          const captions = scaleCaptions(captionSlice(clip.captions, clip, true), rate)
-          const captionOverlay = captions ? trackOverlay(await prepareCaptionOverlay(captions, options.format,
-            outputSeconds(clip, clip), canceled)) : undefined
-          const local = clip.design?.filter(designVisible) ?? []
-          const key = JSON.stringify(local)
-          let design = designs.get(key)
-          if (!design) {
-            design = prepareDesignOverlay(designLayersFor(sharedDesign, local), options.format, canceled).then(trackOverlay)
-            designs.set(key, design)
-          }
-          return { captionOverlay, designOverlay: await design }
-        }))
-        rendered.forEach((result, offset) => {
-          if (result.status === 'rejected') throw result.reason
-          const clip = chunk[offset]
-          prepared.push(prepareExportClip(clip, result.value, isJoined(clip),
-            { clips, projectMusic, projectBookends, fileNameParts: preferences.fileNameParts, baseName }))
-        })
-      }
-      if (hasArtwork) setPreparingExportArtwork(false)
-      const rawStates = cancelRequested.current
-        ? batch.map(() => ({ status: 'canceled' as const }))
-        : await invoke<ExportState[]>('export_clips', {
-          path: source.path, folder, clips: prepared,
-          options, progress: channel, jobId, duration: source.duration,
-          // Clips made only to be uploaded are sent while they are still being encoded (not for TikTok, which needs the whole file).
-          stream: stagedOnly && publishing && streamed,
-        })
-      unitStates = rawStates
-      // Progress messages can be missed, so the final answer also hands over every saved file.
-      if (publishing) rawStates.forEach((state, index) => { if (state.status === 'saved' && state.path) publisher.saved(index, state.path) })
-      const states = groupExportStates(rawStates, owners, batch.length)
-      setExportBatch({ ranges: batch, states, weights, running: false, options })
-      const failure = states.find(state => state.status === 'failed')
-      if (failure) setNotice(failure.error)
-      if (!stagedOnly && preferences.openFolderAfterExport && states.some(state => state.status === 'saved')) {
-        void invoke('open_export_folder').catch(() => {})
-      }
-    } catch (error) {
-      const details = message(error)
-      setNotice(details)
-      if (started) setExportBatch(current => current && ({
-        ...current,
-        running: false,
-        states: current.states.map(state => state.status === 'saved' || state.status === 'failed'
-          ? state : { status: 'failed', error: details }),
-      }))
-    } finally {
-      // Clips that never got a file (failed or canceled) have nothing to upload.
-      if (publishing) publisher.exportEnded()
-      if (overlays.length) void invoke('discard_caption_overlays', { ids: overlays }).catch(() => {})
-      if (started) setSelectedId(current => current === 0 ? null : current)
-      exportReady.current = null
-      setCancelingExport(false)
-      setPreparingExportArtwork(false)
-      exportLock.current = false
-    }
-  }
-
-  /** Stops the whole export, or only the given files (positions in the exported list). */
-  const sendExportCancellation = async (jobId: string, files?: number[]) => {
-    try {
-      await invoke('cancel_export', { jobId, indices: files })
-    } catch (error) {
-      setNotice(message(error))
-      if (!files) setCancelingExport(false)
-    }
-  }
-
-  /** Stops one clip's export while the others carry on. */
-  const cancelClipExport = (clipId: number) => {
-    const clip = exportClipIds.current.indexOf(clipId)
-    const files = exportOwners.current.flatMap((owner, index) => owner === clip ? [index] : [])
-    if (clip < 0 || !files.length) return
-    if (exportReady.current) void sendExportCancellation(exportReady.current, files)
-    else pendingFileCancels.current = [...pendingFileCancels.current, ...files]
-  }
-
-  const cancelExport = () => {
-    cancelRequested.current = true
-    setCancelingExport(true)
-    if (exportReady.current) void sendExportCancellation(exportReady.current)
-    // One Cancel stops everything, including clips already on their way to YouTube.
-    publisher.cancel()
-  }
-
   // Links inside the window open in the person's own browser. The window itself cannot show other sites.
   useEffect(() => {
     const open = (event: MouseEvent) => {
@@ -1825,82 +1634,17 @@ export function App() {
   const nextClip = selectedClip ? ordered[neighborAt + 1] : neighborAt < 0 ? undefined : ordered[neighborAt]
   const clipNumber = (clip: Clip) => clips.indexOf(clip) + 1
   const clipName = (clip: Clip) => clip.title || `Clip ${String(clipNumber(clip)).padStart(2, '0')}`
+  const {
+    cancelClipExport, cancelExport, exportItems, checkedExports, exportIsCurrent, openExport, startExport,
+  } = useClipExport({
+    activeCaptions, baseName, busy, cancelRequested, clipFrames, clipName, clips, draftCaptions, draftDesign,
+    draftFormat, draftFraming, draftQuality, duration, exportBatch, exportChecked, exportClipIds, exportFolder,
+    exportLock, exportOwners, exportReady, exportRequest, fileDialog, hasKeptEdit, hasSource, importLock, keptRanges,
+    pendingFileCancels, positions, preferences, projectBookends, projectMusic, publisher, range, sections, selectedClip,
+    setCancelingExport, setEditStatus, setExportBatch, setExportChecked, setExportOpen, setMomentsOpen, setNotice,
+    setPanel, setPreparingExportArtwork, sharedDesign, source,
+  })
 
-  // Export window contents: one row per clip, or one for the edited video.
-  const titleBase = source ? source.name.replace(/\.[^.]+$/, '') : ''
-  /** What the upload of a clip will hold: its footage, and its length when that can be told now. */
-  const uploadShape = (clip: Clip) => {
-    const parts = clipSegments(prepareClipExport(clip, keptRanges, duration, hasKeptEdit && clip.id !== 0)?.clip ?? clip)
-    const ends = effectiveBookends(projectBookends, clip.bookends)
-    return {
-      footage: source ? footageOf(source, parts) : null,
-      // An intro or outro adds a length that is only known once the file is made.
-      uploadSeconds: ends.intro || ends.outro ? null : parts.reduce((sum, part) => sum + outputSeconds(part, clip), 0),
-    }
-  }
-  const exportItems: ExportItem[] = (() => {
-    const states = new Map(exportBatch?.ranges.map((clip, index) => [clip.id, exportBatch.states[index]]))
-    const clipRows = clips.map((clip, index) => ({
-      id: clip.id, title: clipName(clip), number: index + 1,
-      duration: clipSegments(clip).reduce((sum, part) => sum + part.end - part.start, 0),
-      thumbnail: clipFrames[clip.start], needsCaptions: clipsNeedingCaptions([clip]).length > 0,
-      state: states.get(clip.id), publish: publisher.byClip.get(clip.id),
-      publishTitle: defaultPublishTitle({ title: clip.title, whole: false }, titleBase, index + 1),
-      publishDescription: clip.description ?? '',
-      ...uploadShape(clip),
-    }))
-    // Clips are what gets exported. With no clips at all there is one row for the whole thing: the
-    // edited video (what is left after deleting parts) or the current range.
-    if (!clips.length) {
-      const length = hasKeptEdit ? keptDuration(keptRanges) : Math.max(0, range.end - range.start)
-      const whole: ExportItem[] = hasSource ? [{ id: 0, title: hasKeptEdit ? 'Edited video' : selectedClip ? clipName(selectedClip) : 'Current range', number: 1,
-        duration: length, thumbnail: clipFrames[hasKeptEdit ? keptRanges[0]?.start ?? 0 : range.start],
-        needsCaptions: !activeCaptions?.cues.length, state: states.get(0), publish: publisher.byClip.get(0),
-        publishTitle: defaultPublishTitle({ whole: true }, titleBase, 1),
-        ...uploadShape(hasKeptEdit ? { id: 0, start: 0, end: length, segments: keptRanges } : { ...range, id: 0 }) }] : []
-      return whole
-    }
-    return clipRows
-  })()
-  const checkedExports = exportChecked ?? new Set(exportItems.map(item => item.id))
-  // The last result only describes the selection it was made for.
-  const fingerprint = (clip: Clip) => `${clip.start}-${clip.end}:${JSON.stringify(clipSegments(clip))}`
-  const exportedRanges = new Map((exportBatch?.ranges ?? []).map(clip => [clip.id, fingerprint(clip)]))
-  // The whole-video row (id 0) has no clip to compare with, so it counts as unchanged.
-  const currentRanges = new Map([...clips.map(clip => [clip.id, fingerprint(clip)] as const), ...[...exportedRanges].filter(([id]) => id === 0)])
-  const exportIsCurrent = exportBatch !== null && resultIsCurrent(exportedRanges, currentRanges, checkedExports)
-  const openExport = () => {
-    if (!busy) setExportChecked(null)
-    setPanel(null)
-    setMomentsOpen(false)
-    setExportOpen(true)
-  }
-  const startExport = () => {
-    const chosen = exportItems.filter(item => checkedExports.has(item.id))
-    if (!chosen.length) return
-    if (publisher.enabled && publisher.accounts.length === 0) {
-      setNotice('Connect an account first, or turn off publishing.')
-      return
-    }
-    const scheduleIssue = publisher.enabled ? publisher.scheduleIssue(chosen.length) : null
-    if (scheduleIssue) {
-      setNotice(scheduleIssue)
-      return
-    }
-    if (publisher.ready && publisher.interrupted) {
-      setNotice('Resume or discard the uploads from last time first. Open Export to choose.')
-      return
-    }
-    if (publisher.ready && publisher.busy) {
-      setNotice('Wait for the current uploads to finish, or cancel them first.')
-      return
-    }
-    // Exactly what is ticked is exported: each ticked clip, or the whole thing when there are no clips.
-    const choice = exportChoice({ clipIds: clips.map(clip => clip.id), checked: checkedExports })
-    void exportVideos(choice.includeWhole, clips.filter(clip => choice.clipIds.includes(clip.id)))
-  }
-
-  const baseName = source ? source.name.replace(/\.[^.]+$/, '') : ''
   const totalClipSeconds = clips.reduce((sum, clip) => sum + clipSegments(clip).reduce((part, segment) => part + segment.end - segment.start, 0), 0)
   const captionStyle = activeCaptions?.style
   // Music lane: one mark under every clip that has music, in the clip's

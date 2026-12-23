@@ -97,6 +97,10 @@ const answers: Record<string, (args: any) => unknown> = {
   export_clips: ({ clips }) => clips.map((_: unknown, index: number) =>
     ({ status: 'saved', bytes: 1_000_000, encoder: 'libx264', path: `C:/smoke/out/clip-${index + 1}.mp4` })),
   open_export_folder: () => null,
+  // Opening a clip in Edits makes a short video of just that clip.
+  clip_to_edit: ({ parts }) => ({ ...source, path: 'C:/smoke/clip.mp4', name: 'clip.mp4',
+    duration: parts.reduce((sum: number, part: { start: number; end: number }) => sum + part.end - part.start, 0) }),
+  probe_media: ({ path }) => ({ ...source, path }),
   discard_caption_overlays: () => null,
   'plugin:dialog|open': args => (JSON.stringify(args).includes('mp3') ? track.path : intro),
 }

@@ -13,7 +13,7 @@ import { playbackClock } from '../editor-store'
 import type { useSequenceCompositor } from '../sequence-compositor'
 import { setSelectedDesignId } from './editor-shared'
 import { ImportPrompt, Transport } from './ViewerParts'
-import { ignoreTimeUpdateUntil, playUntil, selectDuration, selectHasSource, setPreviewAspect, sourceRequest, useSession, videoElement } from './session-store'
+import { ignoreTimeUpdateUntil, playUntil, selectDuration, selectHasSource, setPreviewAspect, sourceRequest, useSession, videoElement, resumeAfterSourceSwap } from './session-store'
 import { setMuted, setNotice, setPlaying, setPreviewVolume, setVisibleHint, useUi } from './ui-store'
 import { selectBusy, useExportState } from './export-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
@@ -48,7 +48,7 @@ export function ClipsViewer(props: ClipsViewerProps) {
     selectedLayerId, sequence, sequenceActive, sequenceKey, showCaptionEditor, useProxy,
   } = props
   const {
-    changeDesign, chooseVideo, endPan, movePan, resumeAfterSourceSwap, saveCaptionStyle, seekPlayback, startPan,
+    changeDesign, chooseVideo, endPan, movePan, saveCaptionStyle, seekPlayback, startPan,
     syncMusic, togglePlay,
   } = clipActions
   const playerPlaying = usePlayerPlaying()

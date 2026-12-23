@@ -30,7 +30,7 @@ export type ClipActions =
     | 'removeClip' | 'reviewAt'>
   & From<typeof useClipsProject, 'chooseVideo' | 'deleteProject' | 'duplicateProject' | 'goHome'
     | 'importVideoLink' | 'loadVideo' | 'openFolderVideo' | 'openProject' | 'renameProject'
-    | 'resumeAfterSourceSwap' | 'saveActiveProject' | 'saveLinkedVideo' | 'showFolderTranscript'>
+    | 'saveActiveProject' | 'saveLinkedVideo' | 'showFolderTranscript'>
   & From<typeof useClipExport, 'cancelClipExport' | 'cancelExport' | 'openExport' | 'startExport'>
   & From<typeof useClipPlayback, 'captionPlayhead' | 'captionSeek' | 'playMusicMix' | 'playSequence'
     | 'seekPlayback' | 'togglePlay'>
@@ -55,6 +55,12 @@ export type ClipActions =
     showSplit: (tab?: 'find' | 'time') => void
     togglePanel: (next: Exclude<Panel, null>) => void
   }
+
+// Only functions can be forwarded. A value or ref listed above fails to compile here.
+type Callable = (...args: never[]) => unknown
+type NotCallable = { [Key in keyof ClipActions]-?: ClipActions[Key] extends Callable ? never : Key }[keyof ClipActions]
+const onlyFunctions: [NotCallable] extends [never] ? true : NotCallable = true
+void onlyFunctions
 
 const latest: Partial<ClipActions> = {}
 

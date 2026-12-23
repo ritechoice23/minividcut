@@ -74,6 +74,8 @@ export const selectSourceSpan = (state: SessionState) => {
 // Read only by handlers, never drawn, so they stay outside React like refs.
 /** Counts opened videos; work started for an older one checks it and stops. */
 export const sourceRequest = { current: 0 }
+/** Play again once a linked video swaps to its full download, if it was playing before. */
+export const resumeAfterSourceSwap = { current: false }
 /** Set while a video or project is being opened. */
 export const importLock = { current: false }
 /** Set while a file dialog is open, so a second one does not open. */

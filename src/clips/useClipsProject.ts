@@ -20,7 +20,7 @@ import { extendReadyFootage } from '../timeline'
 import { clipDocument, mapHistory, openDocument, openedDocument, selectSelectedClip, useClipDocument } from './document-store'
 import { DRAFT_KEY, draftProject, saveProjectFile, touchProject } from './drafts'
 import { EXTENSIONS, message, setKeptRanges, setRange, type LinkProgress } from './editor-shared'
-import { activeProjectId, fileDialog, importLock, nextId, setDragging, setLinkProgress, setLoading, setPreview, setPreviewAspect, setPreviewPath, setProjectName, setSource, setSourceHasNoAudio, sourceRequest, useSession, videoElement } from './session-store'
+import { activeProjectId, fileDialog, importLock, nextId, resumeAfterSourceSwap, setDragging, setLinkProgress, setLoading, setPreview, setPreviewAspect, setPreviewPath, setProjectName, setSource, setSourceHasNoAudio, sourceRequest, useSession, videoElement } from './session-store'
 import { setCaptionsOpen, setClipActions, setClipReviewOpen, setEditStatus, setMomentsOpen, setNotice, setPanel, setPlaying, setRenaming, setShowGaps, setTimelineStart, setTimelineZoom, setVisibleHint, timelinePanned, useUi } from './ui-store'
 import { exportLock, selectBusy, setExportBatch, setExportChecked, setExportOpen, useExportState } from './export-store'
 import { listenJob, momentCache, playingMoment, setRequestedTitle, setTitleError, setTranscriptRevision, titledClips, useSpeech } from './speech-store'
@@ -79,7 +79,6 @@ export function useClipsProject(context: ClipsProjectContext) {
   const linkImportActive = useRef(false)
   const [cancelingLink, setCancelingLink] = useState(false)
   const [savingLinkedVideo, setSavingLinkedVideo] = useState(false)
-  const resumeAfterSourceSwap = useRef(false)
 
   // Drafts can contain hundreds of thousands of caption characters. Serialize
   // them at most once per burst of edits instead of on every pointer move.
@@ -564,10 +563,10 @@ export function useClipsProject(context: ClipsProjectContext) {
   }
   registerClipActions({
     chooseVideo, deleteProject, duplicateProject, goHome, importVideoLink, loadVideo, openFolderVideo, openProject,
-    renameProject, resumeAfterSourceSwap, saveActiveProject, saveLinkedVideo, showFolderTranscript
+    renameProject, saveActiveProject, saveLinkedVideo, showFolderTranscript
   })
   return {
-    cancelingLink, setCancelingLink, savingLinkedVideo, resumeAfterSourceSwap, saveActiveProject, loadVideo,
+    cancelingLink, setCancelingLink, savingLinkedVideo, saveActiveProject, loadVideo,
     importVideoLink, saveLinkedVideo, chooseVideo, projectBusy, openProject, openFolderVideo, showFolderTranscript,
     goHome, renameProject, duplicateProject, deleteProject, useProxy,
   }

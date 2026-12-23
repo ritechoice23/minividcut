@@ -7,7 +7,7 @@ import test from 'node:test'
 const LIMITS = {
   'src/App.tsx': 4559,
   'src/EditsView.tsx': 1392,
-  'src/recording/RecordView.tsx': 703,
+  'src/recording/RecordView.tsx': 278,
 }
 
 for (const [path, limit] of Object.entries(LIMITS)) {

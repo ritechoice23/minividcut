@@ -120,6 +120,12 @@ import { useSequenceCompositor } from './sequence-compositor'
 import { activeTime, playbackClock, useEditor } from './editor-store'
 import { AccessibleScrubber, ClockDisplay, TimelinePlayhead } from './clips/playback'
 import { TimeField } from './clips/TimeField'
+import { SectionReview, TimelineStatus, TimelineToolbar } from './clips/TimelineParts'
+import { FindPanel, momentKey, type FindTab } from './clips/FindPanel'
+import { WindowControls } from './clips/WindowControls'
+import { createSpeechQueue } from './clips/speech-queue'
+import { useClipPictures, useFilmstrip, useSoundPeaks } from './clips/useTimelinePictures'
+import { useTimelineWheel } from './clips/useTimelineWheel'
 import { clipDocument, documentSetters, mapHistory, openDocument, openedDocument, recordStep, redoStep, undoStep, useClipDocument } from './clips/document-store'
 import { isPlaybackShortcut, isTextEditing } from './playback-shortcut'
 import type { Bookend, Bookends } from './bookends'
@@ -141,11 +147,6 @@ const FORMATS = {
   portrait: { ratio: '9:16', aspect: 9 / 16, size: '1080 × 1920', label: 'Portrait', icon: Smartphone },
 }
 const musicTrackName = (track: MusicTrack) => track.kind === 'library' ? track.id : track.name
-const PRESET_ICONS: Record<string, ReactNode> = {
-  takeaways: <Lightbulb size={14} />, trending: <Flame size={14} />, motivational: <Rocket size={14} />,
-  inspiring: <Sun size={14} />, funny: <Laugh size={14} />, story: <BookOpen size={14} />, tips: <ListChecks size={14} />,
-  facts: <Zap size={14} />, emotional: <Heart size={14} />, quotes: <Quote size={14} />,
-}
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 
 function Key({ children }: { children: ReactNode }) {
@@ -234,10 +235,6 @@ export function App() {
   const [voiceSource, setVoiceSource] = useState<VoiceSource | null>(null)
   const [previewPath, setPreviewPath] = useState('')
   const [preview, setPreview] = useState<'direct' | 'preparing' | 'proxy' | 'unavailable'>('direct')
-  const [frames, setFrames] = useState<Record<string, string>>({})
-  const framesRef = useRef(frames)
-  framesRef.current = frames
-  const framesInFlight = useRef(new Set<string>())
   const timelineScroll = useRef<HTMLDivElement>(null)
   // The scrollLeft we last wrote ourselves, so the scroll event it causes isn't mistaken for the user dragging the bar.
   const scrollEcho = useRef<number | null>(null)
@@ -263,7 +260,6 @@ export function App() {
   const [grabbingTimeline, setGrabbingTimeline] = useState(false)
   const timelineBody = useRef<HTMLDivElement>(null)
   const wheelView = useRef({ duration: 0, zoom: 1, start: 0, span: 0 })
-  const wheelZoomAccum = useRef(0)
   const [playing, setPlaying] = useState(false)
   const sequencePlaying = useEditor(state => state.sequencePlaying)
   const [muted, setMuted] = useState(false)
@@ -324,7 +320,6 @@ export function App() {
   const [titleProgress, setTitleProgress] = useState('')
   const [titleError, setTitleError] = useState('')
   const [requestedTitle, setRequestedTitle] = useState<{ id: number; sourceRevision: number } | null>(null)
-  const [maximized, setMaximized] = useState(false)
   const titleJob = useRef(false)
   const titledClips = useRef(new Set<string>())
   /** Clips whose description was already asked for, so an answer without one is not asked for again. */
@@ -364,30 +359,7 @@ export function App() {
   const [listeningCanceling, setListeningCanceling] = useState(false)
   const [sourceHasNoAudio, setSourceHasNoAudio] = useState(false)
   const askInput = useRef<HTMLInputElement>(null)
-  const [findTab, setFindTab] = useState<'find' | 'time'>('find')
-  // Quick searches live in a menu opened from the search box (or by typing /).
-  const [presetMenu, setPresetMenu] = useState(false)
-  const [presetFilter, setPresetFilter] = useState('')
-  const presetMatches = useMemo(() => MOMENT_PRESETS.filter(preset =>
-    !presetFilter || `${preset.label} ${preset.request}`.toLowerCase().includes(presetFilter)), [presetFilter])
-  const choosePreset = (preset: (typeof MOMENT_PRESETS)[number]) => {
-    const input = askInput.current
-    if (input) {
-      input.value = preset.request
-      input.focus()
-      input.setSelectionRange(preset.request.length, preset.request.length)
-    }
-    setPresetMenu(false)
-    setPresetFilter('')
-  }
-  useEffect(() => {
-    if (!presetMenu) return
-    const close = (event: PointerEvent) => {
-      if (!(event.target as Element | null)?.closest?.('.find-ask-wrap')) setPresetMenu(false)
-    }
-    document.addEventListener('pointerdown', close)
-    return () => document.removeEventListener('pointerdown', close)
-  }, [presetMenu])
+  const [findTab, setFindTab] = useState<FindTab>('find')
   useEffect(() => { if (momentsOpen) askInput.current?.focus() }, [momentsOpen])
   const [moments, setMoments] = useState<Moment[]>([])
   const [momentStatus, setMomentStatus] = useState<MomentSearchStatus>('')
@@ -409,7 +381,6 @@ export function App() {
   const closeToolbarMenu = useCallback(() => setToolbarMenu(null), [])
   const [clipPreview, setClipPreview] = useState<{ id: number; remaining: number[] } | null>(null)
   const renameClick = useRef<number | null>(null)
-  const [clipFrames, setClipFrames] = useState<Record<number, string>>({})
   useEffect(() => {
     if (folderCount === 1 && !loading) {
       setPanel(current => current === 'videos' ? 'captions' : current)
@@ -441,20 +412,11 @@ export function App() {
   // The speech engine transcribes one range at a time. Captions, titles,
   // Find clips and the timeline transcript share it through this queue, one
   // short request each, so they take turns instead of refusing to start.
-  const speechQueue = useRef<Promise<unknown>>(Promise.resolve())
-  const speechOwner = useRef<string | null>(null)
-  const withSpeech = useCallback(<T,>(owner: string, run: () => Promise<T>): Promise<T> => {
-    const turn = speechQueue.current.then(async () => {
-      speechOwner.current = owner
-      try { return await run() } finally { speechOwner.current = null }
-    })
-    speechQueue.current = turn.catch(() => {})
-    return turn
-  }, [])
+  const [speech] = useState(createSpeechQueue)
+  const withSpeech = speech.run
   const cancelSpeech = (owner: string) => {
-    if (speechOwner.current === owner) void invoke('cancel_captions').catch(() => {})
+    if (speech.owner() === owner) void invoke('cancel_captions').catch(() => {})
   }
-  const frameCache = useRef(new Map<number, string>())
   const video = useRef<HTMLVideoElement>(null)
   const track = useRef<HTMLDivElement>(null)
   const trimDrag = useRef<{ range: Range; offset: number } | null>(null)
@@ -530,18 +492,8 @@ export function App() {
     setSnapAt(snapped !== wanted ? snapped : null)
     return snapped
   }
-  const [soundPeaks, setSoundPeaks] = useState<number[]>([])
   const sourcePath = source?.path
-  useEffect(() => {
-    setSoundPeaks([])
-    if (!sourcePath || !duration) return
-    let active = true
-    const count = Math.min(4000, Math.max(1600, Math.ceil(duration * 4)))
-    void invoke<number[]>('audio_peaks', { path: sourcePath, duration, count })
-      .then(peaks => { if (active) setSoundPeaks(peaks) })
-      .catch(() => {})
-    return () => { active = false }
-  }, [sourcePath, duration])
+  const soundPeaks = useSoundPeaks(sourcePath, duration)
   const timelinePeaks = useMemo(() => compact && soundPeaks.length
     ? soundPeaks.map((_, i) => soundPeaks[Math.min(soundPeaks.length - 1,
       Math.floor(toSource((i + 0.5) * timelineDuration / soundPeaks.length) / duration * soundPeaks.length))])
@@ -554,36 +506,7 @@ export function App() {
   // Overlapping clips get their own label row so a short clip inside a long one stays visible and clickable.
   const labelRowOf = useMemo(() => labelRows(clips), [clips])
   const labelRowCount = Math.max(1, ...Array.from(labelRowOf.values(), row => row + 1))
-  useEffect(() => {
-    // While zoomed playback pans the viewport, defer thumbnail work until the
-    // user pauses instead of launching an FFmpeg batch on every time tick.
-    if (!source || !tileTimes || (playing && timelineZoom > 1)) return
-    const times = tileTimes.split(',').map(Number)
-      .filter(time => !(String(time) in framesRef.current) && !framesInFlight.current.has(String(time)))
-    if (!times.length) return
-    const keys = times.map(String)
-    keys.forEach(key => framesInFlight.current.add(key))
-    let active = true
-    const timer = window.setTimeout(() => {
-      void invoke<string[]>('thumbnails', { path: source.path, duration: source.duration, times })
-        .then(images => {
-          if (!active) return
-          const next = { ...framesRef.current }
-          times.forEach((time, index) => { next[time] = images[index] ?? '' })
-          const existing = Object.keys(next)
-          for (const key of existing.slice(0, Math.max(0, existing.length - 240))) delete next[key]
-          framesRef.current = next
-          setFrames(next)
-        }).catch(() => {}).finally(() => {
-          keys.forEach(key => framesInFlight.current.delete(key))
-        })
-    }, 140)
-    return () => {
-      active = false
-      window.clearTimeout(timer)
-      keys.forEach(key => framesInFlight.current.delete(key))
-    }
-  }, [source, tileTimes, playing, timelineZoom])
+  const { frames, clear: clearFilmstrip } = useFilmstrip(source, tileTimes, playing && timelineZoom > 1)
   useEffect(() => {
     const bar = timelineScroll.current
     if (!bar || !visibleTime.maxStart) return
@@ -649,63 +572,7 @@ export function App() {
     return () => window.clearTimeout(timer)
   }, [])
 
-  useEffect(() => {
-    if (!isTauri()) return
-    const window = getCurrentWindow()
-    let active = true
-    const refresh = () => void window.isMaximized().then(value => { if (active) setMaximized(value) }).catch(() => {})
-    const listener = window.onResized(refresh)
-    refresh()
-    return () => {
-      active = false
-      void listener.then(unlisten => unlisten()).catch(() => {})
-    }
-  }, [])
-
-  useEffect(() => {
-    const body = timelineBody.current
-    if (!body) return
-    const scrollTimeline = (event: WheelEvent) => {
-      if (event.target instanceof Element && event.target.closest('input')) return
-      const view = wheelView.current
-      if (!body.clientWidth) return
-      const zooming = event.ctrlKey || event.metaKey
-      // Plain vertical wheel is inert (it used to make the filmstrip dance).
-      // Shift + wheel and horizontal trackpad swipes pan the viewport.
-      const horizontal = event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)
-      if (!zooming && !horizontal) return
-      const delta = zooming ? (event.deltaY || event.deltaX)
-        : event.shiftKey ? (event.deltaY || event.deltaX) : event.deltaX
-      if (!delta) return
-      event.preventDefault()
-      timelinePanned.current = true
-      const pixels = event.deltaMode === 1 ? delta * 16 : event.deltaMode === 2 ? delta * body.clientWidth : delta
-      if (!zooming) {
-        if (view.zoom === 1) return
-        setTimelineStart(start => panTimeline(view.duration, view.zoom, start, pixels / body.clientWidth))
-        return
-      }
-      wheelZoomAccum.current += -pixels
-      if (Math.abs(wheelZoomAccum.current) < 45) return
-      const direction = Math.sign(wheelZoomAccum.current)
-      wheelZoomAccum.current = 0
-      const level = ZOOM_STEPS.findIndex(step => step >= view.zoom - 0.0001)
-      const nextLevel = Math.max(0, Math.min(ZOOM_STEPS.length - 1, level + direction))
-      const zoom = ZOOM_STEPS[nextLevel]
-      if (zoom === view.zoom) return
-      const rect = body.getBoundingClientRect()
-      const fraction = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width))
-      const anchor = timelineTime(view.start, view.span, fraction)
-      const start = zoomAround(view.duration, zoom, anchor, fraction)
-      // Keep the ref in sync so rapid wheel ticks accumulate instead of
-      // each one restarting from the last rendered zoom.
-      wheelView.current = { ...view, zoom, start, span: view.duration / zoom }
-      setTimelineZoom(zoom)
-      setTimelineStart(start)
-    }
-    body.addEventListener('wheel', scrollTimeline, { passive: false })
-    return () => body.removeEventListener('wheel', scrollTimeline)
-  }, [])
+  const resetWheelZoom = useTimelineWheel(timelineBody, wheelView, timelinePanned, setTimelineZoom, setTimelineStart)
   const selectedClip = clips.find(clip => clip.id === selectedId)
   // The selected clip's speed. The preview plays at it while the playhead is inside that clip, and the export is made at it.
   const previewRate = clipRate(selectedClip)
@@ -1096,7 +963,7 @@ export function App() {
       setRecovery(null)
       if (captionJob.current && !captionJob.current.cancelled) captionJob.current.cancelled = true
       if (listenJob.current) listenJob.current.canceled = true
-      if (speechOwner.current && speechOwner.current !== 'folder') void invoke('cancel_captions').catch(() => {})
+      if (speech.owner() && speech.owner() !== 'folder') void invoke('cancel_captions').catch(() => {})
       if (video.current) {
         video.current.pause()
         if (video.current.readyState > 0) video.current.currentTime = 0
@@ -1132,14 +999,11 @@ export function App() {
       setRequestedTitle(null)
       setTitleError('')
       titledClips.current.clear()
-      frameCache.current.clear()
-      setClipFrames({})
+      clearClipPictures()
       setCaptionsOpen(false)
       setCaptionStatus(null)
       sharedCaptionStyle.current = draft?.captionStyle ?? null
-      setFrames({})
-      framesRef.current = {}
-      framesInFlight.current.clear()
+      clearFilmstrip()
       setExportBatch(null)
       if (draft && info.partial) {
         linkSource.current = { first: info.path, current: info.path }
@@ -1275,22 +1139,7 @@ export function App() {
   const wholeStart = hasKeptEdit ? keptRanges[0]?.start ?? 0 : range.start
   const clipStarts = [...new Set([...clips.flatMap(clip => clipSegments(clip).map(segment => segment.start)),
     ...moments.map(moment => moment.start), ...(source ? [wholeStart] : [])])].join(',')
-  useEffect(() => {
-    if (!source || !clipStarts) return
-    let cancelled = false
-    const starts = clipStarts.split(',').map(Number)
-    const cache = frameCache.current
-    for (const start of cache.keys()) if (!starts.includes(start)) cache.delete(start)
-    const pending = starts.filter(start => !cache.has(start))
-    if (!pending.length) return
-    void invoke<string[]>('clip_thumbnails', { path: source.path, starts: pending })
-      .then(images => {
-        if (cancelled) return
-        pending.forEach((start, index) => cache.set(start, images[index] ?? ''))
-        setClipFrames(Object.fromEntries(cache))
-      }).catch(() => {})
-    return () => { cancelled = true }
-  }, [source, clipStarts])
+  const { pictures: clipFrames, clear: clearClipPictures } = useClipPictures(source, clipStarts)
 
   const chooseExportFolder = useCallback(async () => {
     if (fileDialog.current || exportLock.current) return
@@ -1901,7 +1750,7 @@ export function App() {
     if (!job) return
     job.cancelled = true
     setCaptionProgress(current => current && { stage: 'canceling', index: current.index, total: current.total })
-    if (speechOwner.current === 'captions') void invoke('cancel_captions').catch(() => {})
+    if (speech.owner() === 'captions') void invoke('cancel_captions').catch(() => {})
   }, [])
 
   const captionSeek = useCallback((position: number) => {
@@ -2449,7 +2298,7 @@ export function App() {
     resetRange()
     seek(0, false)
     timelinePanned.current = false
-    wheelZoomAccum.current = 0
+    resetWheelZoom()
     setTimelineZoom(1)
     setTimelineStart(0)
     setEditStatus('Timeline reset.')
@@ -3185,10 +3034,6 @@ export function App() {
     requestAnimationFrame(() => document.getElementById(`rail-${closed}`)?.focus())
   }
   const momentMessage = momentStatusText(momentStatus, moments.length)
-  const runWindowAction = (action: 'minimize' | 'toggleMaximize' | 'close') => {
-    void getCurrentWindow()[action]().catch(error => setNotice(message(error)))
-  }
-
   // Every clip is captioned in the background once the speech model is on this device
   // (the Captions panel offers the one-time download). Each clip is attempted once per source.
   const autoCaptioned = useRef(new Set<string>())
@@ -3399,7 +3244,6 @@ export function App() {
     void listenToVideoRef.current(true)
   })
 
-  const momentKey = (moment: Range) => `${moment.start}:${moment.end}`
   const addPickedMoments = () => {
     const picked = moments.filter(moment => momentPicks.has(momentKey(moment))
       && !clips.some(clip => clip.start === moment.start && clip.end === moment.end))
@@ -3505,7 +3349,6 @@ export function App() {
   const captionStyle = activeCaptions?.style
   const currentLook = captionStyle ? activeLook(captionStyle) : undefined
   const captionScale = Math.round((captionStyle?.scale ?? (captionStyle?.size === 'small' ? 0.81 : captionStyle?.size === 'large' ? 1.25 : 1)) * 100)
-  const zoomLevel = Math.max(0, ZOOM_STEPS.findIndex(step => step >= timelineZoom - 0.0001))
   // Music lane: one mark under every clip that has music, in the clip's
   // colour, so it is clear which clip each track belongs to.
   const musicMarks = clips.flatMap(clip => {
@@ -4091,13 +3934,7 @@ export function App() {
             aria-describedby={showHint ? 'editor-guidance' : undefined}
             onClick={() => { setVisibleHint(null); stepButton.run() }}>{stepButton.icon} {stepButton.label}</button>}
         </div>
-        {isTauri() && <div className="window-controls" role="group" aria-label="Window controls">
-          <button aria-label="Minimize" title="Minimize" onClick={() => runWindowAction('minimize')}><Minus size={15} /></button>
-          <button aria-label={maximized ? 'Restore' : 'Maximize'} title={maximized ? 'Restore' : 'Maximize'} onClick={() => runWindowAction('toggleMaximize')}>
-            {maximized ? <Copy size={13} /> : <Square size={12} />}
-          </button>
-          <button className="window-close" aria-label="Close" title="Close" onClick={() => runWindowAction('close')}><X size={16} /></button>
-        </div>}
+        <WindowControls onError={error => setNotice(message(error))} />
       </header>
       <Settings open={settingsOpen} onClose={() => { setSettingsOpen(false); setSettingsSection(undefined) }} section={settingsSection} update={updates}
         preferences={preferences} onPreferences={setPreferences} projectName={source ? projectName || baseName : ''} projectMeta={source ? `${stamp(duration)} · ${clips.length} ${clips.length === 1 ? 'clip' : 'clips'}` : ''}
@@ -4188,128 +4025,25 @@ export function App() {
           </button>)}
         </nav>
 
-        {(momentsOpen || multipleVideos) && hasSource && <section hidden={!momentsOpen} className="find-panel" id="find-panel" aria-label="Find clips" onKeyDown={event => {
-          if (event.key !== 'Escape') return
-          event.stopPropagation()
-          if (presetMenu) { setPresetMenu(false); return }
-          setMomentsOpen(false)
-          askInput.current?.blur()
-        }}>
-          <div className="seg wide find-tabs" role="tablist" aria-label="Find Clips mode">
-            <button type="button" role="tab" aria-selected={findTab === 'find'} aria-pressed={findTab === 'find'} onClick={() => setFindTab('find')}><Sparkles size={13} /> Find Clips</button>
-            <button type="button" role="tab" aria-selected={findTab === 'time'} aria-pressed={findTab === 'time'} onClick={() => setFindTab('time')}><Split size={13} /> Split by Time</button>
-          </div>
-          {findTab === 'find' && <>
-            {multipleVideos && <Choice label="Search" value={wholeFolder ? 'folder' : 'current'} disabled={Boolean(folderSearch) || momentRunning}
-              options={[{ value: 'folder', label: `All ${folderCount} videos` }, { value: 'current', label: 'Current video' }]}
-              onChange={value => setWholeFolder(value === 'folder')} />}
-            <div className="find-ask-wrap">
-              <form className="find-ask" role="search" onSubmit={event => {
-                event.preventDefault()
-                const text = askInput.current?.value.trim() ?? ''
-                if (text.startsWith('/')) {
-                  if (presetMatches[0]) choosePreset(presetMatches[0])
-                  return
-                }
-                setPresetMenu(false)
-                requestSearch(text || DEFAULT_MOMENT_QUERY)
-              }}>
-                <button type="button" className="find-menu-button" aria-label="Quick searches" aria-haspopup="menu" aria-expanded={presetMenu}
-                  title="Quick searches (or type / in the box)" onClick={() => { setPresetFilter(''); setPresetMenu(open => !open) }}>
-                  {momentRunning ? <LoaderCircle size={15} className="spin" aria-label="Finding clips" /> : <Sparkles size={15} />}
-                </button>
-                <input ref={askInput} name="prompt" maxLength={240} aria-label="Describe the clips to find"
-                  autoComplete="off" defaultValue={momentQuery} disabled={Boolean(folderSearch) || !hasSource || loading} placeholder="Describe the clips. Add “from 5:00:00” or “between 20 and 40 minutes” to search only part of the video"
-                  onChange={event => {
-                    const text = event.target.value
-                    if (text.startsWith('/')) { setPresetMenu(true); setPresetFilter(text.slice(1).trim().toLowerCase()) }
-                    else setPresetFilter('')
-                  }} />
-              </form>
-              {presetMenu && <div className="find-menu" role="menu" aria-label="Quick searches">
-                {presetMatches.length ? presetMatches.map(preset => <button key={preset.id} type="button" role="menuitem" disabled={momentRunning || loading}
-                  title={preset.request} onClick={() => choosePreset(preset)}>
-                  {PRESET_ICONS[preset.id]}<span>{preset.label}</span>
-                </button>) : <p className="find-menu-empty">No quick search matches. Press Enter to search for “{presetFilter}” instead.</p>}
-              </div>}
-            </div>
-            {agentIssue && !momentRunning && <div className="agent-fix">
-              <AgentSetup only={agentIssue} preferences={preferences} onPreferences={setPreferences}
-                onDone={() => { setAgentIssue(null); setMomentStatus('Signed in. Run your search again.') }} />
-            </div>}
-            <div className="find-options">
-              <div className="find-row">
-                <span>Length</span>
-                <div className="seg" role="group" aria-label="Maximum clip length">
-                  {[15, 30, 60].map(seconds => <button key={seconds} type="button" aria-pressed={momentLength === seconds} onClick={() => setMomentLength(seconds)}>{seconds}s</button>)}
-                  <label className="seg-custom"><input type="number" min={1} max={120} aria-label="Custom maximum seconds" value={momentLength}
-                    onChange={event => { const value = event.target.valueAsNumber; if (Number.isFinite(value)) setMomentLength(Math.max(1, Math.min(120, Math.round(value)))) }} />s</label>
-                </div>
-              </div>
-              <div className="find-row">
-                <span>Count</span>
-                <div className="seg" role="group" aria-label="Number of suggestions">
-                  {[3, 5, 10].map(count => <button key={count} type="button" aria-pressed={momentCount === count} onClick={() => setMomentCount(count)}>{count}</button>)}
-                  <label className="seg-custom"><input type="number" min={1} max={MAX_CLIPS} aria-label="Custom number of suggestions" value={momentCount}
-                    onChange={event => { const value = event.target.valueAsNumber; if (Number.isFinite(value)) setMomentCount(Math.max(1, Math.min(MAX_CLIPS, Math.round(value)))) }} /></label>
-                </div>
-                <button className="button primary small" disabled={momentRunning || loading || Boolean(folderSearch)}
-                  onClick={() => requestSearch(askInput.current?.value.trim().replace(/^\/.*$/, '') || DEFAULT_MOMENT_QUERY)}><Sparkles size={14} /> Find</button>
-              </div>
-            </div>
-            {!searchFolder && <>
-            {momentRunning ? <div className="find-progress">
-              <p role="status">{momentMessage}</p>
-              <button className="button outline small" onClick={stopMomentSearch} disabled={momentStopping}>{momentStopping ? 'Stopping…' : 'Stop'}</button>
-              <div className="thin-bar"><i style={{ width: `${Math.round((momentProgress ?? 0) * 100)}%` }} /></div>
-            </div> : momentMessage ? <p className="find-status" role="status">{momentMessage}</p>
-              : !moments.length && <p className="find-status">Describe what you want in plain words, like “the funniest moments”, or type / for ideas. {preferences.aiProvider === 'local'
-                ? <>The transcript is searched on this device. <button type="button" className="link-button" onClick={openAiSettings}>Use Claude Code, Codex or OpenCode instead</button></>
-                : `The transcript text is sent to ${agentMeta(preferences.aiProvider).name} to pick the clips.`}</p>}
-            {moments.length > 0 && <ol className="find-results">{moments.map((moment, index) => {
-              const key = momentKey(moment)
-              const added = clips.some(clip => clip.start === moment.start && clip.end === moment.end)
-              return <li key={key} className={momentPicks.has(key) && !added ? 'picked' : ''}>
-                <input type="checkbox" className="check" checked={added || momentPicks.has(key)} disabled={added}
-                  aria-label={`Select suggestion ${index + 1}`} onChange={() => setMomentPicks(current => {
-                    const next = new Set(current)
-                    if (next.has(key)) next.delete(key)
-                    else next.add(key)
-                    return next
-                  })} />
-                <span className="find-thumb" style={{ aspectRatio: activeFormat.aspect }}>{clipFrames[moment.start] && <img alt="" src={clipFrames[moment.start]} />}</span>
-                <span className="find-text"><q title={moment.text}>{moment.text}</q>
-                  <small><span className="duration-chip">{clipDuration(moment.end - moment.start)}</span> {stamp(moment.start)} · <button className="link-button" disabled={preview !== 'direct' && preview !== 'proxy'}
-                    onClick={() => previewMoment(moment)}><Play size={11} /> preview</button></small>
-                  {moment.reason && <small className="find-reason">{moment.reason}</small>}</span>
-                <span className="find-rank" title="Order the AI ranked this suggestion">{added ? <><Check size={13} /> Added</> : `#${index + 1}`}</span>
-              </li>
-            })}</ol>}
-            {moments.length > 0 && <div className="find-footer">
-              <span>{pickedCount} selected</span>
-              <button className="button outline small" disabled={momentRunning} onClick={clearMoments}>Clear</button>
-              <button className="button primary small" disabled={busy || !pickedCount}
-                onClick={addPickedMoments}>{pickedCount ? `Add ${pickedCount} ${pickedCount === 1 ? 'clip' : 'clips'}` : 'Add clips'}</button>
-            </div>}
-            </>}
-          </>}
-          {multipleVideos && <div ref={setFolderResults} className="folder-search" hidden={!searchFolder || findTab !== 'find'} />}
-          {findTab === 'time' && <div className="find-time">
-            <div className="find-time-head">
-              <span>Split the range into equal parts</span>
-              <div className="seg split-mode" role="group" aria-label="Split behavior">
-                <button type="button" aria-pressed={splitMode === 'mark'} onClick={() => setSplitMode('mark')}>Mark only</button>
-                <button type="button" aria-pressed={splitMode === 'add'} onClick={() => setSplitMode('add')}>Split &amp; add</button>
-              </div>
-            </div>
-            <p className="find-status" id="split-outcome">{splitDetail}</p>
-            <div className="find-presets" role="group" aria-label="Split the trim range" aria-describedby="split-outcome">
-              <button type="button" className="find-preset" disabled={trimDisabled || !canSaveRange || editingCaptionJob} onClick={splitAtPlayhead}><Split size={13} /> At playhead</button>
-              {[15, 30, 60, 120, 300].map(seconds => <button key={seconds} type="button" className="find-preset" disabled={trimDisabled || !canSaveRange || editingCaptionJob}
-                onClick={() => splitParts(splitRange(range, seconds))}><Split size={13} /> {seconds < 60 ? `Every ${seconds}s` : `Every ${seconds / 60} min`}</button>)}
-            </div>
-          </div>}
-        </section>}
+        {(momentsOpen || multipleVideos) && hasSource && <FindPanel open={momentsOpen}
+          onClose={() => { setMomentsOpen(false); askInput.current?.blur() }}
+          askInput={askInput} tab={findTab} onTab={setFindTab}
+          folder={{ multiple: multipleVideos, count: folderCount, whole: wholeFolder, searching: Boolean(folderSearch), onWhole: setWholeFolder, results: setFolderResults }}
+          canAsk={hasSource} loading={loading} query={momentQuery} onSearch={requestSearch}
+          agentIssue={agentIssue} preferences={preferences} onPreferences={setPreferences}
+          onAgentFixed={() => { setAgentIssue(null); setMomentStatus('Signed in. Run your search again.') }} onOpenAiSettings={openAiSettings}
+          length={momentLength} onLength={setMomentLength} count={momentCount} onCount={setMomentCount}
+          running={momentRunning} stopping={momentStopping} progress={momentProgress} message={momentMessage} onStop={stopMomentSearch}
+          moments={moments} clips={clips} picks={momentPicks} onTogglePick={key => setMomentPicks(current => {
+            const next = new Set(current)
+            if (next.has(key)) next.delete(key)
+            else next.add(key)
+            return next
+          })}
+          aspect={activeFormat.aspect} pictures={clipFrames} canPreview={preview === 'direct' || preview === 'proxy'} onPreview={previewMoment}
+          pickedCount={pickedCount} onClearMoments={clearMoments} addDisabled={busy} onAddPicked={addPickedMoments}
+          split={{ mode: splitMode, onMode: setSplitMode, detail: splitDetail, disabled: trimDisabled || !canSaveRange || editingCaptionJob,
+            atPlayhead: splitAtPlayhead, every: seconds => splitParts(splitRange(range, seconds)) }} />}
 
         <section className="viewer" aria-label="Video preview">
           <div className={`stage ${format} ${dragging ? 'dragging' : ''}`}>
@@ -4661,44 +4395,13 @@ export function App() {
           onCopyText={copyTextDesign} onShare={shareDesign} hasClips={clips.length > 0} />
 
         <section className="timeline" aria-label="Timeline">
-          <div className="timeline-heading">
-            {source?.partial && <span className="timeline-loading-range">
-              {linkProgress ? `Ready to ${stamp(duration)} · still loading${linkPercent === undefined ? '' : ` (${linkPercent}%)`}` : `Footage available to ${stamp(duration)}`}
-            </span>}
-            <button className="icon-button compact boxed" title="Undo (Ctrl Z)" aria-label="Undo" disabled={!canUndo} onClick={undoEdit}><Undo2 size={15} /></button>
-            <button className="icon-button compact boxed" title="Redo (Ctrl Shift Z)" aria-label="Redo" disabled={!canRedo} onClick={redoEdit}><Redo2 size={15} /></button>
-            <span className="divider" />
-            <button className="button outline small trim-section" disabled={!canTrim}
-              title="Remove the In–Out selection from the video and close the gap" onClick={trimSection}><ScissorsLineDashed size={14} /> Delete range</button>
-            <div className="trim-bar" role="group" aria-label="Trim range">
-              <TimeField label="In" value={range.start} disabled={trimDisabled} onChange={value => editBoundary('start', value)} onMark={() => editBoundary('start', activeTime())} />
-              <TimeField label="Out" value={range.end} disabled={trimDisabled} onChange={value => editBoundary('end', value)} onMark={() => editBoundary('end', activeTime())} />
-              <span className="range-duration">{canSaveRange ? clipDuration(viewRange.end - viewRange.start) : ''}</span>
-              <button className="icon-button compact" title="Reset trim range" aria-label="Reset trim range" onClick={resetRange} disabled={trimDisabled}><RotateCcw size={14} /></button>
-              <button className="button outline small" disabled={!selectedLocked && (trimDisabled || !canSaveRange || editingCaptionJob)}
-                title={selectedLocked ? 'New clip' : 'Add clip (Enter)'}
-                onClick={selectedLocked ? resetRange : addClip}><Plus size={14} /> {selectedLocked ? 'New clip' : 'Add clip'}</button>
-            </div>
-            <div className="timeline-zoom" role="group" aria-label="Timeline zoom">
-              <button className="icon-button compact" aria-label="Zoom out timeline" title="Zoom out (Ctrl -)"
-                disabled={disabled || timelineZoom === 1} onClick={() => zoomTimelineTo(timelineZoom / 2)}><ZoomOut size={15} /></button>
-              <input type="range" className="slim-range" style={{ '--fill': zoomLevel / (ZOOM_STEPS.length - 1) } as CSSProperties} aria-label="Timeline zoom" min={0} max={ZOOM_STEPS.length - 1} step={1} value={zoomLevel} disabled={disabled}
-                onChange={event => zoomTimelineTo(ZOOM_STEPS[event.target.valueAsNumber])} />
-              <button className="icon-button compact" aria-label="Zoom in timeline" title="Zoom in (Ctrl +)"
-                disabled={disabled || timelineZoom === MAX_TIMELINE_ZOOM} onClick={() => zoomTimelineTo(timelineZoom * 2)}><ZoomIn size={15} /></button>
-              <button className="button outline small" aria-label="Fit entire timeline" title="Fit entire timeline (Ctrl 0)"
-                disabled={disabled || timelineZoom === 1} onClick={() => zoomTimelineTo(1)}>Fit</button>
-              <button type="button" className="icon-button compact boxed" title="Timeline actions" aria-label="Timeline actions"
-                aria-expanded={toolbarMenu === 'timeline'} aria-controls={toolbarMenu === 'timeline' ? 'timeline-toolbar-actions' : undefined}
-                disabled={disabled} onClick={() => setToolbarMenu(current => current === 'timeline' ? null : 'timeline')}><Ellipsis size={17} /></button>
-              {toolbarMenu === 'timeline' && <ClipActions id="timeline-toolbar-actions" label="Timeline actions" onClose={closeToolbarMenu}>
-                <button type="button" title="Rewind, fit the whole video, and reset In and Out" onClick={() => {
-                  closeToolbarMenu()
-                  resetTimeline()
-                }}><RotateCcw size={14} /> Reset timeline</button>
-              </ClipActions>}
-            </div>
-          </div>
+          <TimelineToolbar loadingNote={source?.partial ? linkProgress ? `Ready to ${stamp(duration)} · still loading${linkPercent === undefined ? '' : ` (${linkPercent}%)`}` : `Footage available to ${stamp(duration)}` : null}
+            onUndo={undoEdit} onRedo={redoEdit} canTrim={canTrim} onTrim={trimSection} trimDisabled={trimDisabled}
+            rangeLength={canSaveRange ? clipDuration(viewRange.end - viewRange.start) : ''} editBoundary={editBoundary} onResetRange={resetRange}
+            selectedLocked={selectedLocked} addDisabled={trimDisabled || !canSaveRange || editingCaptionJob} onAddClip={addClip}
+            disabled={disabled} zoom={timelineZoom} onZoom={zoomTimelineTo}
+            menuOpen={toolbarMenu === 'timeline'} onMenu={() => setToolbarMenu(current => current === 'timeline' ? null : 'timeline')}
+            onCloseMenu={closeToolbarMenu} onResetTimeline={resetTimeline} />
           <div className="timeline-grid" style={{ '--label-rows': labelRowCount } as CSSProperties}>
             <div className="lane-labels">
               <span>Time</span><span>Video</span><span>Captions</span><span>Music</span>
@@ -4844,35 +4547,12 @@ export function App() {
               timelinePanned.current = true
               setTimelineStart(start)
             }}><div style={{ width: `${timelineZoom * 100}%` }} /></div>}
-          {sections.length > 0 && <div className="section-review" role="group" aria-label="Review marked sections">
-            <button className="button outline small" disabled={disabled || reviewIndex === 0} onClick={() => reviewSection(sections, reviewIndex === null ? sections.length - 1 : reviewIndex - 1)}>Previous</button>
-            <Choice inline label="Marked section" value={reviewIndex === null ? -1 : reviewIndex} disabled={disabled}
-              options={[...(reviewIndex === null ? [{ value: -1, label: `Review ${sections.length} sections` }] : []),
-                ...sections.map((section, index) => ({ value: index, label: `Section ${index + 1} of ${sections.length} · ${stamp(section.start)}` }))]}
-              onChange={index => reviewSection(sections, index)} />
-            <button className="button outline small" disabled={disabled || reviewIndex === sections.length - 1} onClick={() => reviewSection(sections, reviewIndex === null ? 0 : reviewIndex + 1)}>Next</button>
-            <button className="text-button" disabled={disabled} onClick={() => { setSections([]); setReviewIndex(null) }}>Clear marks</button>
-          </div>}
-          <footer className="timeline-status">
-            {showHint && <div className="editor-guidance">
-              <p id="editor-guidance">{nextStep === 'split' && sourceHasNoAudio ? 'Split this video by time or at the playhead.' : EDITOR_HINTS[nextStep]}</p>
-              <button className="icon-button compact" aria-label="Dismiss editing hint" onClick={() => setVisibleHint(null)}><X size={13} /></button>
-            </div>}
-            {notice && <div className="status-notice">
-              <span aria-hidden="true" className="status-dot error" />
-              <span role="alert">{notice}</span>
-              <button className="icon-button compact" aria-label="Dismiss message" onClick={() => setNotice('')}><X size={13} /></button>
-            </div>}
-            <div className="status-row">
-              <span aria-hidden="true" className={`status-dot${activeJob ? ' active' : ''}`} />
-              <span className="status-text" role="status" title={status}>{status}</span>
-              {busy && !cancelingExport && <progress className="activity-progress status-progress" aria-label="Export progress in timeline" max={100}
-                value={preparingExportArtwork ? undefined : summary?.percent} />}
-              {footerRedo && <button type="button" className="status-action" onClick={redoEdit}>Redo <kbd>Ctrl Shift Z</kbd></button>}
-              {footerUndo && <button type="button" className="status-action" onClick={undoEdit}>Undo <kbd>Ctrl Z</kbd></button>}
-              <ActivityPanel jobs={activityJobs} />
-            </div>
-          </footer>
+          <SectionReview disabled={disabled} onReview={reviewSection} />
+          <TimelineStatus hint={showHint ? nextStep === 'split' && sourceHasNoAudio ? 'Split this video by time or at the playhead.' : EDITOR_HINTS[nextStep] : null}
+            onDismissHint={() => setVisibleHint(null)} notice={notice} onDismissNotice={() => setNotice('')}
+            active={Boolean(activeJob)} status={status}
+            progress={busy && !cancelingExport ? preparingExportArtwork ? undefined : summary?.percent : null}
+            onUndo={footerUndo ? undoEdit : null} onRedo={footerRedo ? redoEdit : null} jobs={activityJobs} />
         </section>
       </main>
 

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
-import { GanttChart, FileText, Music2, ArrowDownToLine, ArrowUpFromLine, CheckCheck, ChevronDown, CopyPlus, Crop, DiamondPlus, Film, Flag, FoldHorizontal, Gauge, Link2, Magnet, Minus, MoreHorizontal, Pause, Play, Plus, RectangleHorizontal, Redo2, Scan, RotateCcw, Scissors, Settings2, SkipBack, SkipForward, Sparkles, StepBack, StepForward, Trash2, Type, Undo2, Volume2, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { GanttChart, FileText, Music2, ArrowDownToLine, ArrowUpFromLine, CheckCheck, ChevronDown, CopyPlus, Crop, DiamondPlus, Film, Flag, FoldHorizontal, Gauge, Link2, Magnet, Minus, MoreHorizontal, Pause, Play, Plus, RectangleHorizontal, Redo2, Scan, RotateCcw, Scissors, Settings2, SkipBack, SkipForward, Sparkles, StepBack, StepForward, Trash2, Undo2, Volume2, X } from 'lucide-react'
 import { EditAssistant } from './EditAssistant'
 import { EditLibrary, type WordSelection } from './EditLibrary'
 import { routeEdit, describeChange } from './edit-director'
@@ -13,15 +13,13 @@ import { ProjectTitle } from './ProjectTitle'
 import { ContextMenu, type MenuState } from './ContextMenu'
 import { captionTargets } from './edit-tiles'
 import {
-  addMedia, addText, addTrack, DEFAULT_TRANSITION, deleteItem, EDITS_KEY, EFFECTS, editDuration, editFileId, findItem, isClip, isLayer, isShape, isText, isVisual, LAYER_EFFECTS, MAX_TRANSITION, SHAPES,
-  mediaById, metaOf, MIN_TRANSITION, moveItem, newEdit, parseEdit, parseEditList, placeMedia, relinkMedia, removeEditMeta, removeMedia, removeTrack, rippleDelete,
-  serializeEdit, setEditName, setFormat, setMediaPreview, setMediaTranscript, setTransition, splitAt, timelineToSource, toggleEffect, topVisualAt, trackCaptions,
-  trackHasWords, trackWords, TRANSITIONS, updateText, upsertEditMeta,
-  type EditDocument, type Media, type EditMeta, type MediaKind, type TransitionKind,
+  addMedia, addText, addTrack, DEFAULT_TRANSITION, deleteItem, EFFECTS, editDuration, findItem, isClip, isLayer, isShape, isText, isVisual, LAYER_EFFECTS, MAX_TRANSITION, SHAPES,
+  mediaById, MIN_TRANSITION, moveItem, newEdit, placeMedia, relinkMedia, removeMedia, removeTrack, rippleDelete,
+  setEditName, setFormat, setMediaPreview, setMediaTranscript, setTransition, splitAt, toggleEffect, topVisualAt,
+  trackHasWords, trackWords, TRANSITIONS, updateText,
+  type EditDocument, type Media, type EditMeta, type TransitionKind,
 } from './edit-doc.ts'
-import { editStorage } from './edit-storage.ts'
-import { closeRun, commitStep, emptyHistory, sameContent, stepBack, stepForward, type History } from './edit-history.ts'
-import { forgetMissing } from './edit-cache.ts'
+import { closeRun } from './edit-history.ts'
 import { editCapabilities } from './edit-capabilities.ts'
 import {AnalyzeItem,exportSrt} from './EditAnalysis'
 import { EditInspector, InspectorTabs } from './EditInspector'
@@ -37,7 +35,7 @@ import {EditRail,type Shelf,type PickAsset} from './EditShelf'
 import {recipes,styleDraft,styleGroups,draftCopy,type Recipe,type Group} from './edit-styles'
 import {alignCuts,detectBeats} from './edit-analysis'
 import {position,type Props} from './edit-properties'
-import {linkItems,shiftItems,trimAt,resizeItem,duplicateItems,selectionIds} from './edit-precision'
+import {shiftItems,resizeItem,duplicateItems,selectionIds} from './edit-precision'
 import {renameTrack,overhang} from './edit-doc'
 import { EditCanvas } from './EditCanvas'
 import { setProps } from './edit-render'
@@ -52,6 +50,8 @@ import { selectionRange } from './transcript-edit.ts'
 import { MAX_TIMELINE_ZOOM } from './timeline.ts'
 import type { CaptionCue } from './captions'
 import type { Preferences } from './preferences'
+import { hearItem, type MediaInfo } from './edits/edit-store.ts'
+import { useEditSession } from './edits/useEditSession.ts'
 import { clock, fileName, MEDIA_TYPES, mediaKindOf, message, preciseClock } from './edits/edits-format.ts'
 import { assistSelection, changedItemIds, nextMulti, pickedRangeOf, pickWordAt, ZOOM_STEP, zoomViewBy } from './edits/edit-selection.ts'
 
@@ -64,42 +64,8 @@ export type FromClips = { path: string; name: string; duration: number; width: n
  */
 export type EditAsk = { kind: 'new' } | { kind: 'open'; id: string } | { kind: 'delete'; id: string } | { kind: 'clip'; draft: EditDocument }
 export type EditRequest = EditAsk & { token: number }
-type MediaInfo = { kind: MediaKind; path: string; name: string; duration: number; width: number; height: number; bytes: number; modified: number }
 
-const EDIT_KEY = (id: string) => `minividcut.edit.${id}`
-const store = editStorage({
-  async write(id, json) {
-    if (isTauri()) await invoke('project_save', { id: editFileId(id), json })
-    else localStorage.setItem(EDIT_KEY(id), json)
-  },
-  async read(id: string) {
-    const raw = isTauri() ? await invoke<string | null>('project_load', { id: editFileId(id) }) : localStorage.getItem(EDIT_KEY(id))
-    return raw
-  },
-  async remove(id: string) {
-    if (isTauri()) await invoke('project_delete', { id: editFileId(id) })
-    else localStorage.removeItem(EDIT_KEY(id))
-  },
-})
-
-/** Plays a few seconds of an item's sound the way an export would make it, so noise reduction can be heard first. */
-let audition: HTMLAudioElement | undefined
-async function hearItem(doc: EditDocument, item: { kind: string; media?: string; start: number; length: number; sourceStart?: number; props?: Props }, time: number, enhance: boolean) {
-  const media = item.media ? mediaById(doc, item.media) : undefined
-  if (!media) throw Error('The file for this item is missing. Relink it first.')
-  const rate = item.props?.rate ?? 1
-  const into = Math.min(Math.max(0, time - item.start), Math.max(0, item.length - 0.5))
-  const local = (item.sourceStart ?? 0) + into * rate
-  const start = 'loop' in item && item.loop ? local % media.duration : local
-  const seconds = Math.min(6, Math.max(0.5, (item.length - into) * rate))
-  const bytes = await invoke<ArrayBuffer>('edit_audition', { path: media.path, start, seconds, enhance })
-  audition?.pause()
-  const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }))
-  audition = new Audio(url)
-  audition.onended = () => URL.revokeObjectURL(url)
-  await audition.play()
-}
-export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips, preferences, request, onList, onPreferences, onOpenAiSettings, onTranscribe, onCancelTranscribe, onOpenProjects }: {
+ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips, preferences, request, onList, onPreferences, onOpenAiSettings, onTranscribe, onCancelTranscribe, onOpenProjects }: {
   hidden: boolean
   /** Where the top bar shows the title of the open edit. */
   titleHost: HTMLElement | null
@@ -120,10 +86,6 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   onCancelTranscribe: () => void
   onOpenProjects: () => void
 }) {
-  const [list, setList] = useState<EditMeta[]>(() => parseEditList(localStorage.getItem(EDITS_KEY)))
-  const [doc, setDoc] = useState<EditDocument | null>(null)
-  const [saveState,saved]=useState('')
-  const unsaved=useRef(new Map<string,EditDocument>())
   const [notice, setNotice] = useState('')
   const [menu, setMenu] = useState<MenuState>(null)
   const [inspecting, inspect] = useState<InspectorTab>()
@@ -133,13 +95,15 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const [selected, setSelected] = useState<string | null>(null)
   const [multi,setMulti]=useState<string[]>([])
   const [trackId,settings]=useState('')
+  const [wordSelection, setWordSelection] = useState<(WordSelection & { track: string }) | null>(null)
+  const [view, setView] = useState<TimelineView>({ zoom: 1, start: 0 })
+  /** A newly shown edit starts with nothing selected and the whole timeline in view. */
+  const fresh = useCallback(() => { setSelected(null); setWordSelection(null); setView({ zoom: 1, start: 0 }) }, [])
+  const { list, doc, docRef, saveState, history, commit, endRun, rewrite, undo, redo, flushPending, open: open_, startEdit, removeEdit: dropEdit, saveNew } = useEditSession({ hint, hintRef, setNotice, onList, fresh })
   const trackIndex=doc?.tracks.findIndex(t=>t.id===trackId)??-1
   const currentTrack=doc?.tracks[trackIndex]
   useEffect(()=>{setMulti([]);settings('')},[doc?.id])
-  const [wordSelection, setWordSelection] = useState<(WordSelection & { track: string }) | null>(null)
-  const [view, setView] = useState<TimelineView>({ zoom: 1, start: 0 })
   const [switcher,setSwitcher]=useState(false)
-  const [previewMenu, setPreviewMenu] = useState(false)
   /** The magnet in the timeline toolbar: on, an item settles against its neighbours. */
   const [snap, setSnap] = useState(true)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
@@ -147,13 +111,6 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const [adding, setAdding] = useState(false)
   const [seed,seedPrompt]=useState('')
   const [askSignal, setAskSignal] = useState(0)
-  const [, bump] = useState(0)
-  const docRef = useRef<EditDocument | null>(null)
-  const history = useRef<History>(emptyHistory())
-  const dirty = useRef(false)
-  /** The last document written to disk, so a change that only touched `updatedAt` is not rewritten. */
-  const lastSaved = useRef<EditDocument | null>(null)
-  const loading = useRef(0)
   const [guide,setGuide]=useState<Guide>(()=>{try{const saved=localStorage.getItem('edits-guide');return (GUIDES as readonly string[]).includes(saved??'')?saved as Guide:'off'}catch{return 'off'}})
   const guides=(next:Guide)=>{setGuide(next);try{localStorage.setItem('edits-guide',next)}catch{/* a preference only */}}
   const [original,compare]=useState(false)
@@ -202,43 +159,11 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   useEffect(()=>{if(proposal&&proposal.base!==doc)setProposal(null)},[doc,proposal])
   const { time, playing, seek, pause } = playback
 
-  const show = useCallback((next: EditDocument | null) => { docRef.current = next; setDoc(next) }, [])
-
   const { transcribing, queueImports, transcribe, cancelTranscribe } = useEditSpeech({
     doc, automatic: preferences.autoTranscribe && isTauri(), defer: !!run || !!review || adding,
     listen: onTranscribe, stop: onCancelTranscribe, report: setNotice,
-    accept: ({ edit, source }, cues) => {
-      const current = docRef.current
-      if (!current) return
-      const fill = (snapshot: EditDocument) => attachSpeech(snapshot, edit, source, cues)
-      const next = fill(current)
-      if (next === current) return
-      const { past, future } = history.current
-      history.current = { ...history.current, past: past.map(fill), future: future.map(fill) }
-      dirty.current = true
-      show(next)
-    },
+    accept: ({ edit, source }, cues) => rewrite(snapshot => attachSpeech(snapshot, edit, source, cues)),
   })
-
-  /** Every change goes through here so it can be undone. A `key` joins a run of changes (a drag) into one. */
-  const commit = useCallback((next: EditDocument, key?: string) => {
-    const current = docRef.current
-    if (!current) return
-    const step = commitStep(history.current, current, next, key)
-    if (!step) return
-    if ('refused' in step) {
-      // A stale result belongs to an edit the person has left; say nothing.
-      if (step.refused === 'overlap') hint('This edit creates overlapping or invalid items. Move them apart first.')
-      else if (step.refused === 'locked') hint('Unlock the affected track first.')
-      return
-    }
-    history.current = step.history
-    dirty.current = true
-    show(step.doc)
-    bump(value => value + 1)
-    setNotice(shown => shown && shown === hintRef.current ? '' : shown)
-  }, [show, hint])
-  const endRun = useCallback(() => { history.current = closeRun(history.current) }, [])
 
   /**
    * The one route every edit takes (unified workspace Phase 2). With no preview it is a
@@ -268,139 +193,12 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   runRef.current = director.run
   const targetDoc = useCallback(() => runRef.current?.draft ?? docRef.current, [])
 
-  const travel = useCallback((move: typeof stepBack) => {
-    const current = docRef.current
-    if (!current) return
-    const step = move(history.current, current)
-    if (!step) return
-    history.current = step.history
-    dirty.current = true
-    show(step.doc)
-    bump(value => value + 1)
-  }, [show])
-  const undo = useCallback(() => travel(stepBack), [travel])
-  const redo = useCallback(() => travel(stepForward), [travel])
-
-  const flushPending = useCallback(() => {
-    const current = docRef.current
-    if (!current || !dirty.current) return
-    dirty.current = false
-    const written = lastSaved.current
-    if (written && written.id === current.id && sameContent(written, current)) { saved('Saved'); return }
-    unsaved.current.set(current.id,current)
-    saved('Saving…')
-    void store.save(current).then(() => {
-      lastSaved.current = current
-      if(unsaved.current.get(current.id)===current)unsaved.current.delete(current.id)
-      if(docRef.current===current)saved('Saved')
-      setList(items => upsertEditMeta(items, metaOf(current)))
-    }, () => {
-      if(docRef.current===current){dirty.current=true;saved('Retry save')}
-      setNotice('Unable to save '+current.name+'. Keep this window open and retry.')
-    })
-  }, [])
-
-  const open_ = useCallback(async (id: string) => {
-    flushPending()
-    const request = ++loading.current
-    const opened = unsaved.current.get(id)??await store.load(id).catch(() => null)
-    if (request !== loading.current) return
-    if (!opened) {
-      const report = await store.inspect(id).catch(() => null)
-      if (request !== loading.current) return
-      if (report?.newer) { setNotice('This edit was saved by a newer version of MiniVidCut. Update the app to open it. The file has not been changed.'); return }
-      setNotice(report?.doc && report.dropped > 0
-        ? `Unable to read this edit exactly: ${report.dropped} item${report.dropped === 1 ? '' : 's'} could not be read and ${report.dropped === 1 ? 'was' : 'were'} skipped. The saved file is preserved — nothing was overwritten.`
-        : 'Unable to read this edit. The original file and list entry are preserved.')
-      return
-    }
-    if(isTauri())await Promise.all(opened.media.flatMap(m=>[m.path,m.previewPath].filter(Boolean).map(path=>invoke('allow_asset',{path}).catch(()=>null))))
-    if(request!==loading.current)return
-    flushPending()
-    history.current = emptyHistory()
-    dirty.current = false
-    
-    setSelected(null)
-    setWordSelection(null)
-    setView({ zoom: 1, start: 0 })
-    setNotice('')
-    dirty.current=unsaved.current.has(id)
-    saved(dirty.current?"Retry save":"Saved")
-    // Analysis of files this edit no longer holds is only taking up room.
-    forgetMissing(localStorage, opened.media)
-    show(opened)
-  }, [show])
-
-  // Repair missing list entries after an interrupted metadata write.
-  useEffect(()=>{
-    let stopped=false
-    async function recover(){
-      const ids=isTauri()?await invoke<string[]>('edit_ids'):Object.keys(localStorage).filter(k=>k.startsWith(EDIT_KEY(''))&&!k.endsWith('-v2')).map(k=>k.slice(EDIT_KEY('').length))
-      for(const id of ids){
-        if(stopped)return
-        if(list.some(m=>m.id===id)||!/^[A-Za-z0-9-]{1,59}$/.test(id))continue
-        const recovered=await store.load(id).catch(()=>null)
-        if(!stopped&&recovered)setList(items=>items.some(m=>m.id===id)?items:upsertEditMeta(items,metaOf(recovered)))
-      }
-    }
-    void recover().catch(()=>setNotice('Could not check saved edits.'))
-    window.addEventListener('pagehide',flushPending)
-    return ()=>{stopped=true;window.removeEventListener('pagehide',flushPending)}
-  },[flushPending])
-
-  // The most recent edit opens first.
-  const started = useRef(false)
-  useEffect(() => {
-    if (started.current) return
-    started.current = true
-    const first = parseEditList(localStorage.getItem(EDITS_KEY))[0]
-    if (first) void open_(first.id)
-  }, [open_])
-
-  useEffect(() => {
-    try { localStorage.setItem(EDITS_KEY, JSON.stringify(list)) } catch { /* the list is rebuilt from what is opened */ }
-  }, [list])
-
-  // Save a moment after the last change.
-  useEffect(() => {
-    if (!doc || !dirty.current) return
-    const timer = window.setTimeout(flushPending, 400)
-    return () => window.clearTimeout(timer)
-  }, [doc])
-
   useEffect(() => { if (hidden) pause() }, [hidden, pause])
-
-  const startEdit = (name?: string, draft?: EditDocument) => {
-    flushPending()
-    const title = uniqueName(name || 'Untitled edit', list.map(item => item.name))
-    const created = draft ? { ...draft, name: title } : newEdit({ id: crypto.randomUUID(), name: title, now: Date.now() })
-    loading.current++
-    history.current = emptyHistory()
-    dirty.current = true
-    setSelected(null)
-    setWordSelection(null)
-    setView({ zoom: 1, start: 0 })
-    saved('Saving…')
-    show(created)
-    setList(current => upsertEditMeta(current, metaOf(created)))
-    return created
-  }
 
   const removeEdit = async (id: string) => {
     setConfirmDelete(null)
-    if (docRef.current?.id === id) dirty.current = false
-    try { await store.remove(id) } catch { setNotice('Unable to delete this edit.'); return }
-    unsaved.current.delete(id)
-    const rest = removeEditMeta(list, id)
-    setList(rest)
-    if (docRef.current?.id === id) {
-      if (rest[0]) void open_(rest[0].id)
-      else { loading.current++; show(null) }
-    }
+    await dropEdit(id)
   }
-
-  // Keeps the home screen's list of edits in step with this one.
-  useEffect(() => { onList(list) }, [list, onList])
 
   // What the home screen asked for. A request is acted on once, when its token rises.
   const handled = useRef(0)
@@ -719,8 +517,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     const name=uniqueName(recipe?.name??proposal.name,list.map(m=>m.name))
     const copy=draftCopy(draft,name,crypto.randomUUID(),Date.now())
     try{
-      await store.save(copy)
-      setList(items=>upsertEditMeta(items,metaOf(copy)))
+      await saveNew(copy)
       if(docRef.current===proposal.base){setProposal(null);await open_(copy.id)}
     }catch{setNotice('Could not save the new edit. Your original is unchanged.')}
     finally{savingCopy.current=false}
@@ -813,10 +610,6 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   }, [playing, time, view, axis])
 
   // -------------------------------------------------------------- keyboard
-  /** `[` and `]`: trim the selected item's start or end to the playhead, like the toolbar buttons. */
-  function trimEdge(edge: 'in' | 'out') {
-    if (item) act(edge === 'in' ? 'trim-start' : 'trim-end', { item: item.id })
-  }
   /** A word picked on a captions lane: shift extends, and Delete then cuts the words. */
   const pickOnLane = (track: string, start: number, extend: boolean) => {
     const list = screenDoc ? trackWords(screenDoc, track) : []

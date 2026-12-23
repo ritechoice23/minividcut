@@ -3,11 +3,15 @@ import type { CSSProperties } from 'react'
 import { ChevronLeft, ChevronRight, Clapperboard, FastForward, FolderOpen, LoaderCircle, Monitor, Pause, Play, Rewind, Smartphone, Square, Volume2, VolumeX, X } from 'lucide-react'
 import type { Format } from '../preferences'
 import { ClockDisplay } from './playback'
+import { useOutputFormat } from './derived'
 
 export const FORMATS = {
   landscape: { ratio: '16:9', aspect: 16 / 9, size: '1920 × 1080', label: 'Landscape', icon: Monitor },
   portrait: { ratio: '9:16', aspect: 9 / 16, size: '1080 × 1920', label: 'Portrait', icon: Smartphone },
 }
+
+/** The size and shape of the format the selected clip exports in. */
+export const useActiveFormat = () => FORMATS[useOutputFormat()]
 
 export type TransportProps = {
   format: Format

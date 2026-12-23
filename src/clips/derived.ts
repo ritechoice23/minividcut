@@ -3,6 +3,7 @@
 import { useMemo } from 'react'
 import { useApp } from '../app-store.ts'
 import { useEditor } from '../editor-store.ts'
+import { splitOutcome } from '../editor-guidance.ts'
 import { clipSegments, keptDuration, validRange, type Clip, type Range } from '../clip.ts'
 import { summarizeExport } from '../export-progress.ts'
 import { joinedRanges, timelineAxis } from '../timeline-axis.ts'
@@ -186,6 +187,13 @@ export function usePlayerPlaying() {
   const sequencePlaying = useEditor(state => state.sequencePlaying)
   const playing = useUi(state => state.playing)
   return shown ? sequencePlaying : playing
+}
+
+/** What Split does now, for its button and hint: mark sections or add clips, on the selected clip or the range. */
+export function useSplitDetail() {
+  const mode = useUi(state => state.splitMode)
+  const selected = useClipDocument(state => state.selectedId !== null)
+  return splitOutcome(mode, selected)
 }
 
 /** A search for the speaker's face is running. */

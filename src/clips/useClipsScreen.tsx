@@ -4,20 +4,16 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { AudioLines, Clapperboard, Crop, FolderOpen, Layers, LoaderCircle, Music2, Palette, Scissors, Split, Subtitles, WandSparkles } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
-import { setAppTab, setFormat, setPreferences, useApp } from '../app-store'
+import { setAppTab, setPreferences, useApp } from '../app-store'
 import { effectiveBookends } from '../bookends'
-import { BookendsMenu } from '../BookendsMenu'
 import { clipsNeedingCaptions, type CaptionCue } from '../captions'
-import { clipSegments, keptParts, MAX_CLIPS, segmentAt, splitRange, validRange, type Range } from '../clip'
+import { clipSegments, keptParts, MAX_CLIPS, segmentAt, type Range } from '../clip'
 import { clipKeyLabel } from '../clip-actions'
 import { clipColorCss, withColor, type ClipColor } from '../clip-color'
 import type { Draft } from '../clip-draft'
 import { clipRate, withRate } from '../clip-speed'
-import { ClipColorPanel } from '../ClipColorPanel'
 import { CommandPalette } from '../CommandPalette'
 import { ContextMenu } from '../ContextMenu'
-import { reorderDesignLayer } from '../design-layers'
-import { DesignMenu } from '../DesignMenu'
 import { DesignPreview } from '../DesignPreview'
 import { editorStep, splitOutcome } from '../editor-guidance'
 import { useEditor } from '../editor-store'
@@ -26,36 +22,30 @@ import { shotsToClips } from '../folder-shots'
 import { FolderProject, type FolderTarget } from '../FolderProject'
 import { readLibraries, type LibraryMeta } from '../library'
 import { effectiveMusic, musicTrackKey } from '../music'
-import { MusicMenu } from '../MusicMenu'
 import { readEditorGuidance, RECENT_COMMAND_LIMIT, writeEditorGuidance, type AgentId } from '../preferences'
 import { StudioVoice } from '../recording/StudioVoice'
 import { useSequenceCompositor } from '../sequence-compositor'
 import { useShortcuts } from '../shortcuts'
 import { visiblePieces } from '../timeline-axis'
-import { TranscriptEditor } from '../TranscriptEditor'
 import type { AppUpdate } from '../useAppUpdate'
 import { usePublisher } from '../usePublisher'
 import type { AppTab } from '../workspace'
-import { CaptionsSheet } from './CaptionsSheet'
 import { ClipsExportDialog } from './ClipsExportDialog'
 import { ClipsRail } from './ClipsRail'
-import { ClipsSheet } from './ClipsSheet'
 import { ClipsTimeline } from './ClipsTimeline'
 import { ClipsViewer } from './ClipsViewer'
-import { useCanPosition, useCanSaveRange, useClipName, useDisabled, useExportSummary, useFindingSpeaker, useHasKeptEdit, useOutputFormat, useOutputFraming, useOutputPosition, usePositionAxis, useSelectedLocked, useTimelineScale, useTrimDisabled } from './derived'
+import { useCanSaveRange, useDisabled, useExportSummary, useHasKeptEdit, useOutputFormat, useOutputFraming, useOutputPosition, useSelectedLocked, useTimelineScale, useTrimDisabled } from './derived'
 import { useClipDocument } from './document-store'
 import { recordEdit } from './edit-actions'
-import { EXPORT_FOLDER_KEY, EXTENSIONS, message, musicTrackName, setClips, setSelectedDesignId, type Panel } from './editor-shared'
+import { EXPORT_FOLDER_KEY, message, musicTrackName, setClips, type Panel } from './editor-shared'
 import { exportLock, setExportFolder, useExportState } from './export-store'
-import { FindPanel } from './FindPanel'
-import { FramePanel } from './FramePanel'
 import { sequenceHandle, stopSequence } from './playback-actions'
 import { activeProjectId, fileDialog, importLock, nextId, selectLinkPercent, setVoiceSource, sourceRequest, useSession, videoElement } from './session-store'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { cancelSpeech, withSpeech } from './speech-queue'
-import { momentCache, setSpeakerProgress, setTitleError, speakerJob, titledClips, useSpeech } from './speech-store'
-import { closeClipPreview, closePanel, selectClip } from './timeline-actions'
-import { closeContextMenu, closeToolbarMenu, setClipPreview, setClipReviewOpen, setGuide, setMomentsOpen, setNotice, setPaletteOpen, setPanel, setPlaying, setShortcuts, setSplitMode, setTimelineStart, setTimelineZoom, setToolbarMenu, setVisibleHint, timelineBody, timelinePanned, useUi } from './ui-store'
+import { momentCache, setSpeakerProgress, speakerJob, useSpeech } from './speech-store'
+import { selectClip } from './timeline-actions'
+import { closeContextMenu, setClipPreview, setMomentsOpen, setNotice, setPaletteOpen, setPanel, setPlaying, setShortcuts, setTimelineStart, setTimelineZoom, setVisibleHint, timelineBody, timelinePanned, useUi } from './ui-store'
 import { useClipCaptions } from './useClipCaptions'
 import { useClipCommands } from './useClipCommands'
 import { useClipDesign } from './useClipDesign'
@@ -77,6 +67,16 @@ import { FORMATS } from './ViewerParts'
 import { useTimelineView } from './useTimelineView'
 import { setFolderSearch, useFind } from './find-store'
 import { registerClipActions } from './action-registry'
+import { ClipsFindPanel } from './ClipsFindPanel'
+import { setFolderCount, setFolderDock, setWholeFolder, useFolder } from './folder-store'
+import { ClipsDesignPanel } from './ClipsDesignPanel'
+import { ClipsBookendsPanel } from './ClipsBookendsPanel'
+import { ClipsMusicPanel } from './ClipsMusicPanel'
+import { ClipsColorPanel } from './ClipsColorPanel'
+import { ClipsFramePanel } from './ClipsFramePanel'
+import { ClipsTranscriptPanel } from './ClipsTranscriptPanel'
+import { ClipsCaptionsPanel } from './ClipsCaptionsPanel'
+import { ClipsListPanel } from './ClipsListPanel'
 
 export type ClipsScreenContext = {
   agentIssue: AgentId | null
@@ -105,13 +105,13 @@ export function useClipsScreen(context: ClipsScreenContext) {
   const appTab = useApp(state => state.appTab)
   const settingsOpen = useApp(state => state.settingsOpen)
   const recordingNow = useApp(state => state.recordingNow)
-  const [folderCount, setFolderCount] = useState(0)
-  const [folderResults, setFolderResults] = useState<HTMLDivElement | null>(null)
-  const [wholeFolder, setWholeFolder] = useState(true)
+  const folderCount = useFolder(state => state.folderCount)
+  const folderResults = useFolder(state => state.folderResults)
+  const wholeFolder = useFolder(state => state.wholeFolder)
   const folderSearch = useFind(state => state.folderSearch)
   const multipleVideos = Boolean(folderTarget) && folderCount > 1
   const searchFolder = multipleVideos && wholeFolder
-  const [folderDock, setFolderDock] = useState<HTMLDivElement | null>(null)
+  const folderDock = useFolder(state => state.folderDock)
   useEffect(() => {
     if (!folderTarget) {
       setFolderCount(0)
@@ -128,14 +128,11 @@ export function useClipsScreen(context: ClipsScreenContext) {
   // The scrollLeft we last wrote ourselves, so the scroll event it causes isn't mistaken for the user dragging the bar.
   const loading = useSession(state => state.loading)
   const linkProgress = useSession(state => state.linkProgress)
-  const dragging = useSession(state => state.dragging)
   const range = useClipDocument(state => state.range)
   const clips = useClipDocument(state => state.clips)
   const clipReviewOpen = useUi(state => state.clipReviewOpen)
   const selectedId = useClipDocument(state => state.selectedId)
   const timelineZoom = useUi(state => state.timelineZoom)
-  const playing = useUi(state => state.playing)
-  const sequencePlaying = useEditor(state => state.sequencePlaying)
   const previewVolume = useUi(state => state.previewVolume)
   const projectMusic = useClipDocument(state => state.projectMusic)
   const projectBookends = useClipDocument(state => state.projectBookends)
@@ -153,7 +150,6 @@ export function useClipsScreen(context: ClipsScreenContext) {
     recentCommandIds: [id, ...current.recentCommandIds.filter(recent => recent !== id)].slice(0, RECENT_COMMAND_LIMIT),
   }))
   const speakerProgress = useSpeech(state => state.speakerProgress)
-  const findingSpeaker = useFindingSpeaker()
   const exportOpen = useExportState(state => state.exportOpen)
   const paletteOpen = useUi(state => state.paletteOpen)
   const editStatus = useUi(state => state.editStatus)
@@ -195,7 +191,6 @@ export function useClipsScreen(context: ClipsScreenContext) {
   const listening = useSpeech(state => state.listening)
   const listeningCanceling = useSpeech(state => state.listeningCanceling)
   const sourceHasNoAudio = useSession(state => state.sourceHasNoAudio)
-  const renaming = useUi(state => state.renaming)
   const clipActions = useUi(state => state.clipActions)
   const toolbarMenu = useUi(state => state.toolbarMenu)
   const clipPreview = useUi(state => state.clipPreview)
@@ -208,7 +203,6 @@ export function useClipsScreen(context: ClipsScreenContext) {
   const captionsOpen = panel === 'captions'
   const draftCaptions = useClipDocument(state => state.draftCaptions)
   // Picture guides on the preview (safe area, short-video app zones, thirds, centre). A view setting, never saved in a project.
-  const guide = useUi(state => state.guide)
   const video = videoElement
   const handoff = useExportState(state => state.handoff)
   const duration = source?.duration ?? 0
@@ -222,8 +216,6 @@ export function useClipsScreen(context: ClipsScreenContext) {
   const activeFormat = FORMATS[format]
   const position = useOutputPosition()
   const objectPosition = `${position.x}% ${position.y}%`
-  const positionAxis = usePositionAxis()
-  const canPosition = useCanPosition()
   const { joined, compact, toView } = useTimelineScale()
   const { wheelView, soundPeaks, timelinePeaks, filmTiles, overviewTiles, overlaps, labelRowOf, labelRowCount, frames, clearFilmstrip } = useTimelineView()
 
@@ -242,26 +234,25 @@ export function useClipsScreen(context: ClipsScreenContext) {
   const canRedo = useClipDocument(state => state.future.length > 0)
   const {
     musicCacheRevision, importedTracks, importMusicRef, activeMusic, musicTrack, musicPath,
-    canMixPreview, refreshKainoTrack, syncMusic, musicSourceRevision, changeMusic, changeMusicMix, importMusic,
+    refreshKainoTrack, syncMusic, musicSourceRevision, changeMusic, changeMusicMix, importMusic,
     removeImportedMusic, changeBookend,
   } = useClipMusic({ previewRate })
   const hasKeptEdit = useHasKeptEdit()
   const {
-    captionTab, setCaptionTab, captionModel, captionProgress, captionStatus, sharedCaptionStyle,
-    captionJob, reviewed, captionKey, activeCaptions, captionsRunning, refreshCaptionModel,
-    openCaptions, closeCaptions, saveCaptions, saveCaptionStyle, applyCaptionStyle, runCaptionJob, generateCaptions,
-    cancelCaptions, editingCaptionJob, captionLabel, importCaptionFile, saveCaptionFile,
+    captionModel, captionProgress,
+    captionJob, reviewed, activeCaptions, captionsRunning, refreshCaptionModel,
+    openCaptions, saveCaptions, saveCaptionStyle, runCaptionJob, generateCaptions,
+    cancelCaptions, captionLabel, importCaptionFile, saveCaptionFile,
   } = useClipCaptions({})
   const {
     setSharedAddTarget, recordDesignTyping, localDesign, activeDesign, designImages, selectedLayerId,
-    addDesignKey, addSharedDesign, designEntries, projectDesignEntries, updateDesign, addDesign, changeDesign,
+    addDesignKey, addSharedDesign, designEntries, projectDesignEntries, updateDesign, changeDesign,
     importImageDesign, shareDesign, copyTextDesign, jumpToDesign,
   } = useClipDesign({ musicSourceRevision })
   const {
-    momentPicks, setMomentPicks, momentLength, setMomentLength, momentCount, setMomentCount, momentQuery, askInput,
-    findTab, setFindTab, moments, setMomentStatus, momentRunning, momentProgress, momentStopping,
-    stopMomentSearch, clearMoments, requestSearch, previewMoment, momentMessage,
-    addPickedMoments, pickedCount,
+    askInput,
+    setFindTab, moments, momentRunning, momentProgress, momentStopping,
+    stopMomentSearch, momentMessage,
   } = useFindClips({
     confirmSpeechDownload: (...args: Parameters<typeof confirmSpeechDownload>) => confirmSpeechDownload(...args),
     confirmTitleDownload: (...args: Parameters<typeof confirmTitleDownload>) => confirmTitleDownload(...args),
@@ -300,7 +291,6 @@ export function useClipsScreen(context: ClipsScreenContext) {
   useEffect(() => { useEditor.getState().setSequenceActive(sequenceActive) }, [sequenceActive])
   const sequenceShown = Boolean(sequence.path)
   useEffect(() => { useEditor.getState().setSequenceShown(sequenceShown) }, [sequenceShown])
-  const playerPlaying = sequence.path ? sequencePlaying : playing
   useEffect(() => {
     if (loading || settingsOpen) {
       setClipPreview(null)
@@ -415,9 +405,9 @@ export function useClipsScreen(context: ClipsScreenContext) {
   }, [clips, draftCaptions, heardCues])
 
   const {
-    setFramePosition, centerOnSpeaker, startPan, movePan, endPan,
-    renameMark, tightenClips, splitParts,
-    splitAtPlayhead, renameClip, startClipEdgeDrag, moveClipEdgeDrag, scrub, startScrub,
+    startPan, movePan, endPan,
+    renameMark, tightenClips,
+    renameClip, startClipEdgeDrag, moveClipEdgeDrag, scrub, startScrub,
     startPlayheadDrag, startTrackDrag, moveTrackDrag, finishTrackDrag, seekFromRuler,
   } = useTimelineEditing({ activeFormat, localDesign, resetWheelZoom, sendSpeakerCancellation, transcript })
 
@@ -493,7 +483,6 @@ export function useClipsScreen(context: ClipsScreenContext) {
   const neighborAt = selectedClip ? ordered.indexOf(selectedClip) : ordered.findIndex(clip => clip.start > range.start)
   const previousClip = selectedClip ? ordered[neighborAt - 1] : neighborAt < 0 ? ordered[ordered.length - 1] : ordered[neighborAt - 1]
   const nextClip = selectedClip ? ordered[neighborAt + 1] : neighborAt < 0 ? undefined : ordered[neighborAt]
-  const clipName = useClipName()
   const {
     cancelClipExport, cancelExport, exportItems, checkedExports, exportIsCurrent, openExport, startExport,
   } = useClipExport({ clipFrames, publisher })
@@ -535,7 +524,7 @@ export function useClipsScreen(context: ClipsScreenContext) {
   const footerUndo = Boolean(editStatus) && !footerRedo && canUndo
 
   const {
-    previewClip, playAllClips, clearClipsDisabled, clearAllClips, clipReviewIndex, keptIds, reviewAt, markReviewed,
+    playAllClips, clearClipsDisabled, clearAllClips, clipReviewIndex, keptIds, reviewAt, markReviewed,
     exportKept, cancelHandoff, addCaptionsFor, rowActions,
   } = useClipList({ bookends, clipPreview, heardCues, previewSegments, renameClip })
 
@@ -640,25 +629,10 @@ export function useClipsScreen(context: ClipsScreenContext) {
       multipleVideos={multipleVideos} items={RAIL}
     />
 
-    {(momentsOpen || multipleVideos) && hasSource && <FindPanel open={momentsOpen}
-      onClose={() => { setMomentsOpen(false); askInput.current?.blur() }}
-      askInput={askInput} tab={findTab} onTab={setFindTab}
-      folder={{ multiple: multipleVideos, count: folderCount, whole: wholeFolder, searching: Boolean(folderSearch), onWhole: setWholeFolder, results: setFolderResults }}
-      canAsk={hasSource} loading={loading} query={momentQuery} onSearch={requestSearch}
-      agentIssue={agentIssue} preferences={preferences} onPreferences={setPreferences}
-      onAgentFixed={() => { setAgentIssue(null); setMomentStatus('Signed in. Run your search again.') }} onOpenAiSettings={openAiSettings}
-      length={momentLength} onLength={setMomentLength} count={momentCount} onCount={setMomentCount}
-      running={momentRunning} stopping={momentStopping} progress={momentProgress} message={momentMessage} onStop={stopMomentSearch}
-      moments={moments} clips={clips} picks={momentPicks} onTogglePick={key => setMomentPicks(current => {
-        const next = new Set(current)
-        if (next.has(key)) next.delete(key)
-        else next.add(key)
-        return next
-      })}
-      aspect={activeFormat.aspect} pictures={clipFrames} canPreview={preview === 'direct' || preview === 'proxy'} onPreview={previewMoment}
-      pickedCount={pickedCount} onClearMoments={clearMoments} addDisabled={busy} onAddPicked={addPickedMoments}
-      split={{ mode: splitMode, onMode: setSplitMode, detail: splitDetail, disabled: trimDisabled || !canSaveRange || editingCaptionJob,
-        atPlayhead: splitAtPlayhead, every: seconds => splitParts(splitRange(range, seconds)) }} />}
+    <ClipsFindPanel
+      agentIssue={agentIssue} clipFrames={clipFrames} multipleVideos={multipleVideos} openAiSettings={openAiSettings}
+      setAgentIssue={setAgentIssue}
+    />
 
     <ClipsViewer
       activeDesign={activeDesign} addDesignKey={addDesignKey} changeDesign={changeDesign} clipFrames={clipFrames}
@@ -672,77 +646,51 @@ export function useClipsScreen(context: ClipsScreenContext) {
     {hasSource && folderTarget && <div ref={setFolderDock} className="sheet right folder-dock"
       hidden={panel !== 'videos'} />}
 
-    {hasSource && <ClipsSheet disabled={disabled} busy={busy} clipName={clipName} canPreview={canMixPreview} totalSeconds={totalClipSeconds}
-      onFind={() => { setMomentsOpen(true); askInput.current?.focus() }}
-      menuOpen={toolbarMenu === 'clips'} onMenu={() => setToolbarMenu(current => current === 'clips' ? null : 'clips')} onCloseMenu={closeToolbarMenu}
-      onPreviewClip={clip => previewClip(clip)} onPlayAll={playAllClips} clearDisabled={clearClipsDisabled} onClearAll={clearAllClips}
-      review={{ open: clipReviewOpen, index: clipReviewIndex, onGoTo: reviewAt, onMark: markReviewed, keptCount: keptIds.size, onExportKept: exportKept,
-        onToggle: () => {
-          if (!clipReviewOpen) reviewAt(clipReviewIndex)
-          setClipReviewOpen(!clipReviewOpen)
-        } }}
-      download={{ shown: Boolean(source?.linked && !source.partial), disabled: disabled || busy || savingLinkedVideo || preview === 'preparing',
-        saving: savingLinkedVideo, onDownload: () => void saveLinkedVideo() }}
-      partialNote={source?.partial ? linkProgress ? 'Ready footage can be edited and exported while the rest loads.' : 'Only the downloaded portion of the video is available.' : null}
-      titles={{ note: titleProgress || titleError, canRetry: Boolean(titleError && autoTitles), onRetry: () => { titledClips.current.clear(); setTitleError('') } }}
-      displayed={displayedClips} rowLook={clip => {
-        const batchIndex = batchIndices.get(clip.id)
-        const locked = clipLocked(clip.id)
-        const clipOptions = locked ? exportBatch?.options : undefined
-        const thumbPosition = clipOptions?.position ?? position
-        return { locked, state: batchIndex === undefined ? undefined : exportBatch?.states[batchIndex],
-          aspect: FORMATS[clipOptions?.format ?? format].aspect,
-          fit: (clipOptions?.framing ?? framing) === 'fill' ? 'cover' : 'contain',
-          objectPosition: `${thumbPosition.x}% ${thumbPosition.y}%` }
-      }}
-      thumbnails={clipFrames} renaming={renaming} menuFor={clipActions} canUpdate={!busy && validRange(range, duration)}
-      canRemove={clip => !captionJob.current?.keys.has(`clip-${clip.id}`)} actions={rowActions} onOpenExport={openExport} />}
+    <ClipsListPanel
+      autoTitles={autoTitles} batchIndices={batchIndices} clearAllClips={clearAllClips}
+      clearClipsDisabled={clearClipsDisabled} clipActions={clipActions} clipFrames={clipFrames} clipLocked={clipLocked}
+      clipReviewIndex={clipReviewIndex} clipReviewOpen={clipReviewOpen} displayedClips={displayedClips}
+      exportKept={exportKept} keptIds={keptIds} markReviewed={markReviewed} playAllClips={playAllClips}
+      reviewAt={reviewAt} rowActions={rowActions} saveLinkedVideo={saveLinkedVideo}
+      savingLinkedVideo={savingLinkedVideo} titleError={titleError} titleProgress={titleProgress}
+      toolbarMenu={toolbarMenu} totalClipSeconds={totalClipSeconds}
+    />
 
-    {panel === 'captions' && <CaptionsSheet label={captionLabel} onClose={closeCaptions}
-      emptyReason={showCaptionEditor ? null : !hasSource ? 'Open a video to add captions.' : selectedLocked ? 'This clip is locked while it exports.' : 'Select a clip or mark a range to add captions.'}
-      tab={captionTab} onTab={setCaptionTab} editorKey={captionKey}
-      editor={{ label: captionLabel, range, track: activeCaptions, model: captionModel, progress: captionProgress,
-        status: captionStatus?.key === captionKey || captionStatus?.key === 'batch' ? captionStatus.text : '',
-        editing: editingCaptionJob, canGenerate: !titleProgress, defaultStyle: sharedCaptionStyle.current ?? undefined,
-        onChange: saveCaptions, onGenerate: generateCaptions, onCancel: cancelCaptions, onSeek: captionSeek, getTime: captionPlayhead }}
-      canUseFiles={isTauri()} busy={busy} clipSelected={Boolean(selectedClip)}
-      onImport={mode => void importCaptionFile(mode)} onSave={format => void saveCaptionFile(format)}
-      format={format} canApplyStyle={!busy && !captionsRunning} onStyle={saveCaptionStyle} onApplyStyle={applyCaptionStyle}
-      clipCount={clips.length} />}
+    <ClipsCaptionsPanel
+      cancelCaptions={cancelCaptions} captionLabel={captionLabel} captionPlayhead={captionPlayhead}
+      captionSeek={captionSeek} generateCaptions={generateCaptions} importCaptionFile={importCaptionFile}
+      saveCaptionFile={saveCaptionFile} saveCaptions={saveCaptions} saveCaptionStyle={saveCaptionStyle}
+      showCaptionEditor={showCaptionEditor} titleProgress={titleProgress}
+    />
 
-    {panel === 'transcript' && <TranscriptEditor key={`${musicSourceRevision}:${selectedClip?.id ?? 'video'}`}
-      cues={transcript} segments={transcriptSegments} clipName={selectedClip ? clipName(selectedClip) : undefined}
-      disabled={transcriptLocked} noAudio={sourceHasNoAudio} canListen={unheard} canPreview={canMixPreview} listening={listening}
-      onListen={listenToVideoStable} onPreview={previewTranscriptCut} onApply={applyTranscriptEdit}
-      onClose={() => { setPanel(null); closeClipPreview(); closePanel('transcript') }} />}
-    {panel === 'frame' && <FramePanel onClose={() => closePanel('frame')} format={format} framing={framing} onFormat={setFormat}
-      locked={selectedLocked} axis={positionAxis} canPosition={canPosition} position={position} onPosition={setFramePosition}
-      findingSpeaker={findingSpeaker} onCenterOnSpeaker={() => void centerOnSpeaker()}
-      selectedClip={selectedClip} joinedPreview={sequenceActive} onSpeed={setClipSpeed}
-      guide={guide} onGuide={setGuide} sizeLabel={`${activeFormat.ratio} · ${activeFormat.size}`} />}
+    <ClipsTranscriptPanel
+      applyTranscriptEdit={applyTranscriptEdit} listening={listening} listenToVideoStable={listenToVideoStable}
+      musicSourceRevision={musicSourceRevision} previewTranscriptCut={previewTranscriptCut} transcript={transcript}
+      transcriptLocked={transcriptLocked} transcriptSegments={transcriptSegments} unheard={unheard}
+    />
+    <ClipsFramePanel
+      sequenceActive={sequenceActive} setClipSpeed={setClipSpeed}
+    />
 
-    {panel === 'color' && <ClipColorPanel clips={clips} selected={selectedClip} name={selectedClip && clipName(selectedClip)} frame={clipFrames[(selectedClip ?? clips[0])?.start]}
-      disabled={disabled || busy} onChange={setClipColor} onClose={() => closePanel('color')} />}
-    <MusicMenu key={`music-${musicSourceRevision}`} project={projectMusic}
-      clip={selectedClip ? { music: selectedClip.music, title: selectedClip.title || 'Selected clip' } : null}
-      open={panel === 'music'} onClose={() => closePanel('music')}
-      disabled={disabled || busy} canPreview={canMixPreview && Boolean(musicPath) && validRange(range, duration)}
-      playing={playerPlaying} onPreview={playMusicMix} onChange={changeMusic} onMixChange={changeMusicMix}
-      onKainoCacheChange={refreshKainoTrack} imports={importedTracks} musicPath={musicPath}
-      dropActive={dragging} onImport={importMusic} onRemoveImport={removeImportedMusic} />
-    <BookendsMenu key={`bookends-${musicSourceRevision}`} project={projectBookends}
-      clip={selectedClip ? { bookends: selectedClip.bookends, title: selectedClip.title || 'Selected clip' } : null}
-      open={panel === 'bookends'} onClose={() => closePanel('bookends')}
-      aspect={activeFormat.aspect} disabled={disabled || busy} videoExtensions={EXTENSIONS} onChange={changeBookend}
-      canPreview={Boolean(sequenceKey && validRange(range, duration))} onPreview={playSequence} />
-    <DesignMenu key={musicSourceRevision} open={panel === 'design'} onClose={() => closePanel('design')} disabled={disabled || busy}
-      shared={addSharedDesign} localLabel={selectedClip ? 'This clip' : 'Current range'}
-      layers={designEntries} projectEntries={projectDesignEntries} selectedId={selectedLayerId} missing={designImages.missing}
-      onScope={() => setSharedAddTarget(addSharedDesign ? null : addDesignKey)}
-      onSelect={setSelectedDesignId} onJump={jumpToDesign} onAdd={addDesign} onImport={importImageDesign} onChange={changeDesign}
-      onRemove={entry => updateDesign(entry.scope, selectedId, layers => layers.filter(layer => layer.id !== entry.layer.id))}
-      onReorder={(entry, offset) => updateDesign(entry.scope, selectedId, layers => reorderDesignLayer(layers, entry.layer.id, offset))}
-      onCopyText={copyTextDesign} onShare={shareDesign} hasClips={clips.length > 0} />
+    <ClipsColorPanel
+      clipFrames={clipFrames} setClipColor={setClipColor}
+    />
+    <ClipsMusicPanel
+      changeMusic={changeMusic} changeMusicMix={changeMusicMix} importedTracks={importedTracks}
+      importMusic={importMusic} musicSourceRevision={musicSourceRevision} playMusicMix={playMusicMix}
+      refreshKainoTrack={refreshKainoTrack} removeImportedMusic={removeImportedMusic}
+    />
+    <ClipsBookendsPanel
+      changeBookend={changeBookend} musicSourceRevision={musicSourceRevision} playSequence={playSequence}
+      sequenceKey={sequenceKey}
+    />
+    <ClipsDesignPanel
+      addDesignKey={addDesignKey} addSharedDesign={addSharedDesign} changeDesign={changeDesign}
+      copyTextDesign={copyTextDesign} designEntries={designEntries} designImages={designImages}
+      importImageDesign={importImageDesign} jumpToDesign={jumpToDesign} musicSourceRevision={musicSourceRevision}
+      projectDesignEntries={projectDesignEntries} selectedLayerId={selectedLayerId}
+      setSharedAddTarget={setSharedAddTarget} shareDesign={shareDesign} updateDesign={updateDesign}
+    />
 
     <ClipsTimeline
       activeJob={activeJob} activityJobs={activityJobs} deletedRanges={deletedRanges} filmTiles={filmTiles}
@@ -750,11 +698,10 @@ export function useClipsScreen(context: ClipsScreenContext) {
       labelRowCount={labelRowCount} labelRowOf={labelRowOf} linkPercent={linkPercent}
       listenToVideoStable={listenToVideoStable} moveClipEdgeDrag={moveClipEdgeDrag} moveTrackDrag={moveTrackDrag}
       musicMarks={musicMarks} musicTrack={musicTrack} nextStep={nextStep} overlaps={overlaps}
-      overviewTiles={overviewTiles} previewMoment={previewMoment} renameMark={renameMark} reviewed={reviewed}
-      scrub={scrub} seekFromRuler={seekFromRuler} seekTimeline={seekTimeline} showHint={showHint}
-      soundPeaks={soundPeaks} startClipEdgeDrag={startClipEdgeDrag} startPlayheadDrag={startPlayheadDrag}
-      startScrub={startScrub} startTrackDrag={startTrackDrag} status={status} timelineCues={timelineCues}
-      timelinePeaks={timelinePeaks}
+      overviewTiles={overviewTiles} renameMark={renameMark} scrub={scrub} seekFromRuler={seekFromRuler}
+      seekTimeline={seekTimeline} showHint={showHint} soundPeaks={soundPeaks} startClipEdgeDrag={startClipEdgeDrag}
+      startPlayheadDrag={startPlayheadDrag} startScrub={startScrub} startTrackDrag={startTrackDrag} status={status}
+      timelineCues={timelineCues} timelinePeaks={timelinePeaks}
     />
   </main>
   )
@@ -763,9 +710,8 @@ export function useClipsScreen(context: ClipsScreenContext) {
     <ContextMenu menu={contextMenu} onClose={closeContextMenu} />
     <CommandPalette open={paletteOpen} commands={commands} recentIds={guidance.recentCommandIds} onRun={rememberCommand} onClose={() => setPaletteOpen(false)} />
     <ClipsExportDialog
-      activeFormat={activeFormat} addCaptionsFor={addCaptionsFor} cancelClipExport={cancelClipExport}
-      checkedExports={checkedExports} exportIsCurrent={exportIsCurrent} exportItems={exportItems} publisher={publisher}
-      startExport={startExport}
+      addCaptionsFor={addCaptionsFor} cancelClipExport={cancelClipExport} checkedExports={checkedExports}
+      exportIsCurrent={exportIsCurrent} exportItems={exportItems} publisher={publisher} startExport={startExport}
     />
     <ShortcutsDialog open={shortcuts} onClose={() => setShortcuts(false)} shortcuts={SHORTCUTS} />
     </>

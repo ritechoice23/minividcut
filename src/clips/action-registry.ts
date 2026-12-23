@@ -27,7 +27,7 @@ export type ClipActions =
   & From<typeof useClipCaptions, 'applyCaptionStyle' | 'captionClip' | 'closeCaptions'>
   & From<typeof useClipTitles, 'titleClip' | 'toggleAutoTitles'>
   & From<typeof useClipDesign, 'addDesign'>
-  & From<typeof useFindClips, 'clearMoments'>
+  & From<typeof useFindClips, 'addPickedMoments' | 'clearMoments' | 'previewMoment' | 'requestSearch'>
   & From<typeof useClipTranscript, 'listenToVideo'>
   & {
     askEdits: (ask: EditAsk, show?: boolean) => void

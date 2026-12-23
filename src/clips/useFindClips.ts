@@ -122,7 +122,7 @@ export function useFindClips(context: FindClipsContext) {
     }
   }
   const pickedCount = [...momentPicks].filter(key => !clips.some(clip => momentKey(clip) === key)).length
-  registerClipActions({ clearMoments })
+  registerClipActions({ addPickedMoments, clearMoments, previewMoment, requestSearch })
   return {
     momentPicks, setMomentPicks, momentLength, setMomentLength, momentCount, setMomentCount, momentQuery, askInput,
     findTab, setFindTab, moments, setMoments, setMomentStatus, momentRunning, momentProgress, momentStopping,

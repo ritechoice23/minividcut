@@ -4,9 +4,11 @@ import { invoke } from '@tauri-apps/api/core'
 import type { SetStateAction } from 'react'
 import { useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
-import type { Moment, MomentSearchStatus } from '../moments.ts'
+import type { Range } from '../clip.ts'
+import { momentStatusText, type Moment, type MomentSearchStatus } from '../moments.ts'
 import type { FindTab } from './FindPanel.tsx'
 import type { MomentJob } from './moment-search.ts'
+import { useClipDocument } from './document-store.ts'
 import { cancelSpeech } from './speech-queue.ts'
 
 /** A search the assistant runs over every video in a folder. */
@@ -56,6 +58,23 @@ export const setMomentRunning = field('momentRunning')
 export const setMomentProgress = field('momentProgress')
 export const setMomentStopping = field('momentStopping')
 export const setFolderSearch = field('folderSearch')
+
+/** Names a moment or clip by where it starts and ends, so a found moment matches the clip made from it. */
+export const momentKey = (moment: Range) => `${moment.start}:${moment.end}`
+
+/** What Find Clips says about the search, such as how many moments it found. */
+export function useMomentMessage() {
+  const status = useFind(state => state.momentStatus)
+  const found = useFind(state => state.moments.length)
+  return momentStatusText(status, found)
+}
+
+/** How many ticked moments are not clips yet. */
+export function usePickedCount() {
+  const picks = useFind(state => state.momentPicks)
+  const clips = useClipDocument(state => state.clips)
+  return [...picks].filter(key => !clips.some(clip => momentKey(clip) === key)).length
+}
 
 /** The search running now. */
 export const momentJob: { current: MomentJob | null } = { current: null }

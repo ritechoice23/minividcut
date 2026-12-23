@@ -6,10 +6,11 @@ import { Choice } from '../ui/controls'
 import { AgentSetup } from '../AgentSetup'
 import { agentMeta } from '../agents'
 import { clipDuration, MAX_CLIPS, stamp } from '../clip'
-import type { Clip, Range } from '../clip'
+import type { Clip } from '../clip'
 import { DEFAULT_MOMENT_QUERY, MOMENT_PRESETS } from '../moments'
 import type { Moment } from '../moments'
 import type { AgentId, Preferences } from '../preferences'
+import { momentKey } from './find-store'
 
 const PRESET_ICONS: Record<string, ReactNode> = {
   takeaways: <Lightbulb size={14} />, trending: <Flame size={14} />, motivational: <Rocket size={14} />,
@@ -18,7 +19,7 @@ const PRESET_ICONS: Record<string, ReactNode> = {
 }
 
 /** A suggestion and the clip made from it share this key. */
-export const momentKey = (moment: Range) => `${moment.start}:${moment.end}`
+export { momentKey }
 
 export type FindTab = 'find' | 'time'
 

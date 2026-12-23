@@ -29,7 +29,7 @@ import { useCanSaveRange, useCanTrim, useClipName, useDisabled, useExportSummary
 import { seek, stopSequence } from './playback-actions'
 import { selectClip, zoomTimelineTo } from './timeline-actions'
 import { useTimelineWindow } from './useTimelineView'
-import { useEditingCaptionJob } from './caption-store'
+import { useEditingCaptionJob, useReviewed } from './caption-store'
 import { useActiveMusic, useMusicPath } from './music-store'
 import { useFind } from './find-store'
 import { clipActions } from './action-registry'
@@ -54,9 +54,7 @@ export type ClipsTimelineProps = {
   nextStep: "split" | "export" | "import" | "transcribe" | "tighten"
   overlaps: { start: number; end: number; }[]
   overviewTiles: { index: number; time: number; left: number; }[]
-  previewMoment: (moment: Moment) => void
   renameMark: (id: string, label: string) => void
-  reviewed: Range | undefined
   scrub: (event: PointerEvent, edge?: keyof Range, offset?: number) => void
   seekFromRuler: (event: PointerEvent<HTMLDivElement>) => void
   seekTimeline: (time: number) => void
@@ -75,11 +73,13 @@ export function ClipsTimeline(props: ClipsTimelineProps) {
   const {
     activeJob, activityJobs, deletedRanges, filmTiles, finishTrackDrag, footerRedo, footerUndo, frames, labelRowCount,
     labelRowOf, linkPercent, listenToVideoStable, moveClipEdgeDrag, moveTrackDrag, musicMarks, musicTrack, nextStep,
-    overlaps, overviewTiles, previewMoment, renameMark, reviewed, scrub, seekFromRuler, seekTimeline, showHint,
-    soundPeaks, startClipEdgeDrag, startPlayheadDrag, startScrub, startTrackDrag, status, timelineCues, timelinePeaks,
+    overlaps, overviewTiles, renameMark, scrub, seekFromRuler, seekTimeline, showHint, soundPeaks, startClipEdgeDrag,
+    startPlayheadDrag, startScrub, startTrackDrag, status, timelineCues, timelinePeaks,
   } = props
+  const reviewed = useReviewed()
   const {
-    addClip, editBoundary, removeMarkId, resetRange, resetTimeline, reviewSection, togglePanel, trimSection,
+    addClip, editBoundary, previewMoment, removeMarkId, resetRange, resetTimeline, reviewSection, togglePanel,
+    trimSection,
   } = clipActions
   const moments = useFind(state => state.moments)
   const activeMusic = useActiveMusic()

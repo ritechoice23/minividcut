@@ -63,7 +63,8 @@ export function useDirector(
   const [pins, lock] = useState<Pin[]>([])
   const [error, report] = useState('')
   const [batch, rotate] = useState(0)
-  const [log, update] = useState<string[]>([])
+  const [log, update] = useState<{ id: number; text: string }[]>([])
+  const lines = useRef(0)
   const [tab, open] = useState('Scenes')
   const run = enabled && state?.base === doc ? state : undefined
   const screen = run && !run.before ? run.draft : fallback
@@ -83,7 +84,7 @@ export function useDirector(
     pending.current = null
     if (at !== null) seek(at)
   }, [state, seek])
-  const add = (s: string) => update((old) => [...old.slice(-15), s])
+  const add = (text: string) => { const id = ++lines.current; update((old) => [...old.slice(-15), { id, text }]) }
   useEffect(() => {
     set(undefined)
     report('')

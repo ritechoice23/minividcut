@@ -1520,19 +1520,7 @@
 }
 
 /* ----------------------------------------------- preview head and transport */
-/* The design shows a speaker alone; the slider opens when it is pointed at or
-   focused, so it stays reachable from the keyboard. */
-.edits-view .transport-volume input {
-  width: 0;
-  padding: 0;
-  opacity: 0;
-  transition: width .12s ease, opacity .12s ease;
-}
-.edits-view .transport-volume:hover input,
-.edits-view .transport-volume:focus-within input {
-  width: 72px;
-  opacity: 1;
-}
+.edits-view .transport-volume input { width: 72px; }
 /* The play key is a plain triangle in the design, with no ring around it. */
 .edits-view .transport-keys .icon-button.play {
   width: 34px;

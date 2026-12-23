@@ -23,7 +23,7 @@ import {briefPrompt,type Brief} from './edit-brief'
 import {EditRail,type Shelf} from './EditShelf'
 import {selectionIds} from './edit-precision'
 import { useDirector } from './useDirector'
-import { Conversation, Scope, Strip } from './EditDirector'
+import { Conversation, Scope, Strip } from './EditDirector'; import { ReviewBar } from './edits/ReviewBar'
 import { nameFromVideo } from './projects.ts'
 import type { CaptionCue } from './captions'
 import type { Preferences } from './preferences'
@@ -330,7 +330,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             {run&&!panelBlocked&&<button className="button small outline" onClick={()=>setLibrary(undefined)}>{director.error||'Editing preview · Back to AI'}</button>}
             <div className="cut-panel" inert={panelBlocked}>{bin}</div></>:undefined,
             ask:requestEdit,pass:firstRequest,
-            chat:started=><Conversation started={started} d={director} doc={doc} scope={scope} keep={keep} add={()=>void addFiles()}/>,
+            chat:<Conversation d={director} scope={scope}/>,review:<ReviewBar d={director} doc={doc} keep={keep}/>,add:()=>void addFiles(),
             scope:<Scope d={director} doc={screen??doc} scope={scope} select={select}/>
           }} seed={seed} key={doc.id} onPreview={showDraft} onStyle={previewStyle} doc={run?.draft??doc} selected={selected} time={time} selection={aiSelection} peaks={timelinePeaks} focusSignal={askSignal}
             preferences={preferences} onPreferences={onPreferences} onOpenAiSettings={onOpenAiSettings}

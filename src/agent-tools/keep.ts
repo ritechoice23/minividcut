@@ -55,24 +55,28 @@ export const briefFor = (store: Store, edit: string): string => {
   return typeof brief === 'string' ? brief : ''
 }
 
-type Saved = { edit: string; stamp: number; label: string; steps: number } & Pick<EditDocument, 'items' | 'tracks' | 'format' | 'markers' | 'name'> & { words: Pick<Media, 'id' | 'transcript'>[] }
+type Saved = { /** The work was finished, and waits to be kept. */ done?: boolean; edit: string; stamp: number; label: string; steps: number } & Pick<EditDocument, 'items' | 'tracks' | 'format' | 'markers' | 'name'> & { words: Pick<Media, 'id' | 'transcript'>[] }
 /** Keeps the latest draft of a running request. The footage itself is not copied. */
 export function saveRun(store: Store, start: EditDocument, label: string, steps: readonly Step[]) {
   const draft = steps.at(-1)?.doc
-  if (!draft) { store.removeItem(RUN); return }
+  if (draft) saveDraft(store, start, draft, label, steps.length)
+  else store.removeItem(RUN)
+}
+/** Keeps a draft that is on screen but not in the edit yet. `done` when it only waits to be kept. */
+export function saveDraft(store: Store, start: EditDocument, draft: EditDocument, label: string, steps: number, done = false) {
   const { items, tracks, format, markers, name } = draft
   const words = draft.media.filter((media, at) => media !== start.media[at]).map(({ id, transcript }) => ({ id, transcript }))
-  write(store, RUN, { edit: start.id, stamp: start.updatedAt, label, steps: steps.length, items, tracks, format, markers, name, words } satisfies Saved)
+  write(store, RUN, { edit: start.id, stamp: start.updatedAt, label, steps: Math.max(1, steps), done, items, tracks, format, markers, name, words } satisfies Saved)
 }
 export const forgetRun = (store: Store) => store.removeItem(RUN)
 
 /** The draft of a request that was cut off, when the edit is still as it was when that began. */
-export function cutOffRun(store: Store, doc: EditDocument): { draft: EditDocument; label: string; steps: number } | null {
+export function cutOffRun(store: Store, doc: EditDocument): { draft: EditDocument; label: string; steps: number; done: boolean } | null {
   const run = read(store, RUN) as Partial<Saved>
   if (run.edit !== doc.id || run.stamp !== doc.updatedAt || !Array.isArray(run.items) || !Array.isArray(run.tracks) || !run.steps) return null
   const words = new Map((run.words ?? []).map(entry => [entry.id, entry.transcript]))
   return {
-    label: String(run.label), steps: run.steps,
+    label: String(run.label), steps: run.steps, done: run.done === true,
     draft: { ...doc, items: run.items, tracks: run.tracks, format: run.format ?? doc.format, name: run.name ?? doc.name, ...(run.markers ? { markers: run.markers } : {}),
       media: doc.media.map(media => words.has(media.id) ? { ...media, transcript: words.get(media.id)! } : media) },
   }

@@ -6,6 +6,7 @@ import { AgentFormatError } from './agents.ts'
 import { applyChanges, parseAssist, type AssistLine, type Change } from './edit-ai.ts'
 import type { EditDocument } from './edit-doc.ts'
 import type { MadeVideo } from './agent-tools/videos.ts'
+import type { LogEntry } from './agent-tools/log.ts'
 import { validate, type Pin } from './edit-director.ts'
 
 export type AgentEvent = { kind: 'thinking' } | { kind: 'thought'; text: string } | { kind: 'restart' } | { kind: 'text'; text: string }
@@ -74,9 +75,9 @@ export function settleChanges(base: EditDocument, changes: readonly Change[], pi
 
 /** `missed` means changes are ready but could not be put on the timeline; it lists the ones that got there before. */
 /** `videos` are those saved next to the edit while the request ran. */
-export type AskResult = { reply: string; changes: Change[]; note?: string; missed?: string[]; videos?: readonly MadeVideo[]; /** Seconds before and after the work. */ length?: readonly [number, number] }
+export type AskResult = { reply: string; changes: Change[]; note?: string; missed?: string[]; videos?: readonly MadeVideo[]; /** Seconds before and after the work. */ length?: readonly [number, number]; log?: readonly LogEntry[] }
 /** `thought` is what the assistant says it is working out, while it has nothing to show yet. */
-export type AskProgress = { reply: string; steps: string[]; thinking: boolean; thought?: string }
+export type AskProgress = { reply: string; steps: string[]; thinking: boolean; thought?: string; /** What it said and did, in order, when it works step by step. */ log?: readonly LogEntry[] }
 
 /** The latest of the thoughts received so far. */
 export const latestThought = (thoughts: string) => {

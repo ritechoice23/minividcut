@@ -2,17 +2,22 @@ import { useMemo, useCallback, useEffect, useRef, useState } from 'react'
 import { editDuration, timelineToSource, isTimed, type EditDocument } from './edit-doc.ts'
 import { matchedTime } from './edit-director.ts'
 
-/** How far a player may drift from the clock before it is moved, while playing and while still. */
 import { compileMix, mixLevel, frameLayers } from './edit-render.ts'
-const DRIFT_PLAYING = 0.08
+import { catchUp, cues, leadOf, loopDrift, MAX_WAIT, nextTime } from './edit-clock.ts'
+/** How far a player that stands still may be from the clock before it is moved. */
 const DRIFT_STILL = 0.001
 const TICK = 1000 / 30
+/** The rest of the screen follows the clock less often than the picture does, so drawing it never holds the picture up. */
+const SCREEN_TICK = 1000 / 20
+/** Setting these to what they already are still costs time in the player. */
+const setSpeedOf = (player: HTMLMediaElement, speed: number) => { if (Math.abs(player.playbackRate - speed) > 0.001) player.playbackRate = speed }
+const setVolumeOf = (player: HTMLMediaElement, volume: number) => { if (Math.abs(player.volume - volume) > 0.001) player.volume = volume }
 
 /**
- * Plays an edit with a clock of its own and one player per occurrence. Each frame the
- * players that have something under the playhead are lined up with it and told to
- * play, and the rest are paused, so footage and sounds on different tracks play
- * together and a cut is just the player jumping to where the next piece starts.
+ * Plays an edit with one clock and one player per occurrence. Each frame the players
+ * that have something under the playhead are kept in time with it and told to play, and
+ * the rest are paused. The next pieces already wait at their first frame, so a cut
+ * only starts the player that was waiting.
  */
 export function useEditPlayback(doc: EditDocument | null) {
   const [time, setTime] = useState(0)
@@ -27,6 +32,12 @@ export function useEditPlayback(doc: EditDocument | null) {
   const [speed,setSpeed]=useState(1)
   const players = useRef(new Map<string, HTMLMediaElement>())
   const frame = useRef(0)
+  /** What draws the picture. It is told the time directly, without waiting for the screen. */
+  const painters = useRef(new Set<(at: number) => void>())
+  const onFrame = useCallback((paint: (at: number) => void) => {
+    painters.current.add(paint)
+    return () => { painters.current.delete(paint) }
+  }, [])
 
   /** Each player registers itself under its item's id when it is shown, and unregisters when it goes. */
   const register = useCallback((id: string, element: HTMLMediaElement | null) => {
@@ -36,7 +47,7 @@ export function useEditPlayback(doc: EditDocument | null) {
 
   const align = useCallback((at: number, running: boolean) => {
     const current = docRef.current
-    const wanted = new Map<string, number>()
+    const wanted = new Map<string, { at: number; speed: number; loop: number }>()
     /** Items that cannot play on their own: a held frame, or footage shown backwards. They are only ever seeked. */
     const still = new Set<string>()
     if (current) {
@@ -53,26 +64,41 @@ export function useEditPlayback(doc: EditDocument | null) {
         if (isTimed(item) && at >= item.start && at < item.start + item.length) {
           const local = timelineToSource(item, at)
           const loop = item.kind === 'audio' && item.loop && current.media.find(m => m.id === item.media)
-          wanted.set(item.id, loop ? local % loop.duration : local)
+          const rate = speed * (item.props?.rate ?? 1)
+          wanted.set(item.id, { at: loop ? local % loop.duration : local, speed: rate, loop: loop ? loop.duration : 0 })
           if (item.props?.freeze || item.props?.reverse) still.add(item.id)
           const player=players.current.get(item.id)
           if(player){
             const sound=mixRef.current.get(item.id)
-            player.volume=sound&&!still.has(item.id)?volume*mixLevel(sound,at):0
-            player.playbackRate=speed*(item.props?.rate??1)
+            setVolumeOf(player,sound&&!still.has(item.id)?volume*mixLevel(sound,at):0)
           }
         }
       }
     }
+    const waiting = new Map(running && current ? cues(current, at).map(cue => [cue.id, cue.source]) : [])
     for (const [id, player] of players.current) {
-      const target = wanted.get(id)
-      if (target === undefined) { if (!player.paused) player.pause(); continue }
-      if (still.has(id)) {
+      const want = wanted.get(id)
+      if (!want) {
         if (!player.paused) player.pause()
-        if (Math.abs(player.currentTime - target) > DRIFT_STILL) player.currentTime = target
+        const start = waiting.get(id)
+        if (start !== undefined && !player.seeking && Math.abs(player.currentTime - start) > DRIFT_STILL) player.currentTime = start
         continue
       }
-      if (Math.abs(player.currentTime - target) > (running ? DRIFT_PLAYING : DRIFT_STILL)) player.currentTime = target
+      const target = want.at
+      if (still.has(id)) {
+        if (!player.paused) player.pause()
+        // While it plays, the next place waits until the last one has arrived, or nothing would ever be shown.
+        if (!(running && player.seeking) && Math.abs(player.currentTime - target) > DRIFT_STILL) player.currentTime = target
+        continue
+      }
+      if (running) {
+        const fix = catchUp(loopDrift(player.currentTime, target, want.loop), want.speed)
+        if (!fix.jump) setSpeedOf(player, fix.speed)
+        else { setSpeedOf(player, want.speed); if (!player.seeking) player.currentTime = target }
+      } else {
+        setSpeedOf(player, want.speed)
+        if (Math.abs(player.currentTime - target) > DRIFT_STILL) player.currentTime = target
+      }
       if (running && player.paused) void player.play().catch(() => {})
       else if (!running && !player.paused) player.pause()
     }
@@ -92,6 +118,7 @@ export function useEditPlayback(doc: EditDocument | null) {
 
   const pause = useCallback(() => {
     setPlaying(false)
+    setTime(timeRef.current)
     for (const player of players.current.values()) if (!player.paused) player.pause()
   }, [])
 
@@ -106,11 +133,26 @@ export function useEditPlayback(doc: EditDocument | null) {
     if (!playing) return
     let last = performance.now()
     let shown = last
+    let painted = last
+    let waited = 0
+    /** The clip the clock follows, and whether its picture is really moving. */
+    const follow = (current: EditDocument, at: number) => {
+      const item = leadOf(current, at)
+      const player = item && players.current.get(item.id)
+      if (!item || !player || player.error || player.ended) return undefined
+      const target = timelineToSource(item, at)
+      return { ready: player.readyState >= 3 && !player.seeking && !player.paused, drift: player.currentTime - target, rate: speed * (item.props?.rate ?? 1) }
+    }
     const step = (now: number) => {
       const current = docRef.current
       if (!current) { setPlaying(false); return }
       const total = editDuration(current)
-      const at = Math.min(total, timeRef.current + speed*(now - last) / 1000)
+      let lead = follow(current, timeRef.current)
+      const passed = now - last
+      waited = lead && !lead.ready ? waited + passed : 0
+      if (waited > MAX_WAIT) lead = undefined
+      // After a pause of the whole app the edit goes on from where it was.
+      const at = Math.min(total, nextTime(timeRef.current, speed * Math.min(passed, 250) / 1000, lead))
       last = now
       timeRef.current = at
       align(at, true)
@@ -119,7 +161,8 @@ export function useEditPlayback(doc: EditDocument | null) {
         pause()
         return
       }
-      if (now - shown >= TICK) { shown = now; setTime(at) }
+      if (now - painted >= TICK - 2) { painted = now; for (const paint of painters.current) paint(at) }
+      if (now - shown >= SCREEN_TICK) { shown = now; setTime(at) }
       frame.current = requestAnimationFrame(step)
     }
     frame.current = requestAnimationFrame(step)
@@ -158,5 +201,5 @@ export function useEditPlayback(doc: EditDocument | null) {
     pause(); moveTo(0)
   }, [id, pause, moveTo])
 
-  return { players, volume, setVolume, speed, setSpeed, time, playing, seek, play, pause, register, align, toggle: () => (playing ? pause() : play()) }
+  return { players, volume, setVolume, speed, setSpeed, time, playing, seek, play, pause, register, align, onFrame, toggle: () => (playing ? pause() : play()) }
 }

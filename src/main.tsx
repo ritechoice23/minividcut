@@ -11,6 +11,7 @@ import './style.css'
 import './ui/ui.css'
 import './edits.css'
 import './edit-compact.css'
+import './edits/chat.css'
 import { installSlimScrollbars } from './slim-scrollbars'
 
 installSlimScrollbars()

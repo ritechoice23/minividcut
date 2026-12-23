@@ -1,4 +1,5 @@
-import { MoreHorizontal, Pause, Play, RectangleHorizontal, Scan, SkipBack, SkipForward, StepBack, StepForward, Volume2 } from 'lucide-react'
+import { MoreHorizontal, Pause, Play, RectangleHorizontal, Scan, SkipBack, SkipForward, StepBack, StepForward, Volume1, Volume2, VolumeX } from 'lucide-react'
+import { useRef } from 'react'
 import type { EditDocument, Item } from '../edit-doc.ts'
 import type { Props } from '../edit-properties'
 import { GUIDES, GUIDE_LABELS, type Guide } from '../edit-guides'
@@ -28,6 +29,8 @@ export function EditViewer({ doc, screen, review, director, item, hidden, total,
 }) {
   const { run, playback } = director
   const { time, playing, seek, pause } = playback
+  const loud = useRef(1)
+  const mute = () => { if (playback.volume) { loud.current = playback.volume; playback.setVolume(0) } else playback.setVolume(loud.current) }
   const stage = screen?.format === 'landscape' ? 'landscape' : 'portrait'
   return <div className="edit-viewer">
     <div className="edit-panel-head preview-head">
@@ -74,9 +77,10 @@ export function EditViewer({ doc, screen, review, director, item, hidden, total,
       <Choice inline label="Preview speed" title="Playback speed" value={playback.speed}
         options={[.5, 1, 1.5, 2].map(sp => ({ value: sp, label: sp + '×' }))} onChange={playback.setSpeed} />
       <span className="edit-head-bar" aria-hidden="true" />
-      <span className="transport-volume" title="Monitor volume">
-        <Volume2 size={16} aria-hidden="true" />
-        <Range label="Monitor volume" min={0} max={1} step={.01} value={playback.volume} onChange={playback.setVolume} />
+      <span className="transport-volume" title="How loud the preview is. The exported video is not changed">
+        <button type="button" className="icon-button" aria-label={playback.volume ? 'Mute the preview' : 'Unmute the preview'} aria-pressed={!playback.volume} title={playback.volume ? 'Mute the preview' : 'Unmute the preview'} onClick={mute}>
+          {!playback.volume ? <VolumeX size={16} aria-hidden="true" /> : playback.volume < .5 ? <Volume1 size={16} aria-hidden="true" /> : <Volume2 size={16} aria-hidden="true" />}</button>
+        <Range label="Preview volume" min={0} max={1} step={.01} value={playback.volume} onChange={playback.setVolume} />
       </span>
     </div>
   </div>

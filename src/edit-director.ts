@@ -191,6 +191,24 @@ export function parseRequest(
  * (clamped to the piece's end when that moment was cut away), so transfers between
  * versions, modes and previews do not shift what is being watched.
  */
+/** The moment, in `after`, that a change is about. Items that only moved along with it do not count. */
+export function whereChanged(before: Doc, after: Doc): number {
+  const old = new Map(before.items.map((item) => [item.id, item]))
+  const plain = (item: Item) => JSON.stringify({ ...item, start: 0 })
+  const touched = after.items
+    .filter((item) => !old.has(item.id) || plain(old.get(item.id)!) !== plain(item))
+    // A clip that lost its end changed there, not at its beginning.
+    .map((item) => {
+      const was = old.get(item.id)
+      const cutShort = was && item.length < was.length && plain({ ...was, length: 0 }) === plain({ ...item, length: 0 })
+      return cutShort ? Math.max(item.start, item.start + item.length - 0.6) : item.start
+    })
+  if (touched.length) return Math.min(...touched)
+  const left = new Set(after.items.map((item) => item.id))
+  const moved = after.items.filter((item) => old.get(item.id)?.start !== item.start).map((item) => item.start)
+  const gone = before.items.filter((item) => !left.has(item.id)).map((item) => item.start)
+  return Math.min(...(gone.length ? gone : moved.length ? moved : [0]), editDuration(after))
+}
 export function matchedTime(a: Doc, b: Doc, time: number) {
   const fallback = Math.min(Math.max(0, time), editDuration(b))
   const shot = topVisualAt(a, time)

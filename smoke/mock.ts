@@ -51,6 +51,7 @@ async function pretendEditor({ request, events }: any) {
   await pause(800)
   events.onmessage({ kind: 'thought', text: 'The clip opens with a false start, so I am looking for where the sentence begins again.' })
   await pause(800)
+  events.onmessage({ kind: 'text', text: 'I will read what is said first, then shorten what drags.' })
   await use('read-words', {})
   if (request.turn.includes('second look at this edit')) return say('0:12 the title comes too late.')
   if (request.turn.includes('did not make this edit watched it')) {
@@ -177,5 +178,12 @@ localStorage.setItem('minividcut.draft', JSON.stringify({
 }))
 
 localStorage.setItem('minividcut.preferences', JSON.stringify({ aiProvider: 'claude', aiConsent: { claude: true } }))
+
+// With `?keep` in the address, what the app saved is still there after a reload, as on a real computer.
+if (new URLSearchParams(location.search).has('keep')) {
+  const kept = JSON.parse(sessionStorage.getItem('smoke') ?? 'null')
+  if (kept) { data.clear(); for (const [key, value] of kept.data) data.set(key, value); for (const [id, json] of kept.saved) saved.set(id, json) }
+  addEventListener('unload', () => sessionStorage.setItem('smoke', JSON.stringify({ data: [...data], saved: [...saved] })))
+}
 
 await import('../src/main.tsx')

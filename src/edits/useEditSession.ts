@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateA
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { cleanEditName, EDITS_KEY, metaOf, newEdit, parseEditList, removeEditMeta, upsertEditMeta, type EditDocument, type EditMeta } from '../edit-doc.ts'
 import { closeRun, commitStep, emptyHistory, sameContent, stepBack, stepForward, type History } from '../edit-history.ts'
+import { forgetChat } from '../edit-chat.ts'
 import { forgetMissing } from '../edit-cache.ts'
 import { uniqueName } from '../projects.ts'
 import { addToSet } from '../agent-tools/videos.ts'
@@ -183,6 +184,7 @@ export function useEditSession({ hint, hintRef, setNotice, onList, fresh }: {
     if (docRef.current?.id === id) dirty.current = false
     try { await store.remove(id) } catch { setNotice('Unable to delete this edit.'); return }
     unsaved.current.delete(id)
+    forgetChat(localStorage, id)
     const rest = removeEditMeta(list, id)
     setList(rest)
     if (docRef.current?.id === id) {

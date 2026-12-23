@@ -3,6 +3,7 @@
 
 import { latestThought, type AgentEvent, type AskProgress, type AskResult } from '../edit-ask.ts'
 import { editDuration } from '../edit-doc.ts'
+import { createLog } from './log.ts'
 import { ACTIVITY, criticFound, criticTurn, fixTurn } from './prompt.ts'
 import type { Answer, Worker } from './worker.ts'
 
@@ -31,21 +32,29 @@ export async function runWork({ worker, first, critic, send, reply, progress, sa
   let said = ''
   let thoughts = ''
   let doing = ''
+  const log = createLog()
   const tell = () => progress({
+    log: log.entries.map(entry => entry.kind === 'say' ? { ...entry, text: unmarked(entry.text) } : entry),
     reply: unmarked(words), steps: [...worker.videos.map(video => `Saved “${video.name}”`), ...worker.steps.map(step => step.label)], thinking: !worker.steps.length && !worker.videos.length && !words,
     thought: doing || (words ? '' : latestThought(thoughts)),
   })
   const report = (event: AgentEvent) => {
-    if (event.kind === 'restart') words = ''
-    if (event.kind === 'text') { words += event.text; doing = '' }
+    if (event.kind === 'restart') { words = ''; log.restart() }
+    if (event.kind === 'text') { words += event.text; doing = ''; log.said(event.text) }
     if (event.kind === 'thought') { thoughts += event.text; doing = '' }
     if (event.kind === 'tool') {
       const before = worker.steps
       doing = ACTIVITY[event.name] ?? ''
       thoughts = ''
+      log.began(event.call, ACTIVITY[event.name] ?? 'Editing')
       void worker.run(event.name, event.args).then(answer => {
         doing = ''
         if (worker.steps !== before) saved()
+        const saving = event.name === 'save-video' && !answer.error
+        log.ended(event.call, {
+          failed: answer.error,
+          change: saving ? `Saved “${worker.videos.at(-1)?.name}”` : event.name === 'step-back' ? 'Took back the last step' : worker.steps.length > before.length ? worker.steps.at(-1)!.label : undefined,
+        })
         reply(event.call, answer)
         tell()
       })
@@ -89,6 +98,7 @@ export async function runWork({ worker, first, critic, send, reply, progress, sa
   }
   return {
     reply: unmarked(said) || (worker.steps.length || worker.videos.length ? 'Done.' : ''),
+    log: log.entries.map(entry => entry.kind === 'say' ? { ...entry, text: unmarked(entry.text) } : entry),
     changes: worker.steps.map(step => ({ id: step.id, kind: 'step' as const, media: '', label: step.label, detail: step.detail, doc: step.doc })),
     ...(worker.steps.length ? { length: [editDuration(worker.start!), editDuration(worker.steps.at(-1)!.doc)] as const } : {}),
     ...(worker.videos.length ? { videos: worker.videos } : {}),

@@ -1,21 +1,26 @@
 import { Choice } from './ui/controls'
-import { useEffect, useRef, useState, type ReactElement } from 'react'
-import { ArrowUp, AtSign, AudioLines, Captions, Clapperboard, Images, Music2, Palette, Scan, Scissors, Sparkles, Type, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { ArrowDown, ArrowUp, AtSign, AudioLines, Captions, Clapperboard, Images, Music2, Palette, Scan, Scissors, Slash, Sparkles, Type, X } from 'lucide-react'
 import { AGENT_CANCELED, AGENT_CHUNK_SECONDS, AgentFormatError, agentMeta, AGENTS, windowCues } from './agents.ts'
 import {
-  assistIntro, assistLines, assistTimeline, assistTurn, buildEditPrompt, mergePlans, MAX_REQUEST, parseEditPlan, planToChanges,
+  applyChanges, assistIntro, assistLines, assistTimeline, assistTurn, buildEditPrompt, mergePlans, MAX_REQUEST, parseEditPlan, planToChanges,
   targetMedia, tightenChanges, type AssistContext, type EditFocus, type EditPlan,
 } from './edit-ai.ts'
+import { matchedTime, whereChanged } from './edit-director.ts'
 import { askHistory, runAsk, settleChanges, soundNote, type AskProgress } from './edit-ask.ts'
 import { askEditor, askOnce, cancelAgent, endEditor, withoutTools, type AgentLine } from './edit-agent'
 import { workOn, type Job as Work, type Stage } from './agent-tools/work'
-import { cutOffRun, forgetRun } from './agent-tools/keep.ts'
+import { cutOffRun, forgetRun, saveDraft } from './agent-tools/keep.ts'
 import { asksForSeveral, asksToFinish, finishesAtOnce, FINISH_REQUEST, MARKER_REQUEST, REVIEW_REQUEST, saysGo, SERIES_REQUEST } from './agent-tools/prompt.ts'
 import type { MadeVideo } from './agent-tools/videos.ts'
 import { useDictation } from './useDictation'
 import { sampleFrames } from './edit-frames'
 import { AgentChoice } from './AgentChoice'
-import { EditJobCard, type JobResult } from './EditJobCard'
+import { EditJobCard, failureText, PastJobCard, type JobResult } from './EditJobCard'
+import { ChatStart, STARTER_ICONS, type Starter } from './edits/ChatStart'
+import { useChat, useStickToEnd } from './edits/useChat'
+import { tidyLog } from './agent-tools/log.ts'
+import type { PastCard } from './edit-chat.ts'
 import { pinName } from './EditDirector'
 import type { Director } from './useDirector'
 import {bRoll} from './edit-sequence'
@@ -74,7 +79,22 @@ type Payload =
 type Result = JobResult & { translation?: { media: string; language: string; cues: CaptionCue[] } }
 /** First passes already asked for, so opening the panel again does not ask twice. */
 const passed = new WeakSet<object>()
-type Entry = { id: number; who: 'me' | 'ai'; text: string } | { id: number; job: number }
+
+/** A request as it is kept for later. */
+function cardOf(job: Job<Result, Payload>, progress?: AskProgress, picks?: ReadonlySet<string>): PastCard {
+  const who = job.payload ? agentMeta(job.payload.agent).name : ''
+  const unfinished = job.status === 'queued' || job.status === 'running'
+  const log = job.result?.log ?? progress?.log
+  return {
+    label: job.label, who, status: job.status === 'done' ? 'done' : job.status === 'failed' ? 'failed' : 'stopped',
+    reply: job.result?.reply ?? '',
+    changes: (job.result?.changes ?? []).filter(change => !picks || picks.has(change.id)).map(({ label, detail }) => ({ label, detail })),
+    ...(log?.length ? { log: tidyLog(log).map(({ kind, text }) => ({ kind, text })) } : {}),
+    ...(job.result?.note ? { note: job.result.note } : unfinished ? { note: 'The app was closed before this was finished.' } : {}),
+    ...(job.status === 'failed' ? { error: failureText(job.error, who) } : {}),
+    ...(job.result?.length ? { length: job.result.length } : {}), ...(job.result?.seconds ? { seconds: job.result.seconds } : {}),
+  }
+}
 
 const clock = (seconds: number) => {
   const whole = Math.round(Math.abs(seconds))
@@ -82,7 +102,7 @@ const clock = (seconds: number) => {
 }
 
 export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, time, selection, focusSignal, preferences, onPreferences, onOpenAiSettings, peaks, onClearSelection, onSaveVideo, videos, missing }: {
-  director:{view:Director;pass?:{text:string}|null;panel?:ReactElement;ask:(text:string)=>boolean;chat:(started:boolean)=>ReactElement;scope:ReactElement}
+  director:{view:Director;pass?:{text:string}|null;panel?:ReactElement;ask:(text:string)=>boolean;chat:ReactElement;review:ReactElement;add:()=>void;scope:ReactElement}
   seed:string
   onPreview:(draft:EditDocument,label:string)=>void
   onStyle:(recipe:Recipe)=>void
@@ -115,14 +135,14 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
   const [progress, setProgress] = useState<Record<number, AskProgress>>({})
   /** Finished requests whose changes did not reach the timeline. */
   const [missed, setMissed] = useState<ReadonlyMap<number, readonly string[]>>(new Map())
-  const [feed, setFeed] = useState<Entry[]>([])
   const [jobs, setJobs] = useState<readonly Job<Result, Payload>[]>([])
   const [picks, setPicks] = useState<Record<number, Set<string>>>({})
   const [text, setText] = useState('')
   const [caret, setCaret] = useState(0)
   const input = useRef<HTMLTextAreaElement>(null)
-  const chatEnd = useRef<HTMLDivElement>(null)
-  const entryId = useRef(1)
+  const chatBox = useRef<HTMLDivElement>(null)
+  const chatLines = useRef<HTMLDivElement>(null)
+  const { away, toEnd } = useStickToEnd(chatBox, chatLines)
   const [owner]=useState(()=>crypto.randomUUID())
 
   const provider = preferences.aiProvider
@@ -133,6 +153,11 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
   const view = director.view
   const latest = useRef({ preferences, doc, peaks, view, onSaveVideo, missing })
   latest.current = { preferences, doc, peaks, view, onSaveVideo, missing }
+
+  const chat = useChat(doc.id, id => { const job = queue.current?.list.find(entry => entry.id === id); return job && cardOf(job, progress[id], picks[id]) }, useMemo(() => [jobs, progress, picks], [jobs, progress, picks]))
+  const { feed, turns, planned } = chat
+  const say = (who: 'me' | 'ai' | 'note', line: string) => { chat.say(who, line); if (who === 'me') toEnd() }
+  const track = chat.track
 
   const shown = useRef(new Set<number>())
   /** Puts a finished job's result on the timeline as a preview. */
@@ -223,10 +248,6 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
   }
   /** Set when the assistant could not reach the editor's tools, so it answers in one go from then on. */
   const toolless = useRef(new Set<AgentId>())
-  /** A plan was just shown, and “go” starts it. */
-  const planned = useRef<Work | undefined>(undefined)
-  /** The conversation so far, for an assistant that starts afresh. */
-  const turns = useRef<{ request: string; reply: string; steps: string[] }[]>([])
 
   const queue = useRef<JobQueue<Result, Payload> | null>(null)
   if (!queue.current) {
@@ -241,7 +262,10 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
           try { return read(raw) } catch (error) { if (!(error instanceof AgentFormatError) || attempt) throw error }
         }
       }
-      if (payload.kind === 'ask') return converse(job, payload, line)
+      if (payload.kind === 'ask') {
+        const began = Date.now()
+        return { ...await converse(job, payload, line), seconds: Math.round((Date.now() - began) / 1000) }
+      }
       // These read one video as it was when they were asked; what they find is placed on the timeline as it is when they finish.
       if(payload.kind==='translate'){
         const cues:CaptionCue[]=[]
@@ -283,16 +307,37 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     for(const job of queue.current?.list??[])if(job.payload&&job.payload.agent!==agentId)queue.current?.stop(job.id)
     return endEditor
   },[agentId])
-  // A request that was cut off when the app closed is offered once, not put back unasked.
+  // Changes that were not kept when the app closed are offered once, not put back unasked.
   const [cutOff, setCutOff] = useState(() => cutOffRun(localStorage, doc))
-  useEffect(() => { if (cutOff) say('ai', `The app closed while I was working on “${cutOff.label}”. Type “continue” to see the ${cutOff.steps} step${cutOff.steps === 1 ? '' : 's'} I had done.`) }, [])
-  useEffect(() => { if(feed.length)chatEnd.current?.scrollIntoView({ block: 'end' }) }, [feed, jobs, progress])
+  const letGo = () => { setCutOff(null); forgetRun(localStorage) }
+  const pickUp = () => {
+    if (!cutOff) return
+    letGo()
+    if (doc.updatedAt === cutOff.draft.updatedAt) onPreview(cutOff.draft, cutOff.label)
+    else say('ai', 'The edit has changed since then, so I left it as it is. Ask again and I will work from what is there now.')
+  }
+  // What is on screen but not kept yet survives a reload; once it is kept or discarded there is nothing to save.
+  const waiting = view.run && !view.run.stream && !view.run.ai?.live ? view.run : undefined
+  const open = useRef(false)
+  useEffect(() => {
+    if (open.current && !view.run) forgetRun(localStorage)
+    open.current = !!view.run
+    if (!waiting) return
+    setCutOff(null)
+    const timer = window.setTimeout(() => saveDraft(localStorage, waiting.base, waiting.draft, waiting.label, waiting.step, true), 500)
+    return () => clearTimeout(timer)
+  }, [view.run, waiting?.draft])
+  // What the preview reports belongs in the conversation, in the order it happened.
+  const heard = useRef(view.log.at(-1)?.id ?? 0)
+  const asked = useRef('')
+  useEffect(() => {
+    for (const { id, text } of view.log) if (id > heard.current) {
+      heard.current = id
+      if (text !== asked.current) say(/^(✓|Preview\b)/.test(text) ? 'note' : 'me', text.replace(/^✓ /, ''))
+    }
+  }, [view.log])
   useEffect(() => { if(focusSignal){if(seed)setText(seed);input.current?.focus()} }, [focusSignal])
 
-  const say = (who: 'me' | 'ai', line: string) => setFeed(entries => [...entries.slice(-60), { id: entryId.current++, who, text: line }])
-  const track = (job: number) => {
-    setFeed(entries => [...entries.slice(-60), { id: entryId.current++, job }])
-  }
   const quick=(name:Tool)=>{
     try{onPreview(toolDraft(doc,name,selected),name)}catch(error){say('ai',error instanceof Error?error.message:'No changes available.')}
   }
@@ -338,15 +383,14 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     if(!media?.transcript.length){say('ai','Transcribe the selected media first.');return}
     track(queue.current!.add(doc.id,'Translate to '+language,{kind:'translate',agent:agentId!,media:media.id,cues:media.transcript,language:language.trim()}))
   }
+  /** Asks for the same thing once more. */
+  const retry = (job: Job<Result, Payload>) => job.payload?.kind === 'ask' ? () => { const { request, stage } = job.payload as Extract<Payload, { kind: 'ask' }>; ask(request, stage) } : undefined
   const send = () => {
     const request = text.trim().slice(0, MAX_REQUEST)
     if (!request) return
     if (cutOff && /^continue[.! ]*$/i.test(request)) {
       setText('')
-      setCutOff(null)
-      forgetRun(localStorage)
-      if (doc.updatedAt === cutOff.draft.updatedAt) onPreview(cutOff.draft, cutOff.label)
-      else say('ai', 'The edit has changed since then, so I left it as it is. Ask again and I will work from what is there now.')
+      pickUp()
       return
     }
     const language = translateLanguage(request)
@@ -362,7 +406,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     if (finishesAtOnce(request)) { setText(''); ask(request, { job: 'finish', part: 'now' }); return }
     if (asksToFinish(request)) { setText(''); ask(FINISH_REQUEST, { job: 'finish', part: 'plan' }); return }
     if (agentId && !toolless.current.has(agentId) && asksForSeveral(request)) { setText(''); ask(request, { job: 'several', part: 'plan' }); return }
-    if(director.ask(request)){setText('');return}
+    if(director.ask(request)){asked.current=request;say('me',request);setText('');return}
     const exactStyle=recipes.find(r=>request.toLowerCase()===r.name.toLowerCase())
     if(exactStyle){onStyle(exactStyle);setText('');return}
     // Tightening is built in and needs no assistant, so it never takes the assistant route.
@@ -420,6 +464,16 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     setPicks(current => ({ ...current, [job.id]: new Set(kept.map(change => change.id)) }))
     setMissed(all => new Map([...all].filter(([id]) => id !== job.id)))
   }
+  /** Brings the playhead to the moment a change is about, in the version on screen now. */
+  const showChange = (job: Job<Result, Payload>, id: string) => {
+    const base = bases.current.get(job.id)
+    const changes = job.result?.changes ?? []
+    const at = changes.findIndex(change => change.id === id)
+    if (!base || at < 0) return
+    const [before, after] = [applyChanges(base, changes.slice(0, at)), applyChanges(base, changes.slice(0, at + 1))]
+    view.playback.pause()
+    view.playback.seek(matchedTime(after, doc, whereChanged(before, after)))
+  }
   const editable = (job: Job<Result, Payload>) => view.run?.ai?.job === job.id || (!view.run?.before && bases.current.get(job.id) === doc)
 
   const slash = slashQuery(text)
@@ -458,7 +512,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
       return
     }
     // With a preview open the director amends it; otherwise the tool makes a fresh preview.
-    if (view.run && director.ask(name)) return
+    if (view.run && director.ask(name)) { asked.current = name; say('me', name); return }
     quick(name)
   }
   useEffect(() => { document.getElementById(owner + '-tool-' + active)?.scrollIntoView({ block: 'nearest' }) }, [active, menu?.length])
@@ -484,23 +538,34 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
   })
 
   const here = jobs.filter(job => job.edit === doc.id)
-  const revision = view.error || view.run
-  useEffect(()=>{if(revision)chatEnd.current?.scrollIntoView({block:'end'})},[revision])
+  const starters: Starter[] = [
+    { name: 'Finish this video', hint: 'A plan first, then cuts, captions and checks', icon: STARTER_ICONS.finish, run: () => pickTool('Finish this video') },
+    { name: 'Tighten the talking', hint: 'Shorten pauses, cut ums and ahs', icon: STARTER_ICONS.tighten, run: tighten },
+    { name: 'Make short videos from it', hint: 'Each one saved as an edit of its own', icon: STARTER_ICONS.several, run: () => pickTool('Make several videos') },
+    { name: 'Open with the best line', hint: 'Find a hook and put it first', icon: STARTER_ICONS.opening, run: () => preset('hook') },
+    { name: 'Tell me what to improve', hint: 'A strict look that changes nothing', icon: STARTER_ICONS.review, run: () => pickTool('Review this edit') },
+  ]
   const visible = feed.filter(entry => !('job' in entry) || here.some(job => job.id === entry.job))
   const working = here.filter(job => job.status === 'queued' || job.status === 'running').length
 
   return <aside className="edit-assistant" aria-label="AI">
 
     {director.panel}
-    <div className="edit-chat" hidden={!!director.panel} role="log" aria-live="polite">
-      {visible.map(entry => 'job' in entry
-        ? (() => { const job = here.find(item => item.id === entry.job); return job ? <EditJobCard key={entry.id} job={job} agentName={job.payload ? agentMeta(job.payload.agent).name : agentName} progress={progress[job.id]} picks={picks[job.id]} editable={editable(job)}
-          onToggle={id => toggle(job, id)} onPlace={missed.has(job.id) ? () => placeMissed(job) : undefined} onStop={() => queue.current!.stop(job.id)} onDismiss={() => queue.current!.dismiss(job.id)} /> : null })()
-        : <p key={entry.id} className={`edit-line ${entry.who}`}>{entry.text}</p>)}
+    <div className="edit-chat" hidden={!!director.panel} role="log" aria-live="polite" ref={chatBox}><div className="chat-lines" ref={chatLines}>
+      {!visible.length && !view.run && !cutOff && <ChatStart empty={!doc.items.length} starters={starters} onAdd={director.add} />}
+      {visible.map(entry => 'card' in entry ? <PastJobCard key={entry.id} card={entry.card} /> : 'job' in entry
+        ? (() => { const job = here.find(item => item.id === entry.job); return job ? <EditJobCard key={entry.id} job={job} agentName={job.payload ? agentMeta(job.payload.agent).name : ''} progress={progress[job.id]} picks={picks[job.id]} editable={editable(job)}
+          onToggle={id => toggle(job, id)} onShow={id => showChange(job, id)} onPlace={missed.has(job.id) ? () => placeMissed(job) : undefined} onStop={() => queue.current!.stop(job.id)} onRetry={retry(job)} /> : null })()
+        : <div key={entry.id} className={`edit-line ${entry.who}`} data-message>{entry.text}</div>)}
       {videos(working > 0)}
-      {director.chat(visible.length > 0)}
-      <div ref={chatEnd} />
-    </div>
+      {director.chat}
+      {cutOff && !view.run && <div className="edit-offer" role="status">
+        <p>{cutOff.done ? <>“{cutOff.label}” was ready but not kept when the app closed.</> : <>The app closed while I was working on “{cutOff.label}”. {cutOff.steps} step{cutOff.steps === 1 ? ' was' : 's were'} done.</>}</p>
+        <div><button type="button" className="button primary small" onClick={pickUp}>Show it again</button><button type="button" className="button outline small" onClick={letGo}>Leave it</button></div>
+      </div>}
+    </div></div>
+    {away && !director.panel && <button type="button" className="chat-latest" onClick={toEnd}><ArrowDown size={13} aria-hidden="true" /> Latest</button>}
+    {!director.panel && director.review}
 
     {!director.panel && <form className="edit-ask" onSubmit={event => { event.preventDefault(); if (menu === null) send() }}>
       {menu && <ul className="slash-menu" id={owner + '-tools'} role="listbox" aria-label={slash === null ? 'Things in this edit' : 'Tools'}>
@@ -516,7 +581,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
         {dictation}
         <textarea ref={input} rows={2} value={text} maxLength={MAX_REQUEST} aria-label="Ask the AI"
           aria-controls={menu ? owner + '-tools' : undefined} aria-activedescendant={menu?.length ? owner + '-tool-' + active : undefined}
-          placeholder={selection ? 'What should I do with the selected words?' : 'Ask for an edit. / for tools, @ to point at something'}
+          placeholder={selection ? 'What should I do with the selected words?' : working ? 'Add to it, or ask for the next thing' : 'Ask for an edit. / for tools, @ to point at something'}
           onChange={event => { setText(event.target.value); setCaret(event.target.selectionStart); point(0); dismiss('') }}
           onSelect={event => setCaret(event.currentTarget.selectionStart)}
           onKeyDown={event => {
@@ -537,6 +602,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
           {selection && <button type="button" className="icon-button compact" aria-label="Clear the selection" onClick={onClearSelection}><X size={11} aria-hidden="true" /></button>}
           {working > 0 && <span className="edit-badge" title="Jobs waiting or running">{working}</span>}
           <div className="titlebar-space" />
+          <button type="button" className="compose-mic" aria-label="Show the tools" title="Tools (/)" onMouseDown={event => event.preventDefault()} onClick={() => { setText(slash === null ? '/' : ''); dismiss(''); input.current?.focus() }}><Slash size={14} aria-hidden="true" /></button>
           {microphone}
           <button type="submit" className="compose-send" disabled={!text.trim()} aria-label="Send" title="Send (Enter)"><ArrowUp size={16} aria-hidden="true" /></button>
         </div>

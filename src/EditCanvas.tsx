@@ -1,13 +1,16 @@
-import { useMemo, useRef, useLayoutEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useLayoutEffect, useState } from 'react'
 import { EditGuides } from './EditGuides'
 import { snapToCentre, type Guide } from './edit-guides'
 import { captionMap, paint } from './edit-canvas'
+import { CUE_SECONDS } from './edit-clock'
 import { useDesignImages } from './DesignPreview'
 import { isOverlay, isText, mediaById, type EditDocument, type Item } from './edit-doc'
 import {position} from './edit-properties'
-import {active} from './edit-render'
+import {active, frameLayers} from './edit-render'
 import { mediaUrl } from './edit-url'
 import type { useEditPlayback } from './useEditPlayback'
+
+const onItsWay = (video?: HTMLVideoElement) => !!video && !video.error && video.readyState < 2 && (video.seeking || video.networkState === HTMLMediaElement.NETWORK_LOADING)
 
 export function EditCanvas({
   doc,
@@ -33,15 +36,17 @@ export function EditCanvas({
   const cues = useMemo(() => captionMap(doc), [doc])
   const artwork = useDesignImages(doc.items.flatMap(i => i.kind === 'clip' ? i.design ?? [] : []))
   const [loaded, refresh] = useState(0)
-  const { time, playing, align, players, register } = playback
+  const { time, playing, align, players, register, onFrame } = playback
   const drag = useRef<{ x: number; y: number } | null>(null)
   const [centre, setCentre] = useState({ x: false, y: false })
   const props=selected?.props??{}
   const pos=position(props,time-(selected?.start??0))
   const portrait = doc.format === 'portrait'
-  useLayoutEffect(() => {
+  const draw = (time: number) => {
     const ctx = canvas.current?.getContext('2d')
     if (!ctx) return
+    // Footage that is moving to another place has no picture for a moment. What was drawn last stays until it has.
+    if (frameLayers(doc, time).some(({ item }) => item.kind === 'clip' && onItsWay(players.current.get(item.id) as HTMLVideoElement | undefined))) return
     paint(
       ctx,
       doc,
@@ -54,11 +59,16 @@ export function EditCanvas({
       paint(ctx,doc,time,id=>images.current.get(id)??players.current.get(id) as HTMLVideoElement|undefined,cues,true,artwork.images)
       ctx.restore()
     }
-  }, [time, doc, loaded, cues, players, original,division, artwork])
+  }
+  const latest = useRef(draw)
+  latest.current = draw
+  useEffect(() => playing ? onFrame(at => latest.current(at)) : undefined, [playing, onFrame])
+  // While it plays the clock draws every frame itself; this draws what changed in between, and everything while it stands still.
+  useLayoutEffect(() => latest.current(time), [playing ? 0 : time, playing, doc, loaded, cues, players, original, division, artwork])
   return (
     <>
       {doc.items.map((i) => {
-        if (isOverlay(i) || time < i.start - 0.5 || time > i.start + i.length + 1.55) return null
+        if (isOverlay(i) || time < i.start - CUE_SECONDS || time > i.start + i.length + 1.55) return null
         const media = mediaById(doc, i.media)!
         const src = mediaUrl(media.previewPath || media.path)
         const fail = () => onError('Unable to preview ' + media.name + '. Check its location and codec.')

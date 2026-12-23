@@ -90,7 +90,7 @@ export const LAYER_EFFECTS: readonly { kind: LayerEffect; label: string; hint: s
 export type LayerItem = Placed & { kind: 'layer'; effect: LayerEffect; amount: number }
 export type Item = ClipItem | ImageItem | AudioItem | TextItem | ShapeItem | LayerItem
 type Visual = ClipItem | ImageItem
-type Timed = ClipItem | AudioItem
+export type Timed = ClipItem | AudioItem
 
 export type EditFormat = 'portrait' | 'landscape'
 /** A named point on the timeline, for jumping and snapping. */

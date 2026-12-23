@@ -46,45 +46,20 @@ function Thumb({ doc, item, r }: { doc: Doc; item?: Item; r?: Recipe }) {
   )
 }
 export function Conversation({
-  started,
   d,
-  doc,
   scope,
-  keep,
-  add,
 }: {
-  /** Something was already asked, so there is no need to invite a request. */
-  started: boolean
   d: Director
-  doc: Doc
   scope?: string
-  keep: () => void
-  add: () => void
 }) {
   const { run, playback: p } = d
   return (
     <div className="cut-chat">
-      {!started && !d.log.length && !run && !d.error && (
-        <>
-          <h2>What would you like to edit?</h2>
-          <p>
-            {doc.items.length ? 'Describe your cut, or type / for tools.' : 'Add footage to start editing.'}
-          </p>
-          {!doc.items.length && <div className="cut-row"><button onClick={add}>Add media</button></div>}
-        </>
-      )}
-      {d.log.map((line, i) => (
-        <p key={i} className={line.startsWith('✓') ? 'cut-reply' : 'cut-message'}>
-          {line}
-        </p>
-      ))}
-      {run && (
+      {run && !!run.versions.length && (
         <>
           <b className="cut-author">
             <Sparkles size={16} /> MiniVidCut
           </b>
-          {!!run.versions.length && (
-            <>
               <p>Compare cuts{run.target ? ' · ' + run.target + 's target' : ''}</p>
               {run.versions.map(({ recipe, draft }, i) => (
                 <button
@@ -117,52 +92,6 @@ export function Conversation({
                   A’s look + B’s pace
                 </button>
               </div>
-            </>
-          )}
-          <div role="status">
-            {run.ai?.live
-              ? 'Editing now · ' + run.step + (run.step === 1 ? ' change' : ' changes')
-              : run.stream
-              ? (run.paused || run.before ? 'Paused' : 'Editing now') +
-                ' · ' +
-                run.step +
-                (run.step === 1 ? ' change' : ' changes')
-              : run.label + ' · ' + duration(doc) + ' → ' + duration(run.draft)}
-          </div>
-          {run.recipe && !run.beats && run.recipe.beats && (
-            <small>No beat grid detected. Using shot timing.</small>
-          )}
-          {(run.stream || run.ai?.live) && <progress aria-label="Updating preview" className="cut-progress" />}
-          {run.frame && (
-            <small>
-              {clock(run.frame.at)} – {clock(run.frame.until)}　{run.frame.label}
-            </small>
-          )}
-          <div className="cut-row">
-            {run.stream ? (
-              <button disabled={run.before} onClick={d.toggle}>
-                {run.paused ? 'Resume' : 'Pause edits'}
-              </button>
-            ) : (
-              <>
-                <button className="cut-keep" disabled={run.before || run.ai?.live} onClick={keep}>
-                  Keep edit
-                </button>
-                <button
-                  disabled={run.before}
-                  onClick={() => {
-                    p.seek(run.frame?.at ?? 0)
-                    p.play()
-                  }}
-                >
-                  Play changes
-                </button>
-              </>
-            )}
-            <button disabled={run.ai?.live} onClick={d.compare}>{run.before ? 'Back to preview' : 'Compare'}</button>
-            {run.ai?.prior && !run.ai.live && <button disabled={run.before} onClick={() => d.back()}>Undo last</button>}
-            <button onClick={d.stop}>{run.stream ? 'Stop' : 'Discard'}</button>
-          </div>
         </>
       )}
       {d.error && <p role="alert">{d.error}</p>}

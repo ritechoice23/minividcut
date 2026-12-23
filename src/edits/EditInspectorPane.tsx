@@ -1,0 +1,184 @@
+import type { ReactNode } from 'react'
+import { isTauri } from '@tauri-apps/api/core'
+import { ArrowDownToLine, ArrowUpFromLine, Music2, RotateCcw, Scissors, Trash2 } from 'lucide-react'
+import { isLook, resetItem, resetTab, setLook, stackEffects, type InspectorTab } from '../edit-workspace'
+import {
+  DEFAULT_TRANSITION, isClip, isLayer, isShape, isText, isVisual, LAYER_EFFECTS, MAX_TRANSITION, mediaById, MIN_TRANSITION, moveItem, overhang, renameTrack,
+  setTransition, SHAPES, TRANSITIONS, updateText, type EditDocument, type Item, type Track, type TransitionKind,
+} from '../edit-doc.ts'
+import { AnalyzeItem } from '../EditAnalysis'
+import { EditInspector, InspectorTabs } from '../EditInspector'
+import { EditDesign } from '../EditDesign'
+import { effectStack } from '../edit-elements'
+import { resizeItem } from '../edit-precision'
+import { setProps } from '../edit-render'
+import type { Args } from '../edit-actions'
+import type { MenuState } from '../ContextMenu'
+import { Choice, Figure, Slider, Toggle } from '../ui/controls'
+import { clock } from './edits-format.ts'
+import { hearItem } from './edit-store.ts'
+
+/** The Inspector beside the player: the settings of the chosen track, or of the selected item, tab by tab. */
+export function EditInspectorPane({ doc, screenDoc, item, currentTrack, trackIndex, time, inspecting, inspect, targetDoc, applyEdit, act, endRun, seek, split, remove, setMenu, preview }: {
+  doc: EditDocument
+  /** What is on screen: the preview draft while one is open, else the saved doc. */
+  screenDoc: EditDocument | null
+  item: Item | undefined
+  currentTrack: Track | undefined
+  trackIndex: number
+  time: number
+  inspecting: InspectorTab | undefined
+  inspect: (tab: InspectorTab) => void
+  targetDoc: () => EditDocument | null
+  applyEdit: (next: EditDocument, label?: string, runKey?: string) => boolean
+  act: (id: string, args?: Args) => boolean
+  endRun: () => void
+  seek: (time: number) => void
+  split: () => void
+  remove: () => void
+  setMenu: (menu: MenuState) => void
+  /** Shows a draft from the item's quick analysis as a preview. */
+  preview: (draft: EditDocument, name: string) => void
+}): ReactNode {
+  const moveTrack=(dir:number)=>{
+    const current = targetDoc()
+    if(!current||!currentTrack)return
+    const at = current.tracks.findIndex(t=>t.id===currentTrack.id)
+    if(at<0)return
+    const tracks=[...current.tracks]
+    const [moved]=tracks.splice(at,1)
+    tracks.splice(at+dir,0,moved)
+    applyEdit({...current,tracks},'Move track')
+  }
+  return <>
+    <div className="edit-panel-head"><b>Inspector</b></div>
+    {currentTrack&&<div className="edit-panel-body">
+      <b>Track settings</b>
+      <input key={currentTrack.id} defaultValue={currentTrack.name} aria-label="Track name" onBlur={e=>{const current=targetDoc();if(current)applyEdit(renameTrack(current,currentTrack.id,e.target.value),'Rename track')}}/>
+      <button className="button outline small" disabled={trackIndex===doc.tracks.length-1} onClick={()=>moveTrack(1)}>Move up</button>
+      <button className="button outline small" disabled={trackIndex===0} onClick={()=>moveTrack(-1)}>Move down</button>
+    </div>}
+    {!currentTrack&&!item&&<p className="edit-hint">Select a timeline item to adjust it.</p>}
+    {!currentTrack&&item && <aside className="edit-inspector" aria-label="Inspector">
+      <header className="edit-panel-head"><b>{item.kind === 'clip' ? 'Clip' : item.kind === 'image' ? 'Picture' : item.kind === 'audio' ? 'Sound' : item.kind === 'shape' ? 'Shape' : item.kind === 'layer' ? 'Effect layer' : 'Text'}</b>
+        <small>{clock(item.start)} to {clock(item.start + item.length)}</small></header>
+      {(time < item.start || time >= item.start + item.length) && <p className="edit-hint" role="status">
+        The playhead is outside this {item.kind === 'clip' ? 'clip' : item.kind === 'image' ? 'picture' : item.kind === 'audio' ? 'sound' : 'text'}, but changes here still go to it.{' '}
+        <button type="button" className="text-button" onClick={() => seek(item.start)}>Go to its start</button></p>}
+      <InspectorTabs item={item} wanted={inspecting} choose={inspect} footer={tab => <>
+        {!isText(item) && <button type="button" className="button outline small" onClick={split}><Scissors size={13} aria-hidden="true" /> Split here</button>}
+        <button type="button" className="button outline small" onClick={remove}><Trash2 size={13} aria-hidden="true" /> Delete</button>
+        <button type="button" className="icon-button" aria-label="Reset adjustments" title="Reset adjustments" aria-haspopup="menu" onClick={event => {
+          const box = event.currentTarget.getBoundingClientRect()
+          const undo = (change: (doc: EditDocument, id: string) => EditDocument) => { const current = targetDoc(); if (current) applyEdit(change(current, item.id), 'Reset') }
+          setMenu({ x: box.left, y: box.top, title: 'Reset', items: [
+            { label: `Reset ${tab}`, icon: <RotateCcw size={14} />, disabled: resetTab(screenDoc ?? doc, item.id, tab) === (screenDoc ?? doc), run: () => undo((current, id) => resetTab(current, id, tab)) },
+            { label: 'Reset all adjustments', icon: <RotateCcw size={14} />, disabled: !item.props, run: () => undo(resetItem) },
+          ] })
+        }}><RotateCcw size={14} aria-hidden="true" /></button>
+      </>}>{tab => <>
+        {tab === 'Effects' && item.kind === 'clip' && !!item.design?.length && <EditDesign key={doc.id+':'+item.id} layers={item.design} finish={endRun}
+          change={(design,key) => {
+            const current=targetDoc(); if(current)applyEdit({...current,updatedAt:Date.now(),items:current.items.map(i=>i.id===item.id?{...i,design}:i)},'Design',key)
+          }} />}
+        {tab === 'Timing' && (item.kind === 'clip' || (item.kind === 'audio' && !item.loop)) && <>
+          <div className="ui-field"><span>Starts at (s)</span>
+            <Figure label="Starts at, in seconds" value={item.start} min={0} decimals={2} step={0.1}
+              onChange={start=>{const current=targetDoc();if(current)applyEdit(moveItem(current,item.id,{start,track:item.track}),'Move','start-'+item.id)}} />
+          </div>
+          <div className="ui-field"><span>Length (s)</span>
+            <Figure label="Length in seconds" value={item.length} min={0.05} decimals={2} step={0.1}
+              onChange={length=>{const current=targetDoc();if(current)applyEdit(resizeItem(current,item.id,'out',item.start+length),'Trim','length-'+item.id)}} />
+          </div>
+        </>}
+        {tab === 'Timing' && item.kind === 'image' && <div className="ui-field"><span>Shown for (s)</span>
+          <Figure label="Image duration in seconds" value={item.length} min={0.05} decimals={2} step={0.1}
+            max={Math.min(3600,...doc.items.filter(i=>i.track===item.track && isVisual(i) && i.start>item.start).map(i=>i.start-item.start))}
+            onChange={length=>{const current=targetDoc();if(current)applyEdit({...current,updatedAt:Date.now(),items:current.items.map(i=>i.id===item.id?{...i,length}:i)},'Length','length-'+item.id)}} />
+        </div>}
+        {tab === 'Timing' && item.kind === 'audio' && item.loop && <div className="ui-field"><span>Music starts at (s)</span>
+          <Figure label="Music offset in seconds" value={item.sourceStart % mediaById(doc,item.media)!.duration} min={0}
+            max={mediaById(doc,item.media)!.duration} decimals={2} step={0.1}
+            onChange={sourceStart=>{const current=targetDoc();if(current)applyEdit({...current,updatedAt:Date.now(),items:current.items.map(i=>i.id===item.id?{...i,sourceStart}:i)},'Offset','offset-'+item.id)}} />
+        </div>}
+        <AnalyzeItem key={'quick'+item.id+tab} tab={tab} doc={screenDoc??doc} item={item} preview={preview}/>
+        {tab === 'Text' && isText(item) && <>
+          <label>Text<textarea rows={3} maxLength={200} value={item.text} onChange={event => {const current=targetDoc();if(current)applyEdit(updateText(current, item.id, { text: event.target.value }),'Text',`text-${item.id}`)}} onBlur={endRun} /></label>
+          {item.props?.sticker==='Alpine stamp'&&<small className="edit-hint">The first line goes above the mountain and the second below it.</small>}
+        </>}
+        <EditInspector tab={tab} key={item.id} item={item} time={time} update={(props,key)=>{const current=targetDoc();if(current)applyEdit(setProps(current,item.id,props),'Inspector',key)}} seek={seek} finish={endRun}
+          act={act}
+          hear={isTauri()&&(item.kind==='clip'||item.kind==='audio')?(enhance)=>hearItem(screenDoc??doc,item,time,enhance):undefined}
+look={name=>{const current=targetDoc();if(current)applyEdit(setLook(current,item.id,name),'Filter')}}/>
+        {tab === 'Effects' && isVisual(item) && <>
+          <fieldset className="effect-stack"><legend>Effects</legend>
+            {effectStack(item).filter(entry => !isLook(entry.kind) || item.props?.fxOff?.includes(entry.kind) || item.props?.fx?.[entry.kind] !== undefined).map((entry, index, all) => <div key={entry.kind} className="effect-row">
+              <Toggle label={entry.label} on={entry.on} onChange={on => act('set-effect-state', { item: item.id, kind: entry.kind, on })} />
+              <span className="effect-tools">
+                <button type="button" className="icon-button" aria-label={`Move ${entry.label} earlier`} title="Earlier in the stack" disabled={index === 0} onClick={() => act('move-effect', { item: item.id, kind: entry.kind, direction: 'earlier' })}><ArrowUpFromLine size={13} aria-hidden="true" /></button>
+                <button type="button" className="icon-button" aria-label={`Move ${entry.label} later`} title="Later in the stack" disabled={index === all.length - 1} onClick={() => act('move-effect', { item: item.id, kind: entry.kind, direction: 'later' })}><ArrowDownToLine size={13} aria-hidden="true" /></button>
+                <button type="button" className="icon-button" aria-label={`Remove ${entry.label}`} title="Remove this effect" onClick={() => act('set-effect', { item: item.id, kind: entry.kind, on: false })}><Trash2 size={13} aria-hidden="true" /></button>
+              </span>
+              <Slider label="Strength" shown={entry.amount + '%'} min={0} max={100} step={1} value={entry.amount} disabled={!entry.on}
+                onChange={amount => act('set-effect-state', { item: item.id, kind: entry.kind, amount })} />
+            </div>)}
+            <Choice bare label="Add an effect" value="" options={[{ value: '', label: 'Add an effect…' }, ...stackEffects.filter(entry => !item.effects.includes(entry.kind)).map(entry => ({ value: entry.kind as string, label: entry.label }))]}
+              onChange={kind => { if (kind) act('set-effect', { item: item.id, kind, on: true }) }} />
+          </fieldset>
+        </>}
+        {tab === 'Motion' && isVisual(item) && <>
+          <fieldset disabled={item.start <= 0}><legend>Transition in</legend>
+            <Choice bare label="Transition" value={item.transition?.kind ?? ''}
+              options={[{ value: '', label: 'None (straight cut)' }, ...TRANSITIONS.map(entry => ({ value: entry.kind as string, label: entry.label }))]}
+              onChange={value => {
+                const kind = value as TransitionKind | ''
+                const current=targetDoc(); if(current)applyEdit(setTransition(current, item.id, kind ? { kind, length: item.transition?.length ?? DEFAULT_TRANSITION } : null),'Transition')
+              }} />
+            {item.transition && <Slider label="Length" shown={item.transition.length.toFixed(1) + ' s'} min={MIN_TRANSITION} max={MAX_TRANSITION} step={0.1}
+              value={item.transition.length} onChange={length => {const current=targetDoc();if(current)applyEdit(setTransition(current, item.id, { kind: item.transition!.kind, length }),'Transition',`transition-${item.id}`)}} />}
+            {item.start <= 0 && <p className="edit-hint">Nothing comes before this picture.</p>}
+          </fieldset>
+        </>}
+        {tab === 'Timing' && isText(item) && <>
+          <div className="ui-field"><span>Starts at (s)</span>
+            <Figure label="Starts at, in seconds" value={item.start} min={0} decimals={1} step={0.1}
+              onChange={start => {const current=targetDoc();if(current)applyEdit(updateText(current, item.id, { start }),'Text',`start-${item.id}`)}} /></div>
+          <div className="ui-field"><span>Shown for (s)</span>
+            <Figure label="Shown for, in seconds" value={item.length} min={0.2} max={3600} decimals={1} step={0.1}
+              onChange={length => {const current=targetDoc();if(current)applyEdit(updateText(current, item.id, { length }),'Text',`length-${item.id}`)}} />
+            {overhang(doc, item) > 0.05 && <p className="edit-hint" role="status">This ends {overhang(doc, item).toFixed(1)} s after the last picture, so the edit runs {overhang(doc, item).toFixed(1)} s longer.</p>}</div>
+        </>}
+        {tab === 'Shape' && isShape(item) && <fieldset><legend>Shape</legend>
+          <Choice bare label="Shape" value={item.shape} options={SHAPES.map(entry => ({ value: entry.kind as string, label: entry.label }))} onChange={shape => act('edit-shape', { item: item.id, shape })} />
+          <label className="studio-choice">Fill<input type="color" value={item.fill.kind === 'solid' ? item.fill.color : item.fill.from} onChange={event => act('edit-shape', { item: item.id, color: event.target.value })} /></label>
+          <Toggle label="Gradient" on={item.fill.kind === 'gradient'} onChange={on => act('edit-shape', { item: item.id, color2: on ? '#d28bff' : 'none' })} />
+          {item.fill.kind === 'gradient' && <>
+            <label className="studio-choice">Second colour<input type="color" value={item.fill.to} onChange={event => act('edit-shape', { item: item.id, color2: event.target.value })} /></label>
+            <Slider label="Angle" shown={Math.round(item.fill.angle) + '°'} min={-180} max={180} step={5} value={item.fill.angle} onChange={angle => act('edit-shape', { item: item.id, angle })} />
+          </>}
+          <Slider label="Width %" shown={String(Math.round(item.width))} min={2} max={200} step={1} value={item.width} onChange={width => act('edit-shape', { item: item.id, width })} />
+          <Slider label="Height %" shown={String(Math.round(item.height))} min={2} max={200} step={1} value={item.height} onChange={height => act('edit-shape', { item: item.id, height })} />
+          {(item.shape === 'polygon' || item.shape === 'star') && <Slider label={item.shape === 'star' ? 'Points' : 'Sides'} shown={String(item.sides)} min={3} max={12} step={1} value={item.sides} onChange={sides => act('edit-shape', { item: item.id, sides })} />}
+          {item.shape === 'rectangle' && <Slider label="Rounded corners" shown={Math.round(item.corner) + '%'} min={0} max={50} step={1} value={item.corner} onChange={corner => act('edit-shape', { item: item.id, corner })} />}
+          <Slider label="Outline" shown={String(Math.round(item.stroke?.width ?? 0))} min={0} max={40} step={1} value={item.stroke?.width ?? 0} onChange={outlineWidth => act('edit-shape', { item: item.id, outlineWidth })} />
+          {item.stroke && <label className="studio-choice">Outline colour<input type="color" value={item.stroke.color} onChange={event => act('edit-shape', { item: item.id, outline: event.target.value })} /></label>}
+        </fieldset>}
+        {tab === 'Effects' && isLayer(item) && <fieldset><legend>Effect layer</legend>
+          <Choice bare label="Effect" value={item.effect} options={LAYER_EFFECTS.map(entry => ({ value: entry.kind as string, label: entry.label }))} onChange={effect => act('edit-layer', { item: item.id, effect })} />
+          <Slider label="Strength" shown={Math.round(item.amount) + '%'} min={0} max={100} step={1} value={item.amount} onChange={amount => act('edit-layer', { item: item.id, amount })} />
+          <p className="edit-hint">Changes everything beneath it on the timeline for as long as it lasts.</p>
+        </fieldset>}
+        {tab === 'Timing' && (isShape(item) || isLayer(item)) && <>
+          <div className="ui-field"><span>Starts at (s)</span>
+            <Figure label="Starts at, in seconds" value={item.start} min={0} decimals={1} step={0.1} onChange={start => act('move', { item: item.id, start })} /></div>
+          <div className="ui-field"><span>Lasts (s)</span>
+            <Figure label="Lasts, in seconds" value={item.length} min={0.2} max={3600} decimals={1} step={0.1} onChange={length => act('set-length', { item: item.id, length })} /></div>
+        </>}
+        {tab === 'Audio' && item.kind === 'audio' && <p className="edit-hint">{mediaById(doc, item.media)?.name}. Drag it on the timeline to place it; Delete removes it.</p>}
+        {tab === 'Audio' && isClip(item) && !item.props?.muted && <div className="edit-actions">
+          <button type="button" className="button outline small" title="Put this clip's sound on its own audio item" onClick={() => act('separate-audio', { item: item.id })}><Music2 size={13} aria-hidden="true" /> Separate audio</button>
+        </div>}
+      </>}</InspectorTabs>
+    </aside>}
+  </>
+}

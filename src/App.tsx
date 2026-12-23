@@ -46,9 +46,9 @@ import { prepareCaptionOverlay, prepareDesignOverlay } from './caption-export'
 import { DesignMenu } from './DesignMenu'
 import { DesignPreview } from './DesignPreview'
 import { designLayersFor, designVisible, reorderDesignLayer } from './design-layers'
-import type { CaptionModel, CaptionProgress } from './CaptionEditor'
-import { captionSlice, captionsForKept, clipsNeedingCaptions, DEFAULT_CAPTION_STYLE, restyleCaptionedClip } from './captions'
-import type { CaptionCue, CaptionStyle, CaptionTrack } from './captions'
+import type { CaptionProgress } from './CaptionEditor'
+import { captionSlice, captionsForKept, clipsNeedingCaptions, DEFAULT_CAPTION_STYLE } from './captions'
+import type { CaptionCue } from './captions'
 import { missingTranscriptRanges, momentStatusText } from './moments'
 import type { Moment, MomentSearchStatus } from './moments'
 import { MusicMenu } from './MusicMenu'
@@ -94,8 +94,6 @@ import { defaultPublishTitle, episodeLink } from './publish'
 import type { ExportItem } from './ExportDialog'
 import { useShortcuts } from './shortcuts'
 import { CLIP_ACTIONS, clipKeyLabel, clipKeyOf } from './clip-actions'
-import { parseSubtitles, toAss, toSrt, toVtt } from './subtitles'
-import { captionFileName, exportedCues, placeCues } from './clip-subtitles'
 import { EditGuides } from './EditGuides'
 import { clipColorCss, withColor, type ClipColor } from './clip-color'
 import { ClipColorPanel } from './ClipColorPanel'
@@ -121,11 +119,10 @@ import {
 } from './clips/editor-shared'
 import { planExportBatch, prepareExportClip, skippedNotice } from './clips/export-batch'
 import { listenToVideo as listenToVideoFor, type ListenJob } from './clips/listen'
-import { runCaptionJob as runCaptionJobFor, type CaptionAction, type CaptionJob, type CaptionTarget } from './clips/caption-job'
 import { writeClipTitle } from './clips/clip-titles'
 import { searchMoments as runMomentSearch, type MomentCache, type MomentJob } from './clips/moment-search'
 import { ClipsSheet } from './clips/ClipsSheet'
-import { CaptionsSheet, type CaptionTab } from './clips/CaptionsSheet'
+import { CaptionsSheet } from './clips/CaptionsSheet'
 import { SectionReview, TimelineStatus, TimelineToolbar } from './clips/TimelineParts'
 import { FindPanel, momentKey, type FindTab } from './clips/FindPanel'
 import { WindowControls } from './clips/WindowControls'
@@ -138,6 +135,7 @@ import {
 import { isPlaybackShortcut, isTextEditing } from './playback-shortcut'
 import { useClipMusic } from './clips/useClipMusic'
 import { useClipDesign } from './clips/useClipDesign'
+import { useClipCaptions } from './clips/useClipCaptions'
 
 export function App() {
   const capture = useCapture()
@@ -312,8 +310,6 @@ export function App() {
   const sections = useClipDocument(state => state.sections)
   const keptRanges = useClipDocument(state => state.keptRanges)
   const [momentsOpen, setMomentsOpen] = useState(false)
-  // The Captions panel has two tabs: the words themselves, and how they look.
-  const [captionTab, setCaptionTab] = useState<CaptionTab>('captions')
   // The tools column always shows one panel, chosen from the left rail.
   // The clips list lives in its own column on the right.
   const [panel, setPanelState] = useState<Exclude<Panel, null>>('captions')
@@ -356,9 +352,6 @@ export function App() {
 
   const captionsOpen = panel === 'captions'
   const setCaptionsOpen = (open: boolean) => setPanel(current => open ? 'captions' : current === 'captions' ? null : current)
-  const [captionModel, setCaptionModel] = useState<CaptionModel | null>(null)
-  const [captionProgress, setCaptionProgress] = useState<CaptionProgress | null>(null)
-  const [captionStatus, setCaptionStatus] = useState<{ key: string; text: string } | null>(null)
   const draftCaptions = useClipDocument(state => state.draftCaptions)
   const draftDesign = useClipDocument(state => state.draftDesign)
   const sharedDesign = useClipDocument(state => state.sharedDesign)
@@ -372,8 +365,6 @@ export function App() {
     try { localStorage.setItem('minividcut.clip-guide', next) } catch { /* the guide still shows for this session */ }
   }
   const selectedDesignId = useClipDocument(state => state.selectedDesignId)
-  const sharedCaptionStyle = useRef<CaptionStyle | null>(null)
-  const captionJob = useRef<CaptionJob | null>(null)
   const listenJob = useRef<ListenJob | null>(null)
   // The speech engine transcribes one range at a time. Captions, titles,
   // Find clips and the timeline transcript share it through this queue, one
@@ -579,21 +570,29 @@ export function App() {
     exportLock, importLock, muted, preview, previewPath, previewRate, previewVolume, projectMusic, range, recordEdit,
     recordRapidEdit, selectedClip, setNotice, sourceRequest, video,
   })
-  const reviewed = reviewIndex === null ? undefined : sections[reviewIndex]
-  const captionKey = selectedClip ? `clip-${selectedClip.id}` : reviewed ? `section-${reviewed.start}-${reviewed.end}` : 'range'
-  const currentCaptions = selectedClip ? selectedClip.captions : draftCaptions[captionKey]
-  const activeCaptions = useMemo(() => captionSlice(currentCaptions, range), [currentCaptions, range])
+  const hasKeptEdit = keptRanges.length > 0 && (keptRanges.length > 1
+    || keptRanges[0].start > 0.000001 || keptRanges[keptRanges.length - 1].end < duration - 0.000001)
+  const {
+    captionTab, setCaptionTab, captionModel, captionProgress, captionStatus, setCaptionStatus, sharedCaptionStyle,
+    captionJob, reviewed, captionKey, currentCaptions, activeCaptions, captionsRunning, refreshCaptionModel,
+    openCaptions, closeCaptions, saveCaptions, saveCaptionStyle, applyCaptionStyle, runCaptionJob, generateCaptions,
+    cancelCaptions, captionClip, editingCaptionJob, captionLabel, importCaptionFile, saveCaptionFile,
+  } = useClipCaptions({
+    busy, clips, draftCaptions, draftFormat, duration, exportLock, hasKeptEdit, importLock, keptRanges, range,
+    recordEdit, recordRapidEdit, reviewIndex, sections,
+    selectClip: (...args: Parameters<typeof selectClip>) => selectClip(...args), selectedClip, selectedId,
+    setCaptionsOpen, setEditStatus, setRenaming, source, sourceRequest, speech, withSpeech,
+  })
   const {
     setSharedAddTarget, designTextEdit, recordDesignTyping, localDesign, activeDesign, designImages, selectedLayerId,
     addDesignKey, addSharedDesign, designEntries, projectDesignEntries, updateDesign, addDesign, changeDesign,
     importImageDesign, shareDesign, copyTextDesign, jumpToDesign,
   } = useClipDesign({
     captionKey, clips, draftDesign, exportLock, importLock, musicSourceRevision, recordEdit,
-    selectClip: (...args: Parameters<typeof selectClip>) => selectClip(...args), selectedClip, selectedDesignId, selectedId, setEditStatus, sharedDesign, sourceRequest, video,
+    selectClip: (...args: Parameters<typeof selectClip>) => selectClip(...args), selectedClip, selectedDesignId,
+    selectedId, setEditStatus, sharedDesign, sourceRequest, video,
   })
   const bookends = useMemo(() => effectiveBookends(projectBookends, selectedClip?.bookends), [projectBookends, selectedClip?.bookends])
-  const hasKeptEdit = keptRanges.length > 0 && (keptRanges.length > 1
-    || keptRanges[0].start > 0.000001 || keptRanges[keptRanges.length - 1].end < duration - 0.000001)
   const deletedRanges = useMemo(() => {
     const gaps: Range[] = []
     let previous = 0
@@ -645,8 +644,6 @@ export function App() {
     if (!sequence.path) return
     sequence.player.current.updateMusic(activeMusic)
   }, [sequence.path, activeMusic?.volume, activeMusic?.start, activeMusic?.fade, musicPath])
-  const captionsRunning = captionProgress !== null
-  const hasDraftCaptions = Object.values(draftCaptions).some(track => track?.cues.length)
 
   // Drafts can contain hundreds of thousands of caption characters. Serialize
   // them at most once per burst of edits instead of on every pointer move.
@@ -1182,12 +1179,6 @@ export function App() {
     setPlaybackTime(next)
   }, [source, duration, sequence.path, stopSequence, setPlaybackTime])
 
-  const refreshCaptionModel = useCallback(async () => {
-    const info = await invoke<CaptionModel>('caption_model')
-    setCaptionModel(info)
-    return info
-  }, [])
-
   // The assistant chosen in Settings → AI also writes titles, so one choice covers all AI work.
   const titleAgent = preferences.aiProvider !== 'local' && preferences.aiConsent[preferences.aiProvider] ? preferences.aiProvider : null
 
@@ -1301,28 +1292,6 @@ export function App() {
       if (!stale()) void refreshCaptionModel().catch(() => {})
     })
   }, [autoTitles, exportOpen, busy, captionsRunning, clips, loading, momentRunning, renaming, requestedTitle, settingsOpen, source, titleError, titleProgress, refreshCaptionModel, titleAgent, preferences.aiModels, preferences.aiThinking])
-
-  const openCaptions = (key = captionKey) => {
-    setRenaming(null)
-    setCaptionsOpen(true)
-    void refreshCaptionModel().catch(error => setCaptionStatus({ key, text: message(error) }))
-  }
-
-  const closeCaptions = useCallback(() => {
-    setCaptionsOpen(false)
-    requestAnimationFrame(() => document.getElementById('rail-captions')?.focus())
-  }, [])
-
-  const saveCaptions = useCallback((track: CaptionTrack) => {
-    recordRapidEdit()
-    if (selectedId === null) setDraftCaptions(current => ({ ...current, [captionKey]: track }))
-    else setClips(items => items.map(clip => clip.id === selectedId ? { ...clip, captions: track } : clip))
-    setCaptionStatus(current => current?.key === captionKey ? null : current)
-  }, [selectedId, captionKey])
-
-  const saveCaptionStyle = useCallback((style: CaptionStyle) => {
-    if (currentCaptions) saveCaptions({ ...currentCaptions, style })
-  }, [currentCaptions, saveCaptions])
   const setClipSpeed = (rate: number) => {
     if (!selectedClip || selectedLocked || exportLock.current || importLock.current || previewRate === rate) return
     recordEdit()
@@ -1333,31 +1302,6 @@ export function App() {
     typing ? recordDesignTyping(typing) : recordEdit()
     setClips(items => items.map(item => all || item.id === selectedId ? withColor(item, color) : item))
   }
-
-  const applyCaptionStyle = useCallback((style: CaptionStyle) => {
-    if (exportLock.current || importLock.current) return false
-    recordEdit()
-    sharedCaptionStyle.current = style
-    setClips(items => items.map(clip => restyleCaptionedClip(clip, style)))
-    setDraftCaptions(items => Object.fromEntries(Object.entries(items).map(([key, track]) =>
-      [key, track && { ...track, style }])))
-    return true
-  }, [])
-
-  const runCaptionJob = (targets: CaptionTarget[], action: CaptionAction) => runCaptionJobFor({
-    source, duration, sourceRequest, importLock, captionJob, captionModel, refreshCaptionModel, sharedCaptionStyle, withSpeech,
-    setCaptionStatus, setCaptionProgress,
-  }, targets, action)
-
-  const generateCaptions = () => void runCaptionJob([{ key: captionKey, range, clip: selectedClip, track: activeCaptions }], 'editor')
-
-  const cancelCaptions = useCallback(() => {
-    const job = captionJob.current
-    if (!job) return
-    job.cancelled = true
-    setCaptionProgress(current => current && { stage: 'canceling', index: current.index, total: current.total })
-    if (speech.owner() === 'captions') void invoke('cancel_captions').catch(() => {})
-  }, [])
 
   const captionSeek = useCallback((position: number) => {
     video.current?.pause()
@@ -1794,13 +1738,6 @@ export function App() {
     setReviewIndex(null)
     revealTimelineTime(clip.start)
     seek(clip.start)
-  }
-
-  // Captions are written automatically; this only opens them for editing, where the one
-  // Regenerate action lives.
-  const captionClip = (clip: Clip) => {
-    selectClip(clip)
-    openCaptions(`clip-${clip.id}`)
   }
 
   const trimSection = () => {
@@ -2248,43 +2185,13 @@ export function App() {
   const disabled = !hasSource || loading
   const trimDisabled = disabled || selectedLocked
   const canSaveRange = validRange(range, duration) && (!compact || viewRange.end > viewRange.start)
-  const editingCaptionJob = captionsRunning && Boolean(captionJob.current?.keys.has(captionKey))
   const canTrim = !trimDisabled && canSaveRange && !captionsRunning && !captionJob.current
     && (range.start > 0 || range.end < duration)
   const batchCount = clips.length || (hasSource && !sections.length ? 1 : 0)
   const summary = exportBatch && summarizeExport(exportBatch.weights, exportBatch.states)
   const singleExport = busy ? exportBatch?.ranges.find(clip => clip.id === 0) : undefined
   const displayedClips = singleExport ? [singleExport, ...clips] : clips
-  const captionLabel = selectedClip ? selectedClip.title || `Clip ${String(clips.indexOf(selectedClip) + 1).padStart(2, '0')}`
-    : reviewed ? `Section ${(reviewIndex ?? 0) + 1}` : 'Current range'
   const showCaptionEditor = captionsOpen && !trimDisabled && canSaveRange
-  // Caption files: read one onto the clip, or write the clip's captions as the export shows them.
-  const importCaptionFile = async (mode: 'clip' | 'video') => {
-    if (!isTauri() || !source || busy || editingCaptionJob) return
-    try {
-      const path = await open({ title: 'Choose a subtitle file', multiple: false, filters: [{ name: 'Subtitles', extensions: ['srt', 'vtt', 'ass', 'ssa'] }] })
-      if (typeof path !== 'string') return
-      const cues = parseSubtitles(path, await invoke<string>('edit_read_subtitles', { path }))
-      if (!cues.length) { setEditStatus('No subtitles were found in that file.'); return }
-      const placed = placeCues(cues, selectedClip ?? range, mode)
-      if (!placed.cues.length) { setEditStatus('None of those captions fall inside this clip.'); return }
-      if (activeCaptions?.cues.length && !await confirm(`Replace the captions on ${captionLabel} with the ${placed.cues.length} from this file?`, { title: 'Import captions', kind: 'warning' })) return
-      saveCaptions({ cues: placed.cues, style: currentCaptions?.style ?? sharedCaptionStyle.current ?? DEFAULT_CAPTION_STYLE })
-      setEditStatus(`Loaded ${placed.cues.length} caption lines` + (placed.dropped ? `; ${placed.dropped} outside the clip were left out.` : '.'))
-    } catch (error) { setEditStatus(error instanceof Error ? error.message : String(error)) }
-  }
-  const saveCaptionFile = async (format: 'srt' | 'vtt' | 'ass') => {
-    if (!isTauri() || !source) return
-    try {
-      const cues = selectedClip ? exportedCues(selectedClip, keptRanges, duration, hasKeptEdit) : captionSlice(activeCaptions, range, true)?.cues.filter(cue => cue.text.trim()) ?? []
-      if (!cues.length) { setEditStatus('There are no captions to save.'); return }
-      const names = { srt: 'SubRip', vtt: 'WebVTT', ass: 'Advanced SubStation' }
-      const path = await save({ title: 'Save captions', defaultPath: captionFileName(captionLabel, format), filters: [{ name: names[format], extensions: [format] }] })
-      if (!path) return
-      await invoke('edit_subtitles', { path, text: format === 'srt' ? toSrt(cues) : format === 'vtt' ? toVtt(cues) : toAss(cues, draftFormat) })
-      setEditStatus(`Saved ${cues.length} caption lines.`)
-    } catch (error) { setEditStatus(error instanceof Error ? error.message : String(error)) }
-  }
   const togglePanel = (next: Exclude<Panel, null>) => {
     setMomentsOpen(false)
     if (next === 'captions' && panel !== 'captions') {

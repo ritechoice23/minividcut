@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 globalThis.localStorage = { getItem: () => null, setItem: () => {} }
-const { clipNameFor, keptEditFor, lockedOptionsFor } = await import('../src/clips/derived.ts')
+const { clipNameFor, keptEditFor, lockedOptionsFor, positionAxisFor } = await import('../src/clips/derived.ts')
 
 const options = { format: 'landscape', framing: 'fit', position: { x: 0.2, y: 0.5 }, quality: 'lossless' }
 const batch = (running, ids) => ({ ranges: ids.map(id => ({ id, start: 0, end: 1 })), states: [], weights: [], running, options })
@@ -63,4 +63,12 @@ test('a drag keeps the scale it started with', () => {
 test('the scale read outside rendering follows the stores', () => {
   assert.equal(timelineScaleNow().duration, 0)
   assert.equal(timelineScaleNow(), timelineScaleNow())
+})
+
+test('a picture moves along the axis it overflows the frame on, and not at all before its shape is known', () => {
+  assert.equal(positionAxisFor('portrait', 16 / 9, 'fill'), 'x')
+  assert.equal(positionAxisFor('landscape', 9 / 16, 'fill'), 'y')
+  assert.equal(positionAxisFor('landscape', 9 / 16, 'fit'), 'x')
+  assert.equal(positionAxisFor('landscape', 16 / 9, 'fill'), null)
+  assert.equal(positionAxisFor('portrait', 0, 'fill'), null)
 })

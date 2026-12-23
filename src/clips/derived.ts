@@ -2,13 +2,15 @@
 // picture is shown in, and how clips are named. Pure rules first, then the hooks that read them.
 import { useMemo } from 'react'
 import { useApp } from '../app-store.ts'
-import { clipSegments, keptDuration, type Clip, type Range } from '../clip.ts'
+import { clipSegments, keptDuration, validRange, type Clip, type Range } from '../clip.ts'
 import { summarizeExport } from '../export-progress.ts'
 import { joinedRanges, timelineAxis } from '../timeline-axis.ts'
-import type { FramePosition } from '../framing.ts'
+import { frameTravel, type FramePosition, type Framing } from '../framing.ts'
+import type { Format } from '../preferences.ts'
 import { clipDocument, useClipDocument } from './document-store.ts'
 import type { ExportBatch } from './editor-shared.tsx'
 import { useExportState } from './export-store.ts'
+import { useSpeech } from './speech-store.ts'
 import { selectDuration, selectSourceSpan, session, useSession } from './session-store.ts'
 import { ui, useUi } from './ui-store.ts'
 
@@ -138,6 +140,38 @@ export function useClipName() {
   const clips = useClipDocument(state => state.clips)
   return useMemo(() => (clip: Clip) => clipNameFor(clips, clip), [clips])
 }
+
+/** The In/Out range can be saved as a clip: it is valid and, on the joined timeline, not inside a cut. */
+export function useCanSaveRange() {
+  const range = useClipDocument(state => state.range)
+  const duration = useSession(selectDuration)
+  const { compact, toView } = useTimelineScale()
+  return validRange(range, duration) && (!compact || toView(range.end) > toView(range.start))
+}
+
+/** Which way a picture of this shape can move inside the output frame, or null when it fits exactly or isn't known. */
+export function positionAxisFor(format: Format, aspect: number, framing: Framing): 'x' | 'y' | null {
+  if (!aspect) return null
+  const travel = frameTravel(format === 'portrait' ? 9 / 16 : 16 / 9, 1, aspect, framing)
+  return Math.abs(travel.x) > 0.001 ? 'x' : Math.abs(travel.y) > 0.001 ? 'y' : null
+}
+
+/** Which way the picture can be moved inside the frame, or null when it fills the frame exactly. */
+export function usePositionAxis() {
+  const aspect = useSession(state => state.previewAspect)
+  return positionAxisFor(useOutputFormat(), aspect, useOutputFraming())
+}
+
+/** The picture can be dragged or nudged inside the frame now. */
+export function useCanPosition() {
+  const axis = usePositionAxis()
+  const ready = useSession(state => Boolean(state.source) && !state.loading && state.preview !== 'preparing' && state.preview !== 'unavailable')
+  const locked = useSelectedLocked()
+  return Boolean(axis && ready && !locked)
+}
+
+/** A search for the speaker's face is running. */
+export const useFindingSpeaker = () => useSpeech(state => state.speakerProgress !== null)
 
 /** The running or last export's overall progress, or null before any export. */
 export function useExportSummary() {

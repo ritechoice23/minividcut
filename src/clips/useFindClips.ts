@@ -19,9 +19,9 @@ import { useApp } from '../app-store'
 import { recordEdit } from './edit-actions'
 import { seek } from './playback-actions'
 import { revealTimelineTime } from './timeline-actions'
+import { cancelSpeech, withSpeech } from './speech-queue'
 
 export type FindClipsContext = {
-  cancelSpeech: (owner: string) => void
   confirmSpeechDownload: (hasTranscript: boolean) => Promise<boolean>
   confirmTitleDownload: (automatic: boolean, hasTranscript?: boolean, searching?: boolean) => Promise<boolean>
   folderSearch: { request: string; limit: number; total: number; } | null
@@ -30,13 +30,12 @@ export type FindClipsContext = {
   setAgentIssue: Dispatch<SetStateAction<AgentId | null>>
   setFolderSearch: Dispatch<SetStateAction<{ request: string; limit: number; total: number; } | null>>
   sharedCaptionStyle: RefObject<CaptionStyle | null>
-  withSpeech: <T>(owner: string, work: () => Promise<T>) => Promise<T>
 }
 
 export function useFindClips(context: FindClipsContext) {
   const {
-    cancelSpeech, confirmSpeechDownload, confirmTitleDownload, folderSearch, refreshCaptionModel, searchFolder,
-    setAgentIssue, setFolderSearch, sharedCaptionStyle, withSpeech,
+    confirmSpeechDownload, confirmTitleDownload, folderSearch, refreshCaptionModel, searchFolder, setAgentIssue,
+    setFolderSearch, sharedCaptionStyle,
   } = context
   const preferences = useApp(state => state.preferences)
   const clips = useClipDocument(state => state.clips)

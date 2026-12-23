@@ -20,32 +20,29 @@ import { listenJob, momentCache, setListening, setListeningCanceling, setTranscr
 import { selectSelectedClip, useClipDocument } from './document-store'
 import { useApp } from '../app-store'
 import { recordEdit } from './edit-actions'
-import { useDisabled, useOutputFormat, useOutputFraming, useOutputPosition } from './derived'
+import { useDisabled, useOutputFormat, useOutputFraming, useOutputPosition, useTimelineScale } from './derived'
 import { seek, stopSequence } from './playback-actions'
 import { closeClipPreview } from './timeline-actions'
+import { cancelSpeech, withSpeech } from './speech-queue'
 
 export type ClipTranscriptContext = {
-  cancelSpeech: (owner: string) => void
   canMixPreview: boolean
   captionJob: RefObject<CaptionJob | null>
   captionsRunning: boolean
-  compact: boolean
   currentCaptions: CaptionTrack | undefined
   folderTarget: FolderTarget | null
-  joined: Range[]
   musicPlayer: RefObject<HTMLAudioElement | null>
   refreshCaptionModel: () => Promise<CaptionModel>
   sequence: ReturnType<typeof useSequenceCompositor>
-  toSource: (time: number) => number
   transcript: CaptionCue[]
-  withSpeech: <T>(owner: string, work: () => Promise<T>) => Promise<T>
 }
 
 export function useClipTranscript(context: ClipTranscriptContext) {
   const {
-    cancelSpeech, canMixPreview, captionJob, captionsRunning, compact, currentCaptions, folderTarget, joined,
-    musicPlayer, refreshCaptionModel, sequence, toSource, transcript, withSpeech,
+    canMixPreview, captionJob, captionsRunning, currentCaptions, folderTarget, musicPlayer, refreshCaptionModel,
+    sequence, transcript,
   } = context
+  const { toSource, joined, compact } = useTimelineScale()
   const disabled = useDisabled()
   const format = useOutputFormat()
   const framing = useOutputFraming()

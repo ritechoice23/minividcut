@@ -27,41 +27,34 @@ import { selectBusy, useClipLocked, useExportState } from './export-store'
 import { playingMoment, setSpeakerProgress, speakerJob } from './speech-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
 import { recordEdit } from './edit-actions'
-import { useOutputFormat, useOutputFraming, useOutputPosition, useSelectedLocked } from './derived'
+import { useCanPosition, useOutputFormat, useOutputFraming, useOutputPosition, useSelectedLocked, useTimelineScale } from './derived'
 import { seek, stopSequence } from './playback-actions'
 import { revealTimelineTime, selectClip } from './timeline-actions'
+import { useTimelineWindow } from './useTimelineView'
 
 export type TimelineEditingContext = {
   activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
   activeFormat: { ratio: string; aspect: number; size: string; label: string; icon: LucideIcon; } | { ratio: string; aspect: number; size: string; label: string; icon: LucideIcon; }
-  canPosition: boolean
   canTrim: boolean
   captionJob: RefObject<CaptionJob | null>
   captionKey: string
-  compact: boolean
-  joined: Range[]
   localDesign: DesignLayer[] | undefined
-  markShown: (at: number) => boolean
   musicPlayer: RefObject<HTMLAudioElement | null>
-  pct: (value: number) => number
-  previewAspect: number
   resetWheelZoom: () => void
   sendSpeakerCancellation: (jobId: string) => void
   sequence: ReturnType<typeof useSequenceCompositor>
-  snapView: (wanted: number, skip: number | null, bypass: boolean) => number
-  timelineDuration: number
-  toSource: (time: number) => number
-  toView: (time: number) => number
   transcript: CaptionCue[]
-  visibleTime: { start: number; end: number; span: number; maxStart: number; }
 }
 
 export function useTimelineEditing(context: TimelineEditingContext) {
   const {
-    activeCaptions, activeFormat, canPosition, canTrim, captionJob, captionKey, compact, joined, localDesign,
-    markShown, musicPlayer, pct, previewAspect, resetWheelZoom, sendSpeakerCancellation, sequence, snapView,
-    timelineDuration, toSource, toView, transcript, visibleTime,
+    activeCaptions, activeFormat, canTrim, captionJob, captionKey, localDesign, musicPlayer, resetWheelZoom,
+    sendSpeakerCancellation, sequence, transcript,
   } = context
+  const previewAspect = useSession(state => state.previewAspect)
+  const canPosition = useCanPosition()
+  const { toView, toSource, joined, compact, duration: timelineDuration } = useTimelineScale()
+  const { pct, visibleTime, markShown, snapView } = useTimelineWindow()
   const track = timelineTrack
   const selectedLocked = useSelectedLocked()
   const format = useOutputFormat()

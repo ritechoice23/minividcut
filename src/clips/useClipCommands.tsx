@@ -29,7 +29,7 @@ import { useSpeech } from './speech-store'
 import { selectCanRedo, selectCanUndo, selectSelectedClip, useClipDocument } from './document-store'
 import { setFormat, setSettingsOpen, useApp } from '../app-store'
 import { redoEdit, undoEdit } from './edit-actions'
-import { useCanOpenPanels, useDisabled, useExportSummary, useOutputFormat, useOutputFraming, useSelectedLocked, useTrimDisabled } from './derived'
+import { useCanOpenPanels, useCanPosition, useCanSaveRange, useDisabled, useExportSummary, useFindingSpeaker, useOutputFormat, useOutputFraming, useSelectedLocked, useTrimDisabled } from './derived'
 import { zoomTimelineTo } from './timeline-actions'
 
 export type ClipCommandsContext = {
@@ -39,8 +39,6 @@ export type ClipCommandsContext = {
   applyCaptionStyle: (style: CaptionStyle) => boolean
   askEdits: (ask: EditAsk, show?: boolean) => void
   cancelExport: () => void
-  canPosition: boolean
-  canSaveRange: boolean
   canTrim: boolean
   captionsRunning: boolean
   captionStyle: CaptionStyle | undefined
@@ -53,12 +51,10 @@ export type ClipCommandsContext = {
   duplicateClip: (clip: Clip) => void
   editBoundary: (side: keyof Range, value: number, original?: Range) => boolean
   exportOnly: (clip: Clip) => void
-  findingSpeaker: boolean
   goHome: () => Promise<void>
   listenToVideo: (auto?: boolean) => Promise<void>
   momentRunning: boolean
   moments: Moment[]
-  noVideo: boolean
   openExport: () => void
   openInEdits: (clip: Clip) => Promise<void>
   playerPlaying: boolean
@@ -89,14 +85,17 @@ export type ClipCommandsContext = {
 
 export function useClipCommands(context: ClipCommandsContext) {
   const {
-    addClip, addDesign, addMarkAt, applyCaptionStyle, askEdits, cancelExport, canPosition, canSaveRange, canTrim,
-    captionsRunning, captionStyle, centerOnSpeaker, chooseExportFolder, chooseVideo, ck, clearAllMarks, clearMoments,
-    duplicateClip, editBoundary, exportOnly, findingSpeaker, goHome, listenToVideo, momentRunning, moments, noVideo,
-    openExport, openInEdits, playerPlaying, projectBusy, removeClip, resetRange, resetTimeline, reviewSection,
-    setFramePosition, setRecordRename, setRenameSignal, showRecord, showSplit, splitAtPlayhead, splitDetail,
-    splitParts, stepMarkFrom, TABS, tightenClips, titleClip, toggleAutoTitles, togglePanel, togglePlay, trimSection,
-    updateClip, updates,
+    addClip, addDesign, addMarkAt, applyCaptionStyle, askEdits, cancelExport, canTrim, captionsRunning, captionStyle,
+    centerOnSpeaker, chooseExportFolder, chooseVideo, ck, clearAllMarks, clearMoments, duplicateClip, editBoundary,
+    exportOnly, goHome, listenToVideo, momentRunning, moments, openExport, openInEdits, playerPlaying, projectBusy,
+    removeClip, resetRange, resetTimeline, reviewSection, setFramePosition, setRecordRename, setRenameSignal,
+    showRecord, showSplit, splitAtPlayhead, splitDetail, splitParts, stepMarkFrom, TABS, tightenClips, titleClip,
+    toggleAutoTitles, togglePanel, togglePlay, trimSection, updateClip, updates,
   } = context
+  const canSaveRange = useCanSaveRange()
+  const canPosition = useCanPosition()
+  const findingSpeaker = useFindingSpeaker()
+  const noVideo = useDisabled()
   const disabled = useDisabled()
   const canOpenPanels = useCanOpenPanels()
   const selectedLocked = useSelectedLocked()

@@ -25,19 +25,17 @@ import { selectBusy, useExportState } from './export-store'
 import { useSpeech } from './speech-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
 import { redoEdit, undoEdit } from './edit-actions'
-import { useClipName, useDisabled, useExportSummary, useHasKeptEdit, useSelectedLocked, useTrimDisabled } from './derived'
+import { useCanSaveRange, useClipName, useDisabled, useExportSummary, useHasKeptEdit, useSelectedLocked, useTimelineScale, useTrimDisabled } from './derived'
 import { seek, stopSequence } from './playback-actions'
 import { selectClip, zoomTimelineTo } from './timeline-actions'
+import { useTimelineWindow } from './useTimelineView'
 
 export type ClipsTimelineProps = {
   activeJob: ActivityJob
   activeMusic: Music | null
   activityJobs: ActivityJob[]
   addClip: () => void
-  canCloseGaps: boolean
-  canSaveRange: boolean
   canTrim: boolean
-  compact: boolean
   deletedRanges: Range[]
   editBoundary: (side: keyof Range, value: number, original?: Range) => boolean
   editingCaptionJob: boolean
@@ -46,12 +44,10 @@ export type ClipsTimelineProps = {
   footerRedo: boolean
   footerUndo: boolean
   frames: Record<string, string>
-  inView: (value: number) => boolean
   labelRowCount: number
   labelRowOf: Map<number, number>
   linkPercent: number | undefined
   listenToVideoStable: () => undefined
-  markOnScreen: (at: number) => boolean
   moments: Moment[]
   moveClipEdgeDrag: (event: PointerEvent) => void
   moveTrackDrag: (event: PointerEvent<HTMLDivElement>) => void
@@ -61,7 +57,6 @@ export type ClipsTimelineProps = {
   nextStep: "split" | "export" | "import" | "transcribe" | "tighten"
   overlaps: { start: number; end: number; }[]
   overviewTiles: { index: number; time: number; left: number; }[]
-  pct: (value: number) => number
   previewMoment: (moment: Moment) => void
   removeMarkId: (id: string) => void
   renameMark: (id: string, label: string) => void
@@ -80,25 +75,23 @@ export type ClipsTimelineProps = {
   startTrackDrag: (event: PointerEvent<HTMLDivElement>) => void
   status: string
   timelineCues: CaptionCue[]
-  timelineDuration: number
   timelinePeaks: number[]
   togglePanel: (next: Exclude<Panel, null>) => void
-  toView: (time: number) => number
   trimSection: () => void
-  viewRange: { start: number; end: number; }
-  visibleTime: { start: number; end: number; span: number; maxStart: number; }
 }
 
 export function ClipsTimeline(props: ClipsTimelineProps) {
   const {
-    activeJob, activeMusic, activityJobs, addClip, canCloseGaps, canSaveRange, canTrim, compact, deletedRanges,
-    editBoundary, editingCaptionJob, filmTiles, finishTrackDrag, footerRedo, footerUndo, frames, inView, labelRowCount,
-    labelRowOf, linkPercent, listenToVideoStable, markOnScreen, moments, moveClipEdgeDrag, moveTrackDrag, musicMarks,
-    musicPath, musicTrack, nextStep, overlaps, overviewTiles, pct, previewMoment, removeMarkId, renameMark, resetRange,
-    resetTimeline, reviewed, reviewSection, scrub, seekFromRuler, seekTimeline, showHint, soundPeaks,
-    startClipEdgeDrag, startPlayheadDrag, startScrub, startTrackDrag, status, timelineCues, timelineDuration,
-    timelinePeaks, togglePanel, toView, trimSection, viewRange, visibleTime,
+    activeJob, activeMusic, activityJobs, addClip, canTrim, deletedRanges, editBoundary, editingCaptionJob, filmTiles,
+    finishTrackDrag, footerRedo, footerUndo, frames, labelRowCount, labelRowOf, linkPercent, listenToVideoStable,
+    moments, moveClipEdgeDrag, moveTrackDrag, musicMarks, musicPath, musicTrack, nextStep, overlaps, overviewTiles,
+    previewMoment, removeMarkId, renameMark, resetRange, resetTimeline, reviewed, reviewSection, scrub, seekFromRuler,
+    seekTimeline, showHint, soundPeaks, startClipEdgeDrag, startPlayheadDrag, startScrub, startTrackDrag, status,
+    timelineCues, timelinePeaks, togglePanel, trimSection,
   } = props
+  const canSaveRange = useCanSaveRange()
+  const { toView, compact, duration: timelineDuration, canCloseGaps } = useTimelineScale()
+  const { pct, visibleTime, markOnScreen, inView, viewRange } = useTimelineWindow()
   const track = timelineTrack
   const disabled = useDisabled()
   const selectedLocked = useSelectedLocked()

@@ -22,17 +22,16 @@ import { setContextMenu, setMomentsOpen, setPaletteOpen, setRenaming, timelineBo
 import { selectBusy, useClipLocked, useExportState } from './export-store'
 import { useClipDocument } from './document-store'
 import { setSettingsOpen, useApp } from '../app-store'
-import { useClipName, useDisabled, useTrimDisabled } from './derived'
+import { useCanPosition, useCanSaveRange, useClipName, useDisabled, useTimelineScale, useTrimDisabled } from './derived'
 import { seek } from './playback-actions'
 import { selectClip, zoomTimelineTo } from './timeline-actions'
+import { useTimelineWindow } from './useTimelineView'
 
 export type ClipMenusContext = {
   addClip: () => void
   addMarkAt: (at: number) => void
   askInput: RefObject<HTMLInputElement | null>
   canMixPreview: boolean
-  canPosition: boolean
-  canSaveRange: boolean
   canTrim: boolean
   captionClip: (clip: Clip) => void
   captionJob: RefObject<CaptionJob | null>
@@ -43,7 +42,6 @@ export type ClipMenusContext = {
   editingCaptionJob: boolean
   exportOnly: (clip: Clip) => void
   goHome: () => Promise<void>
-  markShown: (at: number) => boolean
   musicPlayer: RefObject<HTMLAudioElement | null>
   openExport: () => void
   openInEdits: (clip: Clip) => Promise<void>
@@ -60,20 +58,21 @@ export type ClipMenusContext = {
   titleClip: (clip: Clip) => Promise<void>
   togglePanel: (next: Exclude<Panel, null>) => void
   togglePlay: () => void
-  toSource: (time: number) => number
   trimSection: () => void
   updateClip: (clip: Clip) => void
-  visibleTime: { start: number; end: number; span: number; maxStart: number; }
 }
 
 export function useClipMenus(context: ClipMenusContext) {
   const {
-    addClip, addMarkAt, askInput, canMixPreview, canPosition, canSaveRange, canTrim, captionClip, captionJob,
-    chooseVideo, ck, duplicateClip, editBoundary, editingCaptionJob, exportOnly, goHome, markShown, musicPlayer,
-    openExport, openInEdits, playerPlaying, previewClip, projectBusy, removeClip, removeMarkId, resetTimeline,
-    sequence, setFramePosition, splitAtPlayhead, TABS, titleClip, togglePanel, togglePlay, toSource, trimSection,
-    updateClip, visibleTime,
+    addClip, addMarkAt, askInput, canMixPreview, canTrim, captionClip, captionJob, chooseVideo, ck, duplicateClip,
+    editBoundary, editingCaptionJob, exportOnly, goHome, musicPlayer, openExport, openInEdits, playerPlaying,
+    previewClip, projectBusy, removeClip, removeMarkId, resetTimeline, sequence, setFramePosition, splitAtPlayhead,
+    TABS, titleClip, togglePanel, togglePlay, trimSection, updateClip,
   } = context
+  const canSaveRange = useCanSaveRange()
+  const canPosition = useCanPosition()
+  const { toSource } = useTimelineScale()
+  const { visibleTime, markShown } = useTimelineWindow()
   const disabled = useDisabled()
   const trimDisabled = useTrimDisabled()
   const clipName = useClipName()

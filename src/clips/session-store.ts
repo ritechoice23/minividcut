@@ -23,11 +23,13 @@ export type SessionState = {
   dragging: boolean
   sourceHasNoAudio: boolean
   projectName: string
+  /** The player's picture shape (width / height), or 0 before it is known. */
+  previewAspect: number
 }
 
 export const emptySession = (): SessionState => ({
   source: null, voiceSource: null, previewPath: '', preview: 'direct', loading: false, linkProgress: null,
-  dragging: false, sourceHasNoAudio: false, projectName: '',
+  dragging: false, sourceHasNoAudio: false, projectName: '', previewAspect: 0,
 })
 
 export const session = createStore<SessionState>(emptySession)
@@ -52,6 +54,7 @@ export const setLinkProgress = field('linkProgress')
 export const setDragging = field('dragging')
 export const setSourceHasNoAudio = field('sourceHasNoAudio')
 export const setProjectName = field('projectName')
+export const setPreviewAspect = field('previewAspect')
 
 export const selectDuration = (state: SessionState) => state.source?.duration ?? 0
 export const selectHasSource = (state: SessionState) => Boolean(state.source)

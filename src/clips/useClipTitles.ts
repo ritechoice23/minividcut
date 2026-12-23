@@ -14,16 +14,16 @@ import { selectBusy, useClipLocked, useExportState } from './export-store'
 import { describedClips, setAutoTitles, setRequestedTitle, setTitleError, setTitleProgress, titledClips, titleJob, useSpeech } from './speech-store'
 import { useClipDocument } from './document-store'
 import { useApp } from '../app-store'
+import { withSpeech } from './speech-queue'
 
 export type ClipTitlesContext = {
   captionsRunning: boolean
   momentRunning: boolean
   refreshCaptionModel: () => Promise<CaptionModel>
-  withSpeech: <T>(owner: string, work: () => Promise<T>) => Promise<T>
 }
 
 export function useClipTitles(context: ClipTitlesContext) {
-  const { captionsRunning, momentRunning, refreshCaptionModel, withSpeech } = context
+  const { captionsRunning, momentRunning, refreshCaptionModel } = context
   const preferences = useApp(state => state.preferences)
   const settingsOpen = useApp(state => state.settingsOpen)
   const clips = useClipDocument(state => state.clips)

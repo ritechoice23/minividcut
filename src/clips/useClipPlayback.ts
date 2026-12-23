@@ -12,7 +12,7 @@ import { playUntil, selectDuration, useSession, videoElement } from './session-s
 import { setNotice, useUi } from './ui-store'
 import { useExportState } from './export-store'
 import { useClipDocument } from './document-store'
-import { useOutputFormat, useOutputFraming, useOutputPosition } from './derived'
+import { useOutputFormat, useOutputFraming, useOutputPosition, useTimelineScale } from './derived'
 import { seek } from './playback-actions'
 import { closeClipPreview } from './timeline-actions'
 import { playingMoment } from './speech-store'
@@ -27,15 +27,14 @@ export type ClipPlaybackContext = {
   sequence: ReturnType<typeof useSequenceCompositor>
   sequenceActive: boolean
   sequenceKey: string
-  toSource: (time: number) => number
-  toView: (time: number) => number
 }
 
 export function useClipPlayback(context: ClipPlaybackContext) {
   const {
     activeMusic, bookends, currentCaptions, musicPath, musicPlayer, previewSegments, sequence, sequenceActive,
-    sequenceKey, toSource, toView,
+    sequenceKey,
   } = context
+  const { toView, toSource } = useTimelineScale()
   const format = useOutputFormat()
   const framing = useOutputFraming()
   const position = useOutputPosition()

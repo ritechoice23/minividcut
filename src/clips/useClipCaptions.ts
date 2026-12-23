@@ -11,7 +11,6 @@ import { parseSubtitles, toAss, toSrt, toVtt } from '../subtitles'
 import { runCaptionJob as runCaptionJobFor, type CaptionAction, type CaptionJob, type CaptionTarget } from './caption-job'
 import type { CaptionTab } from './CaptionsSheet'
 import { message, setClips, setDraftCaptions } from './editor-shared'
-import type { SpeechQueue } from './speech-queue'
 import { importLock, selectDuration, sourceRequest, useSession } from './session-store'
 import { setCaptionsOpen, setEditStatus, setRenaming } from './ui-store'
 import { exportLock, selectBusy, useExportState } from './export-store'
@@ -20,14 +19,13 @@ import { useApp } from '../app-store'
 import { recordEdit, recordRapidEdit } from './edit-actions'
 import { useHasKeptEdit } from './derived'
 import { selectClip } from './timeline-actions'
+import { speech, withSpeech } from './speech-queue'
 
 export type ClipCaptionsContext = {
-  speech: SpeechQueue
-  withSpeech: <T>(owner: string, work: () => Promise<T>) => Promise<T>
+
 }
 
 export function useClipCaptions(context: ClipCaptionsContext) {
-  const { speech, withSpeech } = context
   const hasKeptEdit = useHasKeptEdit()
   const draftFormat = useApp(state => state.draftFormat)
   const range = useClipDocument(state => state.range)

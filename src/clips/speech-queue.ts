@@ -1,3 +1,5 @@
+import { invoke } from '@tauri-apps/api/core'
+
 /**
  * The speech engine transcribes one range at a time. Captions, titles, Find Clips,
  * the timeline transcript and the Edits tab share it through one queue, one short
@@ -24,4 +26,17 @@ export function createSpeechQueue(): SpeechQueue {
     },
     owner: () => current,
   }
+}
+
+/** The app's one speech queue: captions, titles, Find Clips, the timeline transcript and Edits share it. */
+export const speech = createSpeechQueue()
+
+/** Runs one speech request in its turn, under the name of the feature asking. */
+export function withSpeech<T>(owner: string, work: () => Promise<T>) {
+  return speech.run(owner, work)
+}
+
+/** Stops the request running now, if it belongs to this feature. */
+export function cancelSpeech(owner: string) {
+  if (speech.owner() === owner) void invoke('cancel_captions').catch(() => {})
 }

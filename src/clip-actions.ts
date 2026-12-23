@@ -51,7 +51,8 @@ export function clipKeyOf(event: KeyEventLike): string {
     : event.code === 'NumpadSubtract' || event.key === '_' ? '-'
     : event.code === 'Numpad0' ? '0'
     : event.key
-  return keyOf({ ...event, key })
+  // Named fields, not a spread: a browser's key event keeps Ctrl, Shift and the rest on its prototype.
+  return keyOf({ key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey, altKey: event.altKey })
 }
 
 /** "I", "Ctrl E" or "Ctrl + / Ctrl =": the keys an action answers to, for menus and help. */

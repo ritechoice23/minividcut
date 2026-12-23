@@ -38,6 +38,25 @@ test('the keys Clips has always had still run the same actions', () => {
   assert.equal(actionForKey(CLIP_ACTIONS, clipKeyOf(press('0', { code: 'Numpad0', ctrlKey: true }))).id, 'zoom-fit')
 })
 
+test('a real key press keeps its Ctrl and Shift, which a browser event holds on its prototype', () => {
+  class BrowserKeyEvent {
+    #init
+    constructor(init) { this.#init = { code: '', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...init } }
+    get key() { return this.#init.key }
+    get code() { return this.#init.code }
+    get ctrlKey() { return this.#init.ctrlKey }
+    get metaKey() { return this.#init.metaKey }
+    get shiftKey() { return this.#init.shiftKey }
+    get altKey() { return this.#init.altKey }
+  }
+  const run = init => actionForKey(CLIP_ACTIONS, clipKeyOf(new BrowserKeyEvent(init)))?.id
+  assert.equal(run({ key: 'e', ctrlKey: true }), 'export')
+  assert.equal(run({ key: 'o', metaKey: true }), 'open')
+  assert.equal(run({ key: 'ArrowRight', shiftKey: true }), 'seek-forward-5')
+  assert.equal(run({ key: '+', code: 'NumpadAdd', ctrlKey: true }), 'zoom-in')
+  assert.equal(run({ key: 'e' }), actionForKey(CLIP_ACTIONS, 'e')?.id)
+})
+
 test('keys Clips handles itself are not claimed by any action', () => {
   for (const key of CLIP_FIXED_KEYS) assert.equal(actionForKey(CLIP_ACTIONS, key), undefined, key)
 })

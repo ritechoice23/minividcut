@@ -1,26 +1,22 @@
-import { Choice } from './ui/controls'
 import { editFromShort, prepareHandoff, resolveExtras, withClipColor, type HandoffFile } from './edit-handoff'
-import { Fragment, memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { Channel, convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
-import { getCurrentWindow } from '@tauri-apps/api/window'
 import { confirm, open, save } from '@tauri-apps/plugin-dialog'
 import {
-  ArrowDownToLine, AudioLines, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Crop, Ellipsis, FastForward, Film, FolderOpen,
-  Flag, Gauge, Keyboard, Layers, LoaderCircle, Minus, Monitor, Move, Music2, Palette, Pause, Pencil, Play, Plus, Redo2, Rewind, RotateCcw,
-  Scissors, ScissorsLineDashed, ScanFace, Search, Settings as SettingsIcon, SlidersHorizontal, Smartphone, Sparkles, Split, Square, Subtitles, Trash2,
+  ArrowDownToLine, AudioLines, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Crop, FastForward, Film, FolderOpen, Flag,
+  Gauge, Keyboard, Layers, LoaderCircle, Minus, Monitor, Move, Music2, Palette, Pause, Pencil, Play, Plus, Redo2, Rewind, RotateCcw,
+  Scissors, ScissorsLineDashed, ScanFace, Search, Settings as SettingsIcon, Smartphone, Sparkles, Split, Square, Subtitles, Trash2,
   Undo2, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut, FolderPlus, Video,
-  BookOpen, Flame, Heart, Laugh, Lightbulb, ListChecks, Quote, Rocket, Sun, Zap,
 } from 'lucide-react'
 import {
-  clipDuration, clipSegments, cutRange, deleteFromRanges, keptDuration, keptParts, MAX_CLIPS,
-  MIN_RANGE, moveBoundary, normalizeClip, resizeClipEdge, segmentAt, splitRange, stamp,
-  trimClips, validRange, withSegments,
+  clipDuration, clipSegments, deleteFromRanges, keptDuration, keptParts, MAX_CLIPS, MIN_RANGE, moveBoundary, resizeClipEdge,
+  segmentAt, splitRange, stamp, validRange, withSegments,
 } from './clip'
 import type { Clip, Range } from './clip'
 import { joinedRanges, timelineAxis, visiblePieces } from './timeline-axis'
-import { extendReadyFootage, labelRows, MAX_TIMELINE_ZOOM, panTimeline, snapTime, timelineFrames, timelineOverlaps, timelineTime, timelineWindow, ZOOM_STEPS, zoomAround, zoomTimeline } from './timeline'
+import { extendReadyFootage, labelRows, MAX_TIMELINE_ZOOM, panTimeline, snapTime, timelineFrames, timelineOverlaps, timelineTime, timelineWindow, zoomTimeline } from './timeline'
 import { CENTER, frameTravel, panPosition, positionOnFace } from './framing'
 import type { FramePosition, Framing } from './framing'
 import { cutTotal, findCuts, removeCuts, wordsIn } from './tighten'
@@ -29,35 +25,31 @@ import { exportChoice, resultIsCurrent } from './export-selection'
 import type { ExportProgress, ExportState } from './export-progress'
 import { ClipRow, clipColor } from './ClipRow'
 import type { ClipRowActions } from './ClipRow'
-import { ClipActions } from './ClipActions'
-import { clipReviewStatus, keptClipIds, REVIEW_OPTIONS, reviewPosition } from './clip-review'
+import { keptClipIds, reviewPosition } from './clip-review'
 import type { ClipReviewStatus } from './clip-review'
 import { ContextMenu } from './ContextMenu'
 import type { MenuItem, MenuState } from './ContextMenu'
 import { Settings } from './Settings'
 import type { Section } from './Settings'
-import { AgentSetup } from './AgentSetup'
-import { PercentInput } from './PercentInput'
 import { agentMessage, agentMeta } from './agents'
 import { UpdatePrompt } from './UpdatePrompt'
 import { useAppUpdate } from './useAppUpdate'
 import { exportFileName, readEditorGuidance, readPreferences, RECENT_COMMAND_LIMIT, writeEditorGuidance, writePreferences } from './preferences'
 import type { AgentId, EditorStep, Format, Preferences, Quality } from './preferences'
 import { CENTER_OUTCOME, EDITOR_HINTS, editorStep, splitOutcome, TIGHTEN_OUTCOME } from './editor-guidance'
-import { CaptionEditor, CaptionStylePanel, progressLabel } from './CaptionEditor'
+import { CaptionEditor, progressLabel } from './CaptionEditor'
 import { CaptionPreview } from './CaptionPreview'
 import { prepareCaptionOverlay, prepareDesignOverlay } from './caption-export'
 import { DesignMenu } from './DesignMenu'
 import type { DesignEntry, ProjectLayerEntry } from './DesignMenu'
 import { DesignPreview, useDesignImages } from './DesignPreview'
 import { importDesignImage } from './design-assets'
-import { copyDesignText, createDesignLayer, DESIGN_MAX_LAYERS, designLayersFor, designVisible, normalizeDesignLayers, reorderDesignLayer } from './design-layers'
+import { copyDesignText, createDesignLayer, DESIGN_MAX_LAYERS, designLayersFor, designVisible, reorderDesignLayer } from './design-layers'
 import type { DesignImage, DesignLayer } from './design-layers'
-import type { TextOverlay } from './text-overlay'
 import type { CaptionModel, CaptionProgress } from './CaptionEditor'
-import { captionCut, captionSlice, captionsForKept, clipsNeedingCaptions, DEFAULT_CAPTION_STYLE, restyleCaptionedClip } from './captions'
+import { captionSlice, captionsForKept, clipsNeedingCaptions, DEFAULT_CAPTION_STYLE, restyleCaptionedClip } from './captions'
 import type { CaptionCue, CaptionStyle, CaptionTrack } from './captions'
-import { DEFAULT_MOMENT_QUERY, missingTranscriptRanges, MOMENT_PRESETS, momentStatusText } from './moments'
+import { missingTranscriptRanges, momentStatusText } from './moments'
 import type { Moment, MomentSearchStatus } from './moments'
 import { MusicMenu } from './MusicMenu'
 import { Waveform } from './Waveform'
@@ -98,7 +90,6 @@ import { ExportDialog } from './ExportDialog'
 import { usePublisher } from './usePublisher'
 import { defaultPublishTitle, episodeLink } from './publish'
 import type { ExportItem } from './ExportDialog'
-import { activeLook, applyLook, CAPTION_LOOKS } from './caption-looks'
 import { useShortcuts } from './shortcuts'
 import { CLIP_ACTIONS, clipKeyLabel, clipKeyOf } from './clip-actions'
 import { parseSubtitles, toAss, toSrt, toVtt } from './subtitles'
@@ -106,13 +97,12 @@ import { captionFileName, exportedCues, placeCues } from './clip-subtitles'
 import { EditGuides } from './EditGuides'
 import { clipColorCss, colorSteps, withColor, type ClipColor } from './clip-color'
 import { ClipColorPanel } from './ClipColorPanel'
-import { ClipSpeedField } from './ClipSpeedField'
 import type { PreparedClip } from './clips/prepared-clip'
 import { clipRate, outputSeconds, rateLabel, scaleCaptions, withRate } from './clip-speed'
-import { GUIDES, GUIDE_LABELS, type Guide } from './edit-guides'
+import { GUIDES, type Guide } from './edit-guides'
 import { actionForKey, needsFreeTyping } from './shared/keys'
 import type { ImportedTrack } from './MusicMenu'
-import { DEFAULT_MUSIC_VOLUME, effectiveMusic, kainoKey, musicGain, musicPosition, musicTrackKey, mixStorageKey, restoreMusic } from './music'
+import { DEFAULT_MUSIC_VOLUME, effectiveMusic, kainoKey, musicGain, musicPosition, musicTrackKey, mixStorageKey } from './music'
 import type { KainoCollection, Music, MusicTrack } from './music'
 import type { EditSnapshot } from './clip-history'
 import { BookendsMenu } from './BookendsMenu'
@@ -121,7 +111,7 @@ import { footageOf } from './duplicates'
 import { useSequenceCompositor } from './sequence-compositor'
 import { activeTime, playbackClock, useEditor } from './editor-store'
 import { AccessibleScrubber, ClockDisplay, TimelinePlayhead } from './clips/playback'
-import { TimeField } from './clips/TimeField'
+import { FramePanel } from './clips/FramePanel'
 import { listenToVideo as listenToVideoFor, type ListenJob } from './clips/listen'
 import { runCaptionJob as runCaptionJobFor, type CaptionAction, type CaptionJob, type CaptionTarget } from './clips/caption-job'
 import { writeClipTitle } from './clips/clip-titles'
@@ -3745,46 +3735,11 @@ export function App() {
           disabled={transcriptLocked} noAudio={sourceHasNoAudio} canListen={unheard} canPreview={canMixPreview} listening={listening}
           onListen={listenToVideoStable} onPreview={previewTranscriptCut} onApply={applyTranscriptEdit}
           onClose={() => { setPanel(null); closeClipPreview(); closePanel('transcript') }} />}
-        {panel === 'frame' && <section className="sheet right frame-sheet" id="frame-panel" aria-labelledby="frame-title" onKeyDown={event => {
-          if (event.key === 'Escape') { event.stopPropagation(); closePanel('frame') }
-        }}>
-          <header className="sheet-head">
-            <div><h2 id="frame-title" className="display-title">Frame</h2><p>Shape and framing for every exported clip</p></div>
-            <button className="icon-button compact" aria-label="Close frame" onClick={() => closePanel('frame')}><X size={16} /></button>
-          </header>
-          <div className="sheet-body">
-            <div className="field-label">Format</div>
-            <div className="seg wide" role="group" aria-label="Output format">
-              <button aria-pressed={format === 'portrait'} disabled={selectedLocked} onClick={() => setFormat('portrait')}><Smartphone size={14} /> Vertical 9:16</button>
-              <button aria-pressed={format === 'landscape'} disabled={selectedLocked} onClick={() => setFormat('landscape')}><Monitor size={14} /> Landscape 16:9</button>
-            </div>
-            <div className="field-label">Framing</div>
-            <div className="choices">
-              <button className="choice" role="radio" aria-checked={framing === 'fill'} disabled={selectedLocked} onClick={() => setFraming('fill')}>
-                <b>Fill</b><small>Crop the picture to fill the whole frame</small></button>
-              <button className="choice" role="radio" aria-checked={framing === 'fit'} disabled={selectedLocked} onClick={() => setFraming('fit')}>
-                <b>Fit</b><small>Keep the whole picture, with bars around it</small></button>
-            </div>
-            <div className="field-label">Position</div>
-            {canPosition && positionAxis ? <>
-              <label className="field-row"><span>{positionAxis === 'x' ? 'Left ↔ right' : 'Top ↕ bottom'}</span>
-                <PercentInput min={0} max={100} step={1} value={Math.round(position[positionAxis])}
-                  label={positionAxis === 'x' ? 'Horizontal frame position' : 'Vertical frame position'}
-                  onCommit={value => setFramePosition({ ...position, [positionAxis]: value })} /></label>
-              <div className="sheet-actions frame-actions">
-              <button className="button outline small" onClick={() => setFramePosition(CENTER)}><Move size={14} /> Center picture</button>
-              <button className="button outline small" aria-describedby="center-speaker-outcome" disabled={findingSpeaker} onClick={() => void centerOnSpeaker()}>
-                {findingSpeaker ? <LoaderCircle size={14} className="spin" /> : <ScanFace size={14} />} Center on speaker</button>
-              </div>
-              <p className="sheet-note" id="center-speaker-outcome">{CENTER_OUTCOME} You can also drag the picture in the preview.</p>
-            </> : <p className="sheet-note">The whole picture already fits this frame, so there is nothing to move.</p>}
-            {selectedClip && <ClipSpeedField clip={selectedClip} disabled={selectedLocked} joinedPreview={sequenceActive} onChange={setClipSpeed} />}
-            <div className="field-label">Guides</div>
-            <Choice label="Picture guides" value={guide} options={GUIDES.map(value => ({ value, label: GUIDE_LABELS[value] }))} onChange={value => setGuide(value as Guide)} />
-            <p className="sheet-note">Guides show on the preview only. They are never in an exported clip.</p>
-            <p className="sheet-note mono">{activeFormat.ratio} · {activeFormat.size}</p>
-          </div>
-        </section>}
+        {panel === 'frame' && <FramePanel onClose={() => closePanel('frame')} format={format} framing={framing} onFormat={setFormat}
+          locked={selectedLocked} axis={positionAxis} canPosition={canPosition} position={position} onPosition={setFramePosition}
+          findingSpeaker={findingSpeaker} onCenterOnSpeaker={() => void centerOnSpeaker()}
+          selectedClip={selectedClip} joinedPreview={sequenceActive} onSpeed={setClipSpeed}
+          guide={guide} onGuide={setGuide} sizeLabel={`${activeFormat.ratio} · ${activeFormat.size}`} />}
 
         {panel === 'color' && <ClipColorPanel clips={clips} selected={selectedClip} name={selectedClip && clipName(selectedClip)} frame={clipFrames[(selectedClip ?? clips[0])?.start]}
           disabled={disabled || busy} onChange={setClipColor} onClose={() => closePanel('color')} />}

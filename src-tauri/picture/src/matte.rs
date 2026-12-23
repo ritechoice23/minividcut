@@ -207,6 +207,113 @@ impl Temporal {
     }
 }
 
+/// How far the softened brightness of a cell may drift (out of 255) before it counts as
+/// movement. Camera noise stays well under this once it is averaged over a few cells.
+const STILL: f32 = 6.0;
+
+/// The last word on the outline, after every cleaning step. Those steps cut at a threshold,
+/// so a pixel near it can flip on and off from one outline to the next even after `Temporal`
+/// has smoothed what the model said. Here a part of the picture that has not moved keeps the
+/// outline it had: tiny changes are ignored and larger ones are let in slowly. The guided
+/// filter's coefficients are held the same way, so the edge does not shimmer either. Where
+/// the person moves, everything follows at once.
+#[derive(Default)]
+pub struct Settle {
+    alpha: Vec<f32>,
+    a: Vec<f32>,
+    b: Vec<f32>,
+    /// The softened brightness the picture is compared with. It drifts towards the picture
+    /// slowly, so a slow movement still adds up to one.
+    luma: Vec<f32>,
+    still: Vec<bool>,
+    moving: Vec<bool>,
+    guide: Vec<f32>,
+    soft: Vec<f32>,
+    tmp: Vec<f32>,
+}
+
+impl Settle {
+    pub fn reset(&mut self) {
+        self.alpha.clear();
+        self.a.clear();
+        self.b.clear();
+        self.luma.clear();
+    }
+
+    /// Settles the shaped outline in place. `luma` is the picture on the same grid.
+    pub fn apply(&mut self, alpha: &mut [f32], luma: &[u8], w: usize, h: usize) {
+        let n = w * h;
+        self.guide.clear();
+        self.guide.extend(luma.iter().map(|&value| f32::from(value)));
+        box_filter(&self.guide, w, h, 1, &mut self.tmp, &mut self.soft);
+        if self.alpha.len() != n || self.luma.len() != n {
+            self.alpha = alpha.to_vec();
+            self.luma = self.soft.clone();
+            self.still.clear();
+            self.still.resize(n, false);
+            self.a.clear();
+            self.b.clear();
+            return;
+        }
+        self.moving.clear();
+        self.moving.extend(self.soft.iter().zip(&self.luma).map(|(now, kept)| (now - kept).abs() >= STILL));
+        // A cell next to movement counts as moving too: the edge of a moving person is where
+        // the outline has to keep up.
+        self.still.clear();
+        self.still.resize(n, true);
+        for y in 0..h {
+            for x in 0..w {
+                if self.moving[y * w + x] {
+                    for ny in y.saturating_sub(1)..(y + 2).min(h) {
+                        for nx in x.saturating_sub(1)..(x + 2).min(w) {
+                            self.still[ny * w + nx] = false;
+                        }
+                    }
+                }
+            }
+        }
+        for i in 0..n {
+            let before = self.alpha[i];
+            let change = (alpha[i] - before).abs();
+            let follow = if self.still[i] {
+                if change < 0.06 { 0.0 } else { 0.1 }
+            } else {
+                (0.5 + change).min(1.0)
+            };
+            let mut value = before + (alpha[i] - before) * follow;
+            if value < 0.02 {
+                value = 0.0;
+            } else if value > 0.98 {
+                value = 1.0;
+            }
+            alpha[i] = value;
+        }
+        self.alpha.copy_from_slice(alpha);
+        for (kept, now) in self.luma.iter_mut().zip(&self.soft) {
+            // Where it moved, the new picture is the one to compare with next time.
+            *kept = if (now - *kept).abs() >= STILL { *now } else { *kept + (now - *kept).clamp(-1.5, 1.5) };
+        }
+    }
+
+    /// Holds the guided filter's coefficients where the picture is still. Call after `apply`.
+    pub fn coefficients(&mut self, a: &mut [f32], b: &mut [f32]) {
+        let n = a.len();
+        if self.a.len() != n || self.b.len() != n || self.still.len() != n {
+            self.a = a.to_vec();
+            self.b = b.to_vec();
+            return;
+        }
+        for i in 0..n {
+            if self.still[i] {
+                a[i] = self.a[i] + (a[i] - self.a[i]) * 0.12;
+                b[i] = self.b[i] + (b[i] - self.b[i]) * 0.12;
+            }
+        }
+        self.a.copy_from_slice(a);
+        self.b.copy_from_slice(b);
+    }
+}
+
 fn smoothstep(low: f32, high: f32, value: f32) -> f32 {
     let t = ((value - low) / (high - low)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -523,6 +630,73 @@ pub fn key_alpha(small: &Small, key: [u8; 3], tolerance: f64, out: &mut Vec<f32>
         let distance = chroma * weight + (1.0 - weight) * far;
         smoothstep(near, far, distance)
     }));
+}
+
+#[cfg(test)]
+mod settle_tests {
+    use super::Settle;
+
+    #[test]
+    fn a_finished_outline_that_flips_on_a_still_picture_stays_put() {
+        let (w, h) = (10, 6);
+        let luma = vec![90u8; w * h];
+        let mut settle = Settle::default();
+        let mut seen = Vec::new();
+        for step in 0..60 {
+            // The cleaning steps cut at a threshold, so the answer jumps between 0 and 1.
+            let mut alpha = vec![if step % 2 == 0 { 1.0f32 } else { 0.0 }; w * h];
+            settle.apply(&mut alpha, &luma, w, h);
+            if step >= 20 {
+                seen.push(alpha[25]);
+            }
+        }
+        let (low, high) = seen.iter().fold((1.0f32, 0.0f32), |(l, h), &v| (l.min(v), h.max(v)));
+        assert!(high - low < 0.12, "{low} {high}");
+    }
+
+    #[test]
+    fn a_small_wobble_is_ignored_and_a_lasting_change_still_gets_through() {
+        let (w, h) = (8, 8);
+        let luma = vec![120u8; w * h];
+        let mut settle = Settle::default();
+        let mut alpha = vec![0.5f32; w * h];
+        settle.apply(&mut alpha, &luma, w, h);
+        let mut wobble = vec![0.54f32; w * h];
+        settle.apply(&mut wobble, &luma, w, h);
+        assert_eq!(wobble[10], 0.5);
+        let mut last = 0.0;
+        for _ in 0..40 {
+            let mut lasting = vec![1.0f32; w * h];
+            settle.apply(&mut lasting, &luma, w, h);
+            last = lasting[10];
+        }
+        assert!(last > 0.93, "{last}");
+    }
+
+    #[test]
+    fn where_the_picture_moves_the_outline_follows_at_once() {
+        let (w, h) = (8, 8);
+        let mut settle = Settle::default();
+        let mut alpha = vec![0.0f32; w * h];
+        settle.apply(&mut alpha, &vec![40u8; w * h], w, h);
+        let mut arrived = vec![1.0f32; w * h];
+        settle.apply(&mut arrived, &vec![200u8; w * h], w, h);
+        assert_eq!(arrived[20], 1.0);
+    }
+
+    #[test]
+    fn the_edge_coefficients_hold_still_where_the_picture_does() {
+        let (w, h) = (6, 6);
+        let luma = vec![100u8; w * h];
+        let mut settle = Settle::default();
+        let mut alpha = vec![0.5f32; w * h];
+        settle.apply(&mut alpha, &luma, w, h);
+        settle.coefficients(&mut vec![1.0; w * h], &mut vec![0.0; w * h]);
+        settle.apply(&mut alpha, &luma, w, h);
+        let (mut a, mut b) = (vec![3.0f32; w * h], vec![-1.0f32; w * h]);
+        settle.coefficients(&mut a, &mut b);
+        assert!(a[7] < 1.5 && b[7] > -0.3, "{} {}", a[7], b[7]);
+    }
 }
 
 #[cfg(test)]

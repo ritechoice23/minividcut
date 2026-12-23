@@ -4,7 +4,7 @@
 use super::{
     backdrop::Item,
     catalog::{self, runtime as engine, Model},
-    install, runtime, Hub,
+    install, preference, runtime, Hub,
 };
 use serde::Serialize;
 use std::{path::PathBuf, sync::Arc};
@@ -49,6 +49,8 @@ pub(crate) struct Overview {
     /// Whether the card was found to work, once that is known.
     accelerated: Option<bool>,
     recommended: &'static str,
+    /// The model chosen for every camera left on automatic, or empty for the recommended one.
+    chosen: String,
 }
 
 fn view(root: &std::path::Path, model: &'static Model) -> ModelView {
@@ -85,7 +87,14 @@ pub(crate) fn cutout_models(hub: Shared<'_>) -> Overview {
         accelerator: if runtime::can_accelerate() { runtime::accelerator_name() } else { "" },
         accelerated,
         recommended: catalog::recommended(cores, accelerated == Some(true)),
+        chosen: preference::chosen(&hub.root),
     }
+}
+
+/// Makes a model the one every camera on automatic uses. Empty goes back to the recommended one.
+#[tauri::command]
+pub(crate) fn cutout_choose(hub: Shared<'_>, id: String) -> Result<(), String> {
+    preference::choose(&hub.root, &id)
 }
 
 fn model(id: &str) -> Result<&'static Model, String> {

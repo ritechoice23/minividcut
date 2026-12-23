@@ -42,6 +42,8 @@ export type ModelInfo = {
 export type Overview = {
   models: ModelInfo[]; supported: boolean; runtimeInstalled: boolean; runtimeBytes: number
   cores: number; accelerator: string; accelerated: boolean | null; recommended: string
+  /** The model chosen for every camera left on automatic, or empty for the recommended one. */
+  chosen: string
 }
 
 export type Timing = { id: string; processorMs: number; cardMs: number | null; rate: number }

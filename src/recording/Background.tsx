@@ -83,7 +83,7 @@ export function Background({ source, onCutout, onControl }: {
       {progress ? <div role="status"><span className="thin-bar"><i style={{ width: `${progress.percent ?? 0}%` }} /></span><small>{progress.text}</small>
         <button type="button" className="ui-button" onClick={models.cancel}>Cancel</button></div>
         : <div className="rec-pair">
-          <button type="button" className="ui-button on" onClick={() => void models.install(cutout.model || overview!.recommended)}><ArrowDownToLine size={14} /> Download</button>
+          <button type="button" className="ui-button on" onClick={() => void models.install(cutout.model || overview!.chosen || overview!.recommended)}><ArrowDownToLine size={14} /> Download</button>
           <button type="button" className="ui-button" onClick={() => setPicking(true)}>Compare models</button></div>}
       {problem && <small role="alert">{problem}</small>}
     </div>}
@@ -148,6 +148,6 @@ export function Background({ source, onCutout, onControl }: {
     </>}
 
     {picking && <ModelPicker models={models} value={cutout.model}
-      onChoose={id => { change({ model: id }); setPicking(false) }} onClose={() => setPicking(false)} />}
+      onChoose={id => { setPicking(false); void models.choose(id).then(() => change({ model: '' })) }} onClose={() => setPicking(false)} />}
   </section>
 }

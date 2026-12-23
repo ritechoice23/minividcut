@@ -9,7 +9,7 @@ use super::{
     backdrop::{Library, Painter},
     blend::{render, Matte},
     catalog::{self, Kind, Model},
-    install, matte as shaping,
+    install, matte as shaping, preference,
     matte::{Region, Small},
     runtime::{self, Matter},
     settings::{Cutout, Effort, Mode},
@@ -203,6 +203,7 @@ struct Worker {
     calm: u32,
     last_change: i64,
     temporal: shaping::Temporal,
+    settle: shaping::Settle,
     guided: shaping::Guided,
     small: Small,
     before: Vec<u8>,
@@ -245,6 +246,7 @@ impl Worker {
             calm: 0,
             last_change: 0,
             temporal: Default::default(),
+            settle: Default::default(),
             guided: Default::default(),
             small: Default::default(),
             before: Vec::new(),
@@ -279,10 +281,16 @@ impl Worker {
     }
 
     /// The model asked for, or the best one that is here: the recommended one for this computer
-    /// first, then the others.
-    fn pick(&self, wanted: &str) -> Option<&'static Model> {
+    /// first, then the others. A camera's own choice must be here; the choice made for every
+    /// camera gives way to the others if it has since been removed.
+    fn pick(&self, wanted: &str, insist: bool) -> Option<&'static Model> {
         if let Some(model) = catalog::find(wanted) {
-            return Some(model).filter(|model| install::usable(&self.root, model));
+            if install::usable(&self.root, model) {
+                return Some(model);
+            }
+            if insist {
+                return None;
+            }
         }
         let first = catalog::recommended(self.cores, runtime::accelerated() == Some(true));
         let order = [first, "balanced", "fast"];
@@ -315,6 +323,7 @@ impl Worker {
         };
         self.loaded = Some(Loaded { matter, model, level });
         self.temporal.reset();
+        self.settle.reset();
         self.region = Region::WHOLE;
         self.region_runs = 0;
         self.stable = 0.0;
@@ -329,12 +338,15 @@ impl Worker {
         let mut asleep = false;
         while !shared.stop.load(Relaxed) {
             let settings = lock(&shared.settings).clone();
-            let engine = (settings.mode, settings.model.clone(), settings.effort);
+            // A camera left on automatic follows the model chosen for every camera, if any.
+            let wanted = if settings.mode == Mode::Ai && settings.model.is_empty() { preference::chosen(&self.root) } else { settings.model.clone() };
+            let engine = (settings.mode, wanted, settings.effort);
             if engine != self.chosen {
                 self.chosen = engine;
                 self.loaded = None;
                 self.given_up = false;
                 self.temporal.reset();
+                self.settle.reset();
                 self.old = None;
                 self.period = FASTEST;
                 self.ms = 0.0;
@@ -345,7 +357,8 @@ impl Worker {
                 continue;
             }
             if settings.mode == Mode::Ai && self.loaded.is_none() {
-                let Some(model) = self.pick(&settings.model) else {
+                let wanted = self.chosen.1.clone();
+                let Some(model) = self.pick(&wanted, !settings.model.is_empty()) else {
                     self.say(State::Missing, "Download a background model to use this.");
                     std::thread::sleep(Duration::from_millis(400));
                     continue;
@@ -371,6 +384,7 @@ impl Worker {
             // would show through it.
             if frame.time - last_frame > SECOND && last_frame != 0 {
                 self.temporal.reset();
+        self.settle.reset();
                 if let Some(loaded) = &mut self.loaded {
                     loaded.matter.reset();
                 }
@@ -512,9 +526,13 @@ impl Worker {
             self.follow_person(w, h);
         }
         shaping::shape(&mut self.alpha, settings.edge, settings.softness);
+        // The cleaning steps above cut at thresholds; this holds the result still wherever the
+        // picture is, so nothing flips from one outline to the next.
+        self.settle.apply(&mut self.alpha, &self.small.y, w, h);
         shaping::classify(&self.alpha, w, h, &mut self.class);
         let radius = (w / 160).clamp(1, 3);
         self.guided.fit(&self.alpha, &self.small.y, w, h, radius, 1.5e-3);
+        self.settle.coefficients(&mut self.guided.a, &mut self.guided.b);
         let found = self.alpha.iter().filter(|&&value| value > 0.5).count() * 400 > w * h;
         let measured = shaping::background_colour(&self.small, &self.class);
         let old = match (self.old, measured) {

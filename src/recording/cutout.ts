@@ -12,6 +12,8 @@ export const cutoutApi = {
     return invoke<void>('cutout_install', { id, progress: channel })
   },
   remove: (id: string) => invoke<void>('cutout_remove', { id }),
+  /** Makes a model the one every camera on automatic uses; empty goes back to the recommended one. */
+  choose: (id: string) => invoke<void>('cutout_choose', { id }),
   cancel: () => invoke<void>('cutout_cancel'),
   benchmark: (id: string) => invoke<Timing>('cutout_benchmark', { id }),
   backdrops: () => invoke<Library[]>('cutout_backdrops'),
@@ -55,6 +57,11 @@ export function useCutoutModels(active = true) {
     try { await cutoutApi.remove(id); setTimings(items => { const { [id]: _gone, ...rest } = items; return rest }) } catch (error) { setProblem(typeof error === 'string' ? error : 'Couldn’t remove the model.') }
     await refresh()
   }, [refresh])
+  const choose = useCallback(async (id: string) => {
+    setProblem('')
+    try { await cutoutApi.choose(id) } catch (error) { if (alive.current) setProblem(typeof error === 'string' ? error : 'Couldn’t save the model choice.') }
+    await refresh()
+  }, [refresh])
   const cancel = useCallback(() => { void cutoutApi.cancel().catch(() => {}) }, [])
   /** Times every model that is installed, one after another. */
   const measure = useCallback(async () => {
@@ -69,5 +76,5 @@ export function useCutoutModels(active = true) {
       await refresh()
     } catch (error) { if (alive.current) setProblem(typeof error === 'string' ? error : 'Couldn’t time the models.') } finally { if (alive.current) setTiming(false) }
   }, [overview, refresh])
-  return { overview, progress, problem, timings, timing, install, remove, cancel, measure, refresh }
+  return { overview, progress, problem, timings, timing, install, remove, choose, cancel, measure, refresh }
 }

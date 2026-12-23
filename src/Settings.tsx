@@ -308,7 +308,7 @@ export function Settings({
                   : 'Not downloaded'}</small></div>
               <button className="button outline small" onClick={() => setComparing(true)}>{cutout.overview.models.some(model => model.installed) ? 'Manage' : 'Choose'}</button>
             </div>}
-            {comparing && <ModelPicker models={cutout} value="" onChoose={() => setComparing(false)} onClose={() => setComparing(false)} />}
+            {comparing && <ModelPicker models={cutout} value="" onChoose={id => void cutout.choose(id)} onClose={() => setComparing(false)} />}
             {show.models && status && !pending && <p className="settings-status" role="status">{status}</p>}
             <Row hidden={!show.models} title="Saved transcripts"
               detail={`${savedBytes ? kilobytes(savedBytes) : 'Nothing saved yet'} · videos are only listened to once, so searches, captions and titles reuse them`}>

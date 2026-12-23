@@ -11,10 +11,10 @@ function Rating({ label, value }: { label: string; value: number }) {
   return <span className="rec-dots" role="img" aria-label={`${label}: ${value} out of 5`}>{DOTS.map(dot => <i key={dot} className={dot <= value ? 'on' : undefined} />)}</span>
 }
 
-/** The model that is used when none has been chosen: the same rule the engine follows. */
+/** The model a camera on automatic uses: the same rule the engine follows. */
 export function automatic(models: Models['overview']) {
   if (!models) return ''
-  const order = [models.recommended, 'balanced', 'fast']
+  const order = [models.chosen, models.recommended, 'balanced', 'fast']
   return order.find(id => models.models.find(model => model.id === id)?.installed) ?? ''
 }
 

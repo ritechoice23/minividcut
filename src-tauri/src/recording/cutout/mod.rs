@@ -12,6 +12,7 @@ pub(crate) mod backdrop;
 pub(crate) mod catalog;
 pub(crate) mod commands;
 mod install;
+mod preference;
 mod runtime;
 pub(crate) mod settings;
 mod stage;

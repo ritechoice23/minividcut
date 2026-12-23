@@ -88,6 +88,7 @@ pub fn run() {
             recording::commands::recording_cutout,
             recording::cutout::commands::cutout_models,
             recording::cutout::commands::cutout_install,
+            recording::cutout::commands::cutout_choose,
             recording::cutout::commands::cutout_remove,
             recording::cutout::commands::cutout_cancel,
             recording::cutout::commands::cutout_benchmark,

@@ -56,6 +56,7 @@ const EDIT_TOOLS: readonly ToolDef[] = [
     from: time('From this second'), to: time('To this second'),
   })),
   tool('open-with', 'Plays some words once more at the very start as a hook. The original stays where it is.', change(span, SPAN)),
+  tool('transcribe', 'Listens to a file whose words are not known yet and writes them down, on this computer. Needed before cutting by words or showing captions. Long files take minutes; when told it is still listening, call it again.', change({ media: text('Media id such as m2') }, ['media'])),
   tool('fix-words', 'Corrects how words are written in the captions. The sound does not change.', change({ ...span, text: text('The right wording') }, [...SPAN, 'text'])),
   tool('add-footage', 'Puts part of a file over the timeline on a free track above, muted unless told otherwise. For cutaways and overlays.', change({
     media: text('Media id such as m2'), at: time('Second on the timeline'), from: time('Start within the file; 0 when left out'),

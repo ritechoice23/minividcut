@@ -174,5 +174,5 @@ export const fixTurn = (problems: readonly string[]) => [
 export const ACTIVITY: Record<string, string> = {
   'read-edit': 'Looking at the timeline…', 'read-item': 'Looking at the timeline…', 'read-words': 'Reading what is said…', 'read-footage': 'Reading what is said in the footage…',
   'read-sound': 'Listening for quiet stretches…', 'cut-quiet': 'Listening for quiet stretches…', 'find-retakes': 'Looking for lines said twice…', 'find-beats': 'Finding the beat…',
-  'look-at': 'Looking at the picture…', overview: 'Looking through the footage…', 'measure-colour': 'Measuring the colours…', 'center-speaker': 'Looking for the speaker…', 'match-volume': 'Measuring how loud each recording is…', 'save-video': 'Checking and saving a video…', 'check-edit': 'Checking the result…', 'line-up': 'Matching the sound of two recordings…',
+  transcribe: 'Writing down what is said…', 'look-at': 'Looking at the picture…', overview: 'Looking through the footage…', 'measure-colour': 'Measuring the colors…', 'center-speaker': 'Looking for the speaker…', 'match-volume': 'Measuring how loud each recording is…', 'save-video': 'Checking and saving a video…', 'check-edit': 'Checking the result…', 'line-up': 'Matching the sound of two recordings…',
 }

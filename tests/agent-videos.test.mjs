@@ -7,6 +7,7 @@ import { explainMentions, mentionMatches, mentionQuery } from '../src/edit-menti
 import { aboutPlan, asksForSeveral, REVIEW_STEPS, workTurn } from '../src/agent-tools/prompt.ts'
 import { runWork } from '../src/agent-tools/run.ts'
 import { addToSet, durationText, MAX_VIDEOS, setOf } from '../src/agent-tools/videos.ts'
+import { createHearing } from '../src/agent-tools/hear.ts'
 import { createWorker, MAX_LOOKS } from '../src/agent-tools/worker.ts'
 
 const file = (name, more = {}) => ({ kind: 'video', path: `C:/${name}`, name, duration: 30, width: 1920, height: 1080, transcript: [], ...more })
@@ -184,4 +185,28 @@ test('things are pointed at by name', () => {
   assert.equal(explainMentions(doc, 'trim @shot 12'), '“@shot 12” is the item i12.')
   assert.match(explainMentions(doc, 'use @Talk One.mp4 at @marker Here'), /m1.*k1/)
   assert.equal(explainMentions(doc, 'nothing here'), '')
+})
+
+test('the assistant can transcribe a file, and goes on waiting for a long one', async () => {
+  let finish, asked = 0
+  const run = (_file, progress) => { asked++; progress(0.4); return new Promise(done => { finish = done }) }
+  const hear = createHearing({ run, cancel() {} }, () => false, 20)
+  const { worker, state } = working(edit(file('a.mp4')), { hear })
+  const early = await worker.run('transcribe', { media: 'm1', reason: 'x' })
+  assert.match(early.text, /40% done.*again/)
+  finish(line('hello'))
+  const done = await worker.run('transcribe', { media: 'm1', reason: 'x' })
+  assert.ok(!done.error, done.text)
+  assert.equal(asked, 1)
+  assert.equal(state.shown.at(-1).media[0].transcript[0].text, 'hello')
+  assert.match((await worker.run('transcribe', { media: 'm1', reason: 'x' })).text, /already known/)
+})
+
+test('stopping the request stops the listening', async () => {
+  let stop = false, canceled = 0, end
+  const hear = createHearing({ run: () => new Promise(done => { end = done }), cancel: () => { canceled++; end([]) } }, () => stop)
+  const waiting = hear({ id: 'm1' })
+  stop = true
+  assert.deepEqual(await waiting, { cues: [] })
+  assert.equal(canceled, 1)
 })

@@ -165,6 +165,8 @@ mockIPC((command, args) => {
   return null
 }, { shouldMockEvents: true })
 
+if (new URLSearchParams(location.search).has('record')) Object.assign(answers, (await import('./record')).recording)
+
 const internals = (window as any).__TAURI_INTERNALS__
 internals.metadata.currentWebview = { label: 'main', windowLabel: 'main' }
 const media = silence(source.duration)

@@ -4,11 +4,12 @@
 import { actionById, describeCall, runAction, targetTrack, timelineSummary, type Args } from '../edit-actions.ts'
 import { detectBeats } from '../edit-analysis.ts'
 import { validate, type Pin } from '../edit-director.ts'
-import { editDuration, isClip, mediaById, prependHook, type ClipItem, type EditDocument } from '../edit-doc.ts'
+import { editDuration, isClip, mediaById, prependHook, setMediaTranscript, type ClipItem, type EditDocument, type Media } from '../edit-doc.ts'
 import { bRoll } from '../edit-sequence.ts'
 import { isFiller } from '../tighten.ts'
 import type { Range } from '../clip'
 import { checkEdit, checkFootage, isAdvice } from './check.ts'
+import type { Heard } from './hear.ts'
 import { LOOK_TOOLS, READ_TOOLS, readArgs, toolList } from './catalog.ts'
 import { addFootage, arrange, centerSpeaker, copyLook, itemOf, lineUp, matchVolume, switchCamera, type Face } from './moves.ts'
 import { writeColour, type Colour } from './picture.ts'
@@ -36,6 +37,8 @@ export type Helpers = {
   stopped: () => boolean
   remember: (note: string, everywhere: boolean) => void
   forget?: (everywhere: boolean) => void
+  /** Writes down what is said in a file; how far it is when that takes longer than one answer may. */
+  hear?: (file: Media) => Promise<Heard>
   /** Saves a draft as a video of its own, next to the open edit. */
   save?: (draft: EditDocument, name: string) => Promise<{ id: string; name: string }>
 }
@@ -154,7 +157,7 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
     if (name === 'read-item') return { text: (args.items as string[]).slice(0, 40).map(id => JSON.stringify(itemOf(doc, id))).join('\n') }
     if (name === 'read-words') {
       const all = spokenWords(doc, trackId(doc, args.track))
-      if (!all.length) return { text: 'No words are known for what is on the timeline. Either nobody speaks or it has not been transcribed yet.' }
+      if (!all.length) return { text: 'No words are known for what is on the timeline. Either nobody speaks or it has not been transcribed yet; transcribe finds out.' }
       reading = { number: (reading?.number ?? 0) + 1, words: all }
       const { text, next } = writeWords(all, range)
       return { text: `${all.length} words, #0 to #${all.length - 1}. Edit is ${sec(editDuration(doc))} long.\n${text || '(no words in that range)'}${next === undefined ? '' : `\n(More from ${sec(next)}.)`}` }
@@ -164,7 +167,7 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       if (!media) throw Error(`There is no media ${args.media}.`)
       const cues = media.transcript.filter(cue => cue.end > range.start && cue.start < range.end)
       const lines = cues.slice(0, 400).map(cue => `${cue.start.toFixed(1)}-${cue.end.toFixed(1)} ${cue.text.replace(/\s+/g, ' ').trim()}`)
-      return { text: `${media.id} "${media.name}", ${media.kind}, ${sec(media.duration)}.\n${lines.join('\n') || '(no words known)'}${cues.length > 400 ? `\n(More from ${cues[400].start.toFixed(1)}s.)` : ''}` }
+      return { text: `${media.id} "${media.name}", ${media.kind}, ${sec(media.duration)}.\n${lines.join('\n') || '(no words known; transcribe finds out what is said)'}${cues.length > 400 ? `\n(More from ${cues[400].start.toFixed(1)}s.)` : ''}` }
     }
     if (name === 'read-sound') {
       const { parts, unsure } = quietParts(doc, await listen(doc), (args.least as number) ?? 0.6)
@@ -286,6 +289,19 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       const media = mediaById(doc, first.media)!
       const next = prependHook(doc, first.media, { start: Math.max(0, first.start - 0.05), end: Math.min(media.duration, final.end + 0.12) })
       return { doc: next, label: `Open with “${all.slice(from, to + 1).map(word => word.text.trim()).join(' ').slice(0, 50)}”` }
+    }
+    if (name === 'transcribe') {
+      const media = mediaById(doc, args.media as string)
+      if (!media) throw Error(`There is no media ${args.media}.`)
+      if (media.kind === 'image') throw Error(`${media.name} is a picture, so nothing is said in it.`)
+      if (media.transcript.length) throw Error(`The words of ${media.name} are already known. Use read-footage.`)
+      if (missing.includes(media.id)) throw Error(`The file of ${media.name} cannot be found.`)
+      if (!helpers.hear) throw Error('Speech cannot be transcribed here.')
+      const heard = await helpers.hear(media)
+      if ('fraction' in heard) throw Error(`Still listening to ${media.name}, ${Math.round(heard.fraction * 100)}% done. Nothing is wrong: call transcribe with ${media.id} again to go on waiting.`)
+      if (!heard.cues) throw Error('The person did not want to download the speech model, so there is no transcript. Do not ask again.')
+      if (!heard.cues.length) throw Error(`No speech was heard in ${media.name}.`)
+      return { doc: setMediaTranscript(doc, media.id, heard.cues), label: `Transcribe ${media.name}`, note: `${heard.cues.length} lines. Read them with read-words or read-footage.` }
     }
     if (name === 'fix-words') {
       const all = words()

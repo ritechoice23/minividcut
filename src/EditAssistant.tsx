@@ -9,6 +9,7 @@ import {
 import { matchedTime, whereChanged } from './edit-director.ts'
 import { askHistory, runAsk, settleChanges, soundNote, type AskProgress } from './edit-ask.ts'
 import { askEditor, askOnce, cancelAgent, endEditor, withoutTools, type AgentLine } from './edit-agent'
+import type { Transcribe } from './agent-tools/hear'
 import { workOn, type Job as Work, type Stage } from './agent-tools/work'
 import { cutOffRun, forgetRun, saveDraft } from './agent-tools/keep.ts'
 import { asksForSeveral, asksToFinish, finishesAtOnce, FINISH_REQUEST, MARKER_REQUEST, REVIEW_REQUEST, saysGo, SERIES_REQUEST } from './agent-tools/prompt.ts'
@@ -103,7 +104,7 @@ const clock = (seconds: number) => {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
 }
 
-export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, time, selection, focusSignal, preferences, onPreferences, onOpenAiSettings, peaks, onClearSelection, onSaveVideo, videos, missing }: {
+export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, time, selection, focusSignal, preferences, onPreferences, onOpenAiSettings, peaks, onClearSelection, transcribe, onSaveVideo, videos, missing }: {
   director:{view:Director;pass?:{text:string}|null;panel?:ReactElement;ask:(text:string)=>boolean;chat:ReactElement;review:ReactElement;add:()=>void;scope:ReactElement}
   seed:string
   onPreview:(draft:EditDocument,label:string)=>void
@@ -121,6 +122,8 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
   onPreferences: (preferences: Preferences) => void
   onOpenAiSettings: () => void
   onClearSelection: () => void
+  /** Lets the assistant find out what is said in a file. */
+  transcribe: Transcribe
   /** Saves a finished draft as an edit of its own. */
   onSaveVideo: (draft: EditDocument, name: string) => Promise<{ id: string; name: string }>
   /** The videos made from this recording; `working` while a request still runs. */
@@ -200,7 +203,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
         const result = await workOn({
           line, request: [payload.request, explainMentions(base, payload.request)].filter(Boolean).join('\n'), stage: payload.stage, words: payload.context.selection?.text, time: payload.time, selection: payload.selection, pins,
           locks: pins.map(pin => pinName(base, pin)), missing: [...latest.current.missing], pictures: latest.current.preferences.aiFrames[payload.agent], turns: turns.current, current, label: job.label,
-          show: stage, save: async (draft, name) => { const made = await latest.current.onSaveVideo(draft, name); saved.push(made.name); return made }, progress: state => setProgress(all => ({ ...all, [job.id]: state })),
+          show: stage, save: async (draft, name) => { const made = await latest.current.onSaveVideo(draft, name); saved.push(made.name); return made }, transcribe, progress: state => setProgress(all => ({ ...all, [job.id]: state })),
         })
         if (line.stopped()) throw Error(AGENT_CANCELED)
         // Until something was done, the plan is still what is being talked about.

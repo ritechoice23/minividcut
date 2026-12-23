@@ -333,7 +333,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             scope:<Scope d={director} doc={screen??doc} scope={scope} select={select}/>
           }} seed={seed} key={doc.id} onPreview={showDraft} onStyle={previewStyle} doc={run?.draft??doc} selected={selected} time={time} selection={aiSelection} peaks={timelinePeaks} focusSignal={askSignal}
             preferences={preferences} onPreferences={onPreferences} onOpenAiSettings={onOpenAiSettings}
-            onClearSelection={() => setWordSelection(null)} onSaveVideo={saveVideo} missing={missing}
+            onClearSelection={() => setWordSelection(null)} transcribe={{ run: onTranscribe, cancel: onCancelTranscribe }} onSaveVideo={saveVideo} missing={missing}
             videos={working=><VideoSet list={list} open={doc.id} busy={working||!!run||exporting!==null} onOpen={id=>void open_(id)} onExport={isTauri()?ids=>void renderAll(ids):undefined} />} />
           </div>}
           {!able.assistant.on&&!review&&<div className="cut-panel">{bin}</div>}

@@ -10,6 +10,7 @@ import { onlyFile, sampleFrames, storyboard } from '../edit-frames'
 import { fingerprint } from '../edit-cache.ts'
 import { addNote, addPast, ALL_VIDEOS, briefFor, forgetNotes, forgetRun, notesFor, pastFor, saveRun } from './keep.ts'
 import { aboutPlan, CRITIC_INTRO, CRITIC_TURN, FINISH_NOW, FINISH_PLAN, FINISH_STEPS, REVIEW_PLAN, REVIEW_STEPS, SERIES_PLAN, SERIES_STEPS, WORK_INTRO, workTurn } from './prompt.ts'
+import { createHearing, type Transcribe } from './hear.ts'
 import { runWork } from './run.ts'
 import { measurePicture, type Colour } from './picture.ts'
 import type { Reading } from './speech.ts'
@@ -84,7 +85,7 @@ const STEPS = { finish: FINISH_STEPS, thorough: FINISH_STEPS, several: SERIES_ST
 const PLANS = { finish: FINISH_PLAN, thorough: FINISH_PLAN, several: SERIES_PLAN, review: REVIEW_PLAN }
 const extraFor = ({ job, part }: NonNullable<Stage>) => part === 'plan' ? PLANS[job] : part === 'now' ? FINISH_NOW : part === 'go' ? STEPS[job] : aboutPlan(STEPS[job])
 
-export async function workOn({ line, request, stage: phase, words, time, selection, pins, locks, missing, pictures, turns, current, show, save, progress, label }: {
+export async function workOn({ line, request, stage: phase, words, time, selection, pins, locks, missing, pictures, turns, current, show, save, transcribe, progress, label }: {
   line: AgentLine
   request: string
   stage: Stage
@@ -101,6 +102,7 @@ export async function workOn({ line, request, stage: phase, words, time, selecti
   show: (draft: EditDocument, live: boolean) => boolean
   /** Saves a draft as an edit of its own. */
   save: (draft: EditDocument, name: string) => Promise<{ id: string; name: string }>
+  transcribe?: Transcribe
   progress: (state: AskProgress) => void
   label: string
 }): Promise<AskResult> {
@@ -115,6 +117,7 @@ export async function workOn({ line, request, stage: phase, words, time, selecti
       board: pictures ? (doc, media, times, loud) => storyboard(media ? onlyFile(doc, media) : doc, line.stopped, times, loud) : undefined,
       colour: colourOf, face: faceOf, loudness: loudnessOf,
       save,
+      hear: transcribe && createHearing(transcribe, line.stopped),
       remember: (note, everywhere) => addNote(localStorage, everywhere ? ALL_VIDEOS : doc.id, note),
       forget: everywhere => forgetNotes(localStorage, everywhere ? ALL_VIDEOS : doc.id),
   }

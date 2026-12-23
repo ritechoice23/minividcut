@@ -17,9 +17,8 @@ import { useEditHost } from '../edit-bridge'
 import { CENTER_OUTCOME, TIGHTEN_OUTCOME, type splitOutcome } from '../editor-guidance'
 import { activeTime } from '../editor-store'
 import type { EditAsk } from '../EditsView'
-import { CENTER, type FramePosition, type Framing } from '../framing'
+import { CENTER, type FramePosition } from '../framing'
 import type { Moment } from '../moments'
-import type { Format } from '../preferences'
 import type { Mark } from '../shared/marks'
 import type { AppUpdate } from '../useAppUpdate'
 import type { AppTab } from '../workspace'
@@ -30,6 +29,7 @@ import { useSpeech } from './speech-store'
 import { selectCanRedo, selectCanUndo, selectSelectedClip, useClipDocument } from './document-store'
 import { setFormat, setSettingsOpen, useApp } from '../app-store'
 import { redoEdit, undoEdit } from './edit-actions'
+import { useCanOpenPanels, useDisabled, useExportSummary, useOutputFormat, useOutputFraming, useSelectedLocked, useTrimDisabled } from './derived'
 
 export type ClipCommandsContext = {
   addClip: () => void
@@ -38,7 +38,6 @@ export type ClipCommandsContext = {
   applyCaptionStyle: (style: CaptionStyle) => boolean
   askEdits: (ask: EditAsk, show?: boolean) => void
   cancelExport: () => void
-  canOpenPanels: boolean
   canPosition: boolean
   canSaveRange: boolean
   canTrim: boolean
@@ -50,13 +49,10 @@ export type ClipCommandsContext = {
   ck: (id: string) => string | undefined
   clearAllMarks: () => void
   clearMoments: () => void
-  disabled: boolean
   duplicateClip: (clip: Clip) => void
   editBoundary: (side: keyof Range, value: number, original?: Range) => boolean
   exportOnly: (clip: Clip) => void
   findingSpeaker: boolean
-  format: Format
-  framing: Framing
   goHome: () => Promise<void>
   listenToVideo: (auto?: boolean) => Promise<void>
   momentRunning: boolean
@@ -70,7 +66,6 @@ export type ClipCommandsContext = {
   resetRange: () => void
   resetTimeline: () => void
   reviewSection: (parts: Range[], index: number) => void
-  selectedLocked: boolean
   setFramePosition: (next: FramePosition) => void
   setRecordRename: Dispatch<SetStateAction<number>>
   setRenameSignal: Dispatch<SetStateAction<number>>
@@ -80,14 +75,12 @@ export type ClipCommandsContext = {
   splitDetail: ReturnType<typeof splitOutcome>
   splitParts: (parts: Range[] | null, selectLast?: boolean) => void
   stepMarkFrom: (back: boolean) => void
-  summary: { saved: number; failed: number; active: number; bytes: number; percent: number; total: number; canceled: number; } | null
   TABS: AppTab[]
   tightenClips: (targets: Clip[]) => void
   titleClip: (clip: Clip) => Promise<void>
   toggleAutoTitles: () => Promise<void>
   togglePanel: (next: Exclude<Panel, null>) => void
   togglePlay: () => void
-  trimDisabled: boolean
   trimSection: () => void
   updateClip: (clip: Clip) => void
   updates: AppUpdate
@@ -96,15 +89,21 @@ export type ClipCommandsContext = {
 
 export function useClipCommands(context: ClipCommandsContext) {
   const {
-    addClip, addDesign, addMarkAt, applyCaptionStyle, askEdits, cancelExport, canOpenPanels, canPosition, canSaveRange,
-    canTrim, captionsRunning, captionStyle, centerOnSpeaker, chooseExportFolder, chooseVideo, ck, clearAllMarks,
-    clearMoments, disabled, duplicateClip, editBoundary, exportOnly, findingSpeaker, format, framing, goHome,
-    listenToVideo, momentRunning, moments, noVideo, openExport, openInEdits, playerPlaying, projectBusy, removeClip,
-    resetRange, resetTimeline, reviewSection, selectedLocked, setFramePosition, setRecordRename, setRenameSignal,
-    showRecord, showSplit, splitAtPlayhead, splitDetail, splitParts, stepMarkFrom, summary, TABS, tightenClips,
-    titleClip, toggleAutoTitles, togglePanel, togglePlay, trimDisabled, trimSection, updateClip, updates,
-    zoomTimelineTo,
+    addClip, addDesign, addMarkAt, applyCaptionStyle, askEdits, cancelExport, canPosition, canSaveRange, canTrim,
+    captionsRunning, captionStyle, centerOnSpeaker, chooseExportFolder, chooseVideo, ck, clearAllMarks, clearMoments,
+    duplicateClip, editBoundary, exportOnly, findingSpeaker, goHome, listenToVideo, momentRunning, moments, noVideo,
+    openExport, openInEdits, playerPlaying, projectBusy, removeClip, resetRange, resetTimeline, reviewSection,
+    setFramePosition, setRecordRename, setRenameSignal, showRecord, showSplit, splitAtPlayhead, splitDetail,
+    splitParts, stepMarkFrom, TABS, tightenClips, titleClip, toggleAutoTitles, togglePanel, togglePlay, trimSection,
+    updateClip, updates, zoomTimelineTo,
   } = context
+  const disabled = useDisabled()
+  const canOpenPanels = useCanOpenPanels()
+  const selectedLocked = useSelectedLocked()
+  const trimDisabled = useTrimDisabled()
+  const format = useOutputFormat()
+  const framing = useOutputFraming()
+  const summary = useExportSummary()
   const appTab = useApp(state => state.appTab)
   const recordingNow = useApp(state => state.recordingNow)
   const range = useClipDocument(state => state.range)

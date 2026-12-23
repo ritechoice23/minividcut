@@ -11,9 +11,8 @@ import {
 } from '../clip'
 import type { DesignLayer } from '../design-layers'
 import { activeTime, playbackClock } from '../editor-store'
-import { frameTravel, panPosition, positionOnFace, type FramePosition, type Framing } from '../framing'
+import { frameTravel, panPosition, positionOnFace, type FramePosition } from '../framing'
 import type { Moment } from '../moments'
-import type { Format } from '../preferences'
 import type { useSequenceCompositor } from '../sequence-compositor'
 import { addMark, removeMark, stepMark, updateMark } from '../shared/marks'
 import { cutTotal, findCuts, removeCuts, wordsIn } from '../tighten'
@@ -29,6 +28,7 @@ import { selectBusy, useClipLocked, useExportState } from './export-store'
 import { setSpeakerProgress, speakerJob } from './speech-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
 import { recordEdit } from './edit-actions'
+import { useOutputFormat, useOutputFraming, useOutputPosition, useSelectedLocked } from './derived'
 
 export type TimelineEditingContext = {
   activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
@@ -39,9 +39,7 @@ export type TimelineEditingContext = {
   captionKey: string
   clipEdgeDrag: RefObject<{ clip: Clip; side: "start" | "end"; axisPointer: number; value: number; recorded: boolean; } | null>
   compact: boolean
-  format: Format
   frameDrag: RefObject<{ x: number; y: number; travel: FramePosition; position: FramePosition; } | null>
-  framing: Framing
   joined: Range[]
   localDesign: DesignLayer[] | undefined
   markShown: (at: number) => boolean
@@ -50,12 +48,10 @@ export type TimelineEditingContext = {
   playheadOffset: RefObject<number>
   playingMoment: RefObject<Moment | null>
   playUntil: RefObject<number | null>
-  position: FramePosition
   previewAspect: number
   resetWheelZoom: () => void
   revealTimelineTime: (point: number) => void
   seek: (position: number, keepSequence?: boolean) => void
-  selectedLocked: boolean
   sendSpeakerCancellation: (jobId: string) => void
   sequence: ReturnType<typeof useSequenceCompositor>
   setClipPreview: Dispatch<SetStateAction<{ id: number; remaining: number[]; } | null>>
@@ -74,12 +70,16 @@ export type TimelineEditingContext = {
 
 export function useTimelineEditing(context: TimelineEditingContext) {
   const {
-    activeCaptions, activeFormat, canPosition, canTrim, captionJob, captionKey, clipEdgeDrag, compact, format,
-    frameDrag, framing, joined, localDesign, markShown, musicPlayer, pct, playheadOffset, playingMoment, playUntil,
-    position, previewAspect, resetWheelZoom, revealTimelineTime, seek, selectedLocked, sendSpeakerCancellation,
-    sequence, setClipPreview, snapView, stopSequence, timelineDrag, timelineDuration, timelinePanned, toSource, toView,
-    track, transcript, trimDrag, visibleTime,
+    activeCaptions, activeFormat, canPosition, canTrim, captionJob, captionKey, clipEdgeDrag, compact, frameDrag,
+    joined, localDesign, markShown, musicPlayer, pct, playheadOffset, playingMoment, playUntil, previewAspect,
+    resetWheelZoom, revealTimelineTime, seek, sendSpeakerCancellation, sequence, setClipPreview, snapView,
+    stopSequence, timelineDrag, timelineDuration, timelinePanned, toSource, toView, track, transcript, trimDrag,
+    visibleTime,
   } = context
+  const selectedLocked = useSelectedLocked()
+  const format = useOutputFormat()
+  const framing = useOutputFraming()
+  const position = useOutputPosition()
   const range = useClipDocument(state => state.range)
   const clips = useClipDocument(state => state.clips)
   const selectedId = useClipDocument(state => state.selectedId)

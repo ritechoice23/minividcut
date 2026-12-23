@@ -22,6 +22,7 @@ import { setContextMenu, setMomentsOpen, setPaletteOpen, setRenaming, useUi } fr
 import { selectBusy, useClipLocked, useExportState } from './export-store'
 import { useClipDocument } from './document-store'
 import { setSettingsOpen, useApp } from '../app-store'
+import { useClipName, useDisabled, useTrimDisabled } from './derived'
 
 export type ClipMenusContext = {
   addClip: () => void
@@ -35,8 +36,6 @@ export type ClipMenusContext = {
   captionJob: RefObject<CaptionJob | null>
   chooseVideo: (draft?: Draft) => Promise<void>
   ck: (id: string) => string | undefined
-  clipName: (clip: Clip) => string
-  disabled: boolean
   duplicateClip: (clip: Clip) => void
   editBoundary: (side: keyof Range, value: number, original?: Range) => boolean
   editingCaptionJob: boolean
@@ -63,7 +62,6 @@ export type ClipMenusContext = {
   togglePanel: (next: Exclude<Panel, null>) => void
   togglePlay: () => void
   toSource: (time: number) => number
-  trimDisabled: boolean
   trimSection: () => void
   updateClip: (clip: Clip) => void
   visibleTime: { start: number; end: number; span: number; maxStart: number; }
@@ -73,11 +71,14 @@ export type ClipMenusContext = {
 export function useClipMenus(context: ClipMenusContext) {
   const {
     addClip, addMarkAt, askInput, canMixPreview, canPosition, canSaveRange, canTrim, captionClip, captionJob,
-    chooseVideo, ck, clipName, disabled, duplicateClip, editBoundary, editingCaptionJob, exportOnly, goHome, markShown,
-    musicPlayer, openExport, openInEdits, playerPlaying, previewClip, projectBusy, removeClip, removeMarkId,
-    resetTimeline, seek, selectClip, sequence, setFramePosition, splitAtPlayhead, TABS, timelineBody, titleClip,
-    togglePanel, togglePlay, toSource, trimDisabled, trimSection, updateClip, visibleTime, zoomTimelineTo,
+    chooseVideo, ck, duplicateClip, editBoundary, editingCaptionJob, exportOnly, goHome, markShown, musicPlayer,
+    openExport, openInEdits, playerPlaying, previewClip, projectBusy, removeClip, removeMarkId, resetTimeline, seek,
+    selectClip, sequence, setFramePosition, splitAtPlayhead, TABS, timelineBody, titleClip, togglePanel, togglePlay,
+    toSource, trimSection, updateClip, visibleTime, zoomTimelineTo,
   } = context
+  const disabled = useDisabled()
+  const trimDisabled = useTrimDisabled()
+  const clipName = useClipName()
   const recordingNow = useApp(state => state.recordingNow)
   const range = useClipDocument(state => state.range)
   const clips = useClipDocument(state => state.clips)

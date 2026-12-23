@@ -5,30 +5,26 @@ import type { Bookends } from '../bookends'
 import type { CaptionTrack } from '../captions'
 import { validRange, type Range } from '../clip'
 import { activeTime, playbackClock } from '../editor-store'
-import type { FramePosition, Framing } from '../framing'
 import type { Moment } from '../moments'
 import type { Music } from '../music'
-import type { Format } from '../preferences'
 import type { useSequenceCompositor } from '../sequence-compositor'
 import { message } from './editor-shared'
 import { selectDuration, useSession, videoElement } from './session-store'
 import { setNotice, useUi } from './ui-store'
 import { useExportState } from './export-store'
 import { useClipDocument } from './document-store'
+import { useOutputFormat, useOutputFraming, useOutputPosition } from './derived'
 
 export type ClipPlaybackContext = {
   activeMusic: Music | null
   bookends: Bookends
   closeClipPreview: () => void
   currentCaptions: CaptionTrack | undefined
-  format: Format
-  framing: Framing
   ignoreTimeUpdateUntil: RefObject<number>
   musicPath: string
   musicPlayer: RefObject<HTMLAudioElement | null>
   playingMoment: RefObject<Moment | null>
   playUntil: RefObject<number | null>
-  position: FramePosition
   previewSegments: Range[]
   sequence: ReturnType<typeof useSequenceCompositor>
   sequenceActive: boolean
@@ -41,10 +37,13 @@ export type ClipPlaybackContext = {
 
 export function useClipPlayback(context: ClipPlaybackContext) {
   const {
-    activeMusic, bookends, closeClipPreview, currentCaptions, format, framing, ignoreTimeUpdateUntil, musicPath,
-    musicPlayer, playingMoment, playUntil, position, previewSegments, sequence, sequenceActive, sequenceKey,
-    setPlaybackTime, stopSequence, toSource, toView,
+    activeMusic, bookends, closeClipPreview, currentCaptions, ignoreTimeUpdateUntil, musicPath, musicPlayer,
+    playingMoment, playUntil, previewSegments, sequence, sequenceActive, sequenceKey, setPlaybackTime, stopSequence,
+    toSource, toView,
   } = context
+  const format = useOutputFormat()
+  const framing = useOutputFraming()
+  const position = useOutputPosition()
   const range = useClipDocument(state => state.range)
   const clips = useClipDocument(state => state.clips)
   const selectedId = useClipDocument(state => state.selectedId)

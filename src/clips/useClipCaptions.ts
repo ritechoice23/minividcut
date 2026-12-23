@@ -18,16 +18,17 @@ import { exportLock, selectBusy, useExportState } from './export-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
 import { useApp } from '../app-store'
 import { recordEdit, recordRapidEdit } from './edit-actions'
+import { useHasKeptEdit } from './derived'
 
 export type ClipCaptionsContext = {
-  hasKeptEdit: boolean
   selectClip: (clip: Clip) => void
   speech: SpeechQueue
   withSpeech: <T>(owner: string, work: () => Promise<T>) => Promise<T>
 }
 
 export function useClipCaptions(context: ClipCaptionsContext) {
-  const { hasKeptEdit, selectClip, speech, withSpeech } = context
+  const { selectClip, speech, withSpeech } = context
+  const hasKeptEdit = useHasKeptEdit()
   const draftFormat = useApp(state => state.draftFormat)
   const range = useClipDocument(state => state.range)
   const clips = useClipDocument(state => state.clips)

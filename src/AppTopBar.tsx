@@ -17,6 +17,7 @@ import { setMomentsOpen, setNotice, setPaletteOpen, setVisibleHint } from './cli
 import { selectBusy, useExportState } from './clips/export-store'
 import { useClipDocument } from './clips/document-store'
 import { setAppTab, setSettingsOpen, useApp } from './app-store'
+import { useExportSummary } from './clips/derived'
 
 export type AppTopBarProps = {
   activeProjectId: RefObject<string | null>
@@ -36,7 +37,6 @@ export type AppTopBarProps = {
   setTitleHost: Dispatch<SetStateAction<HTMLElement | null>>
   showHint: boolean
   stepButton: { label: string; icon: ReactElement; run: () => void; disabled: boolean; } | null
-  summary: { saved: number; failed: number; active: number; bytes: number; percent: number; total: number; canceled: number; } | null
   tabs: AppTab[]
   togglePanel: (next: Exclude<Panel, null>) => void
   updates: AppUpdate
@@ -45,9 +45,10 @@ export type AppTopBarProps = {
 export function AppTopBar(props: AppTopBarProps) {
   const {
     activeProjectId, canExport, folderTarget, homeStats, linkPercent, multipleVideos, nextStep, onHome, openExport,
-    projectBusy, renameProject, renameSignal, setActionHost, setCrumbHost, setTitleHost, showHint, stepButton, summary,
-    tabs, togglePanel, updates,
+    projectBusy, renameProject, renameSignal, setActionHost, setCrumbHost, setTitleHost, showHint, stepButton, tabs,
+    togglePanel, updates,
   } = props
+  const summary = useExportSummary()
   const appTab = useApp(state => state.appTab)
   const settingsOpen = useApp(state => state.settingsOpen)
   const recordingNow = useApp(state => state.recordingNow)

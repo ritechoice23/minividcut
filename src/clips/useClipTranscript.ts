@@ -9,9 +9,7 @@ import type { CaptionModel, CaptionProgress } from '../CaptionEditor'
 import { captionsForKept, captionSlice, DEFAULT_CAPTION_STYLE, type CaptionCue, type CaptionTrack } from '../captions'
 import { clipSegments, keptParts, withSegments, type Range } from '../clip'
 import type { FolderTarget } from '../FolderProject'
-import type { FramePosition, Framing } from '../framing'
 import { missingTranscriptRanges } from '../moments'
-import type { Format } from '../preferences'
 import type { useSequenceCompositor } from '../sequence-compositor'
 import { findCuts } from '../tighten'
 import type { CaptionJob } from './caption-job'
@@ -24,6 +22,7 @@ import { listenJob, momentCache, setListening, setListeningCanceling, setTranscr
 import { selectSelectedClip, useClipDocument } from './document-store'
 import { useApp } from '../app-store'
 import { recordEdit } from './edit-actions'
+import { useDisabled, useOutputFormat, useOutputFraming, useOutputPosition } from './derived'
 
 export type ClipTranscriptContext = {
   cancelSpeech: (owner: string) => void
@@ -33,13 +32,9 @@ export type ClipTranscriptContext = {
   closeClipPreview: () => void
   compact: boolean
   currentCaptions: CaptionTrack | undefined
-  disabled: boolean
   folderTarget: FolderTarget | null
-  format: Format
-  framing: Framing
   joined: Range[]
   musicPlayer: RefObject<HTMLAudioElement | null>
-  position: FramePosition
   refreshCaptionModel: () => Promise<CaptionModel>
   seek: (position: number, keepSequence?: boolean) => void
   sequence: ReturnType<typeof useSequenceCompositor>
@@ -52,10 +47,14 @@ export type ClipTranscriptContext = {
 
 export function useClipTranscript(context: ClipTranscriptContext) {
   const {
-    cancelSpeech, canMixPreview, captionJob, captionsRunning, closeClipPreview, compact, currentCaptions, disabled,
-    folderTarget, format, framing, joined, musicPlayer, position, refreshCaptionModel, seek, sequence, setClipPreview,
-    stopSequence, toSource, transcript, withSpeech,
+    cancelSpeech, canMixPreview, captionJob, captionsRunning, closeClipPreview, compact, currentCaptions, folderTarget,
+    joined, musicPlayer, refreshCaptionModel, seek, sequence, setClipPreview, stopSequence, toSource, transcript,
+    withSpeech,
   } = context
+  const disabled = useDisabled()
+  const format = useOutputFormat()
+  const framing = useOutputFraming()
+  const position = useOutputPosition()
   const preferences = useApp(state => state.preferences)
   const settingsOpen = useApp(state => state.settingsOpen)
   const recordingNow = useApp(state => state.recordingNow)

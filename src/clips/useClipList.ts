@@ -15,9 +15,7 @@ import type { ClipRowActions } from '../ClipRow'
 import { designLayersFor } from '../design-layers'
 import { editFromShort, prepareHandoff, resolveExtras, withClipColor, type HandoffFile } from '../edit-handoff'
 import type { EditAsk } from '../EditsView'
-import type { FramePosition, Framing } from '../framing'
 import { effectiveMusic, type Music } from '../music'
-import type { Format } from '../preferences'
 import type { useSequenceCompositor } from '../sequence-compositor'
 import type { CaptionJob } from './caption-job'
 import { clipDocument, useClipDocument } from './document-store'
@@ -27,6 +25,7 @@ import { closeClipActions, closeToolbarMenu, setCaptionsOpen, setClipActions, se
 import { exportLock, selectBusy, setExportChecked, setExportOpen, setHandoff, useExportState } from './export-store'
 import { useApp } from '../app-store'
 import { recordEdit } from './edit-actions'
+import { useClipName, useDisabled, useHasKeptEdit, useOutputFormat, useOutputFraming, useOutputPosition } from './derived'
 
 export type ClipListContext = {
   activeMusic: Music | null
@@ -36,19 +35,13 @@ export type ClipListContext = {
   captionClip: (clip: Clip) => void
   captionJob: RefObject<CaptionJob | null>
   captionsRunning: boolean
-  clipName: (clip: Clip) => string
   clipPreview: { id: number; remaining: number[]; } | null
   currentCaptions: CaptionTrack | undefined
-  disabled: boolean
-  format: Format
-  framing: Framing
-  hasKeptEdit: boolean
   heardCues: CaptionCue[]
   momentRunning: boolean
   musicPath: string
   musicPlayer: RefObject<HTMLAudioElement | null>
   playUntil: RefObject<number | null>
-  position: FramePosition
   previewSegments: Range[]
   renameClick: RefObject<number | null>
   renameClip: (id: number, title: string) => void
@@ -64,11 +57,16 @@ export type ClipListContext = {
 
 export function useClipList(context: ClipListContext) {
   const {
-    activeMusic, askEdits, bookends, canMixPreview, captionClip, captionJob, captionsRunning, clipName, clipPreview,
-    currentCaptions, disabled, format, framing, hasKeptEdit, heardCues, momentRunning, musicPath, musicPlayer,
-    playUntil, position, previewSegments, renameClick, renameClip, resetRange, selectClip, sequence, setClipPreview,
-    stopSequence, tightenClips, titleClip, updateClip,
+    activeMusic, askEdits, bookends, canMixPreview, captionClip, captionJob, captionsRunning, clipPreview,
+    currentCaptions, heardCues, momentRunning, musicPath, musicPlayer, playUntil, previewSegments, renameClick,
+    renameClip, resetRange, selectClip, sequence, setClipPreview, stopSequence, tightenClips, titleClip, updateClip,
   } = context
+  const disabled = useDisabled()
+  const format = useOutputFormat()
+  const framing = useOutputFraming()
+  const position = useOutputPosition()
+  const hasKeptEdit = useHasKeptEdit()
+  const clipName = useClipName()
   const draftFormat = useApp(state => state.draftFormat)
   const range = useClipDocument(state => state.range)
   const clips = useClipDocument(state => state.clips)

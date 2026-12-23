@@ -5,9 +5,9 @@ import type { Panel } from './editor-shared'
 import { selectHasSource, useSession } from './session-store'
 import { setMomentsOpen, useUi } from './ui-store'
 import { selectBusy, useExportState } from './export-store'
+import { useCanOpenPanels } from './derived'
 
 export type ClipsRailProps = {
-  canOpenPanels: boolean
   folderSearch: { request: string; limit: number; total: number; } | null
   momentRunning: boolean
   multipleVideos: boolean
@@ -16,7 +16,8 @@ export type ClipsRailProps = {
 }
 
 export function ClipsRail(props: ClipsRailProps) {
-  const { canOpenPanels, folderSearch, momentRunning, multipleVideos, items, togglePanel } = props
+  const { folderSearch, momentRunning, multipleVideos, items, togglePanel } = props
+  const canOpenPanels = useCanOpenPanels()
   const busy = useExportState(selectBusy)
   const panel = useUi(state => state.panel)
   const momentsOpen = useUi(state => state.momentsOpen)

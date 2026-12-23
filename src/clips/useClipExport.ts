@@ -23,17 +23,18 @@ import { setEditStatus, setMomentsOpen, setNotice, setPanel } from './ui-store'
 import { cancelRequested, exportClipIds, exportLock, exportOwners, exportReady, exportRequest, pendingFileCancels, selectBusy, setCancelingExport, setExportBatch, setExportChecked, setExportOpen, setPreparingExportArtwork, useExportState } from './export-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
 import { useApp } from '../app-store'
+import { useClipName, useHasKeptEdit } from './derived'
 
 export type ClipExportContext = {
   activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
   clipFrames: Record<number, string>
-  clipName: (clip: Clip) => string
-  hasKeptEdit: boolean
   publisher: ReturnType<typeof usePublisher>
 }
 
 export function useClipExport(context: ClipExportContext) {
-  const { activeCaptions, clipFrames, clipName, hasKeptEdit, publisher } = context
+  const { activeCaptions, clipFrames, publisher } = context
+  const hasKeptEdit = useHasKeptEdit()
+  const clipName = useClipName()
   const preferences = useApp(state => state.preferences)
   const draftFormat = useApp(state => state.draftFormat)
   const draftQuality = useApp(state => state.draftQuality)

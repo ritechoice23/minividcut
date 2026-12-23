@@ -13,8 +13,6 @@ import type { DesignEntry } from '../DesignMenu'
 import { DesignPreview } from '../DesignPreview'
 import { EditGuides } from '../EditGuides'
 import { playbackClock } from '../editor-store'
-import type { Framing } from '../framing'
-import type { Format } from '../preferences'
 import type { useSequenceCompositor } from '../sequence-compositor'
 import { setSelectedDesignId } from './editor-shared'
 import { ImportPrompt, Transport } from './ViewerParts'
@@ -23,6 +21,7 @@ import { setMuted, setNotice, setPlaying, setPreviewVolume, setVisibleHint, useU
 import { selectBusy, useExportState } from './export-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
 import { setFormat } from '../app-store'
+import { useClipName, useDisabled, useOutputFormat, useOutputFraming, useSelectedLocked } from './derived'
 
 export type ClipsViewerProps = {
   activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
@@ -33,16 +32,12 @@ export type ClipsViewerProps = {
   changeDesign: (entry: DesignEntry, next: DesignLayer) => void
   chooseVideo: (draft?: Draft) => Promise<void>
   clipFrames: Record<number, string>
-  clipName: (clip: Clip) => string
   closeClipPreview: () => void
   compact: boolean
   designEntries: DesignEntry[]
   designImages: { images: Map<string, ImageBitmap>; missing: Set<string>; }
-  disabled: boolean
   editingCaptionJob: boolean
   endPan: () => void
-  format: Format
-  framing: Framing
   ignoreTimeUpdateUntil: RefObject<number>
   movePan: (event: PointerEvent<HTMLDivElement>) => void
   musicPath: string
@@ -58,7 +53,6 @@ export type ClipsViewerProps = {
   seekPlayback: (offset: number) => void
   selectClip: (clip: Clip) => void
   selectedLayerId: string | null
-  selectedLocked: boolean
   sequence: ReturnType<typeof useSequenceCompositor>
   sequenceActive: boolean
   sequenceKey: string
@@ -78,12 +72,17 @@ export type ClipsViewerProps = {
 export function ClipsViewer(props: ClipsViewerProps) {
   const {
     activeCaptions, activeDesign, addDesignKey, canMixPreview, canPosition, changeDesign, chooseVideo, clipFrames,
-    clipName, closeClipPreview, compact, designEntries, designImages, disabled, editingCaptionJob, endPan, format,
-    framing, ignoreTimeUpdateUntil, movePan, musicPath, musicPlayer, nextClip, objectPosition, playerPlaying,
-    playUntil, previousClip, resumeAfterSourceSwap, saveCaptionStyle, seek, seekPlayback, selectClip, selectedLayerId,
-    selectedLocked, sequence, sequenceActive, sequenceKey, setMusicPlayer, setPlaybackTime, setPreviewAspect,
-    showCaptionEditor, startPan, stopSequence, syncMusic, timelineDuration, togglePlay, toView, useProxy,
+    closeClipPreview, compact, designEntries, designImages, editingCaptionJob, endPan, ignoreTimeUpdateUntil, movePan,
+    musicPath, musicPlayer, nextClip, objectPosition, playerPlaying, playUntil, previousClip, resumeAfterSourceSwap,
+    saveCaptionStyle, seek, seekPlayback, selectClip, selectedLayerId, sequence, sequenceActive, sequenceKey,
+    setMusicPlayer, setPlaybackTime, setPreviewAspect, showCaptionEditor, startPan, stopSequence, syncMusic,
+    timelineDuration, togglePlay, toView, useProxy,
   } = props
+  const disabled = useDisabled()
+  const selectedLocked = useSelectedLocked()
+  const format = useOutputFormat()
+  const framing = useOutputFraming()
+  const clipName = useClipName()
   const selectedClip = useClipDocument(selectSelectedClip)
   const busy = useExportState(selectBusy)
   const panel = useUi(state => state.panel)

@@ -2,7 +2,10 @@
 // Every function takes and returns a plain list and returns the same list object when nothing
 // changed, so callers can tell "no change" apart from "changed" by identity. Times are in seconds.
 
-export type Mark = { id: string; at: number; label: string; color?: string }
+/** How far a note on the timeline is: asked for, done and waiting to be looked at, or accepted by the person. */
+export const MARK_STATES = ['todo', 'ready', 'approved'] as const
+export type MarkState = (typeof MARK_STATES)[number]
+export type Mark = { id: string; at: number; label: string; color?: string; state?: MarkState }
 export const MAX_MARKS = 200
 
 const round = (value: number) => Math.round(value * 1000) / 1000
@@ -27,6 +30,14 @@ export function updateMark(marks: readonly Mark[], id: string, patch: Partial<Pi
   if (!found) return marks
   const next = { ...found, ...(patch.label !== undefined ? { label: patch.label.trim().slice(0, 60) } : {}), ...(patch.at !== undefined ? { at: round(Math.max(0, patch.at)) } : {}), ...(patch.color ? { color: patch.color } : {}) }
   return marks.map(mark => mark.id === id ? next : mark).sort(byTime)
+}
+
+/** Sets how far a mark is, or makes it an ordinary mark again. */
+export function setMarkState(marks: readonly Mark[], id: string, state?: MarkState): readonly Mark[] {
+  const found = marks.find(mark => mark.id === id)
+  if (!found || found.state === state) return marks
+  const { state: _old, ...plain } = found
+  return marks.map(mark => mark.id === id ? state ? { ...plain, state } : plain : mark)
 }
 
 /** The mark nearest a time, within `within` seconds. */

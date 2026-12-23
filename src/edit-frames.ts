@@ -2,7 +2,8 @@
 // the export would: text, captions, colour and all.
 
 import { captionMap, paint } from './edit-canvas.ts'
-import { editDuration, type EditDocument } from './edit-doc.ts'
+import { editDuration, placeMedia, type EditDocument } from './edit-doc.ts'
+import { setProps } from './edit-render.ts'
 import { releasePictures, syncPictures, type Pictures } from './edit-export.ts'
 import { frameTimes } from './edit-ask.ts'
 
@@ -30,33 +31,76 @@ function drawGuide(context: CanvasRenderingContext2D, time: number) {
 }
 
 /** Evenly chosen moments of the edit as JPEG data addresses. Whatever cannot be drawn is left out. */
-export async function sampleFrames(doc: EditDocument, stopped: () => boolean, wanted?: readonly number[]): Promise<{ times: number[]; images: string[] }> {
+const TILE = 256
+const COLUMNS = 4
+/** Many small stills on one sheet, each with its time, for finding a moment without looking at every picture. */
+export async function storyboard(doc: EditDocument, stopped: () => boolean, moments: readonly number[]): Promise<{ times: number[]; image?: string }> {
+  const { times, canvases } = await paintFrames(doc, stopped, moments, TILE, 25_000)
+  if (!canvases.length) return { times }
+  const { width, height } = canvases[0]
+  const sheet = document.createElement('canvas')
+  const across = Math.min(COLUMNS, canvases.length)
+  sheet.width = across * width
+  sheet.height = Math.ceil(canvases.length / across) * height
+  const context = sheet.getContext('2d', { alpha: false })
+  if (!context) return { times: [] }
+  canvases.forEach((tile, at) => {
+    const [x, y] = [at % across * width, Math.floor(at / across) * height]
+    context.drawImage(tile, x, y)
+    context.fillStyle = '#000b'
+    context.fillRect(x, y, 58, 18)
+    context.fillStyle = '#fff'
+    context.font = '13px Arial'
+    context.fillText(`${times[at].toFixed(1)}s`, x + 5, y + 13)
+  })
+  return { times, image: sheet.toDataURL('image/jpeg', 0.72) }
+}
+
+/** A file on its own, so its pictures can be looked at in its own time wherever it is used, if at all. */
+export function onlyFile(doc: EditDocument, media: string): EditDocument {
+  const file = doc.media.find(entry => entry.id === media)
+  if (!file || file.kind === 'audio') throw Error(file ? 'That is a sound, so there is nothing to see.' : `There is no media ${media}.`)
+  const placed = placeMedia({ ...doc, format: file.width >= file.height ? 'landscape' : 'portrait', tracks: [{ id: 't1', name: 'Track 1' }], items: [], markers: undefined }, media, { track: 't1', start: 0 })
+  if (!placed) throw Error('That file cannot be shown.')
+  return setProps(placed.doc, placed.id, { caption: 'Off' })
+}
+
+async function paintFrames(doc: EditDocument, stopped: () => boolean, moments: readonly number[], longEdge: number, patienceMs: number) {
   const times: number[] = []
-  const images: string[] = []
-  const canvas = document.createElement('canvas')
+  const canvases: HTMLCanvasElement[] = []
   const wide = doc.format === 'landscape'
-  canvas.width = wide ? LONG_EDGE : Math.round(LONG_EDGE * 9 / 16)
-  canvas.height = wide ? Math.round(LONG_EDGE * 9 / 16) : LONG_EDGE
-  const context = canvas.getContext('2d', { alpha: false })
-  if (!context) return { times, images }
+  const short = Math.round(longEdge * 9 / 16)
   const cues = captionMap(doc)
   const pool: Pictures = new Map()
   const patience = new AbortController()
-  const timer = window.setTimeout(() => patience.abort(), PATIENCE_MS)
+  const timer = window.setTimeout(() => patience.abort(), patienceMs)
   try {
-    for (const time of wanted ?? frameTimes(doc.items, editDuration(doc))) {
+    for (const time of moments) {
       if (stopped() || patience.signal.aborted) break
+      const canvas = document.createElement('canvas')
+      canvas.width = wide ? longEdge : short
+      canvas.height = wide ? short : longEdge
+      const context = canvas.getContext('2d', { alpha: false })
+      if (!context) break
       try {
         await syncPictures(pool, doc, time, patience.signal)
         paint(context, doc, time, id => pool.get(id), cues)
-        if (wanted) drawGuide(context, time)
-        images.push(canvas.toDataURL('image/jpeg', 0.7))
         times.push(time)
+        canvases.push(canvas)
       } catch { /* a missing or unreadable file: the others still help */ }
     }
   } finally {
     clearTimeout(timer)
     releasePictures(pool)
   }
-  return { times, images }
+  return { times, canvases }
+}
+
+export async function sampleFrames(doc: EditDocument, stopped: () => boolean, wanted?: readonly number[]): Promise<{ times: number[]; images: string[] }> {
+  const { times, canvases } = await paintFrames(doc, stopped, wanted ?? frameTimes(doc.items, editDuration(doc)), LONG_EDGE, PATIENCE_MS)
+  return { times, images: canvases.map((canvas, at) => {
+    const context = canvas.getContext('2d')
+    if (wanted && context) drawGuide(context, times[at])
+    return canvas.toDataURL('image/jpeg', 0.7)
+  }) }
 }

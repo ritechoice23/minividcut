@@ -10,7 +10,7 @@
 // higher track covers a lower one in the picture.
 
 import type { CaptionCue, CaptionWord } from './captions'
-import { MAX_MARKS, type Mark } from './shared/marks.ts'
+import { MARK_STATES, MAX_MARKS, type Mark, type MarkState } from './shared/marks.ts'
 import type { Range } from './clip'
 import { normalizeDesignLayers, DESIGN_MAX_LAYERS, type DesignLayer } from './design-layers.ts'
 import { properties, position, type Props } from './edit-properties.ts'
@@ -702,7 +702,7 @@ export function parseEditReport(raw: string | null): ParsedEdit {
       for (const entry of data.markers.slice(0, MAX_MARKERS)) {
         const m = entry as Record<string, unknown> | null
         if (m && typeof m.id === 'string' && /^k\d{1,9}$/.test(m.id) && !markers.some(other => other.id === m.id) && finite(m.at) && m.at >= 0 && m.at < 86_400 * 2)
-          markers.push({ id: m.id, at: round(m.at), label: text(m.label, 60), ...(typeof m.color === 'string' && /^#[0-9a-f]{6}$/i.test(m.color) ? { color: m.color } : {}) })
+          markers.push({ id: m.id, at: round(m.at), label: text(m.label, 60), ...(typeof m.color === 'string' && /^#[0-9a-f]{6}$/i.test(m.color) ? { color: m.color } : {}), ...((MARK_STATES as readonly unknown[]).includes(m.state) ? { state: m.state as MarkState } : {}) })
       }
     }
     return {

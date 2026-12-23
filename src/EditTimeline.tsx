@@ -32,6 +32,7 @@ const clock = (seconds: number) => {
   const whole = Math.max(0, Math.round(seconds))
   return `${String(Math.floor(whole / 60)).padStart(2, '0')}:${String(whole % 60).padStart(2, '0')}`
 }
+const MARKER_STATE = { todo: 'to do', ready: 'ready to check', approved: 'approved' } as const
 const STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600]
 
 type Props = {
@@ -71,6 +72,7 @@ type Props = {
   onTranscribe: (media: string) => void
   /** A marker was double clicked (rename) or clicked with Alt (remove). */
   onMarker?: (id: string, what: 'rename' | 'remove') => void
+  onMarkerMenu?: (id: string, event: React.MouseEvent) => void
   /** Items boxed in by a Shift drag across empty lane space. */
   onSelectMany?: (ids: string[]) => void
 }
@@ -415,12 +417,13 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
         {props.frame && props.frame.until > Math.max(props.frame.at, win.start) && props.frame.at < win.end &&
           <span className="et-frameband" aria-hidden="true" style={{ left: `${pct(Math.max(props.frame.at, win.start))}%`, width: `${100 * (Math.min(props.frame.until, win.end) - Math.max(props.frame.at, win.start)) / span}%` }} />}
         {marks.map(at => <span key={at} className="et-mark" style={{ left: `${pct(at)}%` }}>{rulerLabel(at, step)}</span>)}
-        {markersOf(doc).filter(marker => marker.at >= win.start && marker.at <= win.end).map(marker => <button key={marker.id} type="button" className="et-marker" data-marker={marker.id}
-          style={{ left: `${pct(marker.at)}%`, ...(marker.color ? { color: marker.color } : {}) }} title={`${marker.label || 'Marker'} · ${clock(marker.at)} (double click to rename, Alt click to remove)`}
-          aria-label={`Marker ${marker.label || clock(marker.at)}`}
+        {markersOf(doc).filter(marker => marker.at >= win.start && marker.at <= win.end).map(marker => <button key={marker.id} type="button" className={`et-marker${marker.state ? ` ${marker.state}` : ''}`} data-marker={marker.id}
+          style={{ left: `${pct(marker.at)}%`, ...(marker.color ? { color: marker.color } : {}) }} title={`${marker.label || 'Marker'} · ${clock(marker.at)} ${marker.state ? ` · ${MARKER_STATE[marker.state]}` : ''} (right click for more)`}
+          aria-label={`Marker ${marker.label || clock(marker.at)}${marker.state ? `, ${MARKER_STATE[marker.state]}` : ''}`}
           onPointerDown={event => event.stopPropagation()}
           onClick={event => { event.stopPropagation(); if (event.altKey) props.onMarker?.(marker.id, 'remove'); else onSeek(marker.at) }}
-          onDoubleClick={event => { event.stopPropagation(); props.onMarker?.(marker.id, 'rename') }}>
+          onDoubleClick={event => { event.stopPropagation(); props.onMarker?.(marker.id, 'rename') }}
+          onContextMenu={event => { event.preventDefault(); event.stopPropagation(); props.onMarkerMenu?.(marker.id, event) }}>
           <span aria-hidden="true" />{marker.label && <em>{marker.label}</em>}</button>)}
       </div>
       {rows}

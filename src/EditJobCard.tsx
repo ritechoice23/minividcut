@@ -3,9 +3,10 @@ import { AGENT_SIGNED_OUT, agentMessage } from './agents.ts'
 import { changeEffect, type Change } from './edit-ai.ts'
 import type { AskProgress } from './edit-ask.ts'
 import type { Job } from './edit-jobs.ts'
+import { durationText } from './agent-tools/videos.ts'
 import { useEffect, useState } from 'react'
 
-export type JobResult = { reply: string; changes: Change[]; note?: string }
+export type JobResult = { reply: string; changes: Change[]; note?: string; length?: readonly [number, number] }
 
 /** Seconds since the work began, so a long think never looks stuck. */
 function Elapsed() {
@@ -53,6 +54,7 @@ export function EditJobCard({ job, agentName, progress, picks, editable, onToggl
         : <button type="button" className="icon-button compact" aria-label={`Dismiss ${job.label}`} title="Dismiss" onClick={onDismiss}><X size={12} aria-hidden="true" /></button>}
     </header>
     {job.status === 'failed' && <p className="edit-job-error">{job.error === AGENT_SIGNED_OUT ? `Sign in to ${agentName || 'the assistant'} again in Settings, AI.` : agentMessage(job.error, agentName || 'The assistant') || job.error}</p>}
+    {result?.length && durationText(result.length[0]) !== durationText(result.length[1]) && <p className="edit-job-length"><span>{durationText(result.length[0])}</span> → <b>{durationText(result.length[1])}</b></p>}
     {reply && <p className="edit-job-reply">{reply}</p>}
     {steps.length > 0 && <ul className="edit-steps">{steps.map((step, at) => <li key={at}><Check size={12} aria-hidden="true" />{step}</li>)}</ul>}
     {thought && <p className="edit-job-thought" aria-live="off">{thought}</p>}

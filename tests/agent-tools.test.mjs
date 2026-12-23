@@ -7,7 +7,7 @@ import { readArgs, toolList } from '../src/agent-tools/catalog.ts'
 import { checkEdit } from '../src/agent-tools/check.ts'
 import { soundOffset, quietParts, STEP } from '../src/agent-tools/sound.ts'
 import { findRetakes, removeRanges, spokenWords } from '../src/agent-tools/speech.ts'
-import { createWorker, MAX_TOOL_CALLS } from '../src/agent-tools/worker.ts'
+import { createWorker, MAX_LOOKS, MAX_TOOL_CALLS } from '../src/agent-tools/worker.ts'
 
 /** Words of `text` spoken from `at`, each 0.3 s with 0.1 s between; "|" is a pause of two seconds. */
 function speak(text, at = 1) {
@@ -287,8 +287,8 @@ test('pictures are capped and the same question twice is not answered twice', as
   const { worker } = working(doc, sound, { look: async (_, times) => { drawn += times.length; return { times, images: times.map(() => 'data:image/jpeg;base64,AA') } } })
   assert.equal((await worker.run('look-at', { times: [1, 2] })).images.length, 2)
   assert.match((await worker.run('look-at', { times: [1, 2] })).text, /Nothing has changed/)
-  for (let at = 0; at < 5; at++) await worker.run('look-at', { times: [1, 2, 3, 4, 5, 6 + at] })
-  assert.ok(drawn <= 24)
+  for (let at = 0; at < 12; at++) await worker.run('look-at', { times: [1, 2, 3, 4, 5, 6 + at] })
+  assert.equal(drawn, MAX_LOOKS - (MAX_LOOKS - 2) % 6)
 })
 
 test('only new mistakes are brought up at the end', async () => {

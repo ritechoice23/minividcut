@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { invoke, isTauri } from '@tauri-apps/api/core'
-import { EDITS_KEY, metaOf, newEdit, parseEditList, removeEditMeta, upsertEditMeta, type EditDocument, type EditMeta } from '../edit-doc.ts'
+import { cleanEditName, EDITS_KEY, metaOf, newEdit, parseEditList, removeEditMeta, upsertEditMeta, type EditDocument, type EditMeta } from '../edit-doc.ts'
 import { closeRun, commitStep, emptyHistory, sameContent, stepBack, stepForward, type History } from '../edit-history.ts'
 import { forgetMissing } from '../edit-cache.ts'
 import { uniqueName } from '../projects.ts'
+import { addToSet } from '../agent-tools/videos.ts'
 import { savedEditIds, store } from './edit-store.ts'
 
 /**
@@ -196,10 +197,27 @@ export function useEditSession({ hint, hintRef, setNotice, onList, fresh }: {
     setList(items => upsertEditMeta(items, metaOf(copy)))
   }
 
+  const names = useRef(list)
+  names.current = list
+  /** Saves a copy as an edit of its own, under a name no other edit has. */
+  const saveVersion = async (draft: EditDocument, name: string) => {
+    const now = Date.now()
+    const copy = { ...draft, id: crypto.randomUUID(), name: uniqueName(cleanEditName(name) || draft.name, names.current.map(item => item.name)), createdAt: now, updatedAt: now }
+    await saveNew(copy)
+    names.current = upsertEditMeta(names.current, metaOf(copy))
+    return { id: copy.id, name: copy.name }
+  }
+  /** The same, and listed as made from the recording it came from. */
+  const saveVideo = async (draft: EditDocument, name: string) => {
+    const made = await saveVersion(draft, name)
+    addToSet(localStorage, draft.id, made.id)
+    return made
+  }
+
   // Keeps the home screen's list of edits in step with this one.
   useEffect(() => { onList(list) }, [list, onList])
 
-  return { list, doc, docRef, saveState, history, show, commit, endRun, rewrite, undo, redo, flushPending, open, startEdit, removeEdit, saveNew }
+  return { list, doc, docRef, saveState, history, show, commit, endRun, rewrite, undo, redo, flushPending, open, startEdit, removeEdit, saveNew, saveVersion, saveVideo }
 }
 
 export type EditSession = ReturnType<typeof useEditSession>

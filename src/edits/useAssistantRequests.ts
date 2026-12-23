@@ -3,11 +3,14 @@ import { editDuration, isClip, type EditDocument } from '../edit-doc.ts'
 import type { Director } from '../useDirector'
 import { preciseClock } from './edits-format.ts'
 
+/** The label of a request that reworks the whole edit. */
+const WHOLE_JOB = 'Finish this video'
+
 /**
  * What is asked of the assistant: keeping its preview, plain undo and redo, anything else
  * passed to the director, and the first pass a new edit's brief asks for once its footage is in.
  */
-export function useAssistantRequests({ doc, docRef, run, review, adding, transcribing, scope, director, commit, undo, redo, setLibrary }: {
+export function useAssistantRequests({ doc, docRef, run, review, adding, transcribing, scope, director, commit, undo, redo, setLibrary, saveVersion }: {
   doc: EditDocument | null
   docRef: { readonly current: EditDocument | null }
   run: Director['run']
@@ -22,13 +25,18 @@ export function useAssistantRequests({ doc, docRef, run, review, adding, transcr
   undo: () => void
   redo: () => void
   setLibrary: (shelf: undefined) => void
+  /** Keeps a copy of an edit in the list of edits. */
+  saveVersion: (doc: EditDocument, name: string) => Promise<unknown>
 }) {
   const keep=()=>{
     if(!run||run.stream||run.before||docRef.current!==run.base)return
+    const before=run.base
     commit(run.draft)
     if(docRef.current!==run.draft){director.report('No changes were kept. Check locks or discard the preview.');return}
     director.add('✓ Kept '+run.label+' · '+preciseClock(editDuration(run.draft)))
     director.finish()
+    // Undo is gone once another edit is opened, so what a whole-video job started from is kept as well.
+    if(run.label===WHOLE_JOB)void saveVersion(before,before.name+' (before)').catch(()=>{})
   }
   const [firstPass,setFirstPass]=useState<{id:string;text:string}|null>(null)
   const [firstRequest,pass]=useState<{text:string}|null>(null)

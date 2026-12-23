@@ -56,9 +56,51 @@ pub async fn edit_samples(
     .await
 }
 
+/// Noise reduction in dB when none is chosen.
+pub const NOISE: f64 = 10.;
+
 /// The noise filter an export applies to a sound marked "Reduce noise". The audition
 /// uses the same text, so what is heard is what is exported.
-pub const NOISE_FILTER: &str = "highpass=f=80,afftdn=nr=10";
+pub fn noise_filter(strength: f64) -> String {
+    let strength = if strength.is_finite() { strength.clamp(3., 30.) } else { NOISE };
+    format!("highpass=f=80,afftdn=nr={strength}")
+}
+
+/// How loud a file is over a stretch of it, in LUFS, or nothing when it is silent there.
+#[tauri::command]
+pub async fn edit_loudness(app: AppHandle, path: PathBuf, start: f64, seconds: f64) -> Result<Option<f64>, String> {
+    if !app.asset_protocol_scope().is_allowed(&path)
+        || !(0.0..=172800.).contains(&start)
+        || !(0.5..=900.).contains(&seconds)
+    {
+        return Err("Choose a stretch of a file that is open in this edit.".into());
+    }
+    video::background(move || measure_loudness(&video::source(&path)?, start, seconds)).await
+}
+
+fn measure_loudness(path: &std::path::Path, start: f64, seconds: f64) -> Result<Option<f64>, String> {
+    let mut cmd = video::ffmpeg();
+    // The result is written to the log, which is otherwise kept to errors.
+    cmd.args(["-nostats", "-loglevel", "info", "-ss", &start.to_string(), "-t", &seconds.to_string()]);
+    video::input(&mut cmd, path);
+    let output = cmd
+        .args(["-vn", "-af", "ebur128=framelog=quiet", "-f", "null", "-"])
+        .stdout(Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        return Err("This file has no sound to measure.".into());
+    }
+    Ok(integrated_loudness(&String::from_utf8_lossy(&output.stderr)))
+}
+
+/// The "I:" line of FFmpeg's summary. It says -70 for silence.
+fn integrated_loudness(report: &str) -> Option<f64> {
+    let summary = &report[report.rfind("Integrated loudness")?..];
+    let line = summary.lines().find_map(|line| line.trim().strip_prefix("I:"))?;
+    let value: f64 = line.trim().strip_suffix("LUFS")?.trim().parse().ok()?;
+    (value > -69.).then_some(value)
+}
 
 /// A few seconds of one file as an export would play it, so a setting that only
 /// shows up in the exported file can be heard first. Returns a small WAV.
@@ -69,6 +111,7 @@ pub async fn edit_audition(
     start: f64,
     seconds: f64,
     enhance: bool,
+    noise: Option<f64>,
 ) -> Result<Response, String> {
     if !app.asset_protocol_scope().is_allowed(&path)
         || !(0.0..=172800.).contains(&start)
@@ -86,7 +129,7 @@ pub async fn edit_audition(
         video::input(&mut cmd, &video::source(&path)?);
         cmd.args(["-vn", "-ac", "1", "-ar", "32000"]);
         if enhance {
-            cmd.args(["-af", NOISE_FILTER]);
+            cmd.args(["-af", &noise_filter(noise.unwrap_or(NOISE))]);
         }
         let status = cmd
             .args(["-c:a", "pcm_s16le"])
@@ -242,7 +285,24 @@ mod tests {
             assert!(cmd.args(["-c:a", "pcm_s16le"]).arg(&out).status().unwrap().success());
             std::fs::read(out).unwrap()
         };
-        assert_ne!(render(None), render(Some(NOISE_FILTER)));
+        assert_ne!(render(None), render(Some(&noise_filter(NOISE))));
+        assert_ne!(render(Some(&noise_filter(NOISE))), render(Some(&noise_filter(30.))));
+        assert_eq!(noise_filter(500.), noise_filter(30.));
+        assert_eq!(noise_filter(f64::NAN), noise_filter(NOISE));
+    }
+    #[test]
+    fn a_quieter_file_measures_quieter_and_silence_measures_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let level = |name: &str, source: &str| {
+            let out = dir.path().join(name);
+            assert!(video::ffmpeg().args(["-y", "-f", "lavfi", "-i", source, "-t", "3"]).arg(&out)
+                .stderr(Stdio::null()).status().unwrap().success());
+            measure_loudness(&out, 0., 3.).unwrap()
+        };
+        let loud = level("loud.wav", "sine=frequency=800:sample_rate=48000,volume=1").unwrap();
+        let soft = level("soft.wav", "sine=frequency=800:sample_rate=48000,volume=0.25").unwrap();
+        assert!((loud - soft - 12.).abs() < 1., "{loud} {soft}");
+        assert_eq!(level("none.wav", "anullsrc=r=48000"), None);
     }
     #[test]
     fn subtitles_never_overwrite_an_existing_file() {

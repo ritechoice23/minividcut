@@ -4,15 +4,16 @@
 import { actionById, describeCall, runAction, targetTrack, timelineSummary, type Args } from '../edit-actions.ts'
 import { detectBeats } from '../edit-analysis.ts'
 import { validate, type Pin } from '../edit-director.ts'
-import { editDuration, isClip, mediaById, prependHook, type EditDocument } from '../edit-doc.ts'
+import { editDuration, isClip, mediaById, prependHook, type ClipItem, type EditDocument } from '../edit-doc.ts'
 import { bRoll } from '../edit-sequence.ts'
 import { isFiller } from '../tighten.ts'
 import type { Range } from '../clip'
 import { checkEdit } from './check.ts'
-import { LOOK_TOOL, READ_TOOLS, readArgs, toolList } from './catalog.ts'
-import { addFootage, arrange, copyLook, itemOf, lineUp, switchCamera } from './moves.ts'
+import { LOOK_TOOLS, READ_TOOLS, readArgs, toolList } from './catalog.ts'
+import { addFootage, arrange, centerSpeaker, copyLook, itemOf, lineUp, matchVolume, switchCamera, type Colour, type Face } from './moves.ts'
 import { receipt } from './receipt.ts'
 import { levelsOf, quietestMoment, quietParts, soundOffset, STEP, type Sounds } from './sound.ts'
+import { MAX_VIDEOS, type MadeVideo } from './videos.ts'
 import { cutAround, findRetakes, joinSpans, removeRanges, sameWords, sourceOf, spanOf, spokenWords, writeWords, type Reading, type Spoken, type WordSpan } from './speech.ts'
 
 export type Step = { id: string; label: string; detail: string; doc: EditDocument }
@@ -22,21 +23,32 @@ export type Helpers = {
   sound: (media: string) => Promise<Uint8Array | undefined>
   /** Pictures of the draft; left out when the person does not allow them. */
   look?: (doc: EditDocument, times: number[]) => Promise<{ times: number[]; images: string[] }>
+  /** One sheet of small stills, of the draft or of one file in its own time. */
+  board?: (doc: EditDocument, media: string | undefined, times: number[]) => Promise<{ times: number[]; image?: string }>
+  colour?: (doc: EditDocument, clip: ClipItem) => Promise<Colour>
+  /** Where the face mostly is in a clip, or nothing when none is seen often enough. */
+  face?: (doc: EditDocument, clip: ClipItem) => Promise<Face | null>
+  /** How loud a file is where the edit uses it, in LUFS; nothing when it is silent. */
+  loudness?: (doc: EditDocument, media: string) => Promise<number | null>
   /** Shows the draft. False means the person has taken over the preview. */
   show: (draft: EditDocument) => boolean
   stopped: () => boolean
   remember: (note: string) => void
+  /** Saves a draft as a video of its own, next to the open edit. */
+  save?: (draft: EditDocument, name: string) => Promise<{ id: string; name: string }>
 }
 
 export const MAX_TOOL_CALLS = 200
-const WARN_AT = 170
+/** For a request that makes several videos, each of which takes about as many steps as one. */
+export const MAX_SERIES_CALLS = 700
+const WARN_BEFORE = 30
 /** Pictures sent for one request, at most. */
-export const MAX_LOOKS = 24
+export const MAX_LOOKS = 48
 const TAKEN = 'The person is working on this preview now, so nothing more can be changed. Stop here and say briefly what you did.'
-const READS = new Set([...READ_TOOLS, LOOK_TOOL].map(tool => tool.name))
+const READS = new Set([...READ_TOOLS, ...LOOK_TOOLS].map(tool => tool.name))
 const sec = (value: number) => `${(Math.round(value * 10) / 10).toFixed(1)}s`
 
-export function createWorker({ base, time, selection, pins, helpers, planning = false, known }: {
+export function createWorker({ base, time, selection, pins, helpers, planning = false, known, most = MAX_TOOL_CALLS, missing = [] }: {
   /** The edit to start from. Until the first change this is read afresh, since a transcript may still finish. */
   base: () => EditDocument
   time: number
@@ -47,10 +59,17 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
   planning?: boolean
   /** The words as last read in the request before, which still hold while nothing has moved. */
   known?: Reading
+  /** Steps this request may take. */
+  most?: number
+  /** Files of the edit that are gone from the disk. */
+  missing?: readonly string[]
 }) {
   const tools = new Map(toolList(!!helpers.look).map(tool => [tool.name, tool]))
   let start: EditDocument | undefined
   let steps: Step[] = []
+  let videos: MadeVideo[] = []
+  /** The draft whose mistakes were shown instead of saving it, so asking again saves it as it is. */
+  let warned: EditDocument | undefined
   let made = 0
   let calls = 0
   let looks = 0
@@ -72,6 +91,8 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
     }
     return sounds
   }
+
+  const lost = (doc: EditDocument) => missing.flatMap(id => doc.items.some(item => 'media' in item && item.media === id) ? [`The file ${mediaById(doc, id)?.name ?? id} is gone from the disk, so its parts will be missing. Only the person can find it again, on the Media tab.`] : [])
 
   const words = (): Spoken[] => {
     if (!reading) throw Error('Use read-words first, then name words by their number.')
@@ -151,9 +172,34 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       return { text: here.length ? here.slice(0, 400).map(beat => beat.toFixed(2)).join(', ') : 'No steady beat found.' }
     }
     if (name === 'check-edit') {
-      const problems = checkEdit(doc, await listen(doc), args.target as number | undefined)
+      const problems = [...lost(doc).map(text => ({ text })), ...checkEdit(doc, await listen(doc), args.target as number | undefined)]
       checked = doc
       return { text: problems.length ? `${problems.length} to look at:\n${problems.slice(0, 40).map(problem => `- ${problem.text}`).join('\n')}` : 'No mistakes found.' }
+    }
+    if (name === 'measure-colour') {
+      if (!helpers.colour) throw Error('Colour cannot be measured here.')
+      const lines: string[] = []
+      for (const id of (args.items as string[]).slice(0, 40)) {
+        const item = itemOf(doc, id)
+        if (!isClip(item)) throw Error(`${id} is not a video clip.`)
+        const { brightness, warmth, saturation } = await helpers.colour(doc, item)
+        lines.push(`${id} brightness ${Math.round(brightness)}, warmth ${Math.round(warmth)}, colour ${Math.round(saturation)}`)
+      }
+      return { text: `Brightness and colour go from 0 to 255; warmth is above 0 when warm and below when cool.\n${lines.join('\n')}` }
+    }
+    if (name === 'overview') {
+      const media = args.media === undefined ? undefined : mediaById(doc, args.media as string)
+      if (args.media !== undefined && !media) throw Error(`There is no media ${args.media}.`)
+      const long = media ? media.kind === 'image' ? 0.1 : media.duration : editDuration(doc)
+      const [from, to] = [range.start, Math.min(long, range.end)]
+      if (to <= from) throw Error(`That is past the end; it is ${sec(long)} long.`)
+      const count = media?.kind === 'image' ? 1 : (args.count as number) ?? 12
+      if (looks + count > MAX_LOOKS) throw Error(`Only ${MAX_LOOKS - looks} more pictures can be sent for this request.`)
+      const moments = Array.from({ length: count }, (_, at) => Math.min(long - 0.05, from + (to - from) * (at + 0.5) / count))
+      const sheet = await helpers.board!(doc, media?.id, moments)
+      if (!sheet.image) throw Error('No picture could be drawn there.')
+      looks += sheet.times.length
+      return { text: `${media ? `${media.id} in its own time` : 'The edit'} at ${sheet.times.map(sec).join(', ')}, left to right, top to bottom.`, images: [sheet.image] }
     }
     const times = (args.times as number[]).map(at => Math.min(at, Math.max(0, editDuration(doc) - 0.05)))
     if (looks + times.length > MAX_LOOKS) throw Error(`Only ${MAX_LOOKS - looks} more pictures can be sent for this request.`)
@@ -229,6 +275,19 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
     if (name === 'match-cutaways') return { doc: bRoll(doc), label: 'Add matching cutaways' }
     if (name === 'copy-look') return { doc: copyLook(doc, args.from as string, args.items as string[], args.what as string), label: `Copy the ${args.what} to ${(args.items as string[]).length} item${(args.items as string[]).length === 1 ? '' : 's'}` }
     if (name === 'arrange') return { doc: arrange(doc, args as { layout: string; first: string; second: string; corner?: string }), label: args.layout === 'corner' ? 'Put one picture in the corner' : `Show two pictures ${args.layout === 'stacked' ? 'stacked' : 'side by side'}` }
+    if (name === 'center-speaker') {
+      if (!helpers.face) throw Error('Faces cannot be looked for here.')
+      if ((args.items as string[]).length > 12) throw Error('Looking for faces takes a while: give at most 12 clips at a time.')
+      const clips = (args.items as string[]).map(id => { const item = itemOf(doc, id); if (!isClip(item)) throw Error(`${id} is not a video clip.`); return item })
+      const { doc: next, found, unsure } = await centerSpeaker(doc, clips, clip => helpers.face!(doc, clip), helpers.stopped)
+      if (!found) throw Error('No face is seen clearly enough in those clips, so nothing was moved.')
+      return { doc: next, label: `Keep the speaker in frame in ${found} clip${found === 1 ? '' : 's'}`, note: unsure.length ? `No clear face in ${unsure.join(', ')}; left as they were.` : '' }
+    }
+    if (name === 'match-volume') {
+      if (!helpers.loudness) throw Error('Loudness cannot be measured here.')
+      const { doc: next, lines } = await matchVolume(doc, media => helpers.loudness!(doc, media))
+      return { doc: next, label: 'Even out the volume between recordings', note: lines.join(' ') }
+    }
     if (name === 'line-up') {
       const [moved, stays] = [itemOf(doc, args.item as string), itemOf(doc, args.with as string)]
       if (!isClip(moved) || !isClip(stays)) throw Error('Both must be video clips.')
@@ -240,6 +299,7 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
     }
     if (name === 'switch-camera') return { doc: switchCamera(doc, trackId(doc, args.track)!, range), label: `Show track ${args.track} from ${sec(range.start)} to ${sec(range.end)}` }
 
+    if (name === 'set-marker-state' && args.state === 'approved') throw Error('Only the person approves. Set it to ready when it is done.')
     const action = actionById(name)!
     const { reason: _reason, items, ...rest } = args
     const context = { time, selection }
@@ -281,6 +341,7 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       steps = steps.slice(0, -1)
       return { text: `Took back “${undone.label}”.\n${receipt(before, after)}` }
     }
+    if (name === 'save-video') return saveVideo(args.name as string, args.then === 'carry-on')
     const from = now()
     const { doc, label, note } = await edit(name, args)
     if (helpers.stopped()) throw Error('This request was stopped.')
@@ -294,6 +355,41 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
     return { text: [`Done: ${label}.`, note, receipt(from, doc), worse].filter(Boolean).join('\n') }
   }
 
+  /** Keeps the draft as a finished video, then starts the next one from the edit as the person left it. */
+  async function saveVideo(name: string, carryOn: boolean): Promise<Answer> {
+    if (!helpers.save) throw Error('Videos cannot be saved here.')
+    if (videos.length >= MAX_VIDEOS) throw Error(`${MAX_VIDEOS} videos is as many as one request may save.`)
+    const doc = now()
+    if (!editDuration(doc)) throw Error('There is nothing on the timeline to save.')
+    if (!carryOn && !steps.length) throw Error('Nothing has been changed since the last one, so this would only be a copy of the edit.')
+    if (warned !== doc && checked !== doc) {
+      const problems = await fresh(doc)
+      checked = doc
+      if (problems.length) {
+        warned = doc
+        return { text: `Not saved yet. A check found:\n${problems.slice(0, 20).map(problem => `- ${problem}`).join('\n')}\nFix what is a real mistake, then save. If it is all meant to be so, save again as it is.`, error: true }
+      }
+    }
+    const { id, name: called } = await helpers.save(doc, name)
+    const made: MadeVideo = { id, name: called, length: editDuration(doc), format: doc.format }
+    videos = [...videos, made]
+    const saved = `Saved “${called}”, ${sec(made.length)}, ${doc.format === 'landscape' ? 'wide' : 'tall'}.`
+    if (carryOn) return { text: `${saved} It is a copy; you are still working on the same draft.` }
+    if (!helpers.show(start!)) { taken = true; throw Error(`${saved} ${TAKEN}`) }
+    steps = []
+    // Read afresh for the next one: the person may change the edit in between.
+    start = undefined
+    return { text: `${saved} The timeline is back to the whole edit, ${sec(editDuration(now()))} long. Read the words again before cutting the next one.` }
+  }
+
+  /** Mistakes that were not in the edit when the request began. */
+  async function fresh(doc: EditDocument): Promise<string[]> {
+    if (!start) return []
+    const key = (problem: { kind: string; text: string }) => problem.kind + problem.text.replace(/[\d.]+s/g, '')
+    const before = new Set(checkEdit(start, await listen(start)).map(key))
+    return checkEdit(doc, await listen(doc)).filter(problem => !before.has(key(problem))).map(problem => problem.text)
+  }
+
   let queue: Promise<unknown> = Promise.resolve()
   return {
     tools: [...tools.values()],
@@ -301,12 +397,12 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
     run(name: string, args: unknown): Promise<Answer> {
       const result = queue.then(async (): Promise<Answer> => {
         if (helpers.stopped()) return { text: 'This request was stopped.', error: true }
-        if (++calls > MAX_TOOL_CALLS) return { text: 'That is as many steps as one request may take. Stop now, and say what is done and what is left; the person can ask you to go on.', error: true }
+        if (++calls > most) return { text: 'That is as many steps as one request may take. Stop now, and say what is done and what is left; the person can ask you to go on.', error: true }
         const key = name + JSON.stringify(args)
         try {
           const answer = await carry(name, args)
           failure = { key: '', times: 0 }
-          return calls >= WARN_AT ? { ...answer, text: `${answer.text}\n(${MAX_TOOL_CALLS - calls} steps left for this request. Finish the most important work first.)` } : answer
+          return calls >= most - WARN_BEFORE ? { ...answer, text: `${answer.text}\n(${most - calls} steps left for this request. Finish the most important work first.)` } : answer
         } catch (error) {
           failure = { key, times: failure.key === key ? failure.times + 1 : 1 }
           const why = error instanceof Error ? error.message : typeof error === 'string' ? error : 'That did not work.'
@@ -320,13 +416,13 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
     async unchecked(): Promise<string[]> {
       const doc = now()
       if (!steps.length || taken || checked === doc) return []
-      const before = new Set(checkEdit(start!, await listen(start!)).map(problem => problem.kind + problem.text.replace(/[\d.]+s/g, '')))
       checked = doc
-      return checkEdit(doc, await listen(doc)).filter(problem => !before.has(problem.kind + problem.text.replace(/[\d.]+s/g, ''))).map(problem => problem.text)
+      return fresh(doc)
     },
     get reading() { return reading },
     get start() { return start },
     get steps() { return steps },
+    get videos() { return videos },
     get taken() { return taken },
   }
 }

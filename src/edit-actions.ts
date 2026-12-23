@@ -15,7 +15,8 @@ import { duplicateItems, linkItems, resizeItem, trimAt } from './edit-precision.
 import { lockedChange, setProps } from './edit-render.ts'
 import { DEFAULT_FREEZE, freezeFrame, MAX_FREEZE } from './edit-retime.ts'
 import { addLayer, addShape, effectAmount, enableEffect, moveEffect, separateAudio, updateLayer, updateShape, SHAPE_DEFAULTS } from './edit-elements.ts'
-import { addMarker, clearMarkers, markerNear, markersOf, removeMarker, rippleRemove, updateMarker } from './edit-markers.ts'
+import { MARK_STATES, type MarkState } from './shared/marks.ts'
+import { addMarker, clearMarkers, markerNear, markersOf, removeMarker, rippleRemove, setMarkerState, updateMarker } from './edit-markers.ts'
 import { ALIGNS, captions, CURVE_PRESETS, FONTS, WEIGHTS, filters, MASK_SHAPES, parseCurve, position, ranges, titles, type Curve, type Mask, type MaskShape, type Numeric, type Props } from './edit-properties.ts'
 
 export type Value = number | string | boolean
@@ -351,8 +352,8 @@ export const ACTIONS: readonly ActionDef[] = [
   },
   {
     id: 'set-enhance', label: 'Clean up the sound', group: 'Sound', needs: 'item', keywords: 'noise reduction dialogue',
-    description: 'Reduce noise and even out voice volume when exporting.', params: [...itemParams, { name: 'on', type: 'flag', hint: 'true to turn on (default)', optional: true }],
-    run: (ctx, args) => setProps(ctx.doc, targetItem(ctx, args).id, { enhance: flag(args, 'on', true) }),
+    description: 'Reduce background noise when exporting.', params: [...itemParams, { name: 'on', type: 'flag', hint: 'true to turn on (default)', optional: true }, { name: 'strength', type: 'number', hint: 'Noise taken out in dB: 6 light, 10 normal, 20 strong. Strong can make a voice sound hollow', optional: true, min: 3, max: 30 }],
+    run: (ctx, args) => setProps(ctx.doc, targetItem(ctx, args).id, { enhance: flag(args, 'on', true), ...(args.strength !== undefined ? { noise: num(args, 'strength') } : {}) }),
   },
   {
     id: 'add-text', label: 'Add text', group: 'Text', keys: ['t'], keywords: 'title caption lower third',
@@ -482,6 +483,15 @@ export const ACTIONS: readonly ActionDef[] = [
     run: (ctx, args) => {
       const found = markerNear(ctx.doc, num(args, 'at', ctx.time), 0.5) ?? fail('There is no marker there.')
       return updateMarker(ctx.doc, found!.id, { label: typeof args.label === 'string' ? args.label : '' })
+    },
+  },
+  {
+    id: 'set-marker-state', label: 'Set how far a marker is', group: 'Markers', keywords: 'review todo ready approve note comment',
+    description: 'A marker can hold a request: todo is asked for, ready is done and waits for the person to look, approved is accepted. none makes it an ordinary marker.',
+    params: [{ name: 'id', type: 'text', hint: 'Marker id such as k1' }, { name: 'state', type: 'choice', hint: 'How far it is', choices: [...MARK_STATES, 'none'] }],
+    run: (ctx, args) => {
+      const found = markersOf(ctx.doc).find(marker => marker.id === args.id) ?? fail('There is no marker there.')
+      return setMarkerState(ctx.doc, found!.id, args.state === 'none' ? undefined : args.state as MarkState)
     },
   },
   {
@@ -811,7 +821,7 @@ export function timelineSummary(ctx: ActionContext): string {
       lines.push(`  ${item.id} ${item.kind}${scene} ${detail} ${sec(item.start)}-${sec(item.start + item.length)}${effects}${state ? ` (${state})` : ''}${ctx.selection.includes(item.id) ? ' [selected]' : ''}`)
     }
   })
-  if (doc.markers?.length) lines.push('Markers: ' + doc.markers.map(marker => `${marker.id} at ${sec(marker.at)}${marker.label ? ` "${marker.label}"` : ''}`).join('; '))
+  if (doc.markers?.length) lines.push('Markers: ' + doc.markers.map(marker => `${marker.id} at ${sec(marker.at)}${marker.label ? ` "${marker.label}"` : ''}${marker.state ? ` (${marker.state})` : ''}`).join('; '))
   if (doc.media.length) lines.push('Media: ' + doc.media.map(entry => `${entry.id} ${entry.kind} "${entry.name}" ${sec(entry.duration)}`).join('; '))
   return lines.join('\n')
 }

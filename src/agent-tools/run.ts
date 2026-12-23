@@ -2,6 +2,7 @@
 // makes sure the result was checked before it is called done.
 
 import { latestThought, type AgentEvent, type AskProgress, type AskResult } from '../edit-ask.ts'
+import { editDuration } from '../edit-doc.ts'
 import { ACTIVITY, fixTurn } from './prompt.ts'
 import type { Answer, Worker } from './worker.ts'
 
@@ -29,7 +30,7 @@ export async function runWork({ worker, first, send, reply, progress, saved, fai
   let thoughts = ''
   let doing = ''
   const tell = () => progress({
-    reply: unmarked(words), steps: worker.steps.map(step => step.label), thinking: !worker.steps.length && !words,
+    reply: unmarked(words), steps: [...worker.videos.map(video => `Saved “${video.name}”`), ...worker.steps.map(step => step.label)], thinking: !worker.steps.length && !worker.videos.length && !words,
     thought: doing || (words ? '' : latestThought(thoughts)),
   })
   const report = (event: AgentEvent) => {
@@ -65,12 +66,14 @@ export async function runWork({ worker, first, send, reply, progress, saved, fai
     }
   } catch (error) {
     // What is on the timeline is real work; losing it because the last message failed would be worse.
-    if (!worker.steps.length || failed(error)) throw error
-    note = 'It stopped before it was finished. What it did so far is on your video; ask it to go on, or keep it as it is.'
+    if ((!worker.steps.length && !worker.videos.length) || failed(error)) throw error
+    note = worker.steps.length ? 'It stopped before it was finished. What it did so far is on your video; ask it to go on, or keep it as it is.' : 'It stopped before it was finished. The videos it saved are listed here.'
   }
   return {
-    reply: unmarked(said) || (worker.steps.length ? 'Done.' : ''),
+    reply: unmarked(said) || (worker.steps.length || worker.videos.length ? 'Done.' : ''),
     changes: worker.steps.map(step => ({ id: step.id, kind: 'step' as const, media: '', label: step.label, detail: step.detail, doc: step.doc })),
+    ...(worker.steps.length ? { length: [editDuration(worker.start!), editDuration(worker.steps.at(-1)!.doc)] as const } : {}),
+    ...(worker.videos.length ? { videos: worker.videos } : {}),
     ...(note ? { note } : {}),
   }
 }

@@ -137,6 +137,7 @@ export function compileMix(doc: EditDocument) {
         fadeIn: p.fadeIn || (cutIn ? JOIN_FADE : 0),
         fadeOut: p.fadeOut || (cutOut ? JOIN_FADE : 0),
         enhance: !!p.enhance,
+        noise: p.noise ?? 10,
         duck: p.duck
           ? mergeDuck(
               speech

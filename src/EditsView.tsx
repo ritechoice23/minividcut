@@ -38,6 +38,8 @@ import { useAssistantRequests } from './edits/useAssistantRequests.ts'
 import { useEditMedia, useMediaPeaks, useMissingMedia } from './edits/useEditMedia.ts'
 import { EditInspectorPane } from './edits/EditInspectorPane'
 import { EditToolbar, ShortcutsHelp } from './edits/EditToolbar'
+import { markerMenu } from './edits/marker-menu'
+import { VideoSet } from './edits/VideoSet'
 import { EditCrumbs, EditSaveState, ExportButton } from './edits/EditTitleBar'
 import { EditViewer } from './edits/EditViewer'
 import { StyleReview, type Proposal } from './edits/StyleReview'
@@ -89,7 +91,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const [view, setView] = useState<TimelineView>({ zoom: 1, start: 0 })
   /** A newly shown edit starts with nothing selected and the whole timeline in view. */
   const fresh = useCallback(() => { setSelected(null); setWordSelection(null); setView({ zoom: 1, start: 0 }) }, [])
-  const { list, doc, docRef, saveState, history, commit, endRun, rewrite, undo, redo, flushPending, open: open_, startEdit, removeEdit: dropEdit, saveNew } = useEditSession({ hint, hintRef, setNotice, onList, fresh })
+  const { list, doc, docRef, saveState, history, commit, endRun, rewrite, undo, redo, flushPending, open: open_, startEdit, removeEdit: dropEdit, saveNew, saveVersion, saveVideo } = useEditSession({ hint, hintRef, setNotice, onList, fresh })
   const trackIndex=doc?.tracks.findIndex(t=>t.id===trackId)??-1
   const currentTrack=doc?.tracks[trackIndex]
   useEffect(()=>{setMulti([]);settings('')},[doc?.id])
@@ -112,7 +114,6 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const [before,setBefore]=useState(false)
   const savingCopy=useRef(false)
   const [help,setHelp]=useState(false)
-  /** The scene strip above the timeline in AI mode; collapsed it gives the timeline the room. */
   /** What the bottom pane shows: the timeline, or the words of the speech to pick and cut. */
   const [pane,setPane]=useState<'timeline'|'transcript'>('timeline')
   const review=proposal?.base===doc?proposal:null
@@ -125,7 +126,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   useEffect(()=>{setLibrary(undefined)},[doc?.id,review,!!run])
   useEffect(()=>{if(proposal&&proposal.base!==doc)setProposal(null)},[doc,proposal])
   const { time, playing, seek, pause } = playback
-  const { exporting, render } = useEditExport({ doc, able, preferences, pause, setNotice })
+  const { exporting, render, renderAll } = useEditExport({ doc, able, preferences, pause, setNotice })
 
   const { transcribing, queueImports, transcribe, cancelTranscribe } = useEditSpeech({
     doc, automatic: preferences.autoTranscribe && isTauri(), defer: !!run || !!review || adding,
@@ -176,7 +177,6 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     if (request.kind === 'new') setBriefing(true)
     else if (request.kind === 'clip') {
       setNotice('')
-      
       setSwitcher(false)
       startEdit(request.draft.name, request.draft)
       queueImports(null, request.draft)
@@ -229,7 +229,6 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   // ----------------------------------------------------------------- actions
   const select = useCallback((id: string | null,more=false) => {
     settings('')
-
     setMulti(prev=>nextMulti(prev,id,more,selected))
     setSelected(id)
     if(id)setWordSelection(null)
@@ -294,7 +293,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const { highlight, changeNotes } = usePreviewChanges(review, before, run, selected)
   const frameBand=run?.frame&&!run.before?{at:run.frame.at,until:run.frame.until}:null
   const timelinePeaks=useMemo(()=>doc?Object.fromEntries(doc.media.map(m=>[m.id,peaks[doc.id+':'+m.path]])):{},[doc,peaks])
-  const { keep, requestEdit, setFirstPass, firstRequest } = useAssistantRequests({ doc, docRef, run, review, adding, transcribing, scope, director, commit, undo, redo, setLibrary })
+  const { keep, requestEdit, setFirstPass, firstRequest } = useAssistantRequests({ doc, docRef, run, review, adding, transcribing, scope, director, commit, undo, redo, setLibrary, saveVersion })
   const panelDoc=run?.draft??doc
   const panelBlocked=!!(run?.stream||run?.before||((run||director.pins.length)&&(library==='Audio'||library==='Media'))||(!run&&director.pins.length&&library!=='Styles'))
   const bin=panelDoc?<EditLibrary panel={shelf??'Media'} onRelink={media=>void relink(media)} commit={next=>{applyEdit(next,'Captions')}} key={panelDoc.id+String(hidden)} onTake={(path,credit)=>void placeTake(path,credit)} onStyle={able.assistant.on?recipe=>{setLibrary(undefined);director.style(recipe,scope)}:previewStyle} pick={pickAsset} doc={panelDoc} selectedItem={findItem(panelDoc,selected)??(shelf!=='Captions'?topVisualAt(panelDoc,time):undefined)} fromClips={fromClipsInfo} transcribing={transcribing} adding={adding}
@@ -335,7 +334,8 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             scope:<Scope d={director} doc={screen??doc} scope={scope} select={select}/>
           }} seed={seed} key={doc.id} onPreview={showDraft} onStyle={previewStyle} doc={run?.draft??doc} selected={selected} time={time} selection={aiSelection} peaks={timelinePeaks} focusSignal={askSignal}
             preferences={preferences} onPreferences={onPreferences} onOpenAiSettings={onOpenAiSettings}
-            onClearSelection={() => setWordSelection(null)} />
+            onClearSelection={() => setWordSelection(null)} onSaveVideo={saveVideo} missing={missing}
+            videos={working=><VideoSet list={list} open={doc.id} busy={working||!!run||exporting!==null} onOpen={id=>void open_(id)} onExport={isTauri()?ids=>void renderAll(ids):undefined} />} />
           </div>}
           {!able.assistant.on&&!review&&<div className="cut-panel">{bin}</div>}
         </div>
@@ -360,7 +360,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
           {!hidden&&pane==='timeline'&&<EditTimeline key="edit-timeline" missing={missing} onRelink={id=>{const m=doc.media.find(x=>x.id===id);if(m)void relink(m)}} onPickWord={pickOnLane} picked={pickedRange} changed={highlight} frame={frameBand} multi={chosenIds} snap={snap} onTrack={id=>{settings(id);setSelected(null)}} onToggle={toggleTrack} doc={screen??doc} time={time} view={view} selected={selected} peaks={timelinePeaks} transcribing={transcribing}
             onView={setView} onSeek={seek} onSelect={select} onMove={moveItem_} onResize={resizeItem_} onDropMedia={dropMedia}
             onAddTrack={addTrack_} onRemoveTrack={removeTrack_} onTranscribe={id => void transcribe(id)}
-            onSelectMany={selectMany} onMarker={(id,what)=>{const marker=doc.markers?.find(m=>m.id===id);if(!marker)return;if(what==='remove')act('remove-marker',{id});else{const label=window.prompt('Marker name',marker.label);if(label!==null)act('rename-marker',{at:marker.at,label:label.trim()})}}} />}
+            onSelectMany={selectMany} onMarkerMenu={(id,event)=>setMenu(markerMenu(event,id,{doc:targetDoc,apply:applyEdit,remove:id=>act('remove-marker',{id})}))} onMarker={(id,what)=>{const marker=doc.markers?.find(m=>m.id===id);if(!marker)return;if(what==='remove')act('remove-marker',{id});else{const label=window.prompt('Marker name',marker.label);if(label!==null)act('rename-marker',{at:marker.at,label:label.trim()})}}} />}
         </div>
       </>}
     {notice && <div className="edit-toast" role="status"><span>{notice}</span>

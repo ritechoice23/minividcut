@@ -1,6 +1,7 @@
 // Changes that take more than one editor action: layouts, second cameras, overlays, copied looks.
 
 import { addTrack, isClip, isText, isVisual, mediaById, placeMedia, splitAt, type ClipItem, type EditDocument, type Item } from '../edit-doc.ts'
+import { centerFace } from '../edit-analysis.ts'
 import { setProps } from '../edit-render.ts'
 import type { Props } from '../edit-properties.ts'
 import type { Range } from '../clip'
@@ -122,4 +123,52 @@ export function switchCamera(doc: EditDocument, track: string, range: Range): Ed
   for (const time of [range.start, range.end]) for (const item of over(next)) if (item.start < time - 0.05 && end(item) > time + 0.05) next = splitAt(next, item.id, time)
   const gone = new Set(over(next).filter(item => item.start >= range.start - 0.06 && end(item) <= range.end + 0.06).map(item => item.id))
   return { ...next, items: next.items.filter(item => !gone.has(item.id)), updatedAt: Date.now() }
+}
+
+/** Brightness and colour from 0 to 255; warmth is red against blue. */
+export type Colour = { brightness: number; warmth: number; saturation: number }
+/** The middle of a face, as fractions of the footage's width and height. */
+export type Face = { x: number; y: number }
+
+/** Moves each clip so that its speaker is in the middle. Pieces of one stretch of footage get the same place, so the picture does not jump at a cut. */
+export async function centerSpeaker(doc: EditDocument, clips: readonly ClipItem[], faceIn: (clip: ClipItem) => Promise<Face | null>, stopped: () => boolean) {
+  const JUMP = 0.06
+  const seen = new Map<string, Face[]>()
+  const unsure: string[] = []
+  let next = doc
+  let found = 0
+  for (const clip of clips) {
+    if (stopped()) break
+    const face = await faceIn(clip)
+    if (!face) { unsure.push(clip.id); continue }
+    const before = seen.get(clip.media) ?? []
+    const place = before.find(other => Math.abs(other.x - face.x) < JUMP && Math.abs(other.y - face.y) < JUMP) ?? face
+    if (place === face) seen.set(clip.media, [...before, face])
+    // A keyframed move would override the place.
+    next = setProps(next, clip.id, { ...centerFace(next, clip, place), motion: [] })
+    found++
+  }
+  return { doc: next, found, unsure }
+}
+
+const MOST_DOWN = 18
+/** Below this nobody hears the difference. */
+const SAME = 1
+/** Turns recordings down to the quietest of them. Items keep their differences within one recording. */
+export async function matchVolume(doc: EditDocument, loudness: (media: string) => Promise<number | null>) {
+  const speaks = (item: Item) => (item.kind === 'clip' || item.kind === 'audio') && !item.props?.muted && !doc.tracks.find(track => track.id === item.track)?.muted && !!mediaById(doc, item.media)?.transcript.length
+  const files = [...new Set(doc.items.flatMap(item => speaks(item) && 'media' in item ? [item.media] : []))]
+  if (files.length < 2) throw Error('There is only one recording with speech, so there is nothing to match.')
+  const levels = new Map<string, number>()
+  for (const file of files) { const level = await loudness(file); if (level !== null) levels.set(file, level) }
+  if (levels.size < 2) throw Error('Fewer than two recordings could be measured.')
+  const lowest = Math.min(...levels.values())
+  const down = new Map([...levels].map(([file, level]) => [file, -Math.round(Math.min(MOST_DOWN, level - lowest) * 2) / 2]))
+  if ([...down.values()].every(change => change > -SAME)) throw Error('The recordings are already about as loud as each other.')
+  let next = doc
+  for (const item of doc.items) {
+    const change = speaks(item) && 'media' in item ? down.get(item.media) ?? 0 : 0
+    if (change <= -SAME) next = setProps(next, item.id, { gain: Math.max(-60, change) })
+  }
+  return { doc: next, lines: [...levels].map(([file, level]) => `${mediaById(doc, file)?.name}: ${level.toFixed(1)} LUFS${down.get(file)! <= -SAME ? `, now ${down.get(file)} dB` : ''}.`) }
 }

@@ -173,6 +173,7 @@ pub fn run() {
             projects::edit_ids,
             edit_assets::edit_samples,
             edit_assets::edit_audition,
+            edit_assets::edit_loudness,
             edit_assets::edit_voice,
             edit_assets::edit_subtitles,
             edit_assets::edit_read_subtitles,

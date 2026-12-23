@@ -1,6 +1,6 @@
 import { Choice } from './ui/controls'
 import { useEffect, useRef, useState, type ReactElement } from 'react'
-import { ArrowUp, AudioLines, Captions, Clapperboard, Images, Music2, Palette, Scan, Scissors, Sparkles, Type, X } from 'lucide-react'
+import { ArrowUp, AtSign, AudioLines, Captions, Clapperboard, Images, Music2, Palette, Scan, Scissors, Sparkles, Type, X } from 'lucide-react'
 import { AGENT_CANCELED, AGENT_CHUNK_SECONDS, AgentFormatError, agentMeta, AGENTS, windowCues } from './agents.ts'
 import {
   assistIntro, assistLines, assistTimeline, assistTurn, buildEditPrompt, mergePlans, MAX_REQUEST, parseEditPlan, planToChanges,
@@ -8,9 +8,10 @@ import {
 } from './edit-ai.ts'
 import { askHistory, runAsk, settleChanges, soundNote, type AskProgress } from './edit-ask.ts'
 import { askEditor, askOnce, cancelAgent, endEditor, withoutTools, type AgentLine } from './edit-agent'
-import { workOn, type Stage } from './agent-tools/work'
+import { workOn, type Job as Work, type Stage } from './agent-tools/work'
 import { cutOffRun, forgetRun } from './agent-tools/keep.ts'
-import { asksToFinish, FINISH_REQUEST, saysGo } from './agent-tools/prompt.ts'
+import { asksForSeveral, asksToFinish, FINISH_REQUEST, MARKER_REQUEST, REVIEW_REQUEST, saysGo, SERIES_REQUEST } from './agent-tools/prompt.ts'
+import type { MadeVideo } from './agent-tools/videos.ts'
 import { useDictation } from './useDictation'
 import { sampleFrames } from './edit-frames'
 import { AgentChoice } from './AgentChoice'
@@ -18,6 +19,7 @@ import { EditJobCard, type JobResult } from './EditJobCard'
 import { pinName } from './EditDirector'
 import type { Director } from './useDirector'
 import {bRoll} from './edit-sequence'
+import { explainMentions, mentionMatches, mentionQuery } from './edit-mentions.ts'
 import { slashMatches, slashQuery, translateLanguage } from './edit-slash.ts'
 import {translatedCues,translationPrompt,withTranslation} from './edit-translation'
 import {recipes,type Recipe} from './edit-styles'
@@ -50,13 +52,19 @@ const TOOL_ICON: Record<string, ReactElement> = {
 /** Everything "/" brings up: the whole job, the quick tools, then the two that need more than a draft. */
 const SLASH_TOOLS = [
   { name: 'Finish this video', icon: 'finish', hint: 'A plan first, then cuts, captions and checks until it is ready to export' },
+  { name: 'Make several videos', icon: 'clapper', hint: 'One recording into a set of finished videos, each saved on its own' },
+  { name: 'Review this edit', icon: 'frame', hint: 'A strict second look: what to fix, and why. Changes nothing' },
+  { name: 'Do my markers', icon: 'clapper', hint: 'Works through the changes you asked for on the timeline' },
   ...tools,
   { name: 'Find B-roll', icon: 'images', hint: 'Match footage to the transcript' },
   { name: 'Translate captions', icon: 'captions', hint: 'Then type a language' },
 ] as const
+const JOB_NAME: Record<Work, SlashName> = { finish: 'Finish this video', several: 'Make several videos', review: 'Review this edit' }
 type SlashName = (typeof SLASH_TOOLS)[number]['name']
 
 export type AssistSelection = { media: string; range: Range; text: string }
+
+type MenuRow = { name: string; hint: string; icon: ReactElement; pick: () => void }
 
 type Payload =
   | {kind:'translate';agent:AgentId;media:string;cues:CaptionCue[];language:string}
@@ -72,7 +80,7 @@ const clock = (seconds: number) => {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
 }
 
-export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, time, selection, focusSignal, preferences, onPreferences, onOpenAiSettings, peaks, onClearSelection }: {
+export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, time, selection, focusSignal, preferences, onPreferences, onOpenAiSettings, peaks, onClearSelection, onSaveVideo, videos, missing }: {
   director:{view:Director;pass?:{text:string}|null;panel?:ReactElement;ask:(text:string)=>boolean;chat:(started:boolean)=>ReactElement;scope:ReactElement}
   seed:string
   onPreview:(draft:EditDocument,label:string)=>void
@@ -90,6 +98,12 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
   onPreferences: (preferences: Preferences) => void
   onOpenAiSettings: () => void
   onClearSelection: () => void
+  /** Saves a finished draft as an edit of its own. */
+  onSaveVideo: (draft: EditDocument, name: string) => Promise<{ id: string; name: string }>
+  /** The videos made from this recording; `working` while a request still runs. */
+  videos: (working: boolean) => ReactElement
+  /** Media whose file is gone from the disk. */
+  missing: ReadonlySet<string>
   /** Loudness of each media, as the timeline draws it. */
   peaks: Record<string, readonly number[] | undefined>
 }) {
@@ -104,6 +118,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
   const [jobs, setJobs] = useState<readonly Job<Result, Payload>[]>([])
   const [picks, setPicks] = useState<Record<number, Set<string>>>({})
   const [text, setText] = useState('')
+  const [caret, setCaret] = useState(0)
   const input = useRef<HTMLTextAreaElement>(null)
   const chatEnd = useRef<HTMLDivElement>(null)
   const entryId = useRef(1)
@@ -115,8 +130,8 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
 
   // The queue's work reads the latest preferences when it runs, not when it was asked.
   const view = director.view
-  const latest = useRef({ preferences, doc, peaks, view })
-  latest.current = { preferences, doc, peaks, view }
+  const latest = useRef({ preferences, doc, peaks, view, onSaveVideo, missing })
+  latest.current = { preferences, doc, peaks, view, onSaveVideo, missing }
 
   const shown = useRef(new Set<number>())
   /** Puts a finished job's result on the timeline as a preview. */
@@ -151,23 +166,26 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
       bases.current.set(job.id, from)
       return true
     }
-    if (payload.agent === 'claude' && !toolless.current) {
+    if (!toolless.current.has(payload.agent)) {
+      const saved: MadeVideo['name'][] = []
       try {
         const result = await workOn({
-          line, request: payload.request, stage: payload.stage, words: payload.context.selection?.text, time: payload.time, selection: payload.selection, pins,
-          locks: pins.map(pin => pinName(base, pin)), pictures: latest.current.preferences.aiFrames[payload.agent], turns: turns.current, current, label: job.label,
-          show: stage, progress: state => setProgress(all => ({ ...all, [job.id]: state })),
+          line, request: [payload.request, explainMentions(base, payload.request)].filter(Boolean).join('\n'), stage: payload.stage, words: payload.context.selection?.text, time: payload.time, selection: payload.selection, pins,
+          locks: pins.map(pin => pinName(base, pin)), missing: [...latest.current.missing], pictures: latest.current.preferences.aiFrames[payload.agent], turns: turns.current, current, label: job.label,
+          show: stage, save: async (draft, name) => { const made = await latest.current.onSaveVideo(draft, name); saved.push(made.name); return made }, progress: state => setProgress(all => ({ ...all, [job.id]: state })),
         })
         if (line.stopped()) throw Error(AGENT_CANCELED)
         // Until something was done, the plan is still what is being talked about.
-        planned.current = payload.stage === 'plan' || (payload.stage === 'about-plan' && !result.changes.length)
-        turns.current.push({ request: payload.request, reply: result.reply, steps: result.changes.map(change => change.label) })
+        planned.current = payload.stage?.part === 'plan' || (payload.stage?.part === 'answer' && !result.changes.length && !result.videos) ? payload.stage.job : undefined
+        turns.current.push({ request: payload.request, reply: result.reply, steps: [...(result.videos ?? []).map(video => `Saved the video “${video.name}”`), ...result.changes.map(change => change.label)] })
         return result
       } catch (error) {
+        if (saved.length) say('ai', `Saved before it stopped: ${saved.join(', ')}.`)
         if (!withoutTools(error)) throw error
-        toolless.current = true
+        toolless.current.add(payload.agent)
       }
     }
+    if (payload.stage?.job === 'several') throw Error('Making several videos needs an assistant that can work in the editor, and this one could not reach it. Update it, or choose another one, and try again.')
     const { lines, note } = assistLines(base, payload.near)
     const intro = assistIntro(lines, id => base.media.find(media => media.id === id)?.name ?? id)
     const seen = latest.current.preferences.aiFrames[payload.agent]
@@ -203,9 +221,9 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     return { ...result, note: [note, result.note].filter(Boolean).join(' ') || undefined }
   }
   /** Set when the assistant could not reach the editor's tools, so it answers in one go from then on. */
-  const toolless = useRef(false)
+  const toolless = useRef(new Set<AgentId>())
   /** A plan was just shown, and “go” starts it. */
-  const planned = useRef(false)
+  const planned = useRef<Work | undefined>(undefined)
   /** The conversation so far, for an assistant that starts afresh. */
   const turns = useRef<{ request: string; reply: string; steps: string[] }[]>([])
 
@@ -339,8 +357,9 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
       return
     }
     // Going ahead with a plan is for the assistant that made it.
-    if (planned.current && agentId === 'claude') { setText(''); ask(request, saysGo(request) ? 'finish' : 'about-plan'); return }
-    if (asksToFinish(request)) { setText(''); ask(FINISH_REQUEST, 'plan'); return }
+    if (planned.current && agentId && !toolless.current.has(agentId)) { setText(''); ask(request, { job: planned.current, part: saysGo(request) ? 'go' : 'answer' }); return }
+    if (asksToFinish(request)) { setText(''); ask(FINISH_REQUEST, { job: 'finish', part: 'plan' }); return }
+    if (agentId && !toolless.current.has(agentId) && asksForSeveral(request)) { setText(''); ask(request, { job: 'several', part: 'plan' }); return }
     if(director.ask(request)){setText('');return}
     const exactStyle=recipes.find(r=>request.toLowerCase()===r.name.toLowerCase())
     if(exactStyle){onStyle(exactStyle);setText('');return}
@@ -367,10 +386,10 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     const clip = media && doc.items.find(entry => entry.kind === 'clip' && entry.media === media.id && time >= entry.start && time < entry.start + entry.length)
     if (media && clip && clip.kind === 'clip') context.playhead = clip.sourceStart + (time - clip.start)*(clip.props?.rate??1)
     // “go” says nothing about what was done once it is in the history.
-    const label = stage === 'plan' || stage === 'finish' ? 'Finish this video' : request.length > 60 ? `${request.slice(0, 57)}…` : request
+    const label = stage && stage.part !== 'answer' ? JOB_NAME[stage.job] : request.length > 60 ? `${request.slice(0, 57)}…` : request
     track(queue.current!.add(doc.id, label,
       { kind: 'ask', agent: agentId!, request, context, near: media && { media: media.id, time: context.selection?.start ?? context.playhead ?? 0 }, time, selection: selected ? [selected] : [], stage }))
-    planned.current = false
+    planned.current = undefined
   }
 
   /** Ticking or unticking a change rebuilds the preview from what the job started with. */
@@ -402,13 +421,33 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
   const editable = (job: Job<Result, Payload>) => view.run?.ai?.job === job.id || (!view.run?.before && bases.current.get(job.id) === doc)
 
   const slash = slashQuery(text)
-  const menu = slash === null || dismissed === text ? null : slashMatches(SLASH_TOOLS, slash)
+  const pointing = slash === null && dismissed !== text ? mentionQuery(text, caret) : null
+  const things = pointing ? mentionMatches(doc, pointing.query) : []
+  const menu: readonly MenuRow[] | null = dismissed === text ? null
+    : slash !== null ? slashMatches(SLASH_TOOLS, slash).map(tool => ({ name: tool.name, hint: tool.hint, icon: TOOL_ICON[tool.icon], pick: () => pickTool(tool.name) }))
+      : things.length ? things.map(thing => ({ name: `@${thing.name}`, hint: thing.hint, icon: <AtSign size={16} aria-hidden="true" />, pick: () => pointAt(thing.name) })) : null
   const active = menu?.length ? Math.min(pointed, menu.length - 1) : 0
+  /** Puts the chosen name where the “@” was typed. */
+  const pointAt = (name: string) => {
+    const before = `${text.slice(0, pointing!.from)}@${name} `
+    const next = (before + text.slice(caret).trimStart()).slice(0, MAX_REQUEST)
+    point(0)
+    setText(next)
+    setCaret(before.length)
+    window.requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(before.length, before.length) })
+  }
   const pickTool = (name: SlashName) => {
     point(0)
     if (name === 'Translate captions') { setText('/translate '); input.current?.focus(); return }
     setText('')
-    if (name === 'Finish this video') { ask(FINISH_REQUEST, 'plan'); return }
+    if (name === 'Finish this video') { ask(FINISH_REQUEST, { job: 'finish', part: 'plan' }); return }
+    if (name === 'Review this edit') { ask(REVIEW_REQUEST, { job: 'review', part: 'plan' }); return }
+    if (name === 'Do my markers') {
+      if (!doc.markers?.some(marker => marker.state === 'todo')) { say('ai', 'No marker asks for anything yet. Press M to add one, then right click it and choose “Ask for a change here”.'); return }
+      ask(MARKER_REQUEST)
+      return
+    }
+    if (name === 'Make several videos') { ask(SERIES_REQUEST, { job: 'several', part: 'plan' }); return }
     if (name === 'Find B-roll') {
       const next = bRoll(doc)
       if (next === doc) say('ai', 'No unused footage matched the transcript.')
@@ -426,7 +465,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     if (!menu.length) return event.key === 'Enter' && !event.shiftKey
     if (event.key === 'ArrowDown') { point((active + 1) % menu.length); return true }
     if (event.key === 'ArrowUp') { point((active - 1 + menu.length) % menu.length); return true }
-    if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey) { pickTool(menu[active].name); return true }
+    if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey) { menu[active].pick(); return true }
     return false
   }
   // The first pass of a new edit, from what the person said about it before it opened.
@@ -455,15 +494,16 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
         ? (() => { const job = here.find(item => item.id === entry.job); return job ? <EditJobCard key={entry.id} job={job} agentName={job.payload ? agentMeta(job.payload.agent).name : agentName} progress={progress[job.id]} picks={picks[job.id]} editable={editable(job)}
           onToggle={id => toggle(job, id)} onPlace={missed.has(job.id) ? () => placeMissed(job) : undefined} onStop={() => queue.current!.stop(job.id)} onDismiss={() => queue.current!.dismiss(job.id)} /> : null })()
         : <p key={entry.id} className={`edit-line ${entry.who}`}>{entry.text}</p>)}
+      {videos(working > 0)}
       {director.chat(visible.length > 0)}
       <div ref={chatEnd} />
     </div>
 
     {!director.panel && <form className="edit-ask" onSubmit={event => { event.preventDefault(); if (menu === null) send() }}>
-      {menu && <ul className="slash-menu" id={owner + '-tools'} role="listbox" aria-label="Tools">
+      {menu && <ul className="slash-menu" id={owner + '-tools'} role="listbox" aria-label={slash === null ? 'Things in this edit' : 'Tools'}>
         {menu.map((tool, at) => <li key={tool.name} id={owner + '-tool-' + at} role="option" aria-selected={at === active}
-          onMouseEnter={() => point(at)} onMouseDown={event => event.preventDefault()} onClick={() => pickTool(tool.name)}>
-          <span className="tool-icon">{TOOL_ICON[tool.icon]}</span>
+          onMouseEnter={() => point(at)} onMouseDown={event => event.preventDefault()} onClick={tool.pick}>
+          <span className="tool-icon">{tool.icon}</span>
           <span className="tool-text"><b>{tool.name}</b><small>{tool.hint}</small></span>
         </li>)}
         {!menu.length && <li className="slash-none" role="presentation">No tool matches.</li>}
@@ -473,8 +513,9 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
         {dictation}
         <textarea ref={input} rows={2} value={text} maxLength={MAX_REQUEST} aria-label="Ask the AI"
           aria-controls={menu ? owner + '-tools' : undefined} aria-activedescendant={menu?.length ? owner + '-tool-' + active : undefined}
-          placeholder={selection ? 'What should I do with the selected words?' : 'Ask for an edit, or type / for tools'}
-          onChange={event => { setText(event.target.value); point(0); dismiss('') }}
+          placeholder={selection ? 'What should I do with the selected words?' : 'Ask for an edit. / for tools, @ to point at something'}
+          onChange={event => { setText(event.target.value); setCaret(event.target.selectionStart); point(0); dismiss('') }}
+          onSelect={event => setCaret(event.currentTarget.selectionStart)}
           onKeyDown={event => {
             if (event.nativeEvent.isComposing) return
             if (menuKeys(event)) { event.preventDefault(); event.stopPropagation(); return }

@@ -30,6 +30,9 @@ pub struct Sound {
     #[serde(default)]
     reverse: bool,
     enhance: bool,
+    /// How much noise is taken out, in dB.
+    #[serde(default = "default_noise")]
+    noise: f64,
     #[serde(default)]
     repeats: u32,
     duck: Vec<[f64; 2]>,
@@ -39,6 +42,10 @@ pub struct Sound {
     /// Seconds to dip and to recover on each side of a speech region.
     #[serde(default = "default_duck_fade")]
     duck_fade: f64,
+}
+
+fn default_noise() -> f64 {
+    crate::edit_assets::NOISE
 }
 
 fn default_duck_level() -> f64 {
@@ -214,7 +221,7 @@ fn begin_at(
         }
         graph += &tempo_filters(s.rate);
         if s.enhance {
-            graph += &format!(",{}", crate::edit_assets::NOISE_FILTER)
+            graph += &format!(",{}", crate::edit_assets::noise_filter(s.noise))
         }
         graph += &format!(",volume={}", s.gain);
         if s.fade_in > 0. {
@@ -466,7 +473,7 @@ mod tests {
             fade_in: 0.,
             fade_out: 0.1,
             rate: 1., reverse: false,
-            enhance: false,
+            enhance: false, noise: 10.,
             repeats: 0,
             duck: vec![[0.25, 0.4]],
             duck_level: 0.251189,
@@ -515,7 +522,7 @@ mod tests {
         let music = Sound {
             path: dir.path().join("tone.wav"),
             start: 0., source_start: 0.8, length: 1., gain: 1.,
-            fade_in: 0., fade_out: 0., rate: 1., reverse: false, enhance: false, repeats: 1, duck: vec![], duck_level: 0.251189, duck_fade: 0.2,
+            fade_in: 0., fade_out: 0., rate: 1., reverse: false, enhance: false, noise: 10., repeats: 1, duck: vec![], duck_level: 0.251189, duck_fade: 0.2,
         };
         let mut session = begin(looped.clone(), 30, vec![music]).unwrap();
         for _ in 0..30 {
@@ -573,7 +580,7 @@ mod tests {
             fade_in: 0.,
             fade_out: 0.,
             rate: 1., reverse: false,
-            enhance: false,
+            enhance: false, noise: 10.,
             repeats: 0,
             duck: vec![],
             duck_level: 0.251189,
@@ -776,7 +783,7 @@ mod tests {
             fade_in: 0.,
             fade_out: 0.,
             rate: 1., reverse: false,
-            enhance: false,
+            enhance: false, noise: 10.,
             repeats: 0,
             duck: vec![[1., 2.]],
             duck_level: 0.251189,
@@ -868,7 +875,7 @@ mod tests {
             fade_in: 0.,
             fade_out: 0.,
             rate: 1., reverse: false,
-            enhance: false,
+            enhance: false, noise: 10.,
             repeats: 0,
             duck: regions,
             duck_level: 0.251189,

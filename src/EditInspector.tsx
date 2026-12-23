@@ -249,6 +249,7 @@ export function EditInspector({
           {check('duck', 'Lower music under speech')}
           {p.duck && slider('duckLevel', 'Lowered to dB')}
           {check('enhance', 'Reduce noise on export')}
+          {p.enhance && slider('noise', 'Noise reduction dB')}
           {hear && (
             <div className="edit-actions">
               <button className="button small outline" disabled={listening} onClick={() => void listen(false)}>Hear original</button>

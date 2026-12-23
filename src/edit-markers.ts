@@ -2,7 +2,7 @@
 // the keyboard and the assistant all share. Times are in seconds.
 
 import type { EditDocument, Item, Marker } from './edit-doc.ts'
-import { addMark, markNear, removeMark, stepMark, updateMark } from './shared/marks.ts'
+import { addMark, markNear, removeMark, setMarkState, stepMark, updateMark, type MarkState } from './shared/marks.ts'
 import { snapItem } from './shared/snap.ts'
 
 const round = (value: number) => Math.round(value * 1000) / 1000
@@ -27,6 +27,12 @@ export function removeMarker(doc: EditDocument, id: string): EditDocument {
 export function updateMarker(doc: EditDocument, id: string, patch: Partial<Pick<Marker, 'label' | 'at' | 'color'>>): EditDocument {
   const markers = markersOf(doc)
   const next = updateMark(markers, id, patch)
+  return next === markers ? doc : touch(doc, { markers: [...next] })
+}
+
+export function setMarkerState(doc: EditDocument, id: string, state?: MarkState): EditDocument {
+  const markers = markersOf(doc)
+  const next = setMarkState(markers, id, state)
   return next === markers ? doc : touch(doc, { markers: [...next] })
 }
 

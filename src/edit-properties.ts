@@ -30,6 +30,8 @@ export const ranges = {
   rate: [0.25, 4, 1],
   crop: [0, 45, 0],
   duckLevel: [-40, 0, -12],
+  /** How much noise is taken out, in dB, when the sound is cleaned up. */
+  noise: [3, 30, 10],
   tracking: [-10, 50, 0],
   outline: [0, 30, 0],
   boxOpacity: [0, 100, 0],

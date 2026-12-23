@@ -215,3 +215,19 @@
 .style-page dl > div { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px; }
 .style-page dt { color: var(--dim); }
 .style-page dd { margin: 0; color: var(--ink); }
+
+/* The videos made from one recording, listed under the conversation that made them. */
+.video-set { border: 1px solid var(--edge); border-radius: var(--radius-lg); background: var(--card); padding: 8px; margin-top: 8px; }
+.video-set > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 2px 6px; font-size: 12px; color: var(--ink); }
+.video-set ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.video-set li button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 4px 6px; border: 0; border-radius: 6px; background: none; color: var(--mute); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.video-set li button:hover:not(:disabled) { background: var(--ui-raise); color: var(--ink); }
+.video-set li button:disabled { cursor: default; }
+.video-set li button[aria-current] { color: var(--lime); }
+.video-set li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.video-set li small { flex: none; color: var(--dim); font-size: 11px; }
+.video-set li svg { flex: none; }
+
+/* How long the edit was before a request and is after it. */
+.edit-job-length { margin: 0; font: 600 13px/1.3 var(--mono); color: var(--dim); }
+.edit-job-length b { color: var(--lime); }

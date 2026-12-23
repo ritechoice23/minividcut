@@ -76,11 +76,15 @@ export async function syncPictures(pool: Pictures, doc: EditDocument, t: number,
   }
 }
 
-export async function exportEdit(doc: EditDocument, signal: AbortSignal, report: (stage: ExportStage) => void, options?: ExportOptions) {
+const inFolder = (folder: string, name: string) => `${folder.replace(/[\\/]+$/, '')}${folder.includes('\\') ? '\\' : '/'}${name}.mp4`
+
+/** Exports to a file the person picks, or straight into `folder` under the edit's own name. */
+export async function exportEdit(doc: EditDocument, signal: AbortSignal, report: (stage: ExportStage) => void, options?: ExportOptions, folder?: string) {
   const spec = renderSpec(doc, options)
-  const destination = await save({
+  const name = doc.name.replace(/[^\w -]/g, '_')
+  let destination = folder ? inFolder(folder, name) : await save({
     title: 'Export a new MP4',
-    defaultPath: doc.name.replace(/[^\w -]/g, '_') + '.mp4',
+    defaultPath: name + '.mp4',
     filters: [{ name: 'MP4', extensions: ['mp4'] }],
   })
   if (!destination) return
@@ -109,7 +113,16 @@ export async function exportEdit(doc: EditDocument, signal: AbortSignal, report:
       }
     }
     signal.throwIfAborted()
-    await invoke('edit_export_start', { destination, frames: spec.frames, fps: spec.fps, loudness: options?.loudness ?? null, sounds: spec.sounds })
+    for (let copy = 2; ; copy++) {
+      try {
+        await invoke('edit_export_start', { destination, frames: spec.frames, fps: spec.fps, loudness: options?.loudness ?? null, sounds: spec.sounds })
+        break
+      } catch (error) {
+        // Nobody chose this name, so a file that is already there gets a number after it instead.
+        if (!folder || copy > 99 || !String(error).includes('Existing files are protected')) throw error
+        destination = inFolder(folder, `${name} ${copy}`)
+      }
+    }
     started = true
     // Report only when the integer percent moves: reporting every frame re-rendered the
     // whole Edits tree at frame rate on top of the export loop.

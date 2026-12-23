@@ -17,6 +17,8 @@ export const WORK_INTRO = [
   '- Name items by id such as i3. Ids stay the same; scene numbers do not.',
   '- Speech recognition makes mistakes. Odd or repeated wording is not a retake unless the same thing is clearly said twice; then keep the better, usually the later one.',
   '- Hold back. No effect, sticker, font or colour that nobody asked for and that does not clearly help. Leave alone what is locked.',
+  '- A marker with (todo) holds something the person asks for at that moment. When they want their markers done, take them from the last to the first, do what each name says around its time, and set it to ready with set-marker-state. Only they approve.',
+  '- To find a shot by what is in it, look through the files with overview if you can see pictures.',
   '- Before you finish a job of more than a couple of steps, use check-edit and fix what is really wrong.',
   '',
   'How to talk:',
@@ -54,20 +56,59 @@ export const FINISH_STEPS = [
   'You cannot export. When it is ready, say so with its length and shape, and what they should look at first.',
 ].join('\n')
 
-export const ABOUT_PLAN = [
+/** What "Make several videos" asks for. */
+export const SERIES_REQUEST = 'Make several finished videos from this recording.'
+/** Whether they asked for more than one video, however they said it. */
+export const asksForSeveral = (text: string) => {
+  const said = text.trim().toLowerCase()
+  if (/^(?:how|what|which|why|can i|do i|should i)\b/.test(said)) return false
+  return /\b(?:make|create|cut|turn|split|give|get|produce)\b.*\b(?:several|multiple|many|a few|some|[2-9]|1[0-2]|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b(?: \S+){0,3} (?:videos|shorts|clips|reels|versions|edits)\b/.test(said)
+}
+
+export const SERIES_PLAN = [
+  'The person wants several finished videos out of this one recording. Do not change anything yet. Read all the words, and look at pictures if you can.',
+  'Find the parts that can each stand alone for someone who has not seen the rest: one idea, a strong first line, a real ending. Different lengths or shapes of the same part count as different videos only if they asked for that. If they named a number, a length or a place to post, follow it. Otherwise choose as many as are truly good, up to six, and never pad the list with weak ones.',
+  'Then answer with a numbered list, one line for each video: its title, about how long, its shape, and the line it opens on. Say briefly if the recording holds fewer good ones than they asked for.',
+  'End with one line asking them to say “go”, or what to change.',
+].join('\n')
+
+export const SERIES_STEPS = [
+  'Make the videos of your plan one after the other. For each one:',
+  '1. Read the words, then cut away everything that is not in this video. Take the retakes, long pauses and filler sounds out of what is left.',
+  '2. Make sure it opens on its strong line and ends cleanly. Someone who has not seen the rest must understand it.',
+  '3. Give it its shape, captions, and a title or music only where they help. Keep one look over all of them.',
+  '4. Save it with save-video. That checks it, and puts the timeline back so that the next one starts from the whole recording again.',
+  'Do not leave changes on the timeline after the last one is saved. If one turns out weak, skip it and say so.',
+  'At the end, say in one to three sentences how many are ready and which one to post first and why.',
+].join('\n')
+
+export const REVIEW_REQUEST = 'Look over this edit as a strict editor would, and tell me what to fix. Change nothing yet.'
+export const REVIEW_PLAN = [
+  'Judge this edit as a strict editor who did not make it. Change nothing. Use check-edit, read every word as it plays, and look at pictures of the start, the cuts and the text if you can.',
+  'Look for: a weak first three seconds, parts that drag or repeat, a cut that jumps or breaks a sentence, text that is hard to read or covers a face, captions with wrong words, sound that jumps, and an ending that just stops.',
+  'Answer with at most six points, the most harmful first. Each one: the time, what is wrong for a viewer, and the fix. Leave out taste and small things. If it is good, say so in one sentence and do not look for something to say.',
+  'When there is something to fix, end with one line asking them to say “go” to have it fixed, or which points to leave.',
+].join('\n')
+export const REVIEW_STEPS = 'Fix the points you listed, except those they told you to leave, and nothing else. Use check-edit at the end.'
+
+export const MARKER_REQUEST = 'Do what my markers ask for.'
+
+export const aboutPlan = (steps: string) => [
   'You just showed them a plan, and this is their answer. If it changes the plan and does not tell you to start, answer with the new plan in a few short lines, change nothing, and wait for “go”.',
-  `If it tells you to start, with or without changes, do it now. ${FINISH_STEPS}`,
+  `If it tells you to start, with or without changes, do it now. ${steps}`,
   'If it is about something else, do that.',
 ].join('\n')
 
 /** Whether the person gives the word to start a plan they were just shown. */
 export const saysGo = (text: string) => /^(?:go|go ahead|yes|yep|yeah|ok|okay|sure|do it|start|please do|sounds good|looks good|perfect|great)(?:[,.! ]+(?:go|go ahead|do it|please|start|thanks|thank you))*[.! ]*$/i.test(text.trim())
 
-export function workTurn({ request, doc, time, selection, words, locks = [], notes = [], pictures = false, extra = '' }: {
+export function workTurn({ request, doc, time, selection, words, locks = [], missing = [], notes = [], pictures = false, extra = '' }: {
   request: string; doc: EditDocument; time: number; selection: readonly string[]
   /** Words the person picked, which "this" means. */
   words?: string
   locks?: readonly string[]
+  /** Names of files that are gone from the disk. */
+  missing?: readonly string[]
   notes?: readonly string[]
   pictures?: boolean
   extra?: string
@@ -78,6 +119,7 @@ export function workTurn({ request, doc, time, selection, words, locks = [], not
     ...(timeline.length > 150 ? [`(${timeline.length - 150} more lines: use read-edit.)`] : []), '',
     ...(words ? [`The person picked these words, and “this” means them: “${plain(words, 400)}”.`] : []),
     ...(locks.length ? [`Locked by the person, do not change: ${locks.join(', ')}.`] : []),
+    ...(missing.length ? [`These files are gone from the disk, and nothing you do brings them back. Say so at the end: ${missing.map(name => plain(name, 120)).join(', ')}.`] : []),
     ...(notes.length ? [`What they liked before for this video: ${notes.map(note => plain(note, 200)).join(' / ')}`] : []),
     ...(pictures ? [] : ['You cannot see the picture; say so if it matters.']),
     `Request: ${plain(request, 2000)}`,
@@ -94,5 +136,5 @@ export const fixTurn = (problems: readonly string[]) => [
 export const ACTIVITY: Record<string, string> = {
   'read-edit': 'Looking at the timeline…', 'read-item': 'Looking at the timeline…', 'read-words': 'Reading what is said…', 'read-footage': 'Reading what is said in the footage…',
   'read-sound': 'Listening for quiet stretches…', 'cut-quiet': 'Listening for quiet stretches…', 'find-retakes': 'Looking for lines said twice…', 'find-beats': 'Finding the beat…',
-  'look-at': 'Looking at the picture…', 'check-edit': 'Checking the result…', 'line-up': 'Matching the sound of two recordings…',
+  'look-at': 'Looking at the picture…', overview: 'Looking through the footage…', 'measure-colour': 'Measuring the colours…', 'center-speaker': 'Looking for the speaker…', 'match-volume': 'Measuring how loud each recording is…', 'save-video': 'Checking and saving a video…', 'check-edit': 'Checking the result…', 'line-up': 'Matching the sound of two recordings…',
 }

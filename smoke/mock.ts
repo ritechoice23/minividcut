@@ -53,6 +53,13 @@ async function pretendEditor({ request, events }: any) {
   await pause(800)
   await use('read-words', {})
   if (request.turn.includes('Do not change anything yet')) return say('My plan:\n1. Take out the long pauses.\n2. Add a short title.\nSay “go”, or tell me what to change.')
+  if (request.turn.includes('save-video')) {
+    for (const [at, name] of ['The one thing', 'An hour saved'].entries()) {
+      await use('delete-range', { start: 0, end: 10 + at * 10, reason: 'Only the part this video is about' })
+      await use('save-video', { name, reason: 'This one is ready' })
+    }
+    return say('Two videos are ready. Post “The one thing” first.')
+  }
   await use('cut-quiet', { reason: 'Nobody speaks there' })
   await use('set-filter', { name: 'Noir', item: 'i1', reason: 'Matches the mood' })
   await use('add-text', { text: 'Hello', at: 1, length: 2, reason: 'Opens the video' })

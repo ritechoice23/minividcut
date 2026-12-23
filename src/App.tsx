@@ -49,8 +49,7 @@ import { designLayersFor, designVisible, reorderDesignLayer } from './design-lay
 import type { CaptionProgress } from './CaptionEditor'
 import { captionSlice, captionsForKept, clipsNeedingCaptions, DEFAULT_CAPTION_STYLE } from './captions'
 import type { CaptionCue } from './captions'
-import { missingTranscriptRanges, momentStatusText } from './moments'
-import type { Moment, MomentSearchStatus } from './moments'
+import { missingTranscriptRanges } from './moments'
 import { MusicMenu } from './MusicMenu'
 import { Waveform } from './Waveform'
 import { SoundLane } from './SoundLane'
@@ -120,11 +119,10 @@ import {
 import { planExportBatch, prepareExportClip, skippedNotice } from './clips/export-batch'
 import { listenToVideo as listenToVideoFor, type ListenJob } from './clips/listen'
 import { writeClipTitle } from './clips/clip-titles'
-import { searchMoments as runMomentSearch, type MomentCache, type MomentJob } from './clips/moment-search'
 import { ClipsSheet } from './clips/ClipsSheet'
 import { CaptionsSheet } from './clips/CaptionsSheet'
 import { SectionReview, TimelineStatus, TimelineToolbar } from './clips/TimelineParts'
-import { FindPanel, momentKey, type FindTab } from './clips/FindPanel'
+import { FindPanel, momentKey } from './clips/FindPanel'
 import { WindowControls } from './clips/WindowControls'
 import { createSpeechQueue } from './clips/speech-queue'
 import { useClipPictures, useFilmstrip, useSoundPeaks } from './clips/useTimelinePictures'
@@ -136,6 +134,7 @@ import { isPlaybackShortcut, isTextEditing } from './playback-shortcut'
 import { useClipMusic } from './clips/useClipMusic'
 import { useClipDesign } from './clips/useClipDesign'
 import { useClipCaptions } from './clips/useClipCaptions'
+import { useFindClips } from './clips/useFindClips'
 
 export function App() {
   const capture = useCapture()
@@ -315,27 +314,12 @@ export function App() {
   const [panel, setPanelState] = useState<Exclude<Panel, null>>('captions')
   const setPanel = useCallback((next: Panel | ((current: Panel) => Panel)) =>
     setPanelState(current => (typeof next === 'function' ? next(current) : next) ?? 'captions'), [])
-  const [momentPicks, setMomentPicks] = useState<Set<string>>(new Set())
-  const [momentLength, setMomentLength] = useState(30)
-  const [momentCount, setMomentCount] = useState(5)
-  const [momentQuery, setMomentQuery] = useState('')
   const [contextMenu, setContextMenu] = useState<MenuState>(null)
   const closeContextMenu = useCallback(() => setContextMenu(null), [])
   const [transcriptRevision, setTranscriptRevision] = useState(0)
   const [listening, setListening] = useState<number | null>(null)
   const [listeningCanceling, setListeningCanceling] = useState(false)
   const [sourceHasNoAudio, setSourceHasNoAudio] = useState(false)
-  const askInput = useRef<HTMLInputElement>(null)
-  const [findTab, setFindTab] = useState<FindTab>('find')
-  useEffect(() => { if (momentsOpen) askInput.current?.focus() }, [momentsOpen])
-  const [moments, setMoments] = useState<Moment[]>([])
-  const [momentStatus, setMomentStatus] = useState<MomentSearchStatus>('')
-  const [momentRunning, setMomentRunning] = useState(false)
-  const [momentProgress, setMomentProgress] = useState<number | null>(null)
-  const [momentStopping, setMomentStopping] = useState(false)
-  const momentJob = useRef<MomentJob | null>(null)
-  const momentCache = useRef<MomentCache>({ revision: 0, batches: [], matches: new Map() })
-  const playingMoment = useRef<Moment | null>(null)
   const reviewIndex = useClipDocument(state => state.reviewIndex)
   const [renaming, setRenaming] = useState<number | null>(null)
   const [clipActions, setClipActions] = useState<number | null>(null)
@@ -591,6 +575,20 @@ export function App() {
     captionKey, clips, draftDesign, exportLock, importLock, musicSourceRevision, recordEdit,
     selectClip: (...args: Parameters<typeof selectClip>) => selectClip(...args), selectedClip, selectedDesignId,
     selectedId, setEditStatus, sharedDesign, sourceRequest, video,
+  })
+  const {
+    momentPicks, setMomentPicks, momentLength, setMomentLength, momentCount, setMomentCount, momentQuery, askInput,
+    findTab, setFindTab, moments, setMoments, setMomentStatus, momentRunning, momentProgress, momentStopping,
+    momentCache, playingMoment, stopMomentSearch, clearMoments, requestSearch, previewMoment, momentMessage,
+    addPickedMoments, pickedCount,
+  } = useFindClips({
+    cancelSpeech, clips,
+    confirmSpeechDownload: (...args: Parameters<typeof confirmSpeechDownload>) => confirmSpeechDownload(...args),
+    confirmTitleDownload: (...args: Parameters<typeof confirmTitleDownload>) => confirmTitleDownload(...args),
+    draftCaptions, exportLock, folderSearch, importLock, momentsOpen, nextId, playUntil, preferences, recordEdit,
+    refreshCaptionModel, revealTimelineTime, searchFolder, sections,
+    seek: (...args: Parameters<typeof seek>) => seek(...args), setAgentIssue, setEditStatus, setFolderSearch,
+    setMomentsOpen, setNotice, setTranscriptRevision, sharedCaptionStyle, source, sourceRequest, video, withSpeech,
   })
   const bookends = useMemo(() => effectiveBookends(projectBookends, selectedClip?.bookends), [projectBookends, selectedClip?.bookends])
   const deletedRanges = useMemo(() => {
@@ -1391,72 +1389,6 @@ export function App() {
     } else if (!sequence.preparing) seek(toSource(toView(playbackClock.get()) + offset))
   }
 
-  function stopMomentSearch() {
-    const job = momentJob.current
-    if (!job || job.canceled) return
-    job.canceled = true
-    setMomentStopping(true)
-    setMomentStatus('Stopping clip search…')
-    if (job.transcribing) cancelSpeech('moments')
-    if (job.agent) void invoke('cancel_agent_job').catch(() => {})
-    // Wake any step still waiting in line for the speech engine.
-    job.stop()
-  }
-
-  const clearMoments = () => {
-    if (momentRunning) return
-    setMoments([])
-    setMomentPicks(new Set())
-    setMomentStatus('')
-    setMomentProgress(null)
-    playingMoment.current = null
-    // Forget earlier AI choices so the next Find is a fresh pass. Transcripts
-    // stay cached because listening to the video again is slow and unnecessary.
-    if (momentCache.current.revision === sourceRequest.current) momentCache.current.matches.clear()
-  }
-
-  const searchMoments = (request: string, maximum: number, maxResults: number) => runMomentSearch({
-    source, sourceRequest, importLock, momentJob, momentCache, preferences, clips, draftCaptions, sections, withSpeech,
-    confirmSpeechDownload, confirmTitleDownload, refreshCaptionModel, setAgentIssue, setMomentQuery, setMomentStatus,
-    setMomentRunning, setMomentProgress, setMomentStopping, setMoments, setMomentPicks, setTranscriptRevision,
-  }, request, maximum, maxResults)
-
-  // Find clips no longer waits for captions or titles: the speech engine
-  // queue lets them all run side by side.
-  const requestSearch = (request: string) => {
-    if (searchFolder) {
-      if (!folderSearch && !momentRunning) {
-        setMomentQuery(request)
-        setFolderSearch({ request, limit: momentLength, total: momentCount })
-      }
-      return
-    }
-    void searchMoments(request, momentLength, momentCount)
-  }
-
-  const previewMoment = (moment: Moment) => {
-    const player = video.current
-    playingMoment.current = moment
-    setSelectedId(null)
-    setReviewIndex(null)
-    setRange(moment)
-    revealTimelineTime(moment.start)
-    seek(moment.start)
-    playUntil.current = moment.end
-    if (player) void player.play().catch(error => {
-      if (error?.name !== 'AbortError') setNotice(message(error))
-    })
-  }
-
-  const addMoment = (moment: Moment) => {
-    if (exportLock.current || importLock.current || clips.length >= MAX_CLIPS) return
-    const id = nextId.current++
-    const style = sharedCaptionStyle.current ?? DEFAULT_CAPTION_STYLE
-    recordEdit()
-    setClips(items => items.length >= MAX_CLIPS || items.some(clip => clip.start === moment.start && clip.end === moment.end)
-      ? items : [...items, { id, start: moment.start, end: moment.end, segments: [{ start: moment.start, end: moment.end }], captions: { style, cues: moment.cues } }])
-  }
-
   const editBoundary = (side: keyof Range, value: number, original = range) => {
     if (selectedLocked) return false
     const next = moveBoundary(original, side, value, duration)
@@ -2204,7 +2136,6 @@ export function App() {
   const closePanel = (closed: Exclude<Panel, null>) => {
     requestAnimationFrame(() => document.getElementById(`rail-${closed}`)?.focus())
   }
-  const momentMessage = momentStatusText(momentStatus, moments.length)
   // Every clip is captioned in the background once the speech model is on this device
   // (the Captions panel offers the one-time download). Each clip is attempted once per source.
   const autoCaptioned = useRef(new Set<string>())
@@ -2354,17 +2285,6 @@ export function App() {
     autoListened.current.add(revision)
     void listenToVideoRef.current(true)
   })
-
-  const addPickedMoments = () => {
-    const picked = moments.filter(moment => momentPicks.has(momentKey(moment))
-      && !clips.some(clip => clip.start === moment.start && clip.end === moment.end))
-    for (const moment of picked) addMoment(moment)
-    setMomentPicks(new Set())
-    if (picked.length) {
-      setEditStatus(`Added ${picked.length} ${picked.length === 1 ? 'clip' : 'clips'}.`)
-      setMomentsOpen(false)
-    }
-  }
 
   // Previous and next saved clips around the selection (or the playhead), shown
   // faded beside the preview so the stack of shorts stays in view.
@@ -2523,7 +2443,6 @@ export function App() {
   const footerRedo = editStatus === 'Undone.' && canRedo
   const footerUndo = Boolean(editStatus) && !footerRedo && canUndo
   const canOpenPanels = hasSource && !loading
-  const pickedCount = [...momentPicks].filter(key => !clips.some(clip => momentKey(clip) === key)).length
 
   const reorderClip = (from: number, to: number) => {
     if (from === to || from < 0 || to < 0 || from >= clips.length || to >= clips.length || busy) return

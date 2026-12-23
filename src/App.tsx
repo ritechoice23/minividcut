@@ -5,10 +5,10 @@ import { Channel, convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { confirm, open, save } from '@tauri-apps/plugin-dialog'
 import {
-  ArrowDownToLine, AudioLines, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Crop, FastForward, Film, FolderOpen, Flag,
-  Gauge, Keyboard, Layers, LoaderCircle, Minus, Monitor, Move, Music2, Palette, Pause, Pencil, Play, Plus, Redo2, Rewind, RotateCcw,
-  Scissors, ScissorsLineDashed, ScanFace, Search, Settings as SettingsIcon, Smartphone, Sparkles, Split, Square, Subtitles, Trash2,
-  Undo2, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut, FolderPlus, Video,
+  ArrowDownToLine, AudioLines, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Crop, Film, FolderOpen, Flag, Gauge, Keyboard,
+  Layers, LoaderCircle, Minus, Monitor, Move, Music2, Palette, Pause, Pencil, Play, Plus, Redo2, Rewind, RotateCcw, Scissors,
+  ScissorsLineDashed, ScanFace, Search, Settings as SettingsIcon, Smartphone, Sparkles, Split, Subtitles, Trash2, Undo2, Volume2,
+  WandSparkles, X, ZoomIn, ZoomOut, FolderPlus, Video,
 } from 'lucide-react'
 import {
   clipDuration, clipSegments, deleteFromRanges, keptDuration, keptParts, MAX_CLIPS, MIN_RANGE, moveBoundary, resizeClipEdge,
@@ -110,8 +110,9 @@ import { effectiveBookends } from './bookends'
 import { footageOf } from './duplicates'
 import { useSequenceCompositor } from './sequence-compositor'
 import { activeTime, playbackClock, useEditor } from './editor-store'
-import { AccessibleScrubber, ClockDisplay, TimelinePlayhead } from './clips/playback'
+import { AccessibleScrubber, TimelinePlayhead } from './clips/playback'
 import { FramePanel } from './clips/FramePanel'
+import { FORMATS, ImportPrompt, Transport } from './clips/ViewerParts'
 import { listenToVideo as listenToVideoFor, type ListenJob } from './clips/listen'
 import { runCaptionJob as runCaptionJobFor, type CaptionAction, type CaptionJob, type CaptionTarget } from './clips/caption-job'
 import { writeClipTitle } from './clips/clip-titles'
@@ -140,10 +141,6 @@ type ExportBatch = {
 }
 
 const EXTENSIONS = ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'mts', 'm2ts', 'wmv', 'mpg', 'mpeg', 'ts', '3gp']
-const FORMATS = {
-  landscape: { ratio: '16:9', aspect: 16 / 9, size: '1920 × 1080', label: 'Landscape', icon: Monitor },
-  portrait: { ratio: '9:16', aspect: 9 / 16, size: '1080 × 1920', label: 'Portrait', icon: Smartphone },
-}
 const musicTrackName = (track: MusicTrack) => track.kind === 'library' ? track.id : track.name
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 
@@ -3642,51 +3639,23 @@ export function App() {
                 </div>}
               </>
             ) : (
-              <div className="import">
-                <div className="import-graphic" aria-hidden="true"><div /><div /><span><Clapperboard size={31} strokeWidth={1.5} /></span></div>
-                <h1>{linkProgress ? 'Preparing video…' : 'Drop a long video here'}</h1>
-                <p>{linkProgress ? 'Editing opens as soon as footage is ready.' : 'Then describe the clips you want, or mark them by hand.'}</p>
-                <button className="button outline browse" onClick={() => { setVisibleHint(null); void chooseVideo() }} disabled={loading || Boolean(linkProgress)}>
-                  {loading ? <LoaderCircle size={17} className="spin" /> : <FolderOpen size={17} />} {loading ? 'Opening video…' : 'Browse files'}
-                </button>
-                <span className="file-types">MP4, MOV, MKV, WebM and more</span>
-              </div>
+              <ImportPrompt preparingLink={Boolean(linkProgress)} loading={loading} onBrowse={() => { setVisibleHint(null); void chooseVideo() }} />
             )}
             {dragging && <div className="drop-overlay"><FolderOpen size={28} /> {panel === 'music' ? 'Drop to import music' : 'Drop to open video'}</div>}
           </div>
-          <div className="transport">
-            <div className="seg format-options" role="group" aria-label="Output format">
-              {(Object.keys(FORMATS) as Format[]).map(option => <button key={option} title={`${FORMATS[option].label} ${FORMATS[option].ratio}`}
-                aria-pressed={option === format} disabled={selectedLocked} onClick={() => setFormat(option)}>{FORMATS[option].ratio}</button>).reverse()}
-            </div>
-            <button className="icon-button compact" aria-label="Seek back 5 seconds" title="Back 5 seconds (Shift ←)" disabled={disabled} onClick={() => seekPlayback(-5)}><Rewind size={15} /></button>
-            <button className="icon-button compact" aria-label="Seek back 1 second" data-step title="Back 1 second (←)" disabled={disabled} onClick={() => seekPlayback(-1)}><ChevronLeft size={16} /></button>
-            <button className="icon-button play" aria-label={sequence.preparing ? 'Cancel clip preview' : playerPlaying ? 'Pause' : 'Play'} title="Play / pause (Space)"
-              onClick={togglePlay} disabled={!source || (!sequenceKey && !canMixPreview)}>
-              {sequence.preparing ? <Square size={14} /> : playerPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
-            </button>
-            <button className="icon-button compact" aria-label="Seek forward 1 second" data-step title="Forward 1 second (→)" disabled={disabled} onClick={() => seekPlayback(1)}><ChevronRight size={16} /></button>
-            <button className="icon-button compact" aria-label="Seek forward 5 seconds" title="Forward 5 seconds (Shift →)" disabled={disabled} onClick={() => seekPlayback(5)}><FastForward size={15} /></button>
-            <ClockDisplay duration={compact ? timelineDuration : duration} toView={toView} />
-            {sequence.path && <button className="icon-button compact" title="Return to source preview" aria-label="Return to source preview" onClick={closeClipPreview}><X size={16} /></button>}
-            <div className="transport-audio" role="group" aria-label="Preview audio">
-              <button className="icon-button compact mute" aria-label={muted ? 'Unmute' : 'Mute'} title={muted ? 'Unmute' : 'Mute'} disabled={!source} onClick={() => {
-                const next = !muted
-                setMuted(next)
-                if (sequence.player.current) sequence.player.current.setMuted(next)
-              }}>
-                {muted || !previewVolume ? <VolumeX size={17} /> : <Volume2 size={17} />}
-              </button>
-              <input className="slim-range" style={{ '--fill': (muted ? 0 : previewVolume) / 100 } as CSSProperties}
-                aria-label="Preview volume" title="Preview volume" type="range" min={0} max={100}
-                value={muted ? 0 : previewVolume} disabled={!source}
-                onChange={event => {
-                  setPreviewVolume(event.target.valueAsNumber)
-                  setMuted(false)
-                  if (sequence.player.current) sequence.player.current.setMuted(false)
-                }} />
-            </div>
-          </div>
+          <Transport format={format} onFormat={setFormat} formatLocked={selectedLocked} disabled={disabled} onSeekBy={seekPlayback}
+            preparing={sequence.preparing} playing={playerPlaying} onTogglePlay={togglePlay} playDisabled={!source || (!sequenceKey && !canMixPreview)}
+            duration={compact ? timelineDuration : duration} toView={toView} onClosePreview={sequence.path ? closeClipPreview : null}
+            hasSource={Boolean(source)} muted={muted} volume={previewVolume}
+            onMuted={next => {
+              setMuted(next)
+              if (sequence.player.current) sequence.player.current.setMuted(next)
+            }}
+            onVolume={next => {
+              setPreviewVolume(next)
+              setMuted(false)
+              if (sequence.player.current) sequence.player.current.setMuted(false)
+            }} />
         </section>
 
         {hasSource && folderTarget && <div ref={setFolderDock} className="sheet right folder-dock"

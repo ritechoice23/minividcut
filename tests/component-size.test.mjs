@@ -8,6 +8,8 @@ const LIMITS = {
   'src/App.tsx': 168,
   'src/clips/ClipsScreen.tsx': 607,
   'src/EditsView.tsx': 370,
+  'src/clips/useClipsProject.ts': 574,
+  'src/clips/useTimelineEditing.ts': 497,
   'src/recording/RecordView.tsx': 278,
 }
 

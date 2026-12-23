@@ -13,29 +13,29 @@ import { connectPreview, latest, onCloseRequest, onSession, recorder } from './c
 import { CropTool } from './CropTool'
 import { Inspector, type InspectorActions } from './Inspector'
 import {
-  arrange, capacity, defaultFraming, emptyArrangement, exclude, expand, FULL, include, includeArea, isFull, promote, prune, reframe, reorder, rounded, swap,
+  arrange, capacity, defaultFraming, exclude, expand, include, isFull, promote, prune, reframe, reorder, rounded, swap,
   type Arrangement, type Framing, type Preset,
 } from './layout'
+import { boostsWith, controlsWith, listedWith, savedLooksWith, savedSettings, unheardWith } from './device-settings'
+import { endsStream, reason, startPrompt } from './prompts'
+import { addedWindows, adoptedScenes, emptyScenes, screenIn, tileSpace, withArea, withoutSources, withPicture, withWindows, type Scenes } from './scenes'
 import { menuFor, type MenuContext } from './menus'
 import { Ask, type Question } from './parts'
 import { Sources, type SourceActions } from './Sources'
 import type { LiveActions } from './Live'
 import { Stage, type StageActions } from './Stage'
-import { clockLabel, DEFAULTS, health, listening as listeningOn, MAX_SAVED_LOOKS, nextLabel, readPreferences, wouldEcho, type Preferences } from './studio'
+import { clockLabel, DEFAULTS, health, listening as listeningOn, nextLabel, readPreferences, wouldEcho, type Preferences } from './studio'
 import { Transport, type TransportActions } from './Transport'
 import { StudioVoice, type VoiceSource } from './StudioVoice'
 import { WindowsPicker } from './WindowsPicker'
 import { onFocus, windowsMode } from './windows-client'
-import { follow, includeWindows, isChosenWindow, MAX_PICTURES } from './windows'
+import { follow, isChosenWindow, MAX_PICTURES } from './windows'
 import { isPicture, isScreen, type Input, type Look, type Output, type Rect, type Session, type Source, type Speaker, type Tile } from './types'
 import './recording.css'
 
 const PREFERENCES_KEY = 'minividcut-recording-v1'
 /** Whether chosen windows follow the keyboard. On unless turned off. */
 const FOLLOW_KEY = 'minividcut-recording-follow'
-const reason = (error: unknown) => error instanceof Error ? error.message : String(error)
-
-type Scenes = { landscape: Arrangement; portrait: Arrangement }
 
 export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenInClips, onActive, onShow }: {
   hidden: boolean; titleHost: HTMLElement | null
@@ -54,7 +54,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const [scanning, setScanning] = useState(true)
   const [error, setError] = useState('')
   const [preferences, setPreferences] = useState(() => readPreferences(localStorage.getItem(PREFERENCES_KEY)))
-  const [scenes, setScenes] = useState<Scenes>({ landscape: emptyArrangement(), portrait: emptyArrangement() })
+  const [scenes, setScenes] = useState<Scenes>(emptyScenes)
   const [selected, setSelected] = useState<string | null>(null)
   const [arranging, setArranging] = useState(false)
   const [question, setQuestion] = useState<Question | null>(null)
@@ -143,18 +143,11 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
       let current: Session
       try { current = await recorder.snapshot() } catch (problem) { setError(reason(problem)); return }
       revision.current = current.scene.revision
-      const adopted = current.sources.some(source => isPicture(source.kind)) || current.phase !== 'setup'
+      // The window was reloaded while the session kept going, so take over what it shows.
+      const adopted = adoptedScenes(current)
       if (adopted) {
-        // The window was reloaded while the session kept going, so take over what it shows.
-        const tiles = current.scene.tiles
-        const shown = tiles.map(tile => tile.source)
-        const framing = Object.fromEntries(tiles.map(({ source, crop, zoom, panX, panY, fit, mirror }) => [source, { crop, zoom, panX, panY, fit, mirror }]))
-        const restored = { ...emptyArrangement(), order: shown, framing }
-        setScenes({
-          landscape: { ...restored, manual: !current.output.portrait && tiles.length ? tiles : null },
-          portrait: { ...restored, manual: current.output.portrait && tiles.length ? tiles : null },
-        })
-        setSelected(shown[0] ?? null)
+        setScenes(adopted.scenes)
+        setSelected(adopted.selected)
       }
       started = true
       accept(current)
@@ -286,24 +279,17 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const addTo = (next: Session | null, before: Source[]) => {
     const added = next?.sources.find(source => !before.some(old => old.id === source.id))
     if (!next || !added) return null
-    const look = preferences.looks[added.deviceId]
-    const gain = preferences.gains[added.deviceId]
+    const { look, cutout, gain, boost, clean, cancel, unheard } = savedSettings(added, preferences)
     if (look) void run(recorder.look(added.id, look))
-    const cutout = preferences.cutouts[added.deviceId]
-    if (cutout && (added.kind === 'camera' || added.kind === 'phone')) { patchSource(added.id, { cutout }); void run(recorder.cutout(added.id, cutout)) }
+    if (cutout) { patchSource(added.id, { cutout }); void run(recorder.cutout(added.id, cutout)) }
     if (gain) void run(recorder.mix(added.id, gain, false))
-    const boost = preferences.boosts[added.deviceId]
-    if (boost && added.kind === 'microphone') void run(recorder.boost(added.id, boost))
-    if (added.kind === 'microphone' && preferences.clean.includes(added.deviceId)) void run(recorder.clean(added.id, true))
-    if (added.kind === 'microphone' && preferences.cancel.includes(added.deviceId)) void run(recorder.cancel(added.id, true))
-    if (added.kind === 'microphone' && preferences.unheard.includes(added.deviceId)) void run(recorder.hear(added.id, false))
+    if (boost) void run(recorder.boost(added.id, boost))
+    if (clean) void run(recorder.clean(added.id, true))
+    if (cancel) void run(recorder.cancel(added.id, true))
+    if (unheard) void run(recorder.hear(added.id, false))
     if (!isPicture(added.kind)) return added
-    const screen = (id: string) => isScreen(next.sources.find(source => source.id === id)?.kind ?? 'camera')
     setPast([])
-    setScenes(all => ({
-      landscape: include(all.landscape, added.id, false, screen, preferences.presets.landscape),
-      portrait: include(all.portrait, added.id, true, screen, preferences.presets.portrait),
-    }))
+    setScenes(all => withPicture(all, added.id, screenIn(next), preferences.presets))
     setSelected(added.id)
     return added
   }
@@ -322,17 +308,14 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const closedWindows = (sources ?? []).filter(source => isChosenWindow(source) && source.status === 'lost').map(source => source.id).join(' ')
   useEffect(() => {
     if (!closedWindows) return
-    const gone = closedWindows.split(' ')
-    setScenes(all => ({ landscape: gone.reduce(exclude, all.landscape), portrait: gone.reduce(exclude, all.portrait) }))
+    setScenes(all => withoutSources(all, closedWindows.split(' ')))
   }, [closedWindows])
   /** Puts windows added in Windows mode into both layouts, in the order they were ticked. */
   const placeWindows = (next: Session, keys: string[]) => {
-    const ids = keys.map(key => next.sources.find(source => source.deviceId === key && !before.some(old => old.id === source.id))?.id)
-      .filter((id): id is string => Boolean(id))
+    const ids = addedWindows(next, keys, before)
     if (!ids.length) return
-    const screen = (id: string) => isScreen(next.sources.find(source => source.id === id)?.kind ?? 'camera')
     setPast([])
-    setScenes(all => ({ landscape: includeWindows(all.landscape, ids, false, screen), portrait: includeWindows(all.portrait, ids, true, screen) }))
+    setScenes(all => withWindows(all, ids, screenIn(next)))
     setSelected(ids[0])
   }
   const shareWindows = async (keys: string[]) => {
@@ -361,7 +344,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     if (next !== scene) commit(next, false)
   }
   const remove = (id: string) => {
-    setScenes(all => ({ landscape: exclude(all.landscape, id), portrait: exclude(all.portrait, id) }))
+    setScenes(all => withoutSources(all, [id]))
     void run(recorder.remove(id))
   }
   const pairPhone = async (replace?: string) => {
@@ -421,17 +404,14 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     setCropping(null)
     const silent = !before.some(source => !isPicture(source.kind) && !source.muted)
     const display = before.some(source => source.kind === 'display' && shown.includes(source.id)) && !displayExplained.current
-    const notes = [
-      previous && 'The new footage will follow “' + previous.name + '” in a longer copy. The original file stays in place.',
-      silent && 'No microphone or system audio is on, so this recording will have no sound.',
-      display && !capture.globalKeys && `Use Stop & save in MiniVidCut to end the recording. ${capture.screenControls && session?.shield ? "MiniVidCut is excluded." : "The app window may appear in the recording."} Notifications will be recorded.`,
-      display && capture.globalKeys && `${preferences.minimize ? 'MiniVidCut minimizes while your display is recorded.' : session?.shield ? 'MiniVidCut stays open but is left out of the recording.' : 'MiniVidCut stays open and will be visible in the recording.'} From any app, Ctrl + Shift + F9 stops and saves, and Ctrl + Shift + F10 marks a moment. Notifications that appear will be recorded.`,
-      exporting && 'An export is still running. It uses the same encoder, so the recording may fall behind.',
-    ].filter(Boolean)
-    if (!notes.length) { begin(false); return }
+    const prompt = startPrompt({
+      previous: previous ?? null, silent, display, globalKeys: capture.globalKeys, screenControls: capture.screenControls,
+      shield: Boolean(session?.shield), minimize: preferences.minimize, exporting,
+    })
+    if (!prompt) { begin(false); return }
     setQuestion({
-      title: previous ? 'Continue recording?' : silent ? 'Record without sound?' : display ? 'Record your display?' : 'Record during an export?', body: notes.join(' '),
-      actions: [{ label: 'Cancel', run: () => {} }, { label: previous ? 'Continue recording' : 'Start recording', primary: true, run: () => { displayExplained.current ||= display; begin(silent) } }],
+      title: prompt.title, body: prompt.body,
+      actions: [{ label: 'Cancel', run: () => {} }, { label: prompt.confirm, primary: true, run: () => { displayExplained.current ||= display; begin(silent) } }],
     })
   }
   const stop = () => void run(recorder.stop())
@@ -464,7 +444,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     toggle: (id, on) => {
       const destination = session.live.destinations.find(item => item.id === id)
       // Turning off the last one that is sending ends the stream, so that is asked like End stream.
-      const last = session.live.on && !on && session.live.destinations.filter(item => item.on && item.state !== 'failed').length === 1
+      const last = endsStream(session.live, on)
       if (!last) { void run(recorder.liveToggle(id, on)); return }
       setQuestion({
         title: 'End the stream?', body: `${destination?.name ?? 'This'} is the only destination still on, so turning it off ends the stream.${session.phase === 'recording' || session.phase === 'paused' ? ' The recording goes on.' : ''}`,
@@ -494,17 +474,17 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     monitorLevel: gain => { remember({ monitorLevel: gain }); setSession(value => value && { ...value, monitorLevel: gain }); void run(recorder.monitorLevel(gain)) },
     clean: (id, on) => {
       const deviceId = before.find(source => source.id === id)?.deviceId
-      if (deviceId) remember({ clean: [...preferences.clean.filter(item => item !== deviceId), ...on ? [deviceId] : []] })
+      if (deviceId) remember({ clean: listedWith(preferences.clean, deviceId, on) })
       void run(recorder.clean(id, on))
     },
     cancel: (id, on) => {
       const deviceId = before.find(source => source.id === id)?.deviceId
-      if (deviceId) remember({ cancel: [...preferences.cancel.filter(item => item !== deviceId), ...on ? [deviceId] : []] })
+      if (deviceId) remember({ cancel: listedWith(preferences.cancel, deviceId, on) })
       void run(recorder.cancel(id, on))
     },
     boost: (id, boost) => {
       const deviceId = before.find(source => source.id === id)?.deviceId
-      if (deviceId) remember({ boosts: Object.fromEntries(Object.entries({ ...preferences.boosts, [deviceId]: boost }).filter(([, value]) => value > 0)) })
+      if (deviceId) remember({ boosts: boostsWith(preferences.boosts, deviceId, boost) })
       patchSource(id, { boost, leveling: false, levelNote: null })
       void run(recorder.boost(id, boost))
     },
@@ -524,7 +504,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     },
     hear: (ids, on) => {
       const devices = before.filter(source => ids.includes(source.id)).map(source => source.deviceId)
-      remember({ unheard: [...preferences.unheard.filter(item => !devices.includes(item)), ...on ? [] : devices] })
+      remember({ unheard: unheardWith(preferences.unheard, devices, on) })
       ids.forEach(id => void run(recorder.hear(id, on)))
     },
     refresh: () => void refresh(), select: setSelected,
@@ -544,10 +524,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   }
   const applyCrop = (id: string, crop: Rect) => {
     if (id === pendingArea) {
-      setScenes(all => ({
-        landscape: includeArea(all.landscape, id, false, isScreenId, crop),
-        portrait: includeArea(all.portrait, id, true, isScreenId, crop),
-      }))
+      setScenes(all => withArea(all, id, isScreenId, crop))
       setPendingArea(null)
       setSelected(id)
     } else reframeSource(id, { crop, zoom: 1, panX: .5, panY: .5, ...(isScreenId(id) ? { fit: true } : {}) })
@@ -583,7 +560,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   }
   const inspectorActions: InspectorActions = {
     saved: preferences.saved,
-    saveLook: (label, look) => remember({ saved: [...preferences.saved.filter(item => item.label.toLowerCase() !== label.toLowerCase()), { id: `mine-${Date.now().toString(36)}`, label, look }].slice(-MAX_SAVED_LOOKS) }),
+    saveLook: (label, look) => remember({ saved: savedLooksWith(preferences.saved, { id: `mine-${Date.now().toString(36)}`, label, look }) }),
     deleteLook: id => remember({ saved: preferences.saved.filter(item => item.id !== id) }),
     replace: (id, device) => void run(recorder.reconnect(id, device)), pickScreen: id => void run(recorder.pickScreen(id)), reconnect, remove,
     rename: (id, label) => void run(recorder.rename(id, label)),
@@ -601,7 +578,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     },
     control: (id, control, value) => {
       const source = before.find(item => item.id === id)
-      if (source) patchSource(id, { controls: source.controls.map(item => item.id === control ? { ...item, auto: value === null, value: value ?? item.value } : item) })
+      if (source) patchSource(id, { controls: controlsWith(source.controls, control, value) })
       void run(recorder.control(id, control, value))
     },
     cursor: (id, visible) => void run(recorder.cursor(id, visible)),
@@ -660,10 +637,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     const at = event.type === 'contextmenu' && (event.clientX || event.clientY) ? { x: event.clientX, y: event.clientY } : { x: bounds.left, y: bounds.bottom + 4 }
     if (built?.items.length) setMenu({ ...at, ...built })
   }
-  const space = (id: string) => {
-    const tile = tiles.find(item => item.source === id)
-    return tile ? tile.rect.w * (portrait ? 9 : 16) / (tile.rect.h * (portrait ? 16 : 9)) : null
-  }
+  const space = (id: string) => tileSpace(tiles, id, portrait)
 
   return <>
     {voice && <StudioVoice source={voice} close={() => setVoice(null)} />}

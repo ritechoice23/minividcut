@@ -166,6 +166,23 @@ export function properties(raw: unknown): Props {
   }
   return out
 }
+/** The CSS filter for a picture's look, warmth, contrast, saturation and brightness. */
+export function colorFilter(p: Props) {
+  const look = filters[p.filter as keyof typeof filters]
+  return [
+    look,
+    p.warmth ? 'sepia(' + Math.abs(p.warmth) / 150 + ') hue-rotate(' + (p.warmth < 0 ? 165 : 0) + 'deg)' : '',
+    'contrast(' +
+      (1 + (p.contrast ?? 0) / 100) +
+      ') saturate(' +
+      (1 + (p.saturation ?? 0) / 100) +
+      ') brightness(' +
+      (1 + (p.brightness ?? 0) / 100) +
+      ')',
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
 export function position(p: Props, at: number): Motion {
   const { x = 0, y = 0, rotation = 0, scale = 100, opacity = 100, motion = [] } = p
   const base = { x, y, rotation, scale, opacity, at }

@@ -14,6 +14,9 @@ import { buildCompositionPlan, type PlanLayer } from './sequence-plan.ts'
 import { DEFAULT_FADE_SECONDS, type Music } from './music.ts'
 import type { Bookends } from './bookends.ts'
 import type { DesignLayer } from './design-layers.ts'
+import { readColor } from './clip-color.ts'
+import { setProps } from './edit-render.ts'
+import { setLook } from './edit-workspace.ts'
 
 export type HandoffFile = Omit<Media, 'transcript' | 'id'>
 type Extras = {
@@ -21,6 +24,15 @@ type Extras = {
   bookends: Bookends
   files: Map<string, HandoffFile>
   music?: { file: HandoffFile; mix: Music }
+}
+
+/** Carries the clip's colour onto its footage, where Edits shows the same look and sliders. */
+export function withClipColor(doc: EditDocument, clip: Clip): EditDocument {
+  const color = readColor(clip.color)
+  const footage = doc.items[0]
+  if (!color || footage?.kind !== 'clip') return doc
+  const { look = '', ...adjust } = color
+  return setProps(setLook(doc, footage.id, look), footage.id, adjust)
 }
 
 /** Resolve references up front so a missing file never silently produces a partial edit. */

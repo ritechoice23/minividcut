@@ -3,6 +3,7 @@ import type { TextOverlay } from './text-overlay'
 import type { DesignLayer } from './design-layers'
 import type { Music } from './music'
 import type { Bookends } from './bookends'
+import type { ClipColor } from './clip-color'
 import type { ClipReviewStatus } from './clip-review'
 
 export type Range = { start: number; end: number }
@@ -30,6 +31,8 @@ export type Clip = Range & {
   bookends?: Bookends
   /** Playback and export speed: 2 is twice as fast. Missing means normal. Times on the clip stay in source seconds. */
   rate?: number
+  /** Colour look and adjustments. Missing means as filmed. Read it through clip-color.ts. */
+  color?: ClipColor
 }
 export const MIN_CLIP = 0.05
 /** The shortest range a person can mark. MIN_CLIP stays as the floor for ranges cut or loaded by the app. */

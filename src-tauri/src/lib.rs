@@ -4,6 +4,7 @@ mod bookends;
 mod caption_overlay;
 mod caption_render;
 mod captions;
+mod clip_color;
 mod edit_assets;
 mod edit_render;
 mod export_batch;

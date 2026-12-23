@@ -4,6 +4,7 @@ import {
   ArrowDownToLine, Check, Clapperboard, Copy, Ellipsis, Film, GripVertical, Layers, Music2, Pencil, Play, Sparkles, Subtitles, Trash2, WandSparkles, X,
 } from 'lucide-react'
 import { clipDuration, stamp } from './clip'
+import { clipColorCss } from './clip-color'
 import { clipRate, outputSeconds, rateLabel } from './clip-speed'
 import type { Clip } from './clip'
 import { REVIEW_OPTIONS } from './clip-review'
@@ -133,7 +134,7 @@ export const ClipRow = memo(function ClipRow({
       }}>
       <span className="clip-thumbnail" style={{ aspectRatio: aspect }}>
         {thumbnail
-          ? <img alt="" src={thumbnail} style={{ objectFit: fit, objectPosition }} />
+          ? <img alt="" src={thumbnail} style={{ objectFit: fit, objectPosition, filter: clipColorCss(clip) }} />
           : <Film size={15} />}
       </span>
       <span className="clip-details">

@@ -1,3 +1,4 @@
+use crate::clip_color::{grade, source_matrix, ColorStep, Grade};
 use crate::{
     bookends::{self, Assembly, AssetCache, Bookends},
     caption_overlay::{CaptionOverlays, Overlay},
@@ -140,6 +141,9 @@ pub struct ExportClip {
     /// Playback speed, 2 being twice as fast. Missing or unusable means normal speed.
     #[serde(default)]
     rate: Option<f64>,
+    /// The clip's colour, as the steps its preview filter is made of. Empty means as filmed.
+    #[serde(default)]
+    color: Vec<ColorStep>,
 }
 
 const MIN_RATE: f64 = 0.25;
@@ -185,6 +189,21 @@ fn parse_frame_rate(text: &str) -> f64 {
     } else {
         30.0
     }
+}
+
+/// How the source stores colour (see `clip_color::source_matrix`).
+fn source_color_matrix(path: &Path) -> &'static str {
+    let probe = output(
+        command("ffprobe")
+            .args(["-v", "error", "-protocol_whitelist", "file", "-select_streams", "v:0"])
+            .args(["-show_entries", "stream=height,color_space", "-of", "json"])
+            .arg(path),
+        "ffprobe",
+        "Could not read the video's colors",
+    );
+    let info = probe.ok().and_then(|probe| serde_json::from_slice::<serde_json::Value>(&probe.stdout).ok()).unwrap_or_default();
+    let stream = &info["streams"][0];
+    source_matrix(stream["color_space"].as_str().unwrap_or_default(), stream["height"].as_u64().unwrap_or(1080))
 }
 
 fn source_frame_rate(path: &Path) -> f64 {
@@ -1594,6 +1613,11 @@ fn validate_export_footage(clips: &mut [ExportClip], duration: f64, partial: boo
 }
 
 pub(crate) fn filter(format: Format, framing: Framing, position: FramePosition) -> Result<String> {
+    graded_filter(format, framing, position, None)
+}
+
+/// The framing with a clip's colour in it. The bars around a fitted picture stay black, as they do in the preview.
+fn graded_filter(format: Format, framing: Framing, position: FramePosition, grade: Option<&Grade>) -> Result<String> {
     let FramePosition { x, y } = position;
     if x > 100 || y > 100 {
         return Err("Frame position must be between 0% and 100%.".into());
@@ -1612,7 +1636,12 @@ pub(crate) fn filter(format: Format, framing: Framing, position: FramePosition) 
             format!("pad={width}:{height}:(ow-iw)*{x}/100:(oh-ih)*{y}/100:black"),
         ),
     };
-    Ok(format!("scale={width}:{height}:force_original_aspect_ratio={scale}:force_divisible_by=2:reset_sar=1,{frame}"))
+    let scale = format!("scale={width}:{height}:force_original_aspect_ratio={scale}:force_divisible_by=2:reset_sar=1");
+    Ok(match (grade, framing) {
+        (None, _) => format!("{scale},{frame}"),
+        (Some(Grade { decode, steps, encode }), Framing::Fill) => format!("{scale}{decode},{frame},{steps},{encode}"),
+        (Some(Grade { decode, steps, encode }), Framing::Fit) => format!("{scale}{decode},{steps},{encode},{frame}"),
+    })
 }
 
 #[derive(Clone, Copy, Default)]
@@ -2176,6 +2205,7 @@ fn encode_batch(
     mut progress: impl FnMut(Progress),
 ) -> Result<Vec<ClipExport>> {
     let filter = filter(options.format, options.framing, options.position)?;
+    let matrix = if clips.iter().all(|clip| clip.color.is_empty()) { "" } else { source_color_matrix(path) };
     let stem: String = path
         .file_stem()
         .unwrap_or_default()
@@ -2206,6 +2236,14 @@ fn encode_batch(
             let stop = control.units.get(index).unwrap_or(cancel);
             check_export(stop)?;
             let clip = &clips[index];
+            let graded;
+            let filter = match grade(&clip.color, matrix)? {
+                Some(grade) => {
+                    graded = graded_filter(options.format, options.framing, options.position, Some(&grade))?;
+                    &graded
+                }
+                None => &filter,
+            };
             let empty = ClipMedia::default();
             let media = match media {
                 Some(media) => media[index].as_ref().map_err(Clone::clone)?,
@@ -2259,7 +2297,7 @@ fn encode_batch(
                     path,
                     main_range,
                     parts,
-                    &filter,
+                    filter,
                     args,
                     output.path(),
                     captions,
@@ -2732,6 +2770,7 @@ mod tests {
                 bookends: Bookends::default(),
                 segments: None,
                 rate: None,
+                color: Vec::new(),
             }];
             let result = encode_batch(
                 source, folder.path(), &clips,
@@ -2970,6 +3009,68 @@ mod tests {
         let normal = folder.path().join("normal.mp4");
         sped_export(&source, two_seconds, None, 1.0, None, &normal);
         close(stream_fact(&normal, "v:0", "stream=duration", false), 2.0);
+    }
+
+    #[test]
+    fn a_clip_exports_with_the_colors_its_preview_shows() {
+        // Sepia, more saturation, a turn of the hue, less contrast and more brightness, as `colorSteps` sends them.
+        let steps: Vec<ColorStep> = serde_json::from_value(serde_json::json!([
+            { "matrix": [0.80576, 0.24608, 0.06048, 0.11168, 0.89952, 0.05376, 0.08704, 0.17088, 0.72192] },
+            { "matrix": [1.25184, -0.2288, -0.02304, -0.06816, 1.0912, -0.02304, -0.06816, -0.2288, 1.29696] },
+            { "matrix": [0.895662, -0.186935, 0.291273, 0.054617, 1.029311, -0.083928, -0.232770, 0.255945, 0.976825] },
+            { "gain": 0.75, "offset": 0.125 },
+            { "gain": 1.25, "offset": 0.0 }
+        ])).unwrap();
+        let expected = |pixel: [f64; 3]| steps.iter().fold(pixel, |p, step| {
+            let next = match step {
+                ColorStep::Mix { matrix: m } => [0, 3, 6].map(|row| m[row] * p[0] + m[row + 1] * p[1] + m[row + 2] * p[2]),
+                ColorStep::Level { gain, offset } => p.map(|value| value * gain + offset),
+            };
+            next.map(|value| value.clamp(0.0, 1.0))
+        });
+        let folder = tempfile::tempdir().unwrap();
+        // One tagged as high definition and one that says nothing, which is read as standard definition.
+        for (name, size, tag) in [("tagged", "1280x720", Some("bt709")), ("untagged", "640x360", None)] {
+            let source = folder.path().join(format!("{name}.mp4"));
+            let mut fixture = ffmpeg();
+            let matrix = tag.unwrap_or("bt601");
+            fixture.args(["-f", "lavfi", "-i", &format!("rgbtestsrc=size={size}:rate=10,eq=saturation=0.6,scale=out_color_matrix={matrix},format=yuv420p,setparams=colorspace={}", tag.unwrap_or("unknown")),
+                "-t", "0.5", "-c:v", "libx264", "-qp", "0"]).arg(&source);
+            output(&mut fixture, "ffmpeg", "Could not create test video").unwrap();
+            assert_eq!(source_color_matrix(&source), matrix);
+            // Fitted upright, so there are black bars above and below the picture.
+            let frame = |color: Vec<ColorStep>, title: &str| {
+                let clips = [ExportClip { color, ..plain_export_clip(0.0, 0.5, title) }];
+                let result = encode_batch(&source, folder.path(), &clips,
+                    ExportOptions { format: Format::Portrait, framing: Framing::Fit, position: FramePosition { x: 50, y: 50 }, quality: Quality::Lossless, level_audio: false },
+                    None, &EncoderCache::default(), &AtomicBool::new(false), &ExportControl::default(), 1, |_| {}).unwrap();
+                assert!(matches!(result[0], ClipExport::Saved { .. }));
+                let mut read = ffmpeg();
+                input(&mut read, &folder.path().join(format!("{title}.mp4")))
+                    .args(["-frames:v", "1", "-vf", &format!("scale=in_color_matrix={matrix},format=rgb24"), "-f", "rawvideo", "-"]);
+                output(&mut read, "ffmpeg", "Could not read the export").unwrap().stdout
+            };
+            let plain = frame(Vec::new(), &format!("{name} plain"));
+            let graded = frame(steps.clone(), &format!("{name} graded"));
+            let at = |frame: &[u8], x: usize, y: usize| [0, 1, 2].map(|channel| f64::from(frame[(y * 1080 + x) * 3 + channel]) / 255.0);
+            for y in [760, 960, 1160] {
+                let (before, after) = (at(&plain, 540, y), at(&graded, 540, y));
+                let wanted = expected(before);
+                assert!(before.iter().zip(&after).any(|(a, b)| (a - b).abs() > 0.04), "{name} at {y} did not change");
+                for channel in 0..3 {
+                    assert!((after[channel] - wanted[channel]).abs() < 5.0 / 255.0, "{name} at {y}: {before:?} became {after:?}, not {wanted:?}");
+                }
+            }
+            assert!(at(&graded, 540, 100).iter().all(|value| *value < 3.0 / 255.0), "the bars must stay black");
+        }
+    }
+
+    #[test]
+    fn a_color_the_app_could_not_have_sent_is_refused() {
+        for bad in [ColorStep::Level { gain: f64::NAN, offset: 0.0 }, ColorStep::Level { gain: 9.0, offset: 0.0 }, ColorStep::Mix { matrix: [3.0; 9] }] {
+            assert!(grade(&[bad], "bt709").is_err());
+        }
+        assert!(grade(&[], "bt709").unwrap().is_none());
     }
 
     #[test]
@@ -3723,6 +3824,7 @@ mod tests {
             bookends: Bookends::default(),
             segments: None,
             rate: None,
+            color: Vec::new(),
         }
     }
 
@@ -4115,6 +4217,7 @@ mod tests {
                     bookends: Bookends::default(),
                     segments: None,
                     rate: None,
+                    color: Vec::new(),
                 }
             })
             .collect();
@@ -4252,6 +4355,7 @@ mod tests {
                 },
             ]),
             rate: None,
+            color: Vec::new(),
         }];
         let results = encode_batch(
             &source,
@@ -4480,6 +4584,7 @@ mod tests {
                 bookends: Bookends::default(),
                 segments: None,
                 rate: None,
+                color: Vec::new(),
             })
             .collect();
         let cancel = AtomicBool::new(false);
@@ -4673,6 +4778,7 @@ mod tests {
                 bookends: Bookends::default(),
                 segments: None,
                 rate: None,
+                color: Vec::new(),
             }],
             ExportOptions {
                 format: Format::Portrait,

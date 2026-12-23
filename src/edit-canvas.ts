@@ -3,29 +3,13 @@ import { isLayer, isShape, isText, trackCaptions, type EditDocument, type Item, 
 import { gradientLine, layerFilter, polygonPoints } from './edit-elements.ts'
 import { hexToRgb, keyPixels } from './edit-chroma.ts'
 import type { Mask } from './edit-properties.ts'
-import { position, filters, stickers, symbols, type Props } from './edit-properties.ts'
+import { colorFilter, position, stickers, symbols, type Props } from './edit-properties.ts'
 import { layoutDesign, paintDesign } from './design-artwork.ts'
 import { captionDimensions } from './caption-artwork.ts'
 import { drawSticker } from './edit-stickers.ts'
 type Context = CanvasRenderingContext2D
 type Picture = HTMLVideoElement | HTMLImageElement
 
-export function colorFilter(p: Props) {
-  const look = filters[p.filter as keyof typeof filters]
-  return [
-    look,
-    p.warmth ? 'sepia(' + Math.abs(p.warmth) / 150 + ') hue-rotate(' + (p.warmth < 0 ? 165 : 0) + 'deg)' : '',
-    'contrast(' +
-      (1 + (p.contrast ?? 0) / 100) +
-      ') saturate(' +
-      (1 + (p.saturation ?? 0) / 100) +
-      ') brightness(' +
-      (1 + (p.brightness ?? 0) / 100) +
-      ')',
-  ]
-    .filter(Boolean)
-    .join(' ')
-}
 let scratchA: HTMLCanvasElement | undefined
 let scratchB: HTMLCanvasElement | undefined
 /** A reusable canvas of an exact size, cleared and with no transform. */

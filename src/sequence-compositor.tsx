@@ -46,7 +46,11 @@ export type SequenceController = {
 
 type BookendInfo = { image: boolean; path: string; name: string; duration?: number }
 
-export function useSequenceCompositor(key: string, onError: (message: string) => void, design?: ReactNode) {
+export function useSequenceCompositor(key: string, onError: (message: string) => void, design?: ReactNode,
+  /** The CSS filter for the footage at a source time, so each clip keeps its own colour. */
+  colorAt?: (sourceTime: number) => string | undefined) {
+  const colorRef = useRef(colorAt)
+  colorRef.current = colorAt
   const [shown, setShown] = useState<string | null>(null)
   const [plan, setPlan] = useState<CompositionPlan | null>(null)
   const planRef = useRef<CompositionPlan | null>(null)
@@ -122,6 +126,7 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
     if (lastMainSegment.current !== segment) visible.current.main = false
     lastMainSegment.current = segment
     applyLayer(mainRef.current, main, main.local, 'main', false, mainLayerRef.current)
+    if (mainRef.current && main.active) mainRef.current.style.filter = colorRef.current?.(main.local) ?? ''
     if (current.intro) {
       const state = layerState(current.intro, current, time)
       applyLayer(introRef.current, state, state.local, 'intro', current.intro.image)
@@ -144,6 +149,9 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
     }
     painter.current?.(time - current.main.start, main.active)
   }, [])
+
+  // A colour changed while the preview is held still shows at once.
+  useEffect(() => { if (planRef.current && player.current.paused) update(planRef.current, player.current.currentTime) }, [colorAt, update])
 
   const pause = useCallback(() => {
     player.current.paused = true

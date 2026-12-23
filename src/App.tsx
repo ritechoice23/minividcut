@@ -183,6 +183,8 @@ export function App() {
   }, [folderTarget])
   const activeProjectId = useRef<string | null>(null)
   const refreshProjects = useCallback(() => setProjects(readProjects(localStorage)), [])
+  // Clip counts on Home come from the list, which edits update in storage while Clips is open.
+  useEffect(() => { if (appTab === 'projects') refreshProjects() }, [appTab, refreshProjects])
   // The saved copy of last session's work may be older than the editor's own draft.
   useEffect(() => { if (startup.draft) void saveProjectFile(startup.draft) }, [startup])
   // Videos imported from links are kept only for the saved draft. Folders newer than an hour are left alone.

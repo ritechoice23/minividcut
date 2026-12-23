@@ -21,8 +21,9 @@ import type { Format } from '../preferences'
 import type { useSequenceCompositor } from '../sequence-compositor'
 import type { CaptionJob } from './caption-job'
 import { clipDocument } from './document-store'
-import { message, setClips, setReviewClipId, setSelectedDesignId, setSelectedId, type Panel } from './editor-shared'
+import { message, setClips, setReviewClipId, setSelectedDesignId, setSelectedId } from './editor-shared'
 import { nextId, selectDuration, sourceRequest, useSession, videoElement } from './session-store'
+import { closeClipActions, closeToolbarMenu, setCaptionsOpen, setClipActions, setClipReviewOpen, setEditStatus, setMomentsOpen, setNotice, setPanel, setRenaming, useUi } from './ui-store'
 
 export type ClipListContext = {
   activeMusic: Music | null
@@ -35,10 +36,7 @@ export type ClipListContext = {
   captionsRunning: boolean
   clipName: (clip: Clip) => string
   clipPreview: { id: number; remaining: number[]; } | null
-  clipReviewOpen: boolean
   clips: Clip[]
-  closeClipActions: () => void
-  closeToolbarMenu: () => void
   currentCaptions: CaptionTrack | undefined
   disabled: boolean
   draftFormat: Format
@@ -53,7 +51,6 @@ export type ClipListContext = {
   momentRunning: boolean
   musicPath: string
   musicPlayer: RefObject<HTMLAudioElement | null>
-  muted: boolean
   playUntil: RefObject<number | null>
   position: FramePosition
   positions: Record<Format, FramePosition>
@@ -69,18 +66,10 @@ export type ClipListContext = {
   selectClip: (clip: Clip) => void
   selectedId: number | null
   sequence: ReturnType<typeof useSequenceCompositor>
-  setCaptionsOpen: (open: boolean) => void
-  setClipActions: Dispatch<SetStateAction<number | null>>
   setClipPreview: Dispatch<SetStateAction<{ id: number; remaining: number[]; } | null>>
-  setClipReviewOpen: Dispatch<SetStateAction<boolean>>
-  setEditStatus: Dispatch<SetStateAction<string>>
   setExportChecked: Dispatch<SetStateAction<Set<number> | null>>
   setExportOpen: Dispatch<SetStateAction<boolean>>
   setHandoff: Dispatch<SetStateAction<{ name: string; jobId: string; percent?: number; stopping?: boolean; } | null>>
-  setMomentsOpen: Dispatch<SetStateAction<boolean>>
-  setNotice: Dispatch<SetStateAction<string>>
-  setPanel: (next: Panel | ((current: Panel) => Panel)) => void
-  setRenaming: Dispatch<SetStateAction<number | null>>
   sharedDesign: DesignLayer[]
   stopSequence: () => void
   tightenClips: (targets: Clip[]) => void
@@ -91,13 +80,14 @@ export type ClipListContext = {
 export function useClipList(context: ClipListContext) {
   const {
     activeMusic, askEdits, bookends, busy, canMixPreview, captionClip, captionJob, captionsRunning, clipName,
-    clipPreview, clipReviewOpen, clips, closeClipActions, closeToolbarMenu, currentCaptions, disabled, draftFormat,
-    draftFraming, exportLock, format, framing, handoff, hasKeptEdit, heardCues, keptRanges, momentRunning, musicPath,
-    musicPlayer, muted, playUntil, position, positions, previewSegments, projectBookends, projectMusic, range,
-    recordEdit, renameClick, renameClip, resetRange, reviewClipId, selectClip, selectedId, sequence, setCaptionsOpen,
-    setClipActions, setClipPreview, setClipReviewOpen, setEditStatus, setExportChecked, setExportOpen, setHandoff,
-    setMomentsOpen, setNotice, setPanel, setRenaming, sharedDesign, stopSequence, tightenClips, titleClip, updateClip,
+    clipPreview, clips, currentCaptions, disabled, draftFormat, draftFraming, exportLock, format, framing, handoff,
+    hasKeptEdit, heardCues, keptRanges, momentRunning, musicPath, musicPlayer, playUntil, position, positions,
+    previewSegments, projectBookends, projectMusic, range, recordEdit, renameClick, renameClip, resetRange,
+    reviewClipId, selectClip, selectedId, sequence, setClipPreview, setExportChecked, setExportOpen, setHandoff,
+    sharedDesign, stopSequence, tightenClips, titleClip, updateClip,
   } = context
+  const clipReviewOpen = useUi(state => state.clipReviewOpen)
+  const muted = useUi(state => state.muted)
   const source = useSession(state => state.source)
   const previewPath = useSession(state => state.previewPath)
   const loading = useSession(state => state.loading)

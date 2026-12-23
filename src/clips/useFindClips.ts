@@ -11,6 +11,7 @@ import { message, setClips, setRange, setReviewIndex, setSelectedId } from './ed
 import { momentKey, type FindTab } from './FindPanel'
 import { searchMoments as runMomentSearch, type MomentCache, type MomentJob } from './moment-search'
 import { importLock, nextId, sourceRequest, useSession, videoElement } from './session-store'
+import { setEditStatus, setMomentsOpen, setNotice, useUi } from './ui-store'
 
 export type FindClipsContext = {
   cancelSpeech: (owner: string) => void
@@ -20,7 +21,6 @@ export type FindClipsContext = {
   draftCaptions: Record<string, CaptionTrack | undefined>
   exportLock: RefObject<boolean>
   folderSearch: { request: string; limit: number; total: number; } | null
-  momentsOpen: boolean
   playUntil: RefObject<number | null>
   preferences: Preferences
   recordEdit: (includeFrame?: boolean) => void
@@ -30,10 +30,7 @@ export type FindClipsContext = {
   sections: Range[]
   seek: (position: number, keepSequence?: boolean) => void
   setAgentIssue: Dispatch<SetStateAction<AgentId | null>>
-  setEditStatus: Dispatch<SetStateAction<string>>
   setFolderSearch: Dispatch<SetStateAction<{ request: string; limit: number; total: number; } | null>>
-  setMomentsOpen: Dispatch<SetStateAction<boolean>>
-  setNotice: Dispatch<SetStateAction<string>>
   setTranscriptRevision: Dispatch<SetStateAction<number>>
   sharedCaptionStyle: RefObject<CaptionStyle | null>
   withSpeech: <T>(owner: string, work: () => Promise<T>) => Promise<T>
@@ -42,10 +39,10 @@ export type FindClipsContext = {
 export function useFindClips(context: FindClipsContext) {
   const {
     cancelSpeech, clips, confirmSpeechDownload, confirmTitleDownload, draftCaptions, exportLock, folderSearch,
-    momentsOpen, playUntil, preferences, recordEdit, refreshCaptionModel, revealTimelineTime, searchFolder, sections,
-    seek, setAgentIssue, setEditStatus, setFolderSearch, setMomentsOpen, setNotice, setTranscriptRevision,
-    sharedCaptionStyle, withSpeech,
+    playUntil, preferences, recordEdit, refreshCaptionModel, revealTimelineTime, searchFolder, sections, seek,
+    setAgentIssue, setFolderSearch, setTranscriptRevision, sharedCaptionStyle, withSpeech,
   } = context
+  const momentsOpen = useUi(state => state.momentsOpen)
   const source = useSession(state => state.source)
   const video = videoElement
   const [momentPicks, setMomentPicks] = useState<Set<string>>(new Set())

@@ -19,6 +19,7 @@ import type { useSequenceCompositor } from '../sequence-compositor'
 import { setSelectedDesignId } from './editor-shared'
 import { ImportPrompt, Transport } from './ViewerParts'
 import { selectDuration, selectHasSource, sourceRequest, useSession, videoElement } from './session-store'
+import { setMuted, setNotice, setPlaying, setPreviewVolume, setVisibleHint, useUi } from './ui-store'
 
 export type ClipsViewerProps = {
   activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
@@ -40,19 +41,14 @@ export type ClipsViewerProps = {
   endPan: () => void
   format: Format
   framing: Framing
-  guide: "off" | "safe" | "social" | "thirds" | "center"
   ignoreTimeUpdateUntil: RefObject<number>
   movePan: (event: PointerEvent<HTMLDivElement>) => void
   musicPath: string
   musicPlayer: RefObject<HTMLAudioElement | null>
-  muted: boolean
   nextClip: Clip | undefined
   objectPosition: string
-  panel: "captions" | "design" | "music" | "bookends" | "color" | "frame" | "videos" | "transcript"
-  panning: boolean
   playerPlaying: boolean
   playUntil: RefObject<number | null>
-  previewVolume: number
   previousClip: Clip
   resumeAfterSourceSwap: RefObject<boolean>
   saveCaptionStyle: (style: CaptionStyle) => void
@@ -67,13 +63,8 @@ export type ClipsViewerProps = {
   sequenceKey: string
   setFormat: Dispatch<SetStateAction<Format>>
   setMusicPlayer: (audio: HTMLAudioElement | null) => void
-  setMuted: Dispatch<SetStateAction<boolean>>
-  setNotice: Dispatch<SetStateAction<string>>
   setPlaybackTime: (value: number) => void
-  setPlaying: Dispatch<SetStateAction<boolean>>
   setPreviewAspect: Dispatch<SetStateAction<number>>
-  setPreviewVolume: Dispatch<SetStateAction<number>>
-  setVisibleHint: Dispatch<SetStateAction<"import" | "transcribe" | "split" | "tighten" | "export" | null>>
   showCaptionEditor: boolean
   startPan: (event: PointerEvent<HTMLDivElement>) => void
   stopSequence: () => void
@@ -88,13 +79,17 @@ export function ClipsViewer(props: ClipsViewerProps) {
   const {
     activeCaptions, activeDesign, addDesignKey, busy, canMixPreview, canPosition, changeDesign, chooseVideo,
     clipFrames, clipName, closeClipPreview, compact, designEntries, designImages, disabled, editingCaptionJob, endPan,
-    format, framing, guide, ignoreTimeUpdateUntil, movePan, musicPath, musicPlayer, muted, nextClip, objectPosition,
-    panel, panning, playerPlaying, playUntil, previewVolume, previousClip, resumeAfterSourceSwap, saveCaptionStyle,
-    seek, seekPlayback, selectClip, selectedClip, selectedLayerId, selectedLocked, sequence, sequenceActive,
-    sequenceKey, setFormat, setMusicPlayer, setMuted, setNotice, setPlaybackTime, setPlaying, setPreviewAspect,
-    setPreviewVolume, setVisibleHint, showCaptionEditor, startPan, stopSequence, syncMusic, timelineDuration,
-    togglePlay, toView, useProxy,
+    format, framing, ignoreTimeUpdateUntil, movePan, musicPath, musicPlayer, nextClip, objectPosition, playerPlaying,
+    playUntil, previousClip, resumeAfterSourceSwap, saveCaptionStyle, seek, seekPlayback, selectClip, selectedClip,
+    selectedLayerId, selectedLocked, sequence, sequenceActive, sequenceKey, setFormat, setMusicPlayer, setPlaybackTime,
+    setPreviewAspect, showCaptionEditor, startPan, stopSequence, syncMusic, timelineDuration, togglePlay, toView,
+    useProxy,
   } = props
+  const panel = useUi(state => state.panel)
+  const guide = useUi(state => state.guide)
+  const panning = useUi(state => state.panning)
+  const muted = useUi(state => state.muted)
+  const previewVolume = useUi(state => state.previewVolume)
   const source = useSession(state => state.source)
   const previewPath = useSession(state => state.previewPath)
   const preview = useSession(state => state.preview)

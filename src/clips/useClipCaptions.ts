@@ -2,7 +2,7 @@
 // captions, editing and styling them, and caption files.
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { confirm, open, save } from '@tauri-apps/plugin-dialog'
-import { useCallback, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react'
+import { useCallback, useMemo, useRef, useState, type RefObject } from 'react'
 import type { CaptionModel, CaptionProgress } from '../CaptionEditor'
 import { captionSlice, DEFAULT_CAPTION_STYLE, restyleCaptionedClip, type CaptionStyle, type CaptionTrack } from '../captions'
 import type { Clip, Range } from '../clip'
@@ -14,6 +14,7 @@ import type { CaptionTab } from './CaptionsSheet'
 import { message, setClips, setDraftCaptions } from './editor-shared'
 import type { SpeechQueue } from './speech-queue'
 import { importLock, selectDuration, sourceRequest, useSession } from './session-store'
+import { setCaptionsOpen, setEditStatus, setRenaming } from './ui-store'
 
 export type ClipCaptionsContext = {
   busy: boolean
@@ -31,9 +32,6 @@ export type ClipCaptionsContext = {
   selectClip: (clip: Clip) => void
   selectedClip: Clip | undefined
   selectedId: number | null
-  setCaptionsOpen: (open: boolean) => void
-  setEditStatus: Dispatch<SetStateAction<string>>
-  setRenaming: Dispatch<SetStateAction<number | null>>
   speech: SpeechQueue
   withSpeech: <T>(owner: string, work: () => Promise<T>) => Promise<T>
 }
@@ -41,8 +39,7 @@ export type ClipCaptionsContext = {
 export function useClipCaptions(context: ClipCaptionsContext) {
   const {
     busy, clips, draftCaptions, draftFormat, exportLock, hasKeptEdit, keptRanges, range, recordEdit, recordRapidEdit,
-    reviewIndex, sections, selectClip, selectedClip, selectedId, setCaptionsOpen, setEditStatus, setRenaming, speech,
-    withSpeech,
+    reviewIndex, sections, selectClip, selectedClip, selectedId, speech, withSpeech,
   } = context
   const source = useSession(state => state.source)
   const duration = useSession(selectDuration)

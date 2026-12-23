@@ -8,32 +8,24 @@ import { activeTime } from '../editor-store'
 import { isPlaybackShortcut, isTextEditing } from '../playback-shortcut'
 import type { Preferences } from '../preferences'
 import { actionForKey, needsFreeTyping } from '../shared/keys'
-import type { Panel } from './editor-shared'
 import { useSession } from './session-store'
+import { selectCaptionsOpen, setMomentsOpen, setPaletteOpen, setPanel, setShortcuts, useUi } from './ui-store'
 
 export type ClipShortcutsContext = {
   addClip: () => void
   addMarkAt: (at: number) => void
   askInput: RefObject<HTMLInputElement | null>
-  captionsOpen: boolean
   chooseVideo: (draft?: Draft) => Promise<void>
   closeCaptions: () => void
   editBoundary: (side: keyof Range, value: number, original?: Range) => boolean
   exportLock: RefObject<boolean>
   exportOpen: boolean
-  paletteOpen: boolean
   preferences: Preferences
   redoEdit: () => void
   seekPlayback: (offset: number) => void
   setExportChecked: Dispatch<SetStateAction<Set<number> | null>>
   setExportOpen: Dispatch<SetStateAction<boolean>>
-  setMomentsOpen: Dispatch<SetStateAction<boolean>>
-  setPaletteOpen: Dispatch<SetStateAction<boolean>>
-  setPanel: (next: Panel | ((current: Panel) => Panel)) => void
-  setShortcuts: Dispatch<SetStateAction<boolean>>
   settingsOpen: boolean
-  shortcuts: boolean
-  timelineZoom: number
   togglePlay: () => void
   undoEdit: () => void
   zoomTimelineTo: (requested: number) => void
@@ -41,10 +33,13 @@ export type ClipShortcutsContext = {
 
 export function useClipShortcuts(context: ClipShortcutsContext) {
   const {
-    addClip, addMarkAt, askInput, captionsOpen, chooseVideo, closeCaptions, editBoundary, exportLock, exportOpen,
-    paletteOpen, preferences, redoEdit, seekPlayback, setExportChecked, setExportOpen, setMomentsOpen, setPaletteOpen,
-    setPanel, setShortcuts, settingsOpen, shortcuts, timelineZoom, togglePlay, undoEdit, zoomTimelineTo,
+    addClip, addMarkAt, askInput, chooseVideo, closeCaptions, editBoundary, exportLock, exportOpen, preferences,
+    redoEdit, seekPlayback, setExportChecked, setExportOpen, settingsOpen, togglePlay, undoEdit, zoomTimelineTo,
   } = context
+  const paletteOpen = useUi(state => state.paletteOpen)
+  const shortcuts = useUi(state => state.shortcuts)
+  const timelineZoom = useUi(state => state.timelineZoom)
+  const captionsOpen = useUi(selectCaptionsOpen)
   const source = useSession(state => state.source)
   const loading = useSession(state => state.loading)
   // What each key action in CLIP_ACTIONS does. The key handler has already checked the key, the tab and that a video is ready.

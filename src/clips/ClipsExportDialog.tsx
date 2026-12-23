@@ -10,6 +10,7 @@ import type { Section } from '../Settings'
 import type { usePublisher } from '../usePublisher'
 import { message } from './editor-shared'
 import { useSession } from './session-store'
+import { setNotice } from './ui-store'
 
 export type ClipsExportDialogProps = {
   activeFormat: { ratio: string; aspect: number; size: string; label: string; icon: LucideIcon; } | { ratio: string; aspect: number; size: string; label: string; icon: LucideIcon; }
@@ -32,7 +33,6 @@ export type ClipsExportDialogProps = {
   setExportChecked: Dispatch<SetStateAction<Set<number> | null>>
   setExportOpen: Dispatch<SetStateAction<boolean>>
   setFormat: Dispatch<SetStateAction<Format>>
-  setNotice: Dispatch<SetStateAction<string>>
   setQuality: Dispatch<SetStateAction<Quality>>
   setSettingsOpen: Dispatch<SetStateAction<boolean>>
   setSettingsSection: Dispatch<SetStateAction<Section | undefined>>
@@ -44,7 +44,7 @@ export function ClipsExportDialog(props: ClipsExportDialogProps) {
   const {
     activeFormat, addCaptionsFor, busy, cancelClipExport, cancelExport, cancelingExport, checkedExports,
     chooseExportFolder, draftFormat, draftQuality, exportFolder, exportIsCurrent, exportItems, exportOpen, preferences,
-    publisher, selectedClip, setExportChecked, setExportOpen, setFormat, setNotice, setQuality, setSettingsOpen,
+    publisher, selectedClip, setExportChecked, setExportOpen, setFormat, setQuality, setSettingsOpen,
     setSettingsSection, startExport, summary,
   } = props
   const source = useSession(state => state.source)

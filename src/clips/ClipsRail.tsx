@@ -1,27 +1,24 @@
 // The tool rail down the left of Clips: Find Clips and the buttons that open each panel.
 import { Film, LoaderCircle, Sparkles } from 'lucide-react'
-import type { Dispatch, ReactNode, SetStateAction } from 'react'
+import type { ReactNode } from 'react'
 import type { Panel } from './editor-shared'
 import { selectHasSource, useSession } from './session-store'
+import { setMomentsOpen, useUi } from './ui-store'
 
 export type ClipsRailProps = {
   busy: boolean
   canOpenPanels: boolean
   folderSearch: { request: string; limit: number; total: number; } | null
   momentRunning: boolean
-  momentsOpen: boolean
   multipleVideos: boolean
-  panel: "videos" | "captions" | "transcript" | "design" | "music" | "bookends" | "frame" | "color"
   items: { id: Exclude<Panel, null>; label: string; icon: ReactNode; badge?: number; busy?: boolean; }[]
-  setMomentsOpen: Dispatch<SetStateAction<boolean>>
   togglePanel: (next: Exclude<Panel, null>) => void
 }
 
 export function ClipsRail(props: ClipsRailProps) {
-  const {
-    busy, canOpenPanels, folderSearch, momentRunning, momentsOpen, multipleVideos, panel, items, setMomentsOpen,
-    togglePanel,
-  } = props
+  const { busy, canOpenPanels, folderSearch, momentRunning, multipleVideos, items, togglePanel } = props
+  const panel = useUi(state => state.panel)
+  const momentsOpen = useUi(state => state.momentsOpen)
   const loading = useSession(state => state.loading)
   const hasSource = useSession(selectHasSource)
   return (

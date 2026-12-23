@@ -1,6 +1,6 @@
 // Playing the Clips video: seeking, play and pause for the source, the joined preview and the
 // music mix, and stepping the playhead.
-import { useCallback, type Dispatch, type RefObject, type SetStateAction } from 'react'
+import { useCallback, type RefObject } from 'react'
 import type { Bookends } from '../bookends'
 import type { CaptionTrack } from '../captions'
 import { validRange, type Clip, type Range } from '../clip'
@@ -12,6 +12,7 @@ import type { Format } from '../preferences'
 import type { useSequenceCompositor } from '../sequence-compositor'
 import { message, type ExportBatch } from './editor-shared'
 import { selectDuration, useSession, videoElement } from './session-store'
+import { setNotice, useUi } from './ui-store'
 
 export type ClipPlaybackContext = {
   activeMusic: Music | null
@@ -25,7 +26,6 @@ export type ClipPlaybackContext = {
   ignoreTimeUpdateUntil: RefObject<number>
   musicPath: string
   musicPlayer: RefObject<HTMLAudioElement | null>
-  muted: boolean
   playingMoment: RefObject<Moment | null>
   playUntil: RefObject<number | null>
   position: FramePosition
@@ -37,7 +37,6 @@ export type ClipPlaybackContext = {
   sequence: ReturnType<typeof useSequenceCompositor>
   sequenceActive: boolean
   sequenceKey: string
-  setNotice: Dispatch<SetStateAction<string>>
   setPlaybackTime: (value: number) => void
   stopSequence: () => void
   toSource: (time: number) => number
@@ -47,10 +46,11 @@ export type ClipPlaybackContext = {
 export function useClipPlayback(context: ClipPlaybackContext) {
   const {
     activeMusic, bookends, clips, closeClipPreview, currentCaptions, exportBatch, format, framing,
-    ignoreTimeUpdateUntil, musicPath, musicPlayer, muted, playingMoment, playUntil, position, previewSegments, range,
-    reviewIndex, sections, selectedId, sequence, sequenceActive, sequenceKey, setNotice, setPlaybackTime, stopSequence,
-    toSource, toView,
+    ignoreTimeUpdateUntil, musicPath, musicPlayer, playingMoment, playUntil, position, previewSegments, range,
+    reviewIndex, sections, selectedId, sequence, sequenceActive, sequenceKey, setPlaybackTime, stopSequence, toSource,
+    toView,
   } = context
+  const muted = useUi(state => state.muted)
   const source = useSession(state => state.source)
   const loading = useSession(state => state.loading)
   const duration = useSession(selectDuration)

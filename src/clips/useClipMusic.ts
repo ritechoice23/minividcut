@@ -1,7 +1,7 @@
 // Music and intro/outro for the Clips editor: which track plays, keeping the preview's music in step
 // with the video, and changing the project's or a clip's music and bookends.
 import { invoke } from '@tauri-apps/api/core'
-import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { Bookend, Bookends } from '../bookends'
 import type { Clip, Range } from '../clip'
 import {
@@ -11,25 +11,22 @@ import {
 import type { ImportedTrack } from '../MusicMenu'
 import { message, setClips, setProjectBookends, setProjectMusic } from './editor-shared'
 import { importLock, sourceRequest, useSession, videoElement } from './session-store'
+import { setNotice, useUi } from './ui-store'
 
 export type ClipMusicContext = {
   exportLock: RefObject<boolean>
-  muted: boolean
   previewRate: number
-  previewVolume: number
   projectMusic: Music | null
   range: Range
   recordEdit: (includeFrame?: boolean) => void
   recordRapidEdit: () => void
   selectedClip: Clip | undefined
-  setNotice: Dispatch<SetStateAction<string>>
 }
 
 export function useClipMusic(context: ClipMusicContext) {
-  const {
-    exportLock, muted, previewRate, previewVolume, projectMusic, range, recordEdit, recordRapidEdit, selectedClip,
-    setNotice,
-  } = context
+  const { exportLock, previewRate, projectMusic, range, recordEdit, recordRapidEdit, selectedClip } = context
+  const muted = useUi(state => state.muted)
+  const previewVolume = useUi(state => state.previewVolume)
   const previewPath = useSession(state => state.previewPath)
   const preview = useSession(state => state.preview)
   const video = videoElement

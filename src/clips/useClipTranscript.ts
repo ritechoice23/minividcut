@@ -19,6 +19,7 @@ import { setClips, setKeptRanges, setRange, setReviewIndex } from './editor-shar
 import { listenToVideo as listenToVideoFor, type ListenJob } from './listen'
 import type { MomentCache } from './moment-search'
 import { importLock, selectDuration, setSourceHasNoAudio, sourceRequest, useSession, videoElement } from './session-store'
+import { setEditStatus, setNotice, useUi } from './ui-store'
 
 export type ClipTranscriptContext = {
   busy: boolean
@@ -40,8 +41,6 @@ export type ClipTranscriptContext = {
   listenJob: RefObject<ListenJob | null>
   momentCache: RefObject<MomentCache>
   musicPlayer: RefObject<HTMLAudioElement | null>
-  muted: boolean
-  panel: "frame" | "captions" | "design" | "music" | "bookends" | "color" | "videos" | "transcript"
   position: FramePosition
   preferences: Preferences
   recordEdit: (includeFrame?: boolean) => void
@@ -51,10 +50,8 @@ export type ClipTranscriptContext = {
   selectedClip: Clip | undefined
   sequence: ReturnType<typeof useSequenceCompositor>
   setClipPreview: Dispatch<SetStateAction<{ id: number; remaining: number[]; } | null>>
-  setEditStatus: Dispatch<SetStateAction<string>>
   setListening: Dispatch<SetStateAction<number | null>>
   setListeningCanceling: Dispatch<SetStateAction<boolean>>
-  setNotice: Dispatch<SetStateAction<string>>
   settingsOpen: boolean
   setTranscriptRevision: Dispatch<SetStateAction<number>>
   stopSequence: () => void
@@ -68,10 +65,12 @@ export function useClipTranscript(context: ClipTranscriptContext) {
   const {
     busy, cancelSpeech, canMixPreview, captionJob, captionsRunning, clips, closeClipPreview, compact, currentCaptions,
     disabled, exportLock, folderTarget, format, framing, joined, keptRanges, listenJob, momentCache, musicPlayer,
-    muted, panel, position, preferences, recordEdit, recordingNow, refreshCaptionModel, seek, selectedClip, sequence,
-    setClipPreview, setEditStatus, setListening, setListeningCanceling, setNotice, settingsOpen, setTranscriptRevision,
-    stopSequence, toSource, transcript, transcriptRevision, withSpeech,
+    position, preferences, recordEdit, recordingNow, refreshCaptionModel, seek, selectedClip, sequence, setClipPreview,
+    setListening, setListeningCanceling, settingsOpen, setTranscriptRevision, stopSequence, toSource, transcript,
+    transcriptRevision, withSpeech,
   } = context
+  const panel = useUi(state => state.panel)
+  const muted = useUi(state => state.muted)
   const source = useSession(state => state.source)
   const previewPath = useSession(state => state.previewPath)
   const loading = useSession(state => state.loading)

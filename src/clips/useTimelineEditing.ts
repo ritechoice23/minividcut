@@ -24,6 +24,7 @@ import {
   setReviewIndex, setSections, setSelectedDesignId, setSelectedId,
 } from './editor-shared'
 import { nextId, selectDuration, sourceRequest, useSession, videoElement } from './session-store'
+import { setCaptionsOpen, setClipActions, setDragRanges, setEditStatus, setGrabbingTimeline, setMomentsOpen, setNotice, setPanning, setPlaying, setRenaming, setTimelineStart, setTimelineZoom, useUi } from './ui-store'
 
 export type TimelineEditingContext = {
   activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
@@ -63,28 +64,14 @@ export type TimelineEditingContext = {
   selectedLocked: boolean
   sendSpeakerCancellation: (jobId: string) => void
   sequence: ReturnType<typeof useSequenceCompositor>
-  setCaptionsOpen: (open: boolean) => void
-  setClipActions: Dispatch<SetStateAction<number | null>>
   setClipPreview: Dispatch<SetStateAction<{ id: number; remaining: number[]; } | null>>
-  setDragRanges: Dispatch<SetStateAction<Range[] | null>>
-  setEditStatus: Dispatch<SetStateAction<string>>
-  setGrabbingTimeline: Dispatch<SetStateAction<boolean>>
-  setMomentsOpen: Dispatch<SetStateAction<boolean>>
-  setNotice: Dispatch<SetStateAction<string>>
-  setPanning: Dispatch<SetStateAction<boolean>>
-  setPlaying: Dispatch<SetStateAction<boolean>>
-  setRenaming: Dispatch<SetStateAction<number | null>>
   setSpeakerProgress: Dispatch<SetStateAction<{ percent: number; canceling: boolean; } | null>>
-  setTimelineStart: Dispatch<SetStateAction<number>>
-  setTimelineZoom: Dispatch<SetStateAction<number>>
   snapView: (wanted: number, skip: number | null, bypass: boolean) => number
   speakerJob: RefObject<{ id: string; ready: boolean; canceled: boolean; } | null>
-  splitMode: "mark" | "add"
   stopSequence: () => void
   timelineDrag: RefObject<{ x: number; start: number; width: number; moved: boolean; } | null>
   timelineDuration: number
   timelinePanned: RefObject<boolean>
-  timelineZoom: number
   toSource: (time: number) => number
   toView: (time: number) => number
   track: RefObject<HTMLDivElement | null>
@@ -99,11 +86,11 @@ export function useTimelineEditing(context: TimelineEditingContext) {
     compact, format, frameDrag, framing, joined, keptRanges, localDesign, marks, markShown, musicPlayer, pct,
     playheadOffset, playingMoment, playUntil, position, previewAspect, range, recordEdit, resetWheelZoom,
     revealTimelineTime, reviewIndex, seek, selectedClip, selectedId, selectedLocked, sendSpeakerCancellation, sequence,
-    setCaptionsOpen, setClipActions, setClipPreview, setDragRanges, setEditStatus, setGrabbingTimeline, setMomentsOpen,
-    setNotice, setPanning, setPlaying, setRenaming, setSpeakerProgress, setTimelineStart, setTimelineZoom, snapView,
-    speakerJob, splitMode, stopSequence, timelineDrag, timelineDuration, timelinePanned, timelineZoom, toSource,
-    toView, track, transcript, trimDrag, visibleTime,
+    setClipPreview, setSpeakerProgress, snapView, speakerJob, stopSequence, timelineDrag, timelineDuration,
+    timelinePanned, toSource, toView, track, transcript, trimDrag, visibleTime,
   } = context
+  const splitMode = useUi(state => state.splitMode)
+  const timelineZoom = useUi(state => state.timelineZoom)
   const source = useSession(state => state.source)
   const loading = useSession(state => state.loading)
   const duration = useSession(selectDuration)

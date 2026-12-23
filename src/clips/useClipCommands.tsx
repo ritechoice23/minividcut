@@ -24,6 +24,7 @@ import type { Mark } from '../shared/marks'
 import type { AppUpdate } from '../useAppUpdate'
 import type { AppTab } from '../workspace'
 import { message, setFraming, setReviewIndex, setSections, type Panel } from './editor-shared'
+import { setMuted, setNotice, setPanel, setRenaming, setShortcuts, setSplitMode, useUi } from './ui-store'
 
 export type ClipCommandsContext = {
   addClip: () => void
@@ -64,7 +65,6 @@ export type ClipCommandsContext = {
   marks: Mark[]
   momentRunning: boolean
   moments: Moment[]
-  muted: boolean
   noVideo: boolean
   openExport: () => void
   openInEdits: (clip: Clip) => Promise<void>
@@ -83,26 +83,18 @@ export type ClipCommandsContext = {
   selectedLocked: boolean
   setFormat: Dispatch<SetStateAction<Format>>
   setFramePosition: (next: FramePosition) => void
-  setMuted: Dispatch<SetStateAction<boolean>>
-  setNotice: Dispatch<SetStateAction<string>>
-  setPanel: (next: Panel | ((current: Panel) => Panel)) => void
   setRecordRename: Dispatch<SetStateAction<number>>
   setRenameSignal: Dispatch<SetStateAction<number>>
-  setRenaming: Dispatch<SetStateAction<number | null>>
   setSettingsOpen: Dispatch<SetStateAction<boolean>>
-  setShortcuts: Dispatch<SetStateAction<boolean>>
-  setSplitMode: Dispatch<SetStateAction<"mark" | "add">>
   showRecord: () => void
   showSplit: (tab?: "find" | "time") => void
   splitAtPlayhead: () => void
   splitDetail: ReturnType<typeof splitOutcome>
-  splitMode: "mark" | "add"
   splitParts: (parts: Range[] | null, selectLast?: boolean) => void
   stepMarkFrom: (back: boolean) => void
   summary: { saved: number; failed: number; active: number; bytes: number; percent: number; total: number; canceled: number; } | null
   TABS: AppTab[]
   tightenClips: (targets: Clip[]) => void
-  timelineZoom: number
   titleClip: (clip: Clip) => Promise<void>
   titleProgress: string
   toggleAutoTitles: () => Promise<void>
@@ -118,17 +110,20 @@ export type ClipCommandsContext = {
 
 export function useClipCommands(context: ClipCommandsContext) {
   const {
-    addClip, addDesign, addMarkAt, applyCaptionStyle, appTab, askEdits, autoTitles, busy, cancelExport, cancelingExport,
-    canOpenPanels, canPosition, canRedo, canSaveRange, canTrim, canUndo, captionsRunning, captionStyle, centerOnSpeaker,
-    chooseExportFolder, chooseVideo, ck, clearAllMarks, clearMoments, clips, disabled, duplicateClip, editBoundary,
-    exportOnly, findingSpeaker, format, framing, goHome, listening, listenToVideo, marks, momentRunning, moments, muted,
-    noVideo, openExport, openInEdits, playerPlaying, projectBusy, range, recordingNow, redoEdit, removeClip, resetRange,
-    resetTimeline, reviewIndex, reviewSection, sections, selectedClip, selectedLocked, setFormat, setFramePosition,
-    setMuted, setNotice, setPanel, setRecordRename, setRenameSignal, setRenaming, setSettingsOpen, setShortcuts,
-    setSplitMode, showRecord, showSplit, splitAtPlayhead, splitDetail, splitMode, splitParts, stepMarkFrom, summary,
-    TABS, tightenClips, timelineZoom, titleClip, titleProgress, toggleAutoTitles, togglePanel, togglePlay, trimDisabled,
-    trimSection, undoEdit, updateClip, updates, zoomTimelineTo,
+    addClip, addDesign, addMarkAt, applyCaptionStyle, appTab, askEdits, autoTitles, busy, cancelExport,
+    cancelingExport, canOpenPanels, canPosition, canRedo, canSaveRange, canTrim, canUndo, captionsRunning,
+    captionStyle, centerOnSpeaker, chooseExportFolder, chooseVideo, ck, clearAllMarks, clearMoments, clips, disabled,
+    duplicateClip, editBoundary, exportOnly, findingSpeaker, format, framing, goHome, listening, listenToVideo, marks,
+    momentRunning, moments, noVideo, openExport, openInEdits, playerPlaying, projectBusy, range, recordingNow,
+    redoEdit, removeClip, resetRange, resetTimeline, reviewIndex, reviewSection, sections, selectedClip,
+    selectedLocked, setFormat, setFramePosition, setRecordRename, setRenameSignal, setSettingsOpen, showRecord,
+    showSplit, splitAtPlayhead, splitDetail, splitParts, stepMarkFrom, summary, TABS, tightenClips, titleClip,
+    titleProgress, toggleAutoTitles, togglePanel, togglePlay, trimDisabled, trimSection, undoEdit, updateClip, updates,
+    zoomTimelineTo,
   } = context
+  const splitMode = useUi(state => state.splitMode)
+  const timelineZoom = useUi(state => state.timelineZoom)
+  const muted = useUi(state => state.muted)
   const editHost = useEditHost()
   const editCommands: PaletteCommand[] = editHost ? ACTIONS.map(action => {
     const why = unavailable(action, editHost.context())

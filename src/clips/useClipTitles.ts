@@ -10,6 +10,7 @@ import type { Preferences } from '../preferences'
 import { writeClipTitle } from './clip-titles'
 import { AUTO_TITLES_KEY, message, setClips, TITLE_DOWNLOAD_KEY } from './editor-shared'
 import { importLock, sourceRequest, useSession } from './session-store'
+import { setNotice, useUi } from './ui-store'
 
 export type ClipTitlesContext = {
   autoTitles: boolean
@@ -22,10 +23,8 @@ export type ClipTitlesContext = {
   momentRunning: boolean
   preferences: Preferences
   refreshCaptionModel: () => Promise<CaptionModel>
-  renaming: number | null
   requestedTitle: { id: number; sourceRevision: number; } | null
   setAutoTitles: Dispatch<SetStateAction<boolean>>
-  setNotice: Dispatch<SetStateAction<string>>
   setRequestedTitle: Dispatch<SetStateAction<{ id: number; sourceRevision: number; } | null>>
   settingsOpen: boolean
   setTitleError: Dispatch<SetStateAction<string>>
@@ -40,9 +39,10 @@ export type ClipTitlesContext = {
 export function useClipTitles(context: ClipTitlesContext) {
   const {
     autoTitles, busy, captionsRunning, clipLocked, clips, describedClips, exportOpen, momentRunning, preferences,
-    refreshCaptionModel, renaming, requestedTitle, setAutoTitles, setNotice, setRequestedTitle, settingsOpen,
-    setTitleError, setTitleProgress, titledClips, titleError, titleJob, titleProgress, withSpeech,
+    refreshCaptionModel, requestedTitle, setAutoTitles, setRequestedTitle, settingsOpen, setTitleError,
+    setTitleProgress, titledClips, titleError, titleJob, titleProgress, withSpeech,
   } = context
+  const renaming = useUi(state => state.renaming)
   const source = useSession(state => state.source)
   const loading = useSession(state => state.loading)
   // The assistant chosen in Settings → AI also writes titles, so one choice covers all AI work.

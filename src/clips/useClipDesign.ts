@@ -1,6 +1,6 @@
 // Design layers for the Clips editor: which layers show, and adding, changing, sharing and
 // copying them on a clip, the range or every clip.
-import { useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { Clip } from '../clip'
 import { importDesignImage } from '../design-assets'
 import {
@@ -11,6 +11,7 @@ import { useDesignImages } from '../DesignPreview'
 import { clipDocument } from './document-store'
 import { setClips, setDraftDesign, setReviewIndex, setSelectedDesignId, setSelectedId, setSharedDesign } from './editor-shared'
 import { importLock, sourceRequest, videoElement } from './session-store'
+import { setEditStatus } from './ui-store'
 
 export type ClipDesignContext = {
   captionKey: string
@@ -23,14 +24,13 @@ export type ClipDesignContext = {
   selectedClip: Clip | undefined
   selectedDesignId: string | null
   selectedId: number | null
-  setEditStatus: Dispatch<SetStateAction<string>>
   sharedDesign: DesignLayer[]
 }
 
 export function useClipDesign(context: ClipDesignContext) {
   const {
     captionKey, clips, draftDesign, exportLock, musicSourceRevision, recordEdit, selectClip, selectedClip,
-    selectedDesignId, selectedId, setEditStatus, sharedDesign,
+    selectedDesignId, selectedId, sharedDesign,
   } = context
   const video = videoElement
   const [sharedAddTarget, setSharedAddTarget] = useState<string | null>(null)

@@ -19,10 +19,11 @@ import type { Music } from '../music'
 import type { Format, Preferences, Quality } from '../preferences'
 import { defaultPublishTitle } from '../publish'
 import type { usePublisher } from '../usePublisher'
-import { message, setSelectedId, type ExportBatch, type Panel } from './editor-shared'
+import { message, setSelectedId, type ExportBatch } from './editor-shared'
 import { planExportBatch, prepareExportClip, skippedNotice } from './export-batch'
 import type { PreparedClip } from './prepared-clip'
 import { fileDialog, importLock, selectBaseName, selectDuration, selectHasSource, useSession } from './session-store'
+import { setEditStatus, setMomentsOpen, setNotice, setPanel } from './ui-store'
 
 export type ClipExportContext = {
   activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
@@ -56,13 +57,9 @@ export type ClipExportContext = {
   sections: Range[]
   selectedClip: Clip | undefined
   setCancelingExport: Dispatch<SetStateAction<boolean>>
-  setEditStatus: Dispatch<SetStateAction<string>>
   setExportBatch: Dispatch<SetStateAction<ExportBatch | null>>
   setExportChecked: Dispatch<SetStateAction<Set<number> | null>>
   setExportOpen: Dispatch<SetStateAction<boolean>>
-  setMomentsOpen: Dispatch<SetStateAction<boolean>>
-  setNotice: Dispatch<SetStateAction<string>>
-  setPanel: (next: Panel | ((current: Panel) => Panel)) => void
   setPreparingExportArtwork: Dispatch<SetStateAction<boolean>>
   sharedDesign: DesignLayer[]
 }
@@ -72,8 +69,8 @@ export function useClipExport(context: ClipExportContext) {
     activeCaptions, busy, cancelRequested, clipFrames, clipName, clips, draftCaptions, draftDesign, draftFormat,
     draftFraming, draftQuality, exportBatch, exportChecked, exportClipIds, exportFolder, exportLock, exportOwners,
     exportReady, exportRequest, hasKeptEdit, keptRanges, pendingFileCancels, positions, preferences, projectBookends,
-    projectMusic, publisher, range, sections, selectedClip, setCancelingExport, setEditStatus, setExportBatch,
-    setExportChecked, setExportOpen, setMomentsOpen, setNotice, setPanel, setPreparingExportArtwork, sharedDesign,
+    projectMusic, publisher, range, sections, selectedClip, setCancelingExport, setExportBatch, setExportChecked,
+    setExportOpen, setPreparingExportArtwork, sharedDesign,
   } = context
   const source = useSession(state => state.source)
   const duration = useSession(selectDuration)

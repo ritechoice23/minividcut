@@ -9,7 +9,7 @@ import type { Dispatch, MouseEvent as ReactMouseEvent, RefObject, SetStateAction
 import { clipSegments, MAX_CLIPS, stamp, validRange, type Clip, type Range } from '../clip'
 import type { Draft } from '../clip-draft'
 import { clipRate, rateLabel } from '../clip-speed'
-import type { MenuItem, MenuState } from '../ContextMenu'
+import type { MenuItem } from '../ContextMenu'
 import { CENTER, type FramePosition } from '../framing'
 import type { useSequenceCompositor } from '../sequence-compositor'
 import { markNear, type Mark } from '../shared/marks'
@@ -18,6 +18,7 @@ import type { AppTab } from '../workspace'
 import type { CaptionJob } from './caption-job'
 import type { Panel } from './editor-shared'
 import { selectDuration, selectHasSource, setVoiceSource, useSession, videoElement } from './session-store'
+import { setContextMenu, setMomentsOpen, setPaletteOpen, setRenaming, useUi } from './ui-store'
 
 export type ClipMenusContext = {
   addClip: () => void
@@ -57,16 +58,11 @@ export type ClipMenusContext = {
   seek: (position: number, keepSequence?: boolean) => void
   selectClip: (clip: Clip) => void
   sequence: ReturnType<typeof useSequenceCompositor>
-  setContextMenu: Dispatch<SetStateAction<MenuState>>
   setFramePosition: (next: FramePosition) => void
-  setMomentsOpen: Dispatch<SetStateAction<boolean>>
-  setPaletteOpen: Dispatch<SetStateAction<boolean>>
-  setRenaming: Dispatch<SetStateAction<number | null>>
   setSettingsOpen: Dispatch<SetStateAction<boolean>>
   splitAtPlayhead: () => void
   TABS: AppTab[]
   timelineBody: RefObject<HTMLDivElement | null>
-  timelineZoom: number
   titleClip: (clip: Clip) => Promise<void>
   togglePanel: (next: Exclude<Panel, null>) => void
   togglePlay: () => void
@@ -83,11 +79,11 @@ export function useClipMenus(context: ClipMenusContext) {
     addClip, addMarkAt, askInput, busy, canMixPreview, canPosition, canSaveRange, canTrim, captionClip, captionJob,
     chooseVideo, ck, clipLocked, clipName, clips, disabled, duplicateClip, editBoundary, editingCaptionJob, exportOnly,
     goHome, marks, markShown, musicPlayer, openExport, openInEdits, playerPlaying, previewClip, projectBusy, range,
-    recordingNow, removeClip, removeMarkId, resetTimeline, seek, selectClip, sequence, setContextMenu,
-    setFramePosition, setMomentsOpen, setPaletteOpen, setRenaming, setSettingsOpen, splitAtPlayhead, TABS,
-    timelineBody, timelineZoom, titleClip, togglePanel, togglePlay, toSource, trimDisabled, trimSection, updateClip,
-    visibleTime, zoomTimelineTo,
+    recordingNow, removeClip, removeMarkId, resetTimeline, seek, selectClip, sequence, setFramePosition,
+    setSettingsOpen, splitAtPlayhead, TABS, timelineBody, titleClip, togglePanel, togglePlay, toSource, trimDisabled,
+    trimSection, updateClip, visibleTime, zoomTimelineTo,
   } = context
+  const timelineZoom = useUi(state => state.timelineZoom)
   const source = useSession(state => state.source)
   const loading = useSession(state => state.loading)
   const sourceHasNoAudio = useSession(state => state.sourceHasNoAudio)

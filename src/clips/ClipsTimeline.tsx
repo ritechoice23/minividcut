@@ -1,7 +1,7 @@
 // The Clips timeline: its toolbar, the ruler, the video, captions and music lanes, the clips
 // and marks on them, and the status bar under it.
 import { Film, Music2, Plus, Sparkles, Split } from 'lucide-react'
-import { Fragment, type CSSProperties, type Dispatch, type PointerEvent, type RefObject, type SetStateAction } from 'react'
+import { Fragment, type CSSProperties, type PointerEvent, type RefObject } from 'react'
 import type { ActivityJob } from '../ActivityPanel'
 import type { CaptionCue } from '../captions'
 import { clipDuration, clipSegments, keptDuration, keptParts, stamp, type Clip, type Range } from '../clip'
@@ -21,6 +21,7 @@ import { momentKey } from './FindPanel'
 import { AccessibleScrubber, TimelinePlayhead } from './playback'
 import { SectionReview, TimelineStatus, TimelineToolbar } from './TimelineParts'
 import { selectDuration, selectHasSource, useSession, videoElement } from './session-store'
+import { closeToolbarMenu, setDragRanges, setGrabbingTimeline, setNotice, setShowGaps, setTimelineStart, setTimelineZoom, setToolbarMenu, setVisibleHint, useUi } from './ui-store'
 
 export type ClipsTimelineProps = {
   activeJob: ActivityJob
@@ -35,7 +36,6 @@ export type ClipsTimelineProps = {
   clipEdgeDrag: RefObject<{ clip: Clip; side: "start" | "end"; axisPointer: number; value: number; recorded: boolean; } | null>
   clipName: (clip: Clip) => string
   clips: Clip[]
-  closeToolbarMenu: () => void
   compact: boolean
   deletedRanges: Range[]
   disabled: boolean
@@ -46,7 +46,6 @@ export type ClipsTimelineProps = {
   footerRedo: boolean
   footerUndo: boolean
   frames: Record<string, string>
-  grabbingTimeline: boolean
   hasKeptEdit: boolean
   inView: (value: number) => boolean
   keptRanges: Range[]
@@ -64,7 +63,6 @@ export type ClipsTimelineProps = {
   musicPath: string
   musicTrack: MusicTrack | undefined
   nextStep: "split" | "export" | "import" | "transcribe" | "tighten"
-  notice: string
   overlaps: { start: number; end: number; }[]
   overviewTiles: { index: number; time: number; left: number; }[]
   pct: (value: number) => number
@@ -89,16 +87,7 @@ export type ClipsTimelineProps = {
   selectedClip: Clip | undefined
   selectedId: number | null
   selectedLocked: boolean
-  setDragRanges: Dispatch<SetStateAction<Range[] | null>>
-  setGrabbingTimeline: Dispatch<SetStateAction<boolean>>
-  setNotice: Dispatch<SetStateAction<string>>
-  setShowGaps: Dispatch<SetStateAction<boolean | null>>
-  setTimelineStart: Dispatch<SetStateAction<number>>
-  setTimelineZoom: Dispatch<SetStateAction<number>>
-  setToolbarMenu: Dispatch<SetStateAction<"clips" | "timeline" | null>>
-  setVisibleHint: Dispatch<SetStateAction<"split" | "export" | "import" | "transcribe" | "tighten" | null>>
   showHint: boolean
-  snapAt: number | null
   soundPeaks: number[]
   startClipEdgeDrag: (event: PointerEvent, clip: Clip, side: "start" | "end") => void
   startPlayheadDrag: (event: PointerEvent) => void
@@ -114,9 +103,7 @@ export type ClipsTimelineProps = {
   timelinePanned: RefObject<boolean>
   timelinePeaks: number[]
   timelineScroll: RefObject<HTMLDivElement | null>
-  timelineZoom: number
   togglePanel: (next: Exclude<Panel, null>) => void
-  toolbarMenu: "clips" | "timeline" | null
   toView: (time: number) => number
   track: RefObject<HTMLDivElement | null>
   trimDisabled: boolean
@@ -131,18 +118,22 @@ export type ClipsTimelineProps = {
 export function ClipsTimeline(props: ClipsTimelineProps) {
   const {
     activeJob, activeMusic, activityJobs, addClip, busy, cancelingExport, canCloseGaps, canSaveRange, canTrim,
-    clipEdgeDrag, clipName, clips, closeToolbarMenu, compact, deletedRanges, disabled, editBoundary, editingCaptionJob,
-    filmTiles, finishTrackDrag, footerRedo, footerUndo, frames, grabbingTimeline, hasKeptEdit, inView, keptRanges,
-    labelRowCount, labelRowOf, linkPercent, listening, listenToVideoStable, markOnScreen, marks, moments,
-    moveClipEdgeDrag, moveTrackDrag, musicMarks, musicPath, musicTrack, nextStep, notice, overlaps, overviewTiles, pct,
-    playheadOffset, preparingExportArtwork, previewMoment, range, redoEdit, removeMarkId, renameMark, resetRange,
-    resetTimeline, reviewed, reviewSection, scrollEcho, scrub, sections, seek, seekFromRuler, seekTimeline, selectClip,
-    selectedClip, selectedId, selectedLocked, setDragRanges, setGrabbingTimeline, setNotice, setShowGaps,
-    setTimelineStart, setTimelineZoom, setToolbarMenu, setVisibleHint, showHint, snapAt, soundPeaks, startClipEdgeDrag,
-    startPlayheadDrag, startScrub, startTrackDrag, status, stopSequence, summary, timelineBody, timelineCues,
-    timelineDrag, timelineDuration, timelinePanned, timelinePeaks, timelineScroll, timelineZoom, togglePanel,
-    toolbarMenu, toView, track, trimDisabled, trimDrag, trimSection, undoEdit, viewRange, visibleTime, zoomTimelineTo,
+    clipEdgeDrag, clipName, clips, compact, deletedRanges, disabled, editBoundary, editingCaptionJob, filmTiles,
+    finishTrackDrag, footerRedo, footerUndo, frames, hasKeptEdit, inView, keptRanges, labelRowCount, labelRowOf,
+    linkPercent, listening, listenToVideoStable, markOnScreen, marks, moments, moveClipEdgeDrag, moveTrackDrag,
+    musicMarks, musicPath, musicTrack, nextStep, overlaps, overviewTiles, pct, playheadOffset, preparingExportArtwork,
+    previewMoment, range, redoEdit, removeMarkId, renameMark, resetRange, resetTimeline, reviewed, reviewSection,
+    scrollEcho, scrub, sections, seek, seekFromRuler, seekTimeline, selectClip, selectedClip, selectedId,
+    selectedLocked, showHint, soundPeaks, startClipEdgeDrag, startPlayheadDrag, startScrub, startTrackDrag, status,
+    stopSequence, summary, timelineBody, timelineCues, timelineDrag, timelineDuration, timelinePanned, timelinePeaks,
+    timelineScroll, togglePanel, toView, track, trimDisabled, trimDrag, trimSection, undoEdit, viewRange, visibleTime,
+    zoomTimelineTo,
   } = props
+  const notice = useUi(state => state.notice)
+  const toolbarMenu = useUi(state => state.toolbarMenu)
+  const timelineZoom = useUi(state => state.timelineZoom)
+  const grabbingTimeline = useUi(state => state.grabbingTimeline)
+  const snapAt = useUi(state => state.snapAt)
   const source = useSession(state => state.source)
   const linkProgress = useSession(state => state.linkProgress)
   const sourceHasNoAudio = useSession(state => state.sourceHasNoAudio)

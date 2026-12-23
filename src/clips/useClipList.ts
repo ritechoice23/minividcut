@@ -26,6 +26,7 @@ import { exportLock, selectBusy, setExportChecked, setExportOpen, setHandoff, us
 import { useApp } from '../app-store'
 import { recordEdit } from './edit-actions'
 import { useClipName, useDisabled, useHasKeptEdit, useOutputFormat, useOutputFraming, useOutputPosition } from './derived'
+import { stopSequence } from './playback-actions'
 
 export type ClipListContext = {
   activeMusic: Music | null
@@ -47,7 +48,6 @@ export type ClipListContext = {
   selectClip: (clip: Clip) => void
   sequence: ReturnType<typeof useSequenceCompositor>
   setClipPreview: Dispatch<SetStateAction<{ id: number; remaining: number[]; } | null>>
-  stopSequence: () => void
   tightenClips: (targets: Clip[]) => void
   titleClip: (clip: Clip) => Promise<void>
   updateClip: (clip: Clip) => void
@@ -57,7 +57,7 @@ export function useClipList(context: ClipListContext) {
   const {
     activeMusic, askEdits, bookends, canMixPreview, captionClip, captionJob, captionsRunning, clipPreview,
     currentCaptions, heardCues, momentRunning, musicPath, musicPlayer, previewSegments, renameClip, resetRange,
-    selectClip, sequence, setClipPreview, stopSequence, tightenClips, titleClip, updateClip,
+    selectClip, sequence, setClipPreview, tightenClips, titleClip, updateClip,
   } = context
   const disabled = useDisabled()
   const format = useOutputFormat()

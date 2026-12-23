@@ -2,15 +2,78 @@
 // picture is shown in, and how clips are named. Pure rules first, then the hooks that read them.
 import { useMemo } from 'react'
 import { useApp } from '../app-store.ts'
-import type { Clip, Range } from '../clip.ts'
+import { clipSegments, keptDuration, type Clip, type Range } from '../clip.ts'
 import { summarizeExport } from '../export-progress.ts'
+import { joinedRanges, timelineAxis } from '../timeline-axis.ts'
 import type { FramePosition } from '../framing.ts'
-import { useClipDocument } from './document-store.ts'
+import { clipDocument, useClipDocument } from './document-store.ts'
 import type { ExportBatch } from './editor-shared.tsx'
 import { useExportState } from './export-store.ts'
-import { useSession } from './session-store.ts'
+import { selectDuration, selectSourceSpan, session, useSession } from './session-store.ts'
+import { ui, useUi } from './ui-store.ts'
 
 const EDGE = 0.000001
+
+type ScaleInput = {
+  clips: readonly Clip[]
+  keptRanges: readonly Range[]
+  duration: number
+  partial: boolean
+  sourceSpan: number
+  showGaps: boolean | null
+  dragRanges: readonly Range[] | null
+}
+
+/**
+ * How the timeline measures time. Once clips cut the video, gaps between them can close so the
+ * timeline shows only kept footage; `toView` and `toSource` convert between the two clocks.
+ */
+export function timelineScaleFor(input: ScaleInput) {
+  const { clips, keptRanges, duration, partial, sourceSpan, showGaps, dragRanges } = input
+  const joined = joinedRanges(clips, keptRanges, duration)
+  const canCloseGaps = !partial && joined.length > 0 && keptDuration(joined) < duration - EDGE
+  const hasCuts = clips.some(clip => clipSegments(clip).length > 1 || clip.transcriptEdited)
+    || (keptRanges.length > 0 && keptDuration(keptRanges) < duration - EDGE)
+  // Until the person chooses a view, gaps close by themselves after the first cut.
+  const compact = canCloseGaps && (showGaps === null ? hasCuts : !showGaps)
+  // During an edge drag the scale stays frozen, so trimming can't move the target under the pointer.
+  const axis = timelineAxis(compact ? dragRanges ?? joined : [], sourceSpan)
+  return { joined, canCloseGaps, compact, toView: axis.toView, toSource: axis.toSource, duration: axis.duration }
+}
+
+export type TimelineScale = ReturnType<typeof timelineScaleFor>
+
+let lastScale: { input: ScaleInput; scale: TimelineScale } | null = null
+function cachedScale(input: ScaleInput) {
+  const last = lastScale?.input
+  if (last && (Object.keys(input) as (keyof ScaleInput)[]).every(key => Object.is(last[key], input[key]))) return lastScale!.scale
+  const scale = timelineScaleFor(input)
+  lastScale = { input, scale }
+  return scale
+}
+
+function scaleInputNow(): ScaleInput {
+  const document = clipDocument.getState()
+  const current = session.getState()
+  const view = ui.getState()
+  return { clips: document.clips, keptRanges: document.keptRanges, duration: selectDuration(current),
+    partial: Boolean(current.source?.partial), sourceSpan: selectSourceSpan(current), showGaps: view.showGaps, dragRanges: view.dragRanges }
+}
+
+/** The timeline's scale as the stores stand now, for code that runs outside rendering. */
+export const timelineScaleNow = () => cachedScale(scaleInputNow())
+
+/** The timeline's scale, redrawing when it changes. */
+export function useTimelineScale() {
+  const clips = useClipDocument(state => state.clips)
+  const keptRanges = useClipDocument(state => state.keptRanges)
+  const duration = useSession(selectDuration)
+  const partial = useSession(state => Boolean(state.source?.partial))
+  const sourceSpan = useSession(selectSourceSpan)
+  const showGaps = useUi(state => state.showGaps)
+  const dragRanges = useUi(state => state.dragRanges)
+  return cachedScale({ clips, keptRanges, duration, partial, sourceSpan, showGaps, dragRanges })
+}
 
 /** The running export's settings when the selected clip is part of it, since those can't change mid-export. */
 export function lockedOptionsFor(batch: ExportBatch | null, selectedId: number | null) {

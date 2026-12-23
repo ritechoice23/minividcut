@@ -26,6 +26,7 @@ import { useSpeech } from './speech-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
 import { redoEdit, undoEdit } from './edit-actions'
 import { useClipName, useDisabled, useExportSummary, useHasKeptEdit, useSelectedLocked, useTrimDisabled } from './derived'
+import { seek, stopSequence } from './playback-actions'
 
 export type ClipsTimelineProps = {
   activeJob: ActivityJob
@@ -68,7 +69,6 @@ export type ClipsTimelineProps = {
   reviewed: Range | undefined
   reviewSection: (parts: Range[], index: number) => void
   scrub: (event: PointerEvent, edge?: keyof Range, offset?: number) => void
-  seek: (position: number, keepSequence?: boolean) => void
   seekFromRuler: (event: PointerEvent<HTMLDivElement>) => void
   seekTimeline: (time: number) => void
   selectClip: (clip: Clip) => void
@@ -79,7 +79,6 @@ export type ClipsTimelineProps = {
   startScrub: (event: PointerEvent, edge?: keyof Range) => void
   startTrackDrag: (event: PointerEvent<HTMLDivElement>) => void
   status: string
-  stopSequence: () => void
   timelineCues: CaptionCue[]
   timelineDuration: number
   timelinePeaks: number[]
@@ -97,9 +96,9 @@ export function ClipsTimeline(props: ClipsTimelineProps) {
     editBoundary, editingCaptionJob, filmTiles, finishTrackDrag, footerRedo, footerUndo, frames, inView, labelRowCount,
     labelRowOf, linkPercent, listenToVideoStable, markOnScreen, moments, moveClipEdgeDrag, moveTrackDrag, musicMarks,
     musicPath, musicTrack, nextStep, overlaps, overviewTiles, pct, previewMoment, removeMarkId, renameMark, resetRange,
-    resetTimeline, reviewed, reviewSection, scrub, seek, seekFromRuler, seekTimeline, selectClip, showHint, soundPeaks,
-    startClipEdgeDrag, startPlayheadDrag, startScrub, startTrackDrag, status, stopSequence, timelineCues,
-    timelineDuration, timelinePeaks, togglePanel, toView, trimSection, viewRange, visibleTime, zoomTimelineTo,
+    resetTimeline, reviewed, reviewSection, scrub, seekFromRuler, seekTimeline, selectClip, showHint, soundPeaks,
+    startClipEdgeDrag, startPlayheadDrag, startScrub, startTrackDrag, status, timelineCues, timelineDuration,
+    timelinePeaks, togglePanel, toView, trimSection, viewRange, visibleTime, zoomTimelineTo,
   } = props
   const track = timelineTrack
   const disabled = useDisabled()

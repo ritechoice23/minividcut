@@ -23,6 +23,7 @@ import { selectSelectedClip, useClipDocument } from './document-store'
 import { useApp } from '../app-store'
 import { recordEdit } from './edit-actions'
 import { useDisabled, useOutputFormat, useOutputFraming, useOutputPosition } from './derived'
+import { seek, stopSequence } from './playback-actions'
 
 export type ClipTranscriptContext = {
   cancelSpeech: (owner: string) => void
@@ -36,10 +37,8 @@ export type ClipTranscriptContext = {
   joined: Range[]
   musicPlayer: RefObject<HTMLAudioElement | null>
   refreshCaptionModel: () => Promise<CaptionModel>
-  seek: (position: number, keepSequence?: boolean) => void
   sequence: ReturnType<typeof useSequenceCompositor>
   setClipPreview: Dispatch<SetStateAction<{ id: number; remaining: number[]; } | null>>
-  stopSequence: () => void
   toSource: (time: number) => number
   transcript: CaptionCue[]
   withSpeech: <T>(owner: string, work: () => Promise<T>) => Promise<T>
@@ -48,8 +47,7 @@ export type ClipTranscriptContext = {
 export function useClipTranscript(context: ClipTranscriptContext) {
   const {
     cancelSpeech, canMixPreview, captionJob, captionsRunning, closeClipPreview, compact, currentCaptions, folderTarget,
-    joined, musicPlayer, refreshCaptionModel, seek, sequence, setClipPreview, stopSequence, toSource, transcript,
-    withSpeech,
+    joined, musicPlayer, refreshCaptionModel, sequence, setClipPreview, toSource, transcript, withSpeech,
   } = context
   const disabled = useDisabled()
   const format = useOutputFormat()

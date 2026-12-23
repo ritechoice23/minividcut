@@ -29,6 +29,7 @@ import { exportLock, selectBusy, setExportBatch, setExportChecked, setExportOpen
 import { listenJob, momentCache, setRequestedTitle, setTitleError, setTranscriptRevision, titledClips, useSpeech } from './speech-store'
 import { setAppTab, setFormat, setQuality, setSettingsOpen, useApp } from '../app-store'
 import { captionEditAt, designTextEdit } from './edit-actions'
+import { setPlaybackTime } from './playback-actions'
 
 export type ClipsProjectContext = {
   cancelSpeakerSearch: () => void
@@ -44,7 +45,6 @@ export type ClipsProjectContext = {
   setMomentPicks: Dispatch<SetStateAction<Set<string>>>
   setMoments: Dispatch<SetStateAction<Moment[]>>
   setMomentStatus: Dispatch<SetStateAction<MomentSearchStatus>>
-  setPlaybackTime: (value: number) => void
   setPreviewAspect: Dispatch<SetStateAction<number>>
   setRecovery: Dispatch<SetStateAction<Draft | null>>
   setSharedAddTarget: Dispatch<SetStateAction<string | null>>
@@ -56,8 +56,8 @@ export type ClipsProjectContext = {
 export function useClipsProject(context: ClipsProjectContext) {
   const {
     cancelSpeakerSearch, captionJob, clearClipPictures, clearFilmstrip, importMusicRef, playingMoment, recovery,
-    refreshProjects, setCaptionStatus, setFolderTarget, setMomentPicks, setMoments, setMomentStatus,
-    setPlaybackTime, setPreviewAspect, setRecovery, setSharedAddTarget, sharedCaptionStyle, speech, stopMomentSearch,
+    refreshProjects, setCaptionStatus, setFolderTarget, setMomentPicks, setMoments, setMomentStatus, setPreviewAspect,
+    setRecovery, setSharedAddTarget, sharedCaptionStyle, speech, stopMomentSearch,
   } = context
   const preferences = useApp(state => state.preferences)
   const draftFormat = useApp(state => state.draftFormat)

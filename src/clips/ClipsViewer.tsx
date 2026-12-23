@@ -22,6 +22,7 @@ import { selectBusy, useExportState } from './export-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
 import { setFormat } from '../app-store'
 import { useClipName, useDisabled, useOutputFormat, useOutputFraming, useSelectedLocked } from './derived'
+import { seek, setPlaybackTime, stopSequence } from './playback-actions'
 
 export type ClipsViewerProps = {
   activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
@@ -47,7 +48,6 @@ export type ClipsViewerProps = {
   previousClip: Clip
   resumeAfterSourceSwap: RefObject<boolean>
   saveCaptionStyle: (style: CaptionStyle) => void
-  seek: (position: number, keepSequence?: boolean) => void
   seekPlayback: (offset: number) => void
   selectClip: (clip: Clip) => void
   selectedLayerId: string | null
@@ -55,11 +55,9 @@ export type ClipsViewerProps = {
   sequenceActive: boolean
   sequenceKey: string
   setMusicPlayer: (audio: HTMLAudioElement | null) => void
-  setPlaybackTime: (value: number) => void
   setPreviewAspect: Dispatch<SetStateAction<number>>
   showCaptionEditor: boolean
   startPan: (event: PointerEvent<HTMLDivElement>) => void
-  stopSequence: () => void
   syncMusic: (force?: boolean) => void
   timelineDuration: number
   togglePlay: () => void
@@ -71,10 +69,9 @@ export function ClipsViewer(props: ClipsViewerProps) {
   const {
     activeCaptions, activeDesign, addDesignKey, canMixPreview, canPosition, changeDesign, chooseVideo, clipFrames,
     closeClipPreview, compact, designEntries, designImages, editingCaptionJob, endPan, movePan, musicPath, musicPlayer,
-    nextClip, objectPosition, playerPlaying, previousClip, resumeAfterSourceSwap, saveCaptionStyle, seek, seekPlayback,
-    selectClip, selectedLayerId, sequence, sequenceActive, sequenceKey, setMusicPlayer, setPlaybackTime,
-    setPreviewAspect, showCaptionEditor, startPan, stopSequence, syncMusic, timelineDuration, togglePlay, toView,
-    useProxy,
+    nextClip, objectPosition, playerPlaying, previousClip, resumeAfterSourceSwap, saveCaptionStyle, seekPlayback,
+    selectClip, selectedLayerId, sequence, sequenceActive, sequenceKey, setMusicPlayer, setPreviewAspect,
+    showCaptionEditor, startPan, syncMusic, timelineDuration, togglePlay, toView, useProxy,
   } = props
   const disabled = useDisabled()
   const selectedLocked = useSelectedLocked()

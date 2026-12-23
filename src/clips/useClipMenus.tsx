@@ -23,6 +23,7 @@ import { selectBusy, useClipLocked, useExportState } from './export-store'
 import { useClipDocument } from './document-store'
 import { setSettingsOpen, useApp } from '../app-store'
 import { useClipName, useDisabled, useTrimDisabled } from './derived'
+import { seek } from './playback-actions'
 
 export type ClipMenusContext = {
   addClip: () => void
@@ -51,7 +52,6 @@ export type ClipMenusContext = {
   removeClip: (clip: Clip) => void
   removeMarkId: (id: string) => void
   resetTimeline: () => void
-  seek: (position: number, keepSequence?: boolean) => void
   selectClip: (clip: Clip) => void
   sequence: ReturnType<typeof useSequenceCompositor>
   setFramePosition: (next: FramePosition) => void
@@ -71,7 +71,7 @@ export function useClipMenus(context: ClipMenusContext) {
   const {
     addClip, addMarkAt, askInput, canMixPreview, canPosition, canSaveRange, canTrim, captionClip, captionJob,
     chooseVideo, ck, duplicateClip, editBoundary, editingCaptionJob, exportOnly, goHome, markShown, musicPlayer,
-    openExport, openInEdits, playerPlaying, previewClip, projectBusy, removeClip, removeMarkId, resetTimeline, seek,
+    openExport, openInEdits, playerPlaying, previewClip, projectBusy, removeClip, removeMarkId, resetTimeline,
     selectClip, sequence, setFramePosition, splitAtPlayhead, TABS, titleClip, togglePanel, togglePlay, toSource,
     trimSection, updateClip, visibleTime, zoomTimelineTo,
   } = context

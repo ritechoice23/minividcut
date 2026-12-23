@@ -9,11 +9,12 @@ import type { Moment } from '../moments'
 import type { Music } from '../music'
 import type { useSequenceCompositor } from '../sequence-compositor'
 import { message } from './editor-shared'
-import { ignoreTimeUpdateUntil, playUntil, selectDuration, useSession, videoElement } from './session-store'
+import { playUntil, selectDuration, useSession, videoElement } from './session-store'
 import { setNotice, useUi } from './ui-store'
 import { useExportState } from './export-store'
 import { useClipDocument } from './document-store'
 import { useOutputFormat, useOutputFraming, useOutputPosition } from './derived'
+import { seek } from './playback-actions'
 
 export type ClipPlaybackContext = {
   activeMusic: Music | null
@@ -27,8 +28,6 @@ export type ClipPlaybackContext = {
   sequence: ReturnType<typeof useSequenceCompositor>
   sequenceActive: boolean
   sequenceKey: string
-  setPlaybackTime: (value: number) => void
-  stopSequence: () => void
   toSource: (time: number) => number
   toView: (time: number) => number
 }
@@ -36,7 +35,7 @@ export type ClipPlaybackContext = {
 export function useClipPlayback(context: ClipPlaybackContext) {
   const {
     activeMusic, bookends, closeClipPreview, currentCaptions, musicPath, musicPlayer, playingMoment, previewSegments,
-    sequence, sequenceActive, sequenceKey, setPlaybackTime, stopSequence, toSource, toView,
+    sequence, sequenceActive, sequenceKey, toSource, toView,
   } = context
   const format = useOutputFormat()
   const framing = useOutputFraming()
@@ -52,25 +51,6 @@ export function useClipPlayback(context: ClipPlaybackContext) {
   const loading = useSession(state => state.loading)
   const duration = useSession(selectDuration)
   const video = videoElement
-  const seek = useCallback((position: number, keepSequence = true) => {
-    if (!source) return
-    const next = Math.min(duration, Math.max(0, position))
-    const player = video.current
-    // A timeupdate queued before this seek can arrive afterwards with the old
-    // time and pull the playhead back, making it oscillate left and right.
-    ignoreTimeUpdateUntil.current = performance.now() + 120
-    if (player && player.readyState > 0) player.currentTime = Math.min(next, player.duration)
-    if (keepSequence && sequence.path) {
-      // Keep the composite alive and move it to the clicked source position.
-      // Tearing it down here made the next Play start again from zero.
-      sequence.player.current.pause()
-      sequence.player.current.seekSource(next)
-    } else {
-      stopSequence()
-    }
-    setPlaybackTime(next)
-  }, [source, duration, sequence.path, stopSequence, setPlaybackTime])
-
   const captionSeek = useCallback((position: number) => {
     video.current?.pause()
     seek(position)
@@ -158,5 +138,5 @@ export function useClipPlayback(context: ClipPlaybackContext) {
       player.seek(player.currentTime + offset)
     } else if (!sequence.preparing) seek(toSource(toView(playbackClock.get()) + offset))
   }
-  return { seek, captionSeek, captionPlayhead, playSequence, togglePlay, playMusicMix, seekPlayback }
+  return { captionSeek, captionPlayhead, playSequence, togglePlay, playMusicMix, seekPlayback }
 }

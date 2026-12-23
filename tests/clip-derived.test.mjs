@@ -32,3 +32,35 @@ test('a clip without a title is named by its place in the list', () => {
   assert.equal(clipNameFor(clips, b), 'The hook')
   assert.equal(clipNameFor(clips, c), 'Clip 03')
 })
+
+const { timelineScaleFor, timelineScaleNow } = await import('../src/clips/derived.ts')
+const scaleOf = (over = {}) => timelineScaleFor({ clips: [], keptRanges: [{ start: 0, end: 60 }], duration: 60, partial: false, sourceSpan: 60, showGaps: null, dragRanges: null, ...over })
+
+test('the timeline shows the whole video until something is cut', () => {
+  const scale = scaleOf({ clips: [{ id: 1, start: 0, end: 60 }] })
+  assert.equal(scale.compact, false)
+  assert.equal(scale.duration, 60)
+  assert.equal(scale.toView(30), 30)
+})
+
+test('gaps between clips close by themselves after a cut, unless the person shows them', () => {
+  const clips = [{ id: 1, start: 0, end: 10, segments: [{ start: 0, end: 4 }, { start: 6, end: 10 }] }, { id: 2, start: 30, end: 40 }]
+  const closed = scaleOf({ clips })
+  assert.equal(closed.compact, true)
+  assert.equal(closed.duration, 18)
+  assert.equal(closed.toView(30), 8)
+  assert.equal(closed.toSource(8), 30)
+  assert.equal(scaleOf({ clips, showGaps: true }).compact, false)
+  assert.equal(scaleOf({ clips, partial: true }).compact, false)
+})
+
+test('a drag keeps the scale it started with', () => {
+  const clips = [{ id: 1, start: 0, end: 10 }, { id: 2, start: 30, end: 40 }]
+  const frozen = scaleOf({ clips, showGaps: false, dragRanges: [{ start: 0, end: 20 }] })
+  assert.equal(frozen.duration, 20)
+})
+
+test('the scale read outside rendering follows the stores', () => {
+  assert.equal(timelineScaleNow().duration, 0)
+  assert.equal(timelineScaleNow(), timelineScaleNow())
+})

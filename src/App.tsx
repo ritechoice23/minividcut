@@ -6,9 +6,9 @@ import {
   AudioLines, Clapperboard, Crop, FolderOpen, Layers, LoaderCircle, Music2, Palette, Scissors, Split, Subtitles, WandSparkles,
   Video,
 } from 'lucide-react'
-import { clipSegments, keptDuration, keptParts, MAX_CLIPS, segmentAt, splitRange, stamp, validRange } from './clip'
+import { clipSegments, keptParts, MAX_CLIPS, segmentAt, splitRange, stamp, validRange } from './clip'
 import type { Clip, Range } from './clip'
-import { joinedRanges, timelineAxis, visiblePieces } from './timeline-axis'
+import { visiblePieces } from './timeline-axis'
 import {
   labelRows, MAX_TIMELINE_ZOOM, snapTime, timelineFrames, timelineOverlaps, timelineWindow, zoomTimeline,
 } from './timeline'
@@ -71,7 +71,8 @@ import { FindPanel } from './clips/FindPanel'
 import { createSpeechQueue } from './clips/speech-queue'
 import { useClipPictures, useFilmstrip, useSoundPeaks } from './clips/useTimelinePictures'
 import { useTimelineWheel } from './clips/useTimelineWheel'
-import { useCanOpenPanels, useClipName, useDisabled, useExportSummary, useHasKeptEdit, useOutputFormat, useOutputFraming, useOutputPosition, useSelectedLocked, useTrimDisabled } from './clips/derived'
+import { useCanOpenPanels, useClipName, useDisabled, useExportSummary, useHasKeptEdit, useOutputFormat, useOutputFraming, useOutputPosition, useSelectedLocked, useTimelineScale, useTrimDisabled } from './clips/derived'
+import { followPlayhead, sequenceHandle, stopSequence } from './clips/playback-actions'
 import { useClipDocument } from './clips/document-store'
 import { recordEdit } from './clips/edit-actions'
 import { setAppTab, setFormat, setPreferences, setRecordingNow, setSettingsOpen, setSettingsSection, useApp } from './app-store'
@@ -296,17 +297,7 @@ export function App() {
   const travel = previewAspect ? frameTravel(activeFormat.aspect, 1, previewAspect, framing) : { x: 0, y: 0 }
   const positionAxis = Math.abs(travel.x) > 0.001 ? 'x' : Math.abs(travel.y) > 0.001 ? 'y' : null
   const canPosition = Boolean(positionAxis && hasSource && !loading && !selectedLocked && preview !== 'preparing' && preview !== 'unavailable')
-  // Until the user chooses a view, close gaps automatically after the first cut.
-  const showGaps = useUi(state => state.showGaps)
-  const joined = useMemo(() => joinedRanges(clips, keptRanges, duration), [clips, keptRanges, duration])
-  const canCloseGaps = !source?.partial && joined.length > 0 && keptDuration(joined) < duration - 0.000001
-  const hasCuts = clips.some(clip => clipSegments(clip).length > 1 || clip.transcriptEdited)
-    || (keptRanges.length > 0 && keptDuration(keptRanges) < duration - 0.000001)
-  const compact = canCloseGaps && (showGaps === null ? hasCuts : !showGaps)
-  // Freeze the scale during edge drags so trimming cannot move the target under the pointer.
-  const dragRanges = useUi(state => state.dragRanges)
-  const axis = useMemo(() => timelineAxis(compact ? dragRanges ?? joined : [], sourceSpan), [compact, dragRanges, joined, sourceSpan])
-  const { toView, toSource, duration: timelineDuration } = axis
+  const { joined, canCloseGaps, compact, toView, toSource, duration: timelineDuration } = useTimelineScale()
   const viewRange = { start: toView(range.start), end: toView(range.end) }
   const visibleTime = timelineWindow(timelineDuration, timelineZoom, timelineStart)
   wheelView.current = { duration: timelineDuration, zoom: timelineZoom, start: visibleTime.start, span: visibleTime.span }
@@ -365,22 +356,6 @@ export function App() {
     }
   },[visibleTime.start, visibleTime.maxStart, timelineZoom])
   const inView = (value: number) => toView(value) >= visibleTime.start - 0.000001 && toView(value) <= visibleTime.end + 0.000001
-  // Keeps the playhead on screen. While playing, the view re-centres on it just before it
-  // reaches the right edge, so it never runs off the end of the visible timeline.
-  const followPlayhead = useCallback((sourceTime: number, playingNow: boolean) => {
-    const value = toView(sourceTime)
-    if (timelinePanned.current || !Number.isFinite(value)) return
-    setTimelineStart(start => {
-      const visible = timelineWindow(timelineDuration, timelineZoom, start)
-      const right = visible.end - (playingNow ? visible.span * 0.08 : 0)
-      if (value >= visible.start - 0.000001 && value <= right + 0.000001) return start
-      return zoomTimeline(timelineDuration, timelineZoom, value)
-    })
-  }, [timelineDuration, timelineZoom, toView])
-  const setPlaybackTime = useCallback((value: number) => {
-    playbackClock.set(value)
-    followPlayhead(value, Boolean(video.current && !video.current.paused))
-  }, [followPlayhead])
   // The full-clip preview plays through its own player, so follow its mapped source time too.
   useEffect(() => {
     if (!sequencePlaying) return
@@ -457,9 +432,8 @@ export function App() {
     cancelSpeech,
     confirmSpeechDownload: (...args: Parameters<typeof confirmSpeechDownload>) => confirmSpeechDownload(...args),
     confirmTitleDownload: (...args: Parameters<typeof confirmTitleDownload>) => confirmTitleDownload(...args),
-    folderSearch, refreshCaptionModel, revealTimelineTime, searchFolder,
-    seek: (...args: Parameters<typeof seek>) => seek(...args), setAgentIssue, setFolderSearch, sharedCaptionStyle,
-    withSpeech,
+    folderSearch, refreshCaptionModel, revealTimelineTime, searchFolder, setAgentIssue, setFolderSearch,
+    sharedCaptionStyle, withSpeech,
   })
   const bookends = useMemo(() => effectiveBookends(projectBookends, selectedClip?.bookends), [projectBookends, selectedClip?.bookends])
   const deletedRanges = useMemo(() => {
@@ -489,7 +463,7 @@ export function App() {
   const sequence = useSequenceCompositor(sequenceKey, setNotice, activeDesign.length > 0
     ? <DesignPreview layers={activeDesign} images={designImages.images} format={format} /> : null,
     useCallback((at: number) => clipColorCss(selectedClip ?? (joinedPreview ? clips.find(clip => segmentAt(clip, at)) : undefined)), [selectedClip, joinedPreview, clips]))
-  const stopSequence = sequence.stop
+  sequenceHandle.current = sequence
   const closeClipPreview = () => {
     setClipPreview(null)
     stopSequence()
@@ -521,9 +495,9 @@ export function App() {
   } = useClipsProject({
     cancelSpeakerSearch, captionJob,
     clearClipPictures: (...args: Parameters<typeof clearClipPictures>) => clearClipPictures(...args), clearFilmstrip,
-    importMusicRef, playingMoment, recovery, refreshProjects, setCaptionStatus, setFolderTarget,
-    setMomentPicks, setMoments, setMomentStatus, setPlaybackTime, setPreviewAspect, setRecovery, setSharedAddTarget,
-    sharedCaptionStyle, speech, stopMomentSearch,
+    importMusicRef, playingMoment, recovery, refreshProjects, setCaptionStatus, setFolderTarget, setMomentPicks,
+    setMoments, setMomentStatus, setPreviewAspect, setRecovery, setSharedAddTarget, sharedCaptionStyle, speech,
+    stopMomentSearch,
   })
 
   // The whole video and the current range are exported too, so they need a picture as well.
@@ -560,10 +534,10 @@ export function App() {
   }, [])
 
   const {
-    seek, captionSeek, captionPlayhead, playSequence, togglePlay, playMusicMix, seekPlayback,
+    captionSeek, captionPlayhead, playSequence, togglePlay, playMusicMix, seekPlayback,
   } = useClipPlayback({
     activeMusic, bookends, closeClipPreview, currentCaptions, musicPath, musicPlayer, playingMoment, previewSegments,
-    sequence, sequenceActive, sequenceKey, setPlaybackTime, stopSequence, toSource, toView,
+    sequence, sequenceActive, sequenceKey, toSource, toView,
   })
 
   const {
@@ -622,9 +596,9 @@ export function App() {
     startPlayheadDrag, startTrackDrag, moveTrackDrag, finishTrackDrag, seekFromRuler,
   } = useTimelineEditing({
     activeCaptions, activeFormat, canPosition, canTrim, captionJob, captionKey, compact, joined, localDesign,
-    markShown, musicPlayer, pct, playingMoment, previewAspect, resetWheelZoom, revealTimelineTime, seek,
-    sendSpeakerCancellation, sequence, setClipPreview, snapView, stopSequence, timelineDuration, toSource, toView,
-    transcript, visibleTime,
+    markShown, musicPlayer, pct, playingMoment, previewAspect, resetWheelZoom, revealTimelineTime,
+    sendSpeakerCancellation, sequence, setClipPreview, snapView, timelineDuration, toSource, toView, transcript,
+    visibleTime,
   })
 
   // Links inside the window open in the person's own browser. The window itself cannot show other sites.
@@ -690,8 +664,7 @@ export function App() {
     applyTranscriptEdit, listenToVideo, cancelListening, listenToVideoStable, transcribeMedia,
   } = useClipTranscript({
     cancelSpeech, canMixPreview, captionJob, captionsRunning, closeClipPreview, compact, currentCaptions, folderTarget,
-    joined, musicPlayer, refreshCaptionModel, seek, sequence, setClipPreview, stopSequence, toSource, transcript,
-    withSpeech,
+    joined, musicPlayer, refreshCaptionModel, sequence, setClipPreview, toSource, transcript, withSpeech,
   })
 
   // Leaving Clips stops its video, so it never plays on in the background.
@@ -788,7 +761,7 @@ export function App() {
   } = useClipList({
     activeMusic, askEdits, bookends, canMixPreview, captionClip, captionJob, captionsRunning, clipPreview,
     currentCaptions, heardCues, momentRunning, musicPath, musicPlayer, previewSegments, renameClip, resetRange,
-    selectClip, sequence, setClipPreview, stopSequence, tightenClips, titleClip, updateClip,
+    selectClip, sequence, setClipPreview, tightenClips, titleClip, updateClip,
   })
 
   const {
@@ -796,7 +769,7 @@ export function App() {
   } = useClipMenus({
     addClip, addMarkAt, askInput, canMixPreview, canPosition, canSaveRange, canTrim, captionClip, captionJob,
     chooseVideo, ck, duplicateClip, editBoundary, editingCaptionJob, exportOnly, goHome, markShown, musicPlayer,
-    openExport, openInEdits, playerPlaying, previewClip, projectBusy, removeClip, removeMarkId, resetTimeline, seek,
+    openExport, openInEdits, playerPlaying, previewClip, projectBusy, removeClip, removeMarkId, resetTimeline,
     selectClip, sequence, setFramePosition, splitAtPlayhead, TABS, titleClip, togglePanel, togglePlay, toSource,
     trimSection, updateClip, visibleTime, zoomTimelineTo,
   })
@@ -975,12 +948,11 @@ export function App() {
           designImages={designImages} editingCaptionJob={editingCaptionJob} endPan={endPan} movePan={movePan}
           musicPath={musicPath} musicPlayer={musicPlayer} nextClip={nextClip} objectPosition={objectPosition}
           playerPlaying={playerPlaying} previousClip={previousClip} resumeAfterSourceSwap={resumeAfterSourceSwap}
-          saveCaptionStyle={saveCaptionStyle} seek={seek} seekPlayback={seekPlayback} selectClip={selectClip}
+          saveCaptionStyle={saveCaptionStyle} seekPlayback={seekPlayback} selectClip={selectClip}
           selectedLayerId={selectedLayerId} sequence={sequence} sequenceActive={sequenceActive}
-          sequenceKey={sequenceKey} setMusicPlayer={setMusicPlayer} setPlaybackTime={setPlaybackTime}
-          setPreviewAspect={setPreviewAspect} showCaptionEditor={showCaptionEditor} startPan={startPan}
-          stopSequence={stopSequence} syncMusic={syncMusic} timelineDuration={timelineDuration} togglePlay={togglePlay}
-          toView={toView} useProxy={useProxy}
+          sequenceKey={sequenceKey} setMusicPlayer={setMusicPlayer} setPreviewAspect={setPreviewAspect}
+          showCaptionEditor={showCaptionEditor} startPan={startPan} syncMusic={syncMusic}
+          timelineDuration={timelineDuration} togglePlay={togglePlay} toView={toView} useProxy={useProxy}
         />
 
         {hasSource && folderTarget && <div ref={setFolderDock} className="sheet right folder-dock"
@@ -1069,12 +1041,12 @@ export function App() {
           musicPath={musicPath} musicTrack={musicTrack} nextStep={nextStep} overlaps={overlaps}
           overviewTiles={overviewTiles} pct={pct} previewMoment={previewMoment} removeMarkId={removeMarkId}
           renameMark={renameMark} resetRange={resetRange} resetTimeline={resetTimeline} reviewed={reviewed}
-          reviewSection={reviewSection} scrub={scrub} seek={seek} seekFromRuler={seekFromRuler}
-          seekTimeline={seekTimeline} selectClip={selectClip} showHint={showHint} soundPeaks={soundPeaks}
-          startClipEdgeDrag={startClipEdgeDrag} startPlayheadDrag={startPlayheadDrag} startScrub={startScrub}
-          startTrackDrag={startTrackDrag} status={status} stopSequence={stopSequence} timelineCues={timelineCues}
-          timelineDuration={timelineDuration} timelinePeaks={timelinePeaks} togglePanel={togglePanel} toView={toView}
-          trimSection={trimSection} viewRange={viewRange} visibleTime={visibleTime} zoomTimelineTo={zoomTimelineTo}
+          reviewSection={reviewSection} scrub={scrub} seekFromRuler={seekFromRuler} seekTimeline={seekTimeline}
+          selectClip={selectClip} showHint={showHint} soundPeaks={soundPeaks} startClipEdgeDrag={startClipEdgeDrag}
+          startPlayheadDrag={startPlayheadDrag} startScrub={startScrub} startTrackDrag={startTrackDrag} status={status}
+          timelineCues={timelineCues} timelineDuration={timelineDuration} timelinePeaks={timelinePeaks}
+          togglePanel={togglePanel} toView={toView} trimSection={trimSection} viewRange={viewRange}
+          visibleTime={visibleTime} zoomTimelineTo={zoomTimelineTo}
         />
       </main>
 

@@ -1,6 +1,6 @@
 // Design layers for the Clips editor: which layers show, and adding, changing, sharing and
 // copying them on a clip, the range or every clip.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Clip } from '../clip'
 import { importDesignImage } from '../design-assets'
 import {
@@ -9,6 +9,7 @@ import {
 import type { DesignEntry, ProjectLayerEntry } from '../DesignMenu'
 import { useDesignImages } from '../DesignPreview'
 import { clipDocument, selectSelectedClip, useClipDocument } from './document-store'
+import { designTextEdit, recordEdit } from './edit-actions'
 import { setClips, setDraftDesign, setReviewIndex, setSelectedDesignId, setSelectedId, setSharedDesign } from './editor-shared'
 import { importLock, sourceRequest, videoElement } from './session-store'
 import { setEditStatus } from './ui-store'
@@ -17,12 +18,11 @@ import { exportLock } from './export-store'
 export type ClipDesignContext = {
   captionKey: string
   musicSourceRevision: number
-  recordEdit: (includeFrame?: boolean) => void
   selectClip: (clip: Clip) => void
 }
 
 export function useClipDesign(context: ClipDesignContext) {
-  const { captionKey, musicSourceRevision, recordEdit, selectClip } = context
+  const { captionKey, musicSourceRevision, selectClip } = context
   const clips = useClipDocument(state => state.clips)
   const selectedId = useClipDocument(state => state.selectedId)
   const draftDesign = useClipDocument(state => state.draftDesign)
@@ -31,7 +31,6 @@ export function useClipDesign(context: ClipDesignContext) {
   const selectedClip = useClipDocument(selectSelectedClip)
   const video = videoElement
   const [sharedAddTarget, setSharedAddTarget] = useState<string | null>(null)
-  const designTextEdit = useRef<{ id: string; at: number } | null>(null)
   const recordDesignTyping = (id: string) => {
     const now = performance.now()
     const prior = designTextEdit.current
@@ -157,7 +156,7 @@ export function useClipDesign(context: ClipDesignContext) {
     setSelectedDesignId(layer.id)
   }
   return {
-    setSharedAddTarget, designTextEdit, recordDesignTyping, localDesign, activeDesign, designImages, selectedLayerId,
+    setSharedAddTarget, recordDesignTyping, localDesign, activeDesign, designImages, selectedLayerId,
     addDesignKey, addSharedDesign, designEntries, projectDesignEntries, updateDesign, addDesign, changeDesign,
     importImageDesign, shareDesign, copyTextDesign, jumpToDesign,
   }

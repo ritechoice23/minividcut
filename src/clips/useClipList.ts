@@ -26,6 +26,7 @@ import { nextId, selectDuration, sourceRequest, useSession, videoElement } from 
 import { closeClipActions, closeToolbarMenu, setCaptionsOpen, setClipActions, setClipReviewOpen, setEditStatus, setMomentsOpen, setNotice, setPanel, setRenaming, useUi } from './ui-store'
 import { exportLock, selectBusy, setExportChecked, setExportOpen, setHandoff, useExportState } from './export-store'
 import { useApp } from '../app-store'
+import { recordEdit } from './edit-actions'
 
 export type ClipListContext = {
   activeMusic: Music | null
@@ -49,7 +50,6 @@ export type ClipListContext = {
   playUntil: RefObject<number | null>
   position: FramePosition
   previewSegments: Range[]
-  recordEdit: (includeFrame?: boolean) => void
   renameClick: RefObject<number | null>
   renameClip: (id: number, title: string) => void
   resetRange: () => void
@@ -66,8 +66,8 @@ export function useClipList(context: ClipListContext) {
   const {
     activeMusic, askEdits, bookends, canMixPreview, captionClip, captionJob, captionsRunning, clipName, clipPreview,
     currentCaptions, disabled, format, framing, hasKeptEdit, heardCues, momentRunning, musicPath, musicPlayer,
-    playUntil, position, previewSegments, recordEdit, renameClick, renameClip, resetRange, selectClip, sequence,
-    setClipPreview, stopSequence, tightenClips, titleClip, updateClip,
+    playUntil, position, previewSegments, renameClick, renameClip, resetRange, selectClip, sequence, setClipPreview,
+    stopSequence, tightenClips, titleClip, updateClip,
   } = context
   const draftFormat = useApp(state => state.draftFormat)
   const range = useClipDocument(state => state.range)

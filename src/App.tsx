@@ -73,12 +73,13 @@ import { FindPanel } from './clips/FindPanel'
 import { createSpeechQueue } from './clips/speech-queue'
 import { useClipPictures, useFilmstrip, useSoundPeaks } from './clips/useTimelinePictures'
 import { useTimelineWheel } from './clips/useTimelineWheel'
-import { recordStep, redoStep, undoStep, useClipDocument } from './clips/document-store'
+import { useClipDocument } from './clips/document-store'
+import { recordEdit } from './clips/edit-actions'
 import { setAppTab, setFormat, setPreferences, setRecordingNow, setSettingsOpen, setSettingsSection, useApp } from './app-store'
 import { exportLock, setExportFolder, useExportState } from './clips/export-store'
 import { fileDialog, importLock, nextId, setVoiceSource, sourceRequest, useSession, videoElement } from './clips/session-store'
 import { momentCache, setAutoTitles, setSpeakerProgress, setTitleError, speakerJob, titledClips, useSpeech } from './clips/speech-store'
-import { closeContextMenu, closeToolbarMenu, setClipReviewOpen, setEditStatus, setGuide, setMomentsOpen, setNotice, setPaletteOpen, setPanel, setPlaying, setShortcuts, setSnapAt, setSplitMode, setTimelineStart, setTimelineZoom, setToolbarMenu, setVisibleHint, useUi } from './clips/ui-store'
+import { closeContextMenu, closeToolbarMenu, setClipReviewOpen, setGuide, setMomentsOpen, setNotice, setPaletteOpen, setPanel, setPlaying, setShortcuts, setSnapAt, setSplitMode, setTimelineStart, setTimelineZoom, setToolbarMenu, setVisibleHint, useUi } from './clips/ui-store'
 import { useClipMusic } from './clips/useClipMusic'
 import { useClipDesign } from './clips/useClipDesign'
 import { useClipCaptions } from './clips/useClipCaptions'
@@ -445,37 +446,13 @@ export function App() {
   const selectedClipRef = useRef(selectedClip)
   selectedClipRef.current = selectedClip
 
-  // Editing history lives in the document store. recordEdit() is called before a change so undo restores the state before it.
-  const captionEditAt = useRef(0)
-  const recordEdit = (includeFrame = false) => {
-    designTextEdit.current = null
-    recordStep(includeFrame)
-    setEditStatus('Edit applied.')
-  }
-  const recordRapidEdit = () => {
-    const now = performance.now()
-    if (now - captionEditAt.current > 800) recordEdit()
-    captionEditAt.current = now
-  }
-  const undoEdit = () => {
-    designTextEdit.current = null
-    if (!undoStep()) return
-    setNotice('')
-    setEditStatus('Undone.')
-  }
-  const redoEdit = () => {
-    designTextEdit.current = null
-    if (!redoStep()) return
-    setNotice('')
-    setEditStatus('Redone.')
-  }
   const canUndo = useClipDocument(state => state.past.length > 0)
   const canRedo = useClipDocument(state => state.future.length > 0)
   const {
     musicCacheRevision, importedTracks, musicPlayer, setMusicPlayer, importMusicRef, activeMusic, musicTrack, musicPath,
     canMixPreview, refreshKainoTrack, syncMusic, musicSourceRevision, changeMusic, changeMusicMix, importMusic,
     removeImportedMusic, changeBookend,
-  } = useClipMusic({ previewRate, recordEdit, recordRapidEdit })
+  } = useClipMusic({ previewRate })
   const hasKeptEdit = keptRanges.length > 0 && (keptRanges.length > 1
     || keptRanges[0].start > 0.000001 || keptRanges[keptRanges.length - 1].end < duration - 0.000001)
   const {
@@ -484,16 +461,14 @@ export function App() {
     openCaptions, closeCaptions, saveCaptions, saveCaptionStyle, applyCaptionStyle, runCaptionJob, generateCaptions,
     cancelCaptions, captionClip, editingCaptionJob, captionLabel, importCaptionFile, saveCaptionFile,
   } = useClipCaptions({
-    hasKeptEdit, recordEdit, recordRapidEdit,
-    selectClip: (...args: Parameters<typeof selectClip>) => selectClip(...args), speech, withSpeech,
+    hasKeptEdit, selectClip: (...args: Parameters<typeof selectClip>) => selectClip(...args), speech, withSpeech,
   })
   const {
-    setSharedAddTarget, designTextEdit, recordDesignTyping, localDesign, activeDesign, designImages, selectedLayerId,
+    setSharedAddTarget, recordDesignTyping, localDesign, activeDesign, designImages, selectedLayerId,
     addDesignKey, addSharedDesign, designEntries, projectDesignEntries, updateDesign, addDesign, changeDesign,
     importImageDesign, shareDesign, copyTextDesign, jumpToDesign,
   } = useClipDesign({
-    captionKey, musicSourceRevision, recordEdit,
-    selectClip: (...args: Parameters<typeof selectClip>) => selectClip(...args),
+    captionKey, musicSourceRevision, selectClip: (...args: Parameters<typeof selectClip>) => selectClip(...args),
   })
   const {
     momentPicks, setMomentPicks, momentLength, setMomentLength, momentCount, setMomentCount, momentQuery, askInput,
@@ -504,7 +479,7 @@ export function App() {
     cancelSpeech,
     confirmSpeechDownload: (...args: Parameters<typeof confirmSpeechDownload>) => confirmSpeechDownload(...args),
     confirmTitleDownload: (...args: Parameters<typeof confirmTitleDownload>) => confirmTitleDownload(...args),
-    folderSearch, playUntil, recordEdit, refreshCaptionModel, revealTimelineTime, searchFolder,
+    folderSearch, playUntil, refreshCaptionModel, revealTimelineTime, searchFolder,
     seek: (...args: Parameters<typeof seek>) => seek(...args), setAgentIssue, setFolderSearch, sharedCaptionStyle,
     withSpeech,
   })
@@ -566,11 +541,11 @@ export function App() {
     importVideoLink, saveLinkedVideo, chooseVideo, projectBusy, openProject, openFolderVideo, showFolderTranscript,
     goHome, renameProject, duplicateProject, deleteProject, useProxy,
   } = useClipsProject({
-    activeProjectId, cancelSpeakerSearch, captionEditAt, captionJob,
+    activeProjectId, cancelSpeakerSearch, captionJob,
     clearClipPictures: (...args: Parameters<typeof clearClipPictures>) => clearClipPictures(...args), clearFilmstrip,
-    designTextEdit, importMusicRef, playingMoment, recovery, refreshProjects, selectedClipRef, setCaptionStatus,
-    setFolderTarget, setMomentPicks, setMoments, setMomentStatus, setPlaybackTime, setPreviewAspect, setRecovery,
-    setSharedAddTarget, sharedCaptionStyle, speech, stopMomentSearch, timelinePanned,
+    importMusicRef, playingMoment, recovery, refreshProjects, selectedClipRef, setCaptionStatus, setFolderTarget,
+    setMomentPicks, setMoments, setMomentStatus, setPlaybackTime, setPreviewAspect, setRecovery, setSharedAddTarget,
+    sharedCaptionStyle, speech, stopMomentSearch, timelinePanned,
   })
 
   // The whole video and the current range are exported too, so they need a picture as well.
@@ -671,9 +646,9 @@ export function App() {
   } = useTimelineEditing({
     activeCaptions, activeFormat, canPosition, canTrim, captionJob, captionKey, clipEdgeDrag, compact, format,
     frameDrag, framing, joined, localDesign, markShown, musicPlayer, pct, playheadOffset, playingMoment, playUntil,
-    position, previewAspect, recordEdit, resetWheelZoom, revealTimelineTime, seek, selectedLocked,
-    sendSpeakerCancellation, sequence, setClipPreview, snapView, stopSequence, timelineDrag, timelineDuration,
-    timelinePanned, toSource, toView, track, transcript, trimDrag, visibleTime,
+    position, previewAspect, resetWheelZoom, revealTimelineTime, seek, selectedLocked, sendSpeakerCancellation,
+    sequence, setClipPreview, snapView, stopSequence, timelineDrag, timelineDuration, timelinePanned, toSource, toView,
+    track, transcript, trimDrag, visibleTime,
   })
 
   // Links inside the window open in the person's own browser. The window itself cannot show other sites.
@@ -690,8 +665,7 @@ export function App() {
   }, [])
 
   useClipShortcuts({
-    addClip, addMarkAt, askInput, chooseVideo, closeCaptions, editBoundary, redoEdit, seekPlayback, togglePlay,
-    undoEdit, zoomTimelineTo,
+    addClip, addMarkAt, askInput, chooseVideo, closeCaptions, editBoundary, seekPlayback, togglePlay, zoomTimelineTo,
   })
 
   const batchCount = clips.length || (hasSource && !sections.length ? 1 : 0)
@@ -740,8 +714,8 @@ export function App() {
     applyTranscriptEdit, listenToVideo, cancelListening, listenToVideoStable, transcribeMedia,
   } = useClipTranscript({
     cancelSpeech, canMixPreview, captionJob, captionsRunning, closeClipPreview, compact, currentCaptions, disabled,
-    folderTarget, format, framing, joined, musicPlayer, position, recordEdit, refreshCaptionModel, seek, sequence,
-    setClipPreview, stopSequence, toSource, transcript, withSpeech,
+    folderTarget, format, framing, joined, musicPlayer, position, refreshCaptionModel, seek, sequence, setClipPreview,
+    stopSequence, toSource, transcript, withSpeech,
   })
 
   // Leaving Clips stops its video, so it never plays on in the background.
@@ -839,8 +813,8 @@ export function App() {
   } = useClipList({
     activeMusic, askEdits, bookends, canMixPreview, captionClip, captionJob, captionsRunning, clipName, clipPreview,
     currentCaptions, disabled, format, framing, hasKeptEdit, heardCues, momentRunning, musicPath, musicPlayer,
-    playUntil, position, previewSegments, recordEdit, renameClick, renameClip, resetRange, selectClip, sequence,
-    setClipPreview, stopSequence, tightenClips, titleClip, updateClip,
+    playUntil, position, previewSegments, renameClick, renameClip, resetRange, selectClip, sequence, setClipPreview,
+    stopSequence, tightenClips, titleClip, updateClip,
   })
 
   const {
@@ -902,11 +876,11 @@ export function App() {
     addClip, addDesign, addMarkAt, applyCaptionStyle, askEdits, cancelExport, canOpenPanels, canPosition, canSaveRange,
     canTrim, captionsRunning, captionStyle, centerOnSpeaker, chooseExportFolder, chooseVideo, ck, clearAllMarks,
     clearMoments, disabled, duplicateClip, editBoundary, exportOnly, findingSpeaker, format, framing, goHome,
-    listenToVideo, momentRunning, moments, noVideo, openExport, openInEdits, playerPlaying, projectBusy, redoEdit,
-    removeClip, resetRange, resetTimeline, reviewSection, selectedLocked, setFramePosition, setRecordRename,
-    setRenameSignal, showRecord, showSplit, splitAtPlayhead, splitDetail, splitParts, stepMarkFrom, summary, TABS,
-    tightenClips, titleClip, toggleAutoTitles, togglePanel, togglePlay, trimDisabled, trimSection, undoEdit,
-    updateClip, updates, zoomTimelineTo,
+    listenToVideo, momentRunning, moments, noVideo, openExport, openInEdits, playerPlaying, projectBusy, removeClip,
+    resetRange, resetTimeline, reviewSection, selectedLocked, setFramePosition, setRecordRename, setRenameSignal,
+    showRecord, showSplit, splitAtPlayhead, splitDetail, splitParts, stepMarkFrom, summary, TABS, tightenClips,
+    titleClip, toggleAutoTitles, togglePanel, togglePlay, trimDisabled, trimSection, updateClip, updates,
+    zoomTimelineTo,
   })
 
   // Home includes Settings opened from Home: the bar stays plain until a workspace is open.
@@ -1124,17 +1098,17 @@ export function App() {
           moments={moments} moveClipEdgeDrag={moveClipEdgeDrag} moveTrackDrag={moveTrackDrag} musicMarks={musicMarks}
           musicPath={musicPath} musicTrack={musicTrack} nextStep={nextStep} overlaps={overlaps}
           overviewTiles={overviewTiles} pct={pct} playheadOffset={playheadOffset} previewMoment={previewMoment}
-          redoEdit={redoEdit} removeMarkId={removeMarkId} renameMark={renameMark} resetRange={resetRange}
-          resetTimeline={resetTimeline} reviewed={reviewed} reviewSection={reviewSection} scrollEcho={scrollEcho}
-          scrub={scrub} seek={seek} seekFromRuler={seekFromRuler} seekTimeline={seekTimeline} selectClip={selectClip}
+          removeMarkId={removeMarkId} renameMark={renameMark} resetRange={resetRange} resetTimeline={resetTimeline}
+          reviewed={reviewed} reviewSection={reviewSection} scrollEcho={scrollEcho} scrub={scrub} seek={seek}
+          seekFromRuler={seekFromRuler} seekTimeline={seekTimeline} selectClip={selectClip}
           selectedLocked={selectedLocked} showHint={showHint} soundPeaks={soundPeaks}
           startClipEdgeDrag={startClipEdgeDrag} startPlayheadDrag={startPlayheadDrag} startScrub={startScrub}
           startTrackDrag={startTrackDrag} status={status} stopSequence={stopSequence} summary={summary}
           timelineBody={timelineBody} timelineCues={timelineCues} timelineDrag={timelineDrag}
           timelineDuration={timelineDuration} timelinePanned={timelinePanned} timelinePeaks={timelinePeaks}
           timelineScroll={timelineScroll} togglePanel={togglePanel} toView={toView} track={track}
-          trimDisabled={trimDisabled} trimDrag={trimDrag} trimSection={trimSection} undoEdit={undoEdit}
-          viewRange={viewRange} visibleTime={visibleTime} zoomTimelineTo={zoomTimelineTo}
+          trimDisabled={trimDisabled} trimDrag={trimDrag} trimSection={trimSection} viewRange={viewRange}
+          visibleTime={visibleTime} zoomTimelineTo={zoomTimelineTo}
         />
       </main>
 

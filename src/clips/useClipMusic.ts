@@ -13,15 +13,14 @@ import { importLock, sourceRequest, useSession, videoElement } from './session-s
 import { setNotice, useUi } from './ui-store'
 import { exportLock } from './export-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
+import { recordEdit, recordRapidEdit } from './edit-actions'
 
 export type ClipMusicContext = {
   previewRate: number
-  recordEdit: (includeFrame?: boolean) => void
-  recordRapidEdit: () => void
 }
 
 export function useClipMusic(context: ClipMusicContext) {
-  const { previewRate, recordEdit, recordRapidEdit } = context
+  const { previewRate } = context
   const range = useClipDocument(state => state.range)
   const projectMusic = useClipDocument(state => state.projectMusic)
   const selectedClip = useClipDocument(selectSelectedClip)

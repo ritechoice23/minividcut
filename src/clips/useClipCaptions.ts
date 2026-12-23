@@ -17,18 +17,17 @@ import { setCaptionsOpen, setEditStatus, setRenaming } from './ui-store'
 import { exportLock, selectBusy, useExportState } from './export-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
 import { useApp } from '../app-store'
+import { recordEdit, recordRapidEdit } from './edit-actions'
 
 export type ClipCaptionsContext = {
   hasKeptEdit: boolean
-  recordEdit: (includeFrame?: boolean) => void
-  recordRapidEdit: () => void
   selectClip: (clip: Clip) => void
   speech: SpeechQueue
   withSpeech: <T>(owner: string, work: () => Promise<T>) => Promise<T>
 }
 
 export function useClipCaptions(context: ClipCaptionsContext) {
-  const { hasKeptEdit, recordEdit, recordRapidEdit, selectClip, speech, withSpeech } = context
+  const { hasKeptEdit, selectClip, speech, withSpeech } = context
   const draftFormat = useApp(state => state.draftFormat)
   const range = useClipDocument(state => state.range)
   const clips = useClipDocument(state => state.clips)

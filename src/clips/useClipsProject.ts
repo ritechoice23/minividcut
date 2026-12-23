@@ -28,15 +28,14 @@ import { setCaptionsOpen, setClipActions, setClipReviewOpen, setEditStatus, setM
 import { exportLock, selectBusy, setExportBatch, setExportChecked, setExportOpen, useExportState } from './export-store'
 import { listenJob, momentCache, setRequestedTitle, setTitleError, setTranscriptRevision, titledClips, useSpeech } from './speech-store'
 import { setAppTab, setFormat, setQuality, setSettingsOpen, useApp } from '../app-store'
+import { captionEditAt, designTextEdit } from './edit-actions'
 
 export type ClipsProjectContext = {
   activeProjectId: RefObject<string | null>
   cancelSpeakerSearch: () => void
-  captionEditAt: RefObject<number>
   captionJob: RefObject<CaptionJob | null>
   clearClipPictures: () => void
   clearFilmstrip: () => void
-  designTextEdit: RefObject<{ id: string; at: number; } | null>
   importMusicRef: RefObject<(path: string, scope: "project" | "clip") => Promise<void>>
   playingMoment: RefObject<Moment | null>
   recovery: Draft | null
@@ -59,10 +58,10 @@ export type ClipsProjectContext = {
 
 export function useClipsProject(context: ClipsProjectContext) {
   const {
-    activeProjectId, cancelSpeakerSearch, captionEditAt, captionJob, clearClipPictures, clearFilmstrip, designTextEdit,
-    importMusicRef, playingMoment, recovery, refreshProjects, selectedClipRef, setCaptionStatus, setFolderTarget,
-    setMomentPicks, setMoments, setMomentStatus, setPlaybackTime, setPreviewAspect, setRecovery, setSharedAddTarget,
-    sharedCaptionStyle, speech, stopMomentSearch, timelinePanned,
+    activeProjectId, cancelSpeakerSearch, captionJob, clearClipPictures, clearFilmstrip, importMusicRef, playingMoment,
+    recovery, refreshProjects, selectedClipRef, setCaptionStatus, setFolderTarget, setMomentPicks, setMoments,
+    setMomentStatus, setPlaybackTime, setPreviewAspect, setRecovery, setSharedAddTarget, sharedCaptionStyle, speech,
+    stopMomentSearch, timelinePanned,
   } = context
   const preferences = useApp(state => state.preferences)
   const draftFormat = useApp(state => state.draftFormat)

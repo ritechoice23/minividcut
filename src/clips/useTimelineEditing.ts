@@ -28,6 +28,7 @@ import { setCaptionsOpen, setClipActions, setDragRanges, setEditStatus, setGrabb
 import { selectBusy, useClipLocked, useExportState } from './export-store'
 import { setSpeakerProgress, speakerJob } from './speech-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
+import { recordEdit } from './edit-actions'
 
 export type TimelineEditingContext = {
   activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
@@ -51,7 +52,6 @@ export type TimelineEditingContext = {
   playUntil: RefObject<number | null>
   position: FramePosition
   previewAspect: number
-  recordEdit: (includeFrame?: boolean) => void
   resetWheelZoom: () => void
   revealTimelineTime: (point: number) => void
   seek: (position: number, keepSequence?: boolean) => void
@@ -76,9 +76,9 @@ export function useTimelineEditing(context: TimelineEditingContext) {
   const {
     activeCaptions, activeFormat, canPosition, canTrim, captionJob, captionKey, clipEdgeDrag, compact, format,
     frameDrag, framing, joined, localDesign, markShown, musicPlayer, pct, playheadOffset, playingMoment, playUntil,
-    position, previewAspect, recordEdit, resetWheelZoom, revealTimelineTime, seek, selectedLocked,
-    sendSpeakerCancellation, sequence, setClipPreview, snapView, stopSequence, timelineDrag, timelineDuration,
-    timelinePanned, toSource, toView, track, transcript, trimDrag, visibleTime,
+    position, previewAspect, resetWheelZoom, revealTimelineTime, seek, selectedLocked, sendSpeakerCancellation,
+    sequence, setClipPreview, snapView, stopSequence, timelineDrag, timelineDuration, timelinePanned, toSource, toView,
+    track, transcript, trimDrag, visibleTime,
   } = context
   const range = useClipDocument(state => state.range)
   const clips = useClipDocument(state => state.clips)

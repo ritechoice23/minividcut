@@ -16,6 +16,7 @@ import { setEditStatus, setMomentsOpen, setNotice, useUi } from './ui-store'
 import { exportLock } from './export-store'
 import { useClipDocument } from './document-store'
 import { useApp } from '../app-store'
+import { recordEdit } from './edit-actions'
 
 export type FindClipsContext = {
   cancelSpeech: (owner: string) => void
@@ -23,7 +24,6 @@ export type FindClipsContext = {
   confirmTitleDownload: (automatic: boolean, hasTranscript?: boolean, searching?: boolean) => Promise<boolean>
   folderSearch: { request: string; limit: number; total: number; } | null
   playUntil: RefObject<number | null>
-  recordEdit: (includeFrame?: boolean) => void
   refreshCaptionModel: () => Promise<CaptionModel>
   revealTimelineTime: (point: number) => void
   searchFolder: boolean
@@ -36,9 +36,8 @@ export type FindClipsContext = {
 
 export function useFindClips(context: FindClipsContext) {
   const {
-    cancelSpeech, confirmSpeechDownload, confirmTitleDownload, folderSearch, playUntil, recordEdit,
-    refreshCaptionModel, revealTimelineTime, searchFolder, seek, setAgentIssue, setFolderSearch, sharedCaptionStyle,
-    withSpeech,
+    cancelSpeech, confirmSpeechDownload, confirmTitleDownload, folderSearch, playUntil, refreshCaptionModel,
+    revealTimelineTime, searchFolder, seek, setAgentIssue, setFolderSearch, sharedCaptionStyle, withSpeech,
   } = context
   const preferences = useApp(state => state.preferences)
   const clips = useClipDocument(state => state.clips)

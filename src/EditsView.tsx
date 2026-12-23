@@ -1,5 +1,5 @@
 import { useEditSpeech } from './useEditSpeech'
-import { attachSpeech, lookOf, placeTitle, setLook, type InspectorTab } from './edit-workspace'
+import { attachSpeech, type InspectorTab } from './edit-workspace'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { isTauri } from '@tauri-apps/api/core'
@@ -10,32 +10,29 @@ import { EditLibrary, type WordSelection } from './EditLibrary'
 import { routeEdit, describeChange } from './edit-director'
 import { EditTimeline, timelineTotal, type TimelineView } from './EditTimeline'
 import { ContextMenu, type MenuState } from './ContextMenu'
-import { captionTargets } from './edit-tiles'
 import {
-  DEFAULT_TRANSITION, EFFECTS, editDuration, findItem, isClip, isVisual, LAYER_EFFECTS, SHAPES,
-  mediaById, newEdit, removeMedia,
-  setEditName, setFormat, setTransition, toggleEffect, topVisualAt,
-  trackHasWords, trackWords, TRANSITIONS,
+  editDuration, findItem, isClip, isVisual,
+  newEdit, removeMedia,
+  setEditName, setFormat, topVisualAt,
+  trackHasWords, trackWords,
   type EditDocument, type EditMeta,
 } from './edit-doc.ts'
 import { editCapabilities } from './edit-capabilities.ts'
-import {exportSrt} from './EditAnalysis'
 import {GUIDES,type Guide} from './edit-guides'
 import {briefPrompt,type Brief} from './edit-brief'
-import {EditRail,type Shelf,type PickAsset} from './EditShelf'
-import {recipes,styleDraft,styleGroups,draftCopy,type Recipe,type Group} from './edit-styles'
-import {alignCuts,detectBeats} from './edit-analysis'
+import {EditRail,type Shelf} from './EditShelf'
 import {selectionIds} from './edit-precision'
-import { setProps } from './edit-render'
 import { useDirector } from './useDirector'
 import { Conversation, Scope, Strip } from './EditDirector'
-import { nameFromVideo, uniqueName } from './projects.ts'
+import { nameFromVideo } from './projects.ts'
 import type { CaptionCue } from './captions'
 import type { Preferences } from './preferences'
 import { useEditSession } from './edits/useEditSession.ts'
 import { useEditKeys } from './edits/useEditKeys.ts'
 import { useEditExport } from './edits/useEditExport.ts'
 import { useTimelineActions } from './edits/useTimelineActions'
+import { proposalActions } from './edits/proposals.ts'
+import { assetPicker } from './edits/pick-asset.ts'
 import { useEditMedia, useMediaPeaks, useMissingMedia } from './edits/useEditMedia.ts'
 import { EditInspectorPane } from './edits/EditInspectorPane'
 import { EditToolbar, ShortcutsHelp } from './edits/EditToolbar'
@@ -250,106 +247,8 @@ export type EditRequest = EditAsk & { token: number }
   const chosenIds=useMemo(()=>screenDoc&&selected?selectionIds(screenDoc,multi.includes(selected)?multi:[selected]):[],[screenDoc,multi,selected])
   const { act, runAsked, split, remove, openItemMenu, insertText, place, dropMedia, moveItem_, addTrack_, removeTrack_, resizeItem_, adjustCanvas, toggleTrack } = useTimelineActions({
     targetDoc, applyEdit, time, item, top, picked, words, selected, multi, chosenIds, setSelected, setMulti, setWordSelection, setNotice, hint, seek, history, endRun, select, reveal, targetTrack, setMenu })
+  const { previewStyle, showDraft, applyProposalHere, applyProposal } = proposalActions({ doc, docRef, runRef, proposal, setProposal, setBefore, savingCopy, review, director, able, peaks, list, pause, seek, compare, commit, saveNew, open_, setNotice })
 
-  const previewStyle=(recipe:Recipe,picks?:Group[],target?:number)=>{
-    if(!doc||!doc.items.length){setNotice('Add footage to the timeline first.');return}
-    const groups=styleGroups(doc,recipe)
-    const chosen=picks??groups
-    try{
-      let draft=styleDraft(doc,recipe,chosen,target)
-      let note=''
-      const music=draft.items.find(i=>i.kind==='audio'&&!mediaById(draft,i.media)?.transcript.length)
-      if(chosen.includes('Pacing')&&recipe.beats){
-        const source=music?.kind==='audio'?mediaById(draft,music.media):undefined
-        const beats=source?detectBeats(peaks[doc.id+':'+source.path]??[],source.duration):[]
-        if(beats.length&&music?.kind==='audio'){
-          draft=alignCuts(draft,beats.filter(t=>t>=music.sourceStart&&t<music.sourceStart+music.length*(music.props?.rate??1)).map(t=>music.start+(t-music.sourceStart)/(music.props?.rate??1)))
-          note='Nearby cuts aligned to detected beats.'
-        }else note='No reliable beat grid. Using shot timing.'
-      }
-      pause()
-      setProposal({base:doc,draft,recipe,picks:chosen,groups,target,name:recipe.name,note})
-      setBefore(false)
-      
-      if(!picks)seek(Math.min(1,editDuration(draft)/2))
-    }catch(error){setNotice(message(error))}
-  }
-  /** Keeps the previewed draft in this edit. The default fate of every preview (Phase 4). */
-  /**
-   * Shows a ready draft as a preview. With the assistant on it becomes an ordinary director
-   * run (one keep/discard/compare, editable by hand); without it the proposal panel is used.
-   */
-  const showDraft=(draft:EditDocument,name:string)=>{
-    if(runRef.current){setNotice('Keep or discard the current preview first.');return}
-    if(docRef.current!==doc||!doc){setNotice('Edit changed. Try again.');return}
-    pause();compare(false);setBefore(false)
-    if(able.assistant.on&&!review&&director.present(draft,name)){return}
-    setProposal({base:doc,draft,name})
-  }
-  const applyProposalHere=()=>{
-    if(!proposal)return
-    if(proposal.base!==docRef.current){setProposal(null);setNotice('Edit changed. Preview discarded.');return}
-    commit(proposal.draft)
-    setProposal(null)
-  }
-  /** The older fate, kept as an explicit choice: save the styled draft as a new edit and open it. */
-  const applyProposal=async()=>{
-    if(!proposal||proposal.base!==docRef.current||savingCopy.current)return
-    const {draft,recipe}=proposal
-    if(!recipe){commit(draft);setProposal(null);return}
-    savingCopy.current=true
-    const name=uniqueName(recipe?.name??proposal.name,list.map(m=>m.name))
-    const copy=draftCopy(draft,name,crypto.randomUUID(),Date.now())
-    try{
-      await saveNew(copy)
-      if(docRef.current===proposal.base){setProposal(null);await open_(copy.id)}
-    }catch{setNotice('Could not save the new edit. Your original is unchanged.')}
-    finally{savingCopy.current=false}
-  }
-  const pickAsset:PickAsset=(tab,label)=>{
-    const active=run?.draft??doc
-    if(!active)return
-    const focus=findItem(active,selected)
-    const apply=(draft:EditDocument)=>applyEdit(draft,label)
-    if(tab==='Captions'&&label==='SRT'){void exportSrt(active,wordTrack).catch(e=>setNotice(message(e)));return}
-    if(tab==='Styles'){const recipe=recipes.find(r=>r.name===label);if(recipe){if(able.assistant.on){setLibrary(undefined);director.style(recipe,scope)}else previewStyle(recipe)}return}
-    if(tab==='Audio'){place(label);return}
-    if(tab==='Shapes'||tab==='Layers'){
-      const kind=tab==='Shapes'?SHAPES.find(x=>x.label===label)?.kind:LAYER_EFFECTS.find(x=>x.label===label)?.kind
-      if(kind)act(tab==='Shapes'?'add-shape':'add-layer',tab==='Shapes'?{shape:kind}:{effect:kind})
-      return
-    }
-    if(tab==='Text'){
-      if(focus?.kind==='text'&&!focus.props?.sticker){
-        apply(setProps(active,focus.id,{title:label}));return
-      }
-      const track=targetTrack(active)
-      const added=placeTitle(active,label,{track,start:time})
-      if(!added||!apply(added.doc))return
-      reveal.current = added.id
-      select(added.id)
-      return
-    }
-    const visual=focus&&isVisual(focus)?focus:topVisualAt(active,time)
-    if(!visual){hint('Select a picture on the timeline first.');return}
-    select(visual.id)
-    if(tab==='Transitions'){
-      const entry=TRANSITIONS.find(x=>x.label===label)
-      if(!active.items.some(i=>i.track===visual.track&&isVisual(i)&&Math.abs(i.start+i.length-visual.start)<.001)){
-        hint('Select the incoming shot at a cut between two pictures.');return
-      }
-      if(entry)apply(setTransition(active,visual.id,visual.transition?.kind===entry.kind?null:{kind:entry.kind,length:DEFAULT_TRANSITION}))
-      seek(visual.start)
-    }else if(tab==='Effects'){
-      const entry=EFFECTS.find(x=>x.label===label)
-      if(entry)apply(toggleEffect(active,visual.id,entry.kind))
-    }else if(tab==='Captions'){
-      const targets=new Set(captionTargets(active.items.filter(isClip).map(i=>i.id),focus?.id))
-      apply({...active,items:active.items.map(i=>isClip(i)&&targets.has(i.id)?{...i,props:{...i.props,caption:label}}:i)})
-      hint(targets.size===1&&active.items.filter(isClip).length>1?'Applied to the selected clip. Select nothing to apply it to every clip.':'')
-      if(label!=='Off'&&!trackHasWords(active,visual.track))hint('Generate a transcript for this video to see captions.')
-    }else apply(setLook(active,visual.id,lookOf(visual)===label?'':label))
-  }
 
   // The axis follows the document the timeline draws (the preview draft while one is open).
   const axis = screenDoc ? timelineTotal(screenDoc) : 10
@@ -389,6 +288,7 @@ export type EditRequest = EditAsk & { token: number }
 
   const activeSelection=screen?findItem(screen,selected):undefined
   const scope=activeSelection&&isVisual(activeSelection)?activeSelection.id:undefined
+  const pickAsset=assetPicker({ run, doc, selected, time, wordTrack, scope, able, director, applyEdit, act, place, previewStyle, select, reveal, targetTrack, seek, hint, setLibrary, setNotice })
   useEffect(()=>{if(!run&&!review)setNotice(msg=>msg.startsWith('Keep or discard the preview')||msg.startsWith('Resolve this preview')?'':msg)},[!!run,!!review])
   /** What the current preview changed, for timeline highlighting (Phase 3). Empty when nothing is being previewed. */
   const highlight=useMemo(()=>{

@@ -13,7 +13,6 @@ import { recorder } from './client'
 import { CropTool } from './CropTool'
 import { Inspector, type InspectorActions } from './Inspector'
 import { defaultFraming } from './layout'
-import { boostsWith, controlsWith, listedWith, savedLooksWith, savedSettings, unheardWith } from './device-settings'
 import { endsStream, reason, startPrompt } from './prompts'
 import { tileSpace } from './scenes'
 import { menuFor, type MenuContext } from './menus'
@@ -21,7 +20,8 @@ import { Ask, type Question } from './parts'
 import { Sources, type SourceActions } from './Sources'
 import type { LiveActions } from './Live'
 import { Stage, type StageActions } from './Stage'
-import { clockLabel, DEFAULTS, health, listening as listeningOn, nextLabel, wouldEcho } from './studio'
+import { clockLabel, DEFAULTS, health, nextLabel, wouldEcho } from './studio'
+import { useDeviceSettings } from './useDeviceSettings'
 import { useDevices } from './useDevices'
 import { useRecordPreferences } from './useRecordPreferences'
 import { useRecorderSession, useRecorderStartup } from './useRecorderSession'
@@ -95,6 +95,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
 
   // Devices are looked for again while the tab is on screen.
   const { inputs, outputs, screenSupported, scanning, refresh, listening } = useDevices({ watching: Boolean(session) && !hidden, preferences, setError })
+  const settings = useDeviceSettings({ session, setSession, run, patchSource, preferences, remember, outputs, listening })
   useRecorderStartup({
     recorder: recording, capture, preferences, refresh, closeRequest: () => closeRequest.current(),
     adopt: scenes.adopt,
@@ -164,14 +165,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const addTo = (next: Session | null, before: Source[]) => {
     const added = next?.sources.find(source => !before.some(old => old.id === source.id))
     if (!next || !added) return null
-    const { look, cutout, gain, boost, clean, cancel, unheard } = savedSettings(added, preferences)
-    if (look) void run(recorder.look(added.id, look))
-    if (cutout) { patchSource(added.id, { cutout }); void run(recorder.cutout(added.id, cutout)) }
-    if (gain) void run(recorder.mix(added.id, gain, false))
-    if (boost) void run(recorder.boost(added.id, boost))
-    if (clean) void run(recorder.clean(added.id, true))
-    if (cancel) void run(recorder.cancel(added.id, true))
-    if (unheard) void run(recorder.hear(added.id, false))
+    settings.restore(added)
     if (isPicture(added.kind)) scenes.addPicture(next, added.id)
     return added
   }
@@ -315,50 +309,12 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     phone: () => void pairPhone(), share: () => void share(), shareArea: () => void share(true), remove, reconnect, toggle,
     shareWindows: () => { if (cropping) return; setDrawer(null); setChoosingProblem(''); setChoosing(true) },
     followFocus: before.some(isChosenWindow) ? { on: following, set: on => { setFollowing(on); if (!on) setHeld(null) } } : null,
-    mix: (id, gain, muted) => {
-      const deviceId = before.find(source => source.id === id)?.deviceId
-      if (deviceId) remember({ gains: { ...preferences.gains, [deviceId]: gain } })
-      patchSource(id, { gain, muted })
-      void run(recorder.mix(id, gain, muted))
-    },
-    master: gain => { remember({ master: gain }); setSession(value => value && { ...value, master: gain }); void run(recorder.master(gain)) },
-    // The headphones alone. The file keeps the levels the faders show.
-    monitorLevel: gain => { remember({ monitorLevel: gain }); setSession(value => value && { ...value, monitorLevel: gain }); void run(recorder.monitorLevel(gain)) },
-    clean: (id, on) => {
-      const deviceId = before.find(source => source.id === id)?.deviceId
-      if (deviceId) remember({ clean: listedWith(preferences.clean, deviceId, on) })
-      void run(recorder.clean(id, on))
-    },
-    cancel: (id, on) => {
-      const deviceId = before.find(source => source.id === id)?.deviceId
-      if (deviceId) remember({ cancel: listedWith(preferences.cancel, deviceId, on) })
-      void run(recorder.cancel(id, on))
-    },
-    boost: (id, boost) => {
-      const deviceId = before.find(source => source.id === id)?.deviceId
-      if (deviceId) remember({ boosts: boostsWith(preferences.boosts, deviceId, boost) })
-      patchSource(id, { boost, leveling: false, levelNote: null })
-      void run(recorder.boost(id, boost))
-    },
+    mix: settings.mix, master: settings.master, monitorLevel: settings.monitorLevel, clean: settings.clean, cancel: settings.cancel, boost: settings.boost,
     // The engine listens for a few seconds and reports the level it set. Remember what it chose.
     level: (id, on) => void run(recorder.level(id, on)),
     rename: (id, label) => void run(recorder.rename(id, label)), menu: event => openMenu(event),
     monitor: on => void run(recorder.monitor(on, listening.device)),
-    listenOn: device => {
-      remember({ monitorDevice: device })
-      // Moves over right away. Where that would echo, it stops until another output is chosen.
-      if (session.monitoring) void run(recorder.monitor(!wouldEcho(before, listeningOn(outputs, { ...preferences, monitorDevice: device })), device))
-    },
-    delay: milliseconds => {
-      const id = listening.output?.id
-      if (!id) return
-      remember({ hearDelays: { ...preferences.hearDelays, [id]: milliseconds } })
-    },
-    hear: (ids, on) => {
-      const devices = before.filter(source => ids.includes(source.id)).map(source => source.deviceId)
-      remember({ unheard: unheardWith(preferences.unheard, devices, on) })
-      ids.forEach(id => void run(recorder.hear(id, on)))
-    },
+    listenOn: settings.listenOn, delay: settings.delay, hear: settings.hear,
     refresh: () => void refresh(), select: setSelected,
   }
   const cancelCrop = () => {
@@ -373,10 +329,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     if (isScreenId(id)) scenes.forgetUndo()
     setCropping(null)
   }
-  const auto = (id: string) => void (async () => {
-    const look = (await run(recorder.balance(id)))?.sources.find(source => source.id === id)
-    if (look) remember({ looks: { ...preferences.looks, [look.deviceId]: look.look } })
-  })()
+  const { auto } = settings
   const stageActions: StageActions = {
     ...scenes.actions,
     orient: tall => { scenes.forgetUndo(); setArranging(false); setOutput({ portrait: tall }) },
@@ -390,27 +343,10 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   }
   const inspectorActions: InspectorActions = {
     saved: preferences.saved,
-    saveLook: (label, look) => remember({ saved: savedLooksWith(preferences.saved, { id: `mine-${Date.now().toString(36)}`, label, look }) }),
-    deleteLook: id => remember({ saved: preferences.saved.filter(item => item.id !== id) }),
+    saveLook: settings.saveLook, deleteLook: settings.deleteLook,
     replace: (id, device) => void run(recorder.reconnect(id, device)), pickScreen: id => void run(recorder.pickScreen(id)), reconnect, remove,
     rename: (id, label) => void run(recorder.rename(id, label)),
-    look: (id, look) => {
-      const deviceId = before.find(source => source.id === id)?.deviceId
-      if (deviceId) remember({ looks: { ...preferences.looks, [deviceId]: look } })
-      patchSource(id, { look })
-      void run(recorder.look(id, look))
-    },
-    cutout: (id, cutout) => {
-      const deviceId = before.find(source => source.id === id)?.deviceId
-      if (deviceId) remember({ cutouts: { ...preferences.cutouts, [deviceId]: cutout } })
-      patchSource(id, { cutout })
-      void run(recorder.cutout(id, cutout))
-    },
-    control: (id, control, value) => {
-      const source = before.find(item => item.id === id)
-      if (source) patchSource(id, { controls: controlsWith(source.controls, control, value) })
-      void run(recorder.control(id, control, value))
-    },
+    look: settings.look, cutout: settings.cutout, control: settings.control,
     cursor: (id, visible) => void run(recorder.cursor(id, visible)),
     frame: (id, change) => reframeSource(id, change),
     crop: stageActions.crop, expand: stageActions.expand, auto,

@@ -24,6 +24,7 @@ import { useClipDocument } from './document-store'
 import { setSettingsOpen, useApp } from '../app-store'
 import { useClipName, useDisabled, useTrimDisabled } from './derived'
 import { seek } from './playback-actions'
+import { selectClip, zoomTimelineTo } from './timeline-actions'
 
 export type ClipMenusContext = {
   addClip: () => void
@@ -52,7 +53,6 @@ export type ClipMenusContext = {
   removeClip: (clip: Clip) => void
   removeMarkId: (id: string) => void
   resetTimeline: () => void
-  selectClip: (clip: Clip) => void
   sequence: ReturnType<typeof useSequenceCompositor>
   setFramePosition: (next: FramePosition) => void
   splitAtPlayhead: () => void
@@ -64,7 +64,6 @@ export type ClipMenusContext = {
   trimSection: () => void
   updateClip: (clip: Clip) => void
   visibleTime: { start: number; end: number; span: number; maxStart: number; }
-  zoomTimelineTo: (requested: number) => void
 }
 
 export function useClipMenus(context: ClipMenusContext) {
@@ -72,8 +71,8 @@ export function useClipMenus(context: ClipMenusContext) {
     addClip, addMarkAt, askInput, canMixPreview, canPosition, canSaveRange, canTrim, captionClip, captionJob,
     chooseVideo, ck, duplicateClip, editBoundary, editingCaptionJob, exportOnly, goHome, markShown, musicPlayer,
     openExport, openInEdits, playerPlaying, previewClip, projectBusy, removeClip, removeMarkId, resetTimeline,
-    selectClip, sequence, setFramePosition, splitAtPlayhead, TABS, titleClip, togglePanel, togglePlay, toSource,
-    trimSection, updateClip, visibleTime, zoomTimelineTo,
+    sequence, setFramePosition, splitAtPlayhead, TABS, titleClip, togglePanel, togglePlay, toSource, trimSection,
+    updateClip, visibleTime,
   } = context
   const disabled = useDisabled()
   const trimDisabled = useTrimDisabled()

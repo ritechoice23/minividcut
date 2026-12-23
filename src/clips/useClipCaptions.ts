@@ -19,15 +19,15 @@ import { selectSelectedClip, useClipDocument } from './document-store'
 import { useApp } from '../app-store'
 import { recordEdit, recordRapidEdit } from './edit-actions'
 import { useHasKeptEdit } from './derived'
+import { selectClip } from './timeline-actions'
 
 export type ClipCaptionsContext = {
-  selectClip: (clip: Clip) => void
   speech: SpeechQueue
   withSpeech: <T>(owner: string, work: () => Promise<T>) => Promise<T>
 }
 
 export function useClipCaptions(context: ClipCaptionsContext) {
-  const { selectClip, speech, withSpeech } = context
+  const { speech, withSpeech } = context
   const hasKeptEdit = useHasKeptEdit()
   const draftFormat = useApp(state => state.draftFormat)
   const range = useClipDocument(state => state.range)

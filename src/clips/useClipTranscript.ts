@@ -2,9 +2,7 @@
 // clips through their transcript, and transcribing files for Edits.
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { confirm } from '@tauri-apps/plugin-dialog'
-import {
-  useCallback, useEffect, useMemo, useRef, type Dispatch, type RefObject, type SetStateAction,
-} from 'react'
+import { useCallback, useEffect, useMemo, useRef, type RefObject } from 'react'
 import type { CaptionModel, CaptionProgress } from '../CaptionEditor'
 import { captionsForKept, captionSlice, DEFAULT_CAPTION_STYLE, type CaptionCue, type CaptionTrack } from '../captions'
 import { clipSegments, keptParts, withSegments, type Range } from '../clip'
@@ -16,7 +14,7 @@ import type { CaptionJob } from './caption-job'
 import { setClips, setKeptRanges, setRange, setReviewIndex } from './editor-shared'
 import { listenToVideo as listenToVideoFor } from './listen'
 import { importLock, selectDuration, setSourceHasNoAudio, sourceRequest, useSession, videoElement } from './session-store'
-import { setEditStatus, setNotice, useUi } from './ui-store'
+import { setClipPreview, setEditStatus, setNotice, useUi } from './ui-store'
 import { exportLock, selectBusy, useExportState } from './export-store'
 import { listenJob, momentCache, setListening, setListeningCanceling, setTranscriptRevision, useSpeech } from './speech-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
@@ -24,13 +22,13 @@ import { useApp } from '../app-store'
 import { recordEdit } from './edit-actions'
 import { useDisabled, useOutputFormat, useOutputFraming, useOutputPosition } from './derived'
 import { seek, stopSequence } from './playback-actions'
+import { closeClipPreview } from './timeline-actions'
 
 export type ClipTranscriptContext = {
   cancelSpeech: (owner: string) => void
   canMixPreview: boolean
   captionJob: RefObject<CaptionJob | null>
   captionsRunning: boolean
-  closeClipPreview: () => void
   compact: boolean
   currentCaptions: CaptionTrack | undefined
   folderTarget: FolderTarget | null
@@ -38,7 +36,6 @@ export type ClipTranscriptContext = {
   musicPlayer: RefObject<HTMLAudioElement | null>
   refreshCaptionModel: () => Promise<CaptionModel>
   sequence: ReturnType<typeof useSequenceCompositor>
-  setClipPreview: Dispatch<SetStateAction<{ id: number; remaining: number[]; } | null>>
   toSource: (time: number) => number
   transcript: CaptionCue[]
   withSpeech: <T>(owner: string, work: () => Promise<T>) => Promise<T>
@@ -46,8 +43,8 @@ export type ClipTranscriptContext = {
 
 export function useClipTranscript(context: ClipTranscriptContext) {
   const {
-    cancelSpeech, canMixPreview, captionJob, captionsRunning, closeClipPreview, compact, currentCaptions, folderTarget,
-    joined, musicPlayer, refreshCaptionModel, sequence, setClipPreview, toSource, transcript, withSpeech,
+    cancelSpeech, canMixPreview, captionJob, captionsRunning, compact, currentCaptions, folderTarget, joined,
+    musicPlayer, refreshCaptionModel, sequence, toSource, transcript, withSpeech,
   } = context
   const disabled = useDisabled()
   const format = useOutputFormat()

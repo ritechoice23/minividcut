@@ -3,7 +3,7 @@
 // the frame sits in the picture.
 import { Channel, invoke } from '@tauri-apps/api/core'
 import type { LucideIcon } from 'lucide-react'
-import type { Dispatch, PointerEvent as ReactPointerEvent, RefObject, SetStateAction } from 'react'
+import type { PointerEvent as ReactPointerEvent, RefObject } from 'react'
 import { captionSlice, type CaptionCue, type CaptionStyle } from '../captions'
 import {
   clipSegments, deleteFromRanges, keptDuration, keptParts, MAX_CLIPS, MIN_RANGE, moveBoundary, resizeClipEdge, stamp,
@@ -12,7 +12,6 @@ import {
 import type { DesignLayer } from '../design-layers'
 import { activeTime, playbackClock } from '../editor-store'
 import { frameTravel, panPosition, positionOnFace, type FramePosition } from '../framing'
-import type { Moment } from '../moments'
 import type { useSequenceCompositor } from '../sequence-compositor'
 import { addMark, removeMark, stepMark, updateMark } from '../shared/marks'
 import { cutTotal, findCuts, removeCuts, wordsIn } from '../tighten'
@@ -23,13 +22,14 @@ import {
   setReviewIndex, setSections, setSelectedDesignId, setSelectedId,
 } from './editor-shared'
 import { nextId, playUntil, selectDuration, sourceRequest, useSession, videoElement } from './session-store'
-import { clipEdgeDrag, frameDrag, playheadOffset, setCaptionsOpen, setClipActions, setDragRanges, setEditStatus, setGrabbingTimeline, setMomentsOpen, setNotice, setPanning, setPlaying, setRenaming, setTimelineStart, setTimelineZoom, timelineDrag, timelinePanned, timelineTrack, trimDrag, useUi } from './ui-store'
+import { clipEdgeDrag, frameDrag, playheadOffset, setCaptionsOpen, setClipActions, setClipPreview, setDragRanges, setEditStatus, setGrabbingTimeline, setMomentsOpen, setNotice, setPanning, setPlaying, setRenaming, setTimelineStart, setTimelineZoom, timelineDrag, timelinePanned, timelineTrack, trimDrag, useUi } from './ui-store'
 import { selectBusy, useClipLocked, useExportState } from './export-store'
-import { setSpeakerProgress, speakerJob } from './speech-store'
+import { playingMoment, setSpeakerProgress, speakerJob } from './speech-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
 import { recordEdit } from './edit-actions'
 import { useOutputFormat, useOutputFraming, useOutputPosition, useSelectedLocked } from './derived'
 import { seek, stopSequence } from './playback-actions'
+import { revealTimelineTime, selectClip } from './timeline-actions'
 
 export type TimelineEditingContext = {
   activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
@@ -44,13 +44,10 @@ export type TimelineEditingContext = {
   markShown: (at: number) => boolean
   musicPlayer: RefObject<HTMLAudioElement | null>
   pct: (value: number) => number
-  playingMoment: RefObject<Moment | null>
   previewAspect: number
   resetWheelZoom: () => void
-  revealTimelineTime: (point: number) => void
   sendSpeakerCancellation: (jobId: string) => void
   sequence: ReturnType<typeof useSequenceCompositor>
-  setClipPreview: Dispatch<SetStateAction<{ id: number; remaining: number[]; } | null>>
   snapView: (wanted: number, skip: number | null, bypass: boolean) => number
   timelineDuration: number
   toSource: (time: number) => number
@@ -62,9 +59,8 @@ export type TimelineEditingContext = {
 export function useTimelineEditing(context: TimelineEditingContext) {
   const {
     activeCaptions, activeFormat, canPosition, canTrim, captionJob, captionKey, compact, joined, localDesign,
-    markShown, musicPlayer, pct, playingMoment, previewAspect, resetWheelZoom, revealTimelineTime,
-    sendSpeakerCancellation, sequence, setClipPreview, snapView, timelineDuration, toSource, toView, transcript,
-    visibleTime,
+    markShown, musicPlayer, pct, previewAspect, resetWheelZoom, sendSpeakerCancellation, sequence, snapView,
+    timelineDuration, toSource, toView, transcript, visibleTime,
   } = context
   const track = timelineTrack
   const selectedLocked = useSelectedLocked()
@@ -357,18 +353,6 @@ export function useTimelineEditing(context: TimelineEditingContext) {
     splitParts([first, second], true)
   }
 
-  const selectClip = (clip: Clip) => {
-    setClipPreview(null)
-    playingMoment.current = null
-    setClipActions(null)
-    video.current?.pause()
-    setRange({ start: clip.start, end: clip.end })
-    setSelectedId(clip.id)
-    setReviewIndex(null)
-    revealTimelineTime(clip.start)
-    seek(clip.start)
-  }
-
   const trimSection = () => {
     if (!canTrim) return
     recordEdit()
@@ -513,7 +497,7 @@ export function useTimelineEditing(context: TimelineEditingContext) {
   return {
     editBoundary, setFramePosition, centerOnSpeaker, startPan, movePan, endPan, resetRange, resetTimeline, addMarkAt,
     removeMarkId, renameMark, clearAllMarks, stepMarkFrom, addClip, updateClip, tightenClips, reviewSection, splitParts,
-    splitAtPlayhead, selectClip, trimSection, renameClip, startClipEdgeDrag, moveClipEdgeDrag, scrub, startScrub,
+    splitAtPlayhead, trimSection, renameClip, startClipEdgeDrag, moveClipEdgeDrag, scrub, startScrub,
     startPlayheadDrag, startTrackDrag, moveTrackDrag, finishTrackDrag, seekFromRuler,
   }
 }

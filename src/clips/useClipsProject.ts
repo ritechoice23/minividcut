@@ -26,7 +26,7 @@ import type { SpeechQueue } from './speech-queue'
 import { activeProjectId, fileDialog, importLock, nextId, setDragging, setLinkProgress, setLoading, setPreview, setPreviewPath, setProjectName, setSource, setSourceHasNoAudio, sourceRequest, useSession, videoElement } from './session-store'
 import { setCaptionsOpen, setClipActions, setClipReviewOpen, setEditStatus, setMomentsOpen, setNotice, setPanel, setPlaying, setRenaming, setShowGaps, setTimelineStart, setTimelineZoom, setVisibleHint, timelinePanned, useUi } from './ui-store'
 import { exportLock, selectBusy, setExportBatch, setExportChecked, setExportOpen, useExportState } from './export-store'
-import { listenJob, momentCache, setRequestedTitle, setTitleError, setTranscriptRevision, titledClips, useSpeech } from './speech-store'
+import { listenJob, momentCache, playingMoment, setRequestedTitle, setTitleError, setTranscriptRevision, titledClips, useSpeech } from './speech-store'
 import { setAppTab, setFormat, setQuality, setSettingsOpen, useApp } from '../app-store'
 import { captionEditAt, designTextEdit } from './edit-actions'
 import { setPlaybackTime } from './playback-actions'
@@ -37,7 +37,6 @@ export type ClipsProjectContext = {
   clearClipPictures: () => void
   clearFilmstrip: () => void
   importMusicRef: RefObject<(path: string, scope: "project" | "clip") => Promise<void>>
-  playingMoment: RefObject<Moment | null>
   recovery: Draft | null
   refreshProjects: () => void
   setCaptionStatus: Dispatch<SetStateAction<{ key: string; text: string; } | null>>
@@ -55,9 +54,9 @@ export type ClipsProjectContext = {
 
 export function useClipsProject(context: ClipsProjectContext) {
   const {
-    cancelSpeakerSearch, captionJob, clearClipPictures, clearFilmstrip, importMusicRef, playingMoment, recovery,
-    refreshProjects, setCaptionStatus, setFolderTarget, setMomentPicks, setMoments, setMomentStatus, setPreviewAspect,
-    setRecovery, setSharedAddTarget, sharedCaptionStyle, speech, stopMomentSearch,
+    cancelSpeakerSearch, captionJob, clearClipPictures, clearFilmstrip, importMusicRef, recovery, refreshProjects,
+    setCaptionStatus, setFolderTarget, setMomentPicks, setMoments, setMomentStatus, setPreviewAspect, setRecovery,
+    setSharedAddTarget, sharedCaptionStyle, speech, stopMomentSearch,
   } = context
   const preferences = useApp(state => state.preferences)
   const draftFormat = useApp(state => state.draftFormat)

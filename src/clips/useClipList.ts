@@ -2,9 +2,7 @@
 // one by one, handing a clip to Edits, and the actions each row offers.
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { confirm } from '@tauri-apps/plugin-dialog'
-import {
-  useEffect, useEffectEvent, useMemo, useRef, type Dispatch, type RefObject, type SetStateAction,
-} from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, type RefObject } from 'react'
 import { effectiveBookends, type Bookends } from '../bookends'
 import type { CaptionCue, CaptionTrack } from '../captions'
 import { MAX_CLIPS, type Clip, type Range } from '../clip'
@@ -21,12 +19,13 @@ import type { CaptionJob } from './caption-job'
 import { clipDocument, useClipDocument } from './document-store'
 import { message, setClips, setReviewClipId, setSelectedDesignId, setSelectedId } from './editor-shared'
 import { nextId, playUntil, selectDuration, sourceRequest, useSession, videoElement } from './session-store'
-import { closeClipActions, closeToolbarMenu, renameClick, setCaptionsOpen, setClipActions, setClipReviewOpen, setEditStatus, setMomentsOpen, setNotice, setPanel, setRenaming, useUi } from './ui-store'
+import { closeClipActions, closeToolbarMenu, renameClick, setCaptionsOpen, setClipActions, setClipPreview, setClipReviewOpen, setEditStatus, setMomentsOpen, setNotice, setPanel, setRenaming, useUi } from './ui-store'
 import { exportLock, selectBusy, setExportChecked, setExportOpen, setHandoff, useExportState } from './export-store'
 import { useApp } from '../app-store'
 import { recordEdit } from './edit-actions'
 import { useClipName, useDisabled, useHasKeptEdit, useOutputFormat, useOutputFraming, useOutputPosition } from './derived'
 import { stopSequence } from './playback-actions'
+import { selectClip } from './timeline-actions'
 
 export type ClipListContext = {
   activeMusic: Music | null
@@ -45,9 +44,7 @@ export type ClipListContext = {
   previewSegments: Range[]
   renameClip: (id: number, title: string) => void
   resetRange: () => void
-  selectClip: (clip: Clip) => void
   sequence: ReturnType<typeof useSequenceCompositor>
-  setClipPreview: Dispatch<SetStateAction<{ id: number; remaining: number[]; } | null>>
   tightenClips: (targets: Clip[]) => void
   titleClip: (clip: Clip) => Promise<void>
   updateClip: (clip: Clip) => void
@@ -57,7 +54,7 @@ export function useClipList(context: ClipListContext) {
   const {
     activeMusic, askEdits, bookends, canMixPreview, captionClip, captionJob, captionsRunning, clipPreview,
     currentCaptions, heardCues, momentRunning, musicPath, musicPlayer, previewSegments, renameClip, resetRange,
-    selectClip, sequence, setClipPreview, tightenClips, titleClip, updateClip,
+    sequence, tightenClips, titleClip, updateClip,
   } = context
   const disabled = useDisabled()
   const format = useOutputFormat()

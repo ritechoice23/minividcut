@@ -12,6 +12,7 @@ import { selectCaptionsOpen, setMomentsOpen, setPaletteOpen, setPanel, setShortc
 import { exportLock, setExportChecked, setExportOpen, useExportState } from './export-store'
 import { useApp } from '../app-store'
 import { redoEdit, undoEdit } from './edit-actions'
+import { zoomTimelineTo } from './timeline-actions'
 
 export type ClipShortcutsContext = {
   addClip: () => void
@@ -22,13 +23,10 @@ export type ClipShortcutsContext = {
   editBoundary: (side: keyof Range, value: number, original?: Range) => boolean
   seekPlayback: (offset: number) => void
   togglePlay: () => void
-  zoomTimelineTo: (requested: number) => void
 }
 
 export function useClipShortcuts(context: ClipShortcutsContext) {
-  const {
-    addClip, addMarkAt, askInput, chooseVideo, closeCaptions, editBoundary, seekPlayback, togglePlay, zoomTimelineTo,
-  } = context
+  const { addClip, addMarkAt, askInput, chooseVideo, closeCaptions, editBoundary, seekPlayback, togglePlay } = context
   const preferences = useApp(state => state.preferences)
   const settingsOpen = useApp(state => state.settingsOpen)
   const exportOpen = useExportState(state => state.exportOpen)

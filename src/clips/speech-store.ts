@@ -5,6 +5,7 @@ import { useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
 import type { ListenJob } from './listen.ts'
 import type { MomentCache } from './moment-search.ts'
+import type { Moment } from '../moments.ts'
 
 export const AUTO_TITLES_KEY = 'minividcut.auto-titles'
 
@@ -68,3 +69,5 @@ export const titleJob = { current: false }
 /** Clips already given a title, and those whose description was already asked for, by content. */
 export const titledClips = { current: new Set<string>() }
 export const describedClips = { current: new Set<string>() }
+/** The found moment playing in the viewer, so playback stops at its end. */
+export const playingMoment: { current: Moment | null } = { current: null }

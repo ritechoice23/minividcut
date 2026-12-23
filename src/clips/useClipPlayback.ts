@@ -5,7 +5,6 @@ import type { Bookends } from '../bookends'
 import type { CaptionTrack } from '../captions'
 import { validRange, type Range } from '../clip'
 import { activeTime, playbackClock } from '../editor-store'
-import type { Moment } from '../moments'
 import type { Music } from '../music'
 import type { useSequenceCompositor } from '../sequence-compositor'
 import { message } from './editor-shared'
@@ -15,15 +14,15 @@ import { useExportState } from './export-store'
 import { useClipDocument } from './document-store'
 import { useOutputFormat, useOutputFraming, useOutputPosition } from './derived'
 import { seek } from './playback-actions'
+import { closeClipPreview } from './timeline-actions'
+import { playingMoment } from './speech-store'
 
 export type ClipPlaybackContext = {
   activeMusic: Music | null
   bookends: Bookends
-  closeClipPreview: () => void
   currentCaptions: CaptionTrack | undefined
   musicPath: string
   musicPlayer: RefObject<HTMLAudioElement | null>
-  playingMoment: RefObject<Moment | null>
   previewSegments: Range[]
   sequence: ReturnType<typeof useSequenceCompositor>
   sequenceActive: boolean
@@ -34,8 +33,8 @@ export type ClipPlaybackContext = {
 
 export function useClipPlayback(context: ClipPlaybackContext) {
   const {
-    activeMusic, bookends, closeClipPreview, currentCaptions, musicPath, musicPlayer, playingMoment, previewSegments,
-    sequence, sequenceActive, sequenceKey, toSource, toView,
+    activeMusic, bookends, currentCaptions, musicPath, musicPlayer, previewSegments, sequence, sequenceActive,
+    sequenceKey, toSource, toView,
   } = context
   const format = useOutputFormat()
   const framing = useOutputFraming()

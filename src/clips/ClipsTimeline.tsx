@@ -27,6 +27,7 @@ import { selectSelectedClip, useClipDocument } from './document-store'
 import { redoEdit, undoEdit } from './edit-actions'
 import { useClipName, useDisabled, useExportSummary, useHasKeptEdit, useSelectedLocked, useTrimDisabled } from './derived'
 import { seek, stopSequence } from './playback-actions'
+import { selectClip, zoomTimelineTo } from './timeline-actions'
 
 export type ClipsTimelineProps = {
   activeJob: ActivityJob
@@ -71,7 +72,6 @@ export type ClipsTimelineProps = {
   scrub: (event: PointerEvent, edge?: keyof Range, offset?: number) => void
   seekFromRuler: (event: PointerEvent<HTMLDivElement>) => void
   seekTimeline: (time: number) => void
-  selectClip: (clip: Clip) => void
   showHint: boolean
   soundPeaks: number[]
   startClipEdgeDrag: (event: PointerEvent, clip: Clip, side: "start" | "end") => void
@@ -87,7 +87,6 @@ export type ClipsTimelineProps = {
   trimSection: () => void
   viewRange: { start: number; end: number; }
   visibleTime: { start: number; end: number; span: number; maxStart: number; }
-  zoomTimelineTo: (requested: number) => void
 }
 
 export function ClipsTimeline(props: ClipsTimelineProps) {
@@ -96,9 +95,9 @@ export function ClipsTimeline(props: ClipsTimelineProps) {
     editBoundary, editingCaptionJob, filmTiles, finishTrackDrag, footerRedo, footerUndo, frames, inView, labelRowCount,
     labelRowOf, linkPercent, listenToVideoStable, markOnScreen, moments, moveClipEdgeDrag, moveTrackDrag, musicMarks,
     musicPath, musicTrack, nextStep, overlaps, overviewTiles, pct, previewMoment, removeMarkId, renameMark, resetRange,
-    resetTimeline, reviewed, reviewSection, scrub, seekFromRuler, seekTimeline, selectClip, showHint, soundPeaks,
+    resetTimeline, reviewed, reviewSection, scrub, seekFromRuler, seekTimeline, showHint, soundPeaks,
     startClipEdgeDrag, startPlayheadDrag, startScrub, startTrackDrag, status, timelineCues, timelineDuration,
-    timelinePeaks, togglePanel, toView, trimSection, viewRange, visibleTime, zoomTimelineTo,
+    timelinePeaks, togglePanel, toView, trimSection, viewRange, visibleTime,
   } = props
   const track = timelineTrack
   const disabled = useDisabled()

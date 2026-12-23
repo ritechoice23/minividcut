@@ -30,6 +30,7 @@ import { selectCanRedo, selectCanUndo, selectSelectedClip, useClipDocument } fro
 import { setFormat, setSettingsOpen, useApp } from '../app-store'
 import { redoEdit, undoEdit } from './edit-actions'
 import { useCanOpenPanels, useDisabled, useExportSummary, useOutputFormat, useOutputFraming, useSelectedLocked, useTrimDisabled } from './derived'
+import { zoomTimelineTo } from './timeline-actions'
 
 export type ClipCommandsContext = {
   addClip: () => void
@@ -84,7 +85,6 @@ export type ClipCommandsContext = {
   trimSection: () => void
   updateClip: (clip: Clip) => void
   updates: AppUpdate
-  zoomTimelineTo: (requested: number) => void
 }
 
 export function useClipCommands(context: ClipCommandsContext) {
@@ -95,7 +95,7 @@ export function useClipCommands(context: ClipCommandsContext) {
     openExport, openInEdits, playerPlaying, projectBusy, removeClip, resetRange, resetTimeline, reviewSection,
     setFramePosition, setRecordRename, setRenameSignal, showRecord, showSplit, splitAtPlayhead, splitDetail,
     splitParts, stepMarkFrom, TABS, tightenClips, titleClip, toggleAutoTitles, togglePanel, togglePlay, trimSection,
-    updateClip, updates, zoomTimelineTo,
+    updateClip, updates,
   } = context
   const disabled = useDisabled()
   const canOpenPanels = useCanOpenPanels()

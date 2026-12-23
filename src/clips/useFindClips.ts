@@ -11,13 +11,14 @@ import { message, setClips, setRange, setReviewIndex, setSelectedId } from './ed
 import { momentKey, type FindTab } from './FindPanel'
 import { searchMoments as runMomentSearch, type MomentJob } from './moment-search'
 import { importLock, nextId, playUntil, sourceRequest, useSession, videoElement } from './session-store'
-import { momentCache, setTranscriptRevision } from './speech-store'
+import { momentCache, playingMoment, setTranscriptRevision } from './speech-store'
 import { setEditStatus, setMomentsOpen, setNotice, useUi } from './ui-store'
 import { exportLock } from './export-store'
 import { useClipDocument } from './document-store'
 import { useApp } from '../app-store'
 import { recordEdit } from './edit-actions'
 import { seek } from './playback-actions'
+import { revealTimelineTime } from './timeline-actions'
 
 export type FindClipsContext = {
   cancelSpeech: (owner: string) => void
@@ -25,7 +26,6 @@ export type FindClipsContext = {
   confirmTitleDownload: (automatic: boolean, hasTranscript?: boolean, searching?: boolean) => Promise<boolean>
   folderSearch: { request: string; limit: number; total: number; } | null
   refreshCaptionModel: () => Promise<CaptionModel>
-  revealTimelineTime: (point: number) => void
   searchFolder: boolean
   setAgentIssue: Dispatch<SetStateAction<AgentId | null>>
   setFolderSearch: Dispatch<SetStateAction<{ request: string; limit: number; total: number; } | null>>
@@ -35,8 +35,8 @@ export type FindClipsContext = {
 
 export function useFindClips(context: FindClipsContext) {
   const {
-    cancelSpeech, confirmSpeechDownload, confirmTitleDownload, folderSearch, refreshCaptionModel, revealTimelineTime,
-    searchFolder, setAgentIssue, setFolderSearch, sharedCaptionStyle, withSpeech,
+    cancelSpeech, confirmSpeechDownload, confirmTitleDownload, folderSearch, refreshCaptionModel, searchFolder,
+    setAgentIssue, setFolderSearch, sharedCaptionStyle, withSpeech,
   } = context
   const preferences = useApp(state => state.preferences)
   const clips = useClipDocument(state => state.clips)
@@ -58,7 +58,6 @@ export function useFindClips(context: FindClipsContext) {
   const [momentProgress, setMomentProgress] = useState<number | null>(null)
   const [momentStopping, setMomentStopping] = useState(false)
   const momentJob = useRef<MomentJob | null>(null)
-  const playingMoment = useRef<Moment | null>(null)
 
   function stopMomentSearch() {
     const job = momentJob.current
@@ -141,7 +140,7 @@ export function useFindClips(context: FindClipsContext) {
   return {
     momentPicks, setMomentPicks, momentLength, setMomentLength, momentCount, setMomentCount, momentQuery, askInput,
     findTab, setFindTab, moments, setMoments, setMomentStatus, momentRunning, momentProgress, momentStopping,
-    playingMoment, stopMomentSearch, clearMoments, requestSearch, previewMoment, momentMessage,
+    stopMomentSearch, clearMoments, requestSearch, previewMoment, momentMessage,
     addPickedMoments, pickedCount,
   }
 }

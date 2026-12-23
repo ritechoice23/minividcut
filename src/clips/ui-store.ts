@@ -39,6 +39,8 @@ export type UiState = {
   panning: boolean
   /** null follows the default for the open video. */
   showGaps: boolean | null
+  /** The saved clip playing in the preview, and the clips still to play after it. */
+  clipPreview: { id: number; remaining: number[] } | null
   dragRanges: Range[] | null
   snapAt: number | null
   playing: boolean
@@ -54,7 +56,7 @@ export const initialUi = (): UiState => ({
   notice: '', editStatus: '', panel: 'captions', momentsOpen: false, paletteOpen: false, shortcuts: false,
   contextMenu: null, toolbarMenu: null, clipActions: null, renaming: null, clipReviewOpen: false, splitMode: 'mark',
   guide: savedGuide(), visibleHint: null, timelineZoom: 1, timelineStart: 0, grabbingTimeline: false, panning: false,
-  showGaps: null, dragRanges: null, snapAt: null, playing: false, muted: false, previewVolume: 100,
+  showGaps: null, clipPreview: null, dragRanges: null, snapAt: null, playing: false, muted: false, previewVolume: 100,
 })
 
 export const ui = createStore<UiState>(initialUi)
@@ -78,6 +80,7 @@ export const setShortcuts = field('shortcuts')
 export const setContextMenu = field('contextMenu')
 export const setToolbarMenu = field('toolbarMenu')
 export const setClipActions = field('clipActions')
+export const setClipPreview = field('clipPreview')
 export const setRenaming = field('renaming')
 export const setClipReviewOpen = field('clipReviewOpen')
 export const setSplitMode = field('splitMode')

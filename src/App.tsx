@@ -1,21 +1,20 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { confirm, open, save } from '@tauri-apps/plugin-dialog'
 import {
-  ArrowDownToLine, AudioLines, Clapperboard, Crop, Film, FolderOpen, Keyboard, Layers, LoaderCircle, Music2, Palette, Plus,
-  Scissors, Search, Settings as SettingsIcon, Sparkles, Split, Subtitles, WandSparkles, X, Video,
+  ArrowDownToLine, AudioLines, Clapperboard, Crop, Film, FolderOpen, Keyboard, Layers, LoaderCircle, Music2, Palette, Scissors,
+  Search, Settings as SettingsIcon, Sparkles, Split, Subtitles, WandSparkles, X, Video,
 } from 'lucide-react'
-import { clipDuration, clipSegments, keptDuration, keptParts, MAX_CLIPS, segmentAt, splitRange, stamp, validRange } from './clip'
+import { clipSegments, keptDuration, keptParts, MAX_CLIPS, segmentAt, splitRange, stamp, validRange } from './clip'
 import type { Clip, Range } from './clip'
 import { joinedRanges, timelineAxis, visiblePieces } from './timeline-axis'
 import {
-  labelRows, MAX_TIMELINE_ZOOM, snapTime, timelineFrames, timelineOverlaps, timelineTime, timelineWindow, zoomTimeline,
+  labelRows, MAX_TIMELINE_ZOOM, snapTime, timelineFrames, timelineOverlaps, timelineWindow, zoomTimeline,
 } from './timeline'
 import { frameTravel } from './framing'
 import type { FramePosition } from './framing'
 import { summarizeExport } from './export-progress'
-import { clipColor } from './ClipRow'
 import { ContextMenu } from './ContextMenu'
 import type { MenuState } from './ContextMenu'
 import { Settings } from './Settings'
@@ -24,7 +23,7 @@ import { UpdatePrompt } from './UpdatePrompt'
 import { useAppUpdate } from './useAppUpdate'
 import { readEditorGuidance, readPreferences, RECENT_COMMAND_LIMIT, writeEditorGuidance, writePreferences } from './preferences'
 import type { AgentId, EditorStep, Format, Preferences, Quality } from './preferences'
-import { EDITOR_HINTS, editorStep, splitOutcome, TIGHTEN_OUTCOME } from './editor-guidance'
+import { editorStep, splitOutcome, TIGHTEN_OUTCOME } from './editor-guidance'
 import { progressLabel } from './CaptionEditor'
 import { DesignMenu } from './DesignMenu'
 import { DesignPreview } from './DesignPreview'
@@ -32,9 +31,6 @@ import { reorderDesignLayer } from './design-layers'
 import { clipsNeedingCaptions } from './captions'
 import type { CaptionCue } from './captions'
 import { MusicMenu } from './MusicMenu'
-import { Waveform } from './Waveform'
-import { SoundLane } from './SoundLane'
-import { WordsLane } from './WordsLane'
 import { TranscriptEditor } from './TranscriptEditor'
 import { CommandPalette } from './CommandPalette'
 import { unavailable } from './edit-actions'
@@ -56,7 +52,6 @@ import { canRecord, TAB_LABELS, workspaceTabs, type AppTab } from './workspace'
 import { useCapture } from './recording/capabilities'
 import { newProjectId, readProjects } from './projects'
 import { readDraft, saveProjectFile, startupWork } from './clips/drafts'
-import { MarkerFlags } from './MarkerFlags'
 import type { VideoInfo } from './clip-draft'
 import type { ActivityJob } from './ActivityPanel'
 import { ExportDialog } from './ExportDialog'
@@ -73,7 +68,6 @@ import { BookendsMenu } from './BookendsMenu'
 import { effectiveBookends } from './bookends'
 import { useSequenceCompositor } from './sequence-compositor'
 import { playbackClock, useEditor } from './editor-store'
-import { AccessibleScrubber, TimelinePlayhead } from './clips/playback'
 import { FramePanel } from './clips/FramePanel'
 import { FORMATS } from './clips/ViewerParts'
 import {
@@ -83,8 +77,7 @@ import {
 import { type ListenJob } from './clips/listen'
 import { ClipsSheet } from './clips/ClipsSheet'
 import { CaptionsSheet } from './clips/CaptionsSheet'
-import { SectionReview, TimelineStatus, TimelineToolbar } from './clips/TimelineParts'
-import { FindPanel, momentKey } from './clips/FindPanel'
+import { FindPanel } from './clips/FindPanel'
 import { WindowControls } from './clips/WindowControls'
 import { createSpeechQueue } from './clips/speech-queue'
 import { useClipPictures, useFilmstrip, useSoundPeaks } from './clips/useTimelinePictures'
@@ -105,6 +98,7 @@ import { useClipShortcuts } from './clips/useClipShortcuts'
 import { useClipMenus } from './clips/useClipMenus'
 import { useClipCommands } from './clips/useClipCommands'
 import { ClipsViewer } from './clips/ClipsViewer'
+import { ClipsTimeline } from './clips/ClipsTimeline'
 
 export function App() {
   const capture = useCapture()
@@ -1262,166 +1256,37 @@ export function App() {
           onReorder={(entry, offset) => updateDesign(entry.scope, selectedId, layers => reorderDesignLayer(layers, entry.layer.id, offset))}
           onCopyText={copyTextDesign} onShare={shareDesign} hasClips={clips.length > 0} />
 
-        <section className="timeline" aria-label="Timeline">
-          <TimelineToolbar loadingNote={source?.partial ? linkProgress ? `Ready to ${stamp(duration)} · still loading${linkPercent === undefined ? '' : ` (${linkPercent}%)`}` : `Footage available to ${stamp(duration)}` : null}
-            onUndo={undoEdit} onRedo={redoEdit} canTrim={canTrim} onTrim={trimSection} trimDisabled={trimDisabled}
-            rangeLength={canSaveRange ? clipDuration(viewRange.end - viewRange.start) : ''} editBoundary={editBoundary} onResetRange={resetRange}
-            selectedLocked={selectedLocked} addDisabled={trimDisabled || !canSaveRange || editingCaptionJob} onAddClip={addClip}
-            disabled={disabled} zoom={timelineZoom} onZoom={zoomTimelineTo}
-            menuOpen={toolbarMenu === 'timeline'} onMenu={() => setToolbarMenu(current => current === 'timeline' ? null : 'timeline')}
-            onCloseMenu={closeToolbarMenu} onResetTimeline={resetTimeline} />
-          <div className="timeline-grid" style={{ '--label-rows': labelRowCount } as CSSProperties}>
-            <div className="lane-labels">
-              <span>Time</span><span>Video</span><span>Captions</span><span>Music</span>
-              {canCloseGaps && <button type="button" className="gap-toggle" aria-pressed={compact}
-                aria-label="Close timeline gaps" title={compact ? 'Show gaps and original footage' : 'Close gaps and preview the result'}
-                onClick={() => {
-                  video.current?.pause()
-                  stopSequence()
-                  setShowGaps(compact)
-                  setTimelineZoom(1)
-                  setTimelineStart(0)
-                }}><Split size={12} />{compact ? 'Joined' : 'Source'}</button>}
-            </div>
-            <div className="timeline-body" ref={timelineBody}>
-              {hasSource && <MarkerFlags marks={marks} pct={pct} shown={markOnScreen} clock={at => stamp(at, true)} disabled={disabled || busy}
-                onSeek={seek} onRename={renameMark} onRemove={removeMarkId} />}
-              {snapAt !== null && <div className="snap-guide" aria-hidden="true" style={{ left: `${100 * (snapAt - visibleTime.start) / visibleTime.span}%` }} />}
-              <div className={`ruler ${hasSource ? 'seekable' : ''}`} aria-hidden="true" onPointerDown={seekFromRuler}>{[0, 1, 2, 3, 4, 5].map(step => <span key={step}>{duration
-                ? stamp(timelineTime(visibleTime.start, visibleTime.span, step / 5), visibleTime.span < 5)
-                : step === 0 ? '00:00:00' : ''}</span>)}</div>
-              <div className="clip-labels">
-                {moments.filter(moment => pct(moment.end) > pct(moment.start)
-                  && !clips.some(clip => clip.start === moment.start && clip.end === moment.end)).map(moment =>
-                  <button key={momentKey(moment)} className="clip-label ghost" disabled={disabled}
-                    title={`Suggestion · ${moment.text}`}
-                    style={{ left: `${pct(moment.start)}%`, width: `calc(${Math.max(0, pct(moment.end) - pct(moment.start))}% - 2px)` }}
-                    onClick={() => previewMoment(moment)}><Sparkles size={11} /><span className="clip-label-text">#{moments.indexOf(moment) + 1} · {moment.text}</span></button>)}
-                {clips.map((clip, index) => {
-                    if (pct(clip.end) <= pct(clip.start)) return null
-                    const left = pct(clip.start)
-                    const width = pct(clip.end) - left
-                    const length = clipDuration(keptDuration(hasKeptEdit ? keptParts(clip, keptRanges, duration) : clipSegments(clip)))
-                    return <button key={clip.id} data-clip-id={clip.id} className={`clip-label${clip.id === selectedId ? ' selected' : ''}`}
-                      disabled={disabled} aria-pressed={clip.id === selectedId} title={`${clipName(clip)} · ${length} · ${stamp(clip.start, true)} – ${stamp(clip.end, true)}`}
-                      style={{ left: `${left}%`, width: `calc(${Math.max(0, width)}% - 2px)`, '--clip-color': clipColor(clip.id), '--label-row': labelRowOf.get(clip.id) ?? 0 } as CSSProperties}
-                      onClick={() => selectClip(clip)}><span className="clip-label-text">{String(index + 1).padStart(2, '0')} · {clipName(clip)} · {length}</span></button>
-                  })}
-              </div>
-              <div className={`track ${hasSource ? 'loaded' : ''} ${grabbingTimeline ? 'grabbing' : ''}`} ref={track}
-                onPointerDown={startTrackDrag} onPointerMove={moveTrackDrag} onPointerUp={finishTrackDrag}
-                onLostPointerCapture={() => { timelineDrag.current = null; setGrabbingTimeline(false) }}>
-                {hasSource ? (
-                  <>
-                    <div className="filmstrip" aria-hidden="true">{filmTiles.map(tile => {
-                      const overview = overviewTiles[Math.min(9, Math.floor(tile.time / duration * 10))]
-                      const frame = frames[tile.time] || frames[overview?.time]
-                      return <div className="frame-tile" key={tile.index} style={{ left: `${tile.left}%` }}>
-                        {frame && <img draggable={false} alt="" src={frame} />}
-                      </div>
-                    })}</div>
-                    {clips.flatMap(clip => visiblePieces(clip, toView).map((segment, index, all) => ({ clip, segment, index, all })))
-                      .filter(({ segment }) => pct(segment.end) > pct(segment.start))
-                      .map(({ clip, segment, index, all }) => <Fragment key={`${clip.id}-${index}`}>
-                        <div className={`clip-box ${clip.id === selectedId ? 'selected' : ''}`}
-                          style={{ left: `${pct(segment.start)}%`, width: `${pct(segment.end) - pct(segment.start)}%`, '--clip-color': clipColor(clip.id) } as CSSProperties} />
-                        {index > 0 && inView(segment.start) && <div className="cut-notch" title="Cut point — this part is skipped on export"
-                          style={{ left: `${pct(all[index - 1].end)}%`, borderColor: clipColor(clip.id) }} />}
-                      </Fragment>)}
-                    {overlaps.map(overlap => pct(overlap.end) > pct(overlap.start) && <div key={overlap.start} className="overlap-line"
-                      title="Overlapping clips" style={{ left: `${pct(overlap.start)}%`, width: `${pct(overlap.end) - pct(overlap.start)}%` }} />)}
-                    {deletedRanges.map(gap => pct(gap.end) > pct(gap.start) && <div key={`deleted-${gap.start}`}
-                      className="deleted-range" title="Removed from the video"
-                      style={{ left: `${pct(gap.start)}%`, width: `${pct(gap.end) - pct(gap.start)}%` }} />)}
-                    <div className="range-shade" style={{ width: `${pct(range.start)}%` }} />
-                    <div className="range-shade right" style={{ width: `${100 - pct(range.end)}%` }} />
-                    {source?.partial && pct(duration) < 100 && <div className="unready-footage"
-                      style={{ left: `${pct(duration)}%` }} role="img" aria-label={`Footage after ${stamp(duration)} is still loading`}
-                      onPointerDown={event => { event.stopPropagation(); setNotice('This footage is still loading.') }}>
-                      Still loading
-                    </div>}
-                    <div className="selection" style={{ left: `${pct(range.start)}%`, width: `${pct(range.end) - pct(range.start)}%` }} />
-                    {moments.filter(moment => pct(moment.end) > pct(moment.start) && !clips.some(clip => clip.start === moment.start && clip.end === moment.end)).map(moment =>
-                      <div className="moment-mark" key={momentKey(moment)} aria-hidden="true"
-                        style={{ left: `${pct(moment.start)}%`, width: `${pct(moment.end) - pct(moment.start)}%` }} />)}
-                    {[...new Set(sections.flatMap(section => [section.start, section.end]))].filter(point => point > 0 && point < duration && inView(point)).map(point =>
-                      <div className="section-mark" key={point} style={{ left: `${pct(point)}%` }} />)}
-                    {(['start', 'end'] as const).filter(edge => inView(range[edge])).map(edge => <button key={edge} className={`handle ${edge}`} disabled={trimDisabled}
-                      aria-label={edge === 'start' ? 'Drag trim start' : 'Drag trim end'}
-                      data-tight={pct(range.end) - pct(range.start) < 5}
-                      style={{ left: `clamp(0px, calc(${pct(range[edge])}% - ${edge === 'end' ? 11 : 0}px), calc(100% - 11px))` }}
-                      onPointerDown={event => startScrub(event, edge)}
-                      onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) scrub(event, edge) }}
-                      onLostPointerCapture={() => { trimDrag.current = null }}
-                      onKeyDown={event => {
-                        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-                        event.preventDefault()
-                        const change = (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 1 : 0.1)
-                        const value = Math.max(0, Math.min(duration, range[edge] + change))
-                        if (editBoundary(edge, value)) seek(value)
-                      }}><span /></button>)}
-                    {selectedClip && !selectedLocked && !busy && (['start', 'end'] as const)
-                      .filter(side => inView(selectedClip[side])).map(side => <button key={`clip-${side}`}
-                        className={`handle clip-edge ${side}`} aria-label={`Drag clip ${side} to trim`}
-                        title={`Drag to trim the clip's ${side}`}
-                        style={{ left: `clamp(0px, calc(${pct(selectedClip[side])}% - ${side === 'end' ? 11 : 0}px), calc(100% - 11px))` }}
-                        onPointerDown={event => startClipEdgeDrag(event, selectedClip, side)}
-                        onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) moveClipEdgeDrag(event) }}
-                        onLostPointerCapture={() => { clipEdgeDrag.current = null; setDragRanges(null) }}><span /></button>)}
-                    <TimelinePlayhead pct={pct} inView={inView} onDrag={startPlayheadDrag}
-                      onMove={event => {
-                        if (event.currentTarget.hasPointerCapture(event.pointerId)) scrub(event, undefined, playheadOffset.current)
-                      }} />
-                  </>
-                ) : <span className="empty-track"><Film size={16} /> Open a video to see its frames here</span>}
-              </div>
-              <div className="lane sound-lane" title={hasSource ? soundPeaks.length ? 'The video’s own sound' : 'This video has no sound' : undefined}>
-                {hasSource && <SoundLane peaks={timelinePeaks} duration={compact ? timelineDuration : duration} view={visibleTime} range={viewRange}
-                  highlight={Boolean(selectedClip || reviewed || range.start > 0 || range.end < duration)} />}
-              </div>
-              <WordsLane cues={timelineCues} viewStart={visibleTime.start} viewEnd={visibleTime.end}
-                rangeStart={viewRange.start} rangeEnd={viewRange.end}
-                highlight={Boolean(selectedClip || reviewed || range.start > 0 || range.end < duration)}
-                hasSource={hasSource} disabled={disabled} listening={listening}
-                onSeek={seekTimeline} onListen={listenToVideoStable} />
-              <div className="lane music-lane">
-                {musicMarks.length ? musicMarks.filter(mark => pct(mark.end) > pct(mark.start)).map(mark =>
-                  <button key={mark.key} data-clip-id={mark.clip.id} className={`music-mark${mark.own ? ' own' : ''}${mark.clip.id === selectedId ? ' selected' : ''}`}
-                    disabled={disabled} style={{ left: `${pct(mark.start)}%`, width: `${pct(mark.end) - pct(mark.start)}%`, '--clip-color': clipColor(mark.clip.id) } as CSSProperties}
-                    title={`${clipName(mark.clip)} · ${mark.name} · ${mark.own ? 'music for this clip' : 'music for all clips'}`}
-                    onClick={() => { selectClip(mark.clip); togglePanel('music') }}>
-                    {mark.first && <><Music2 size={11} /> {mark.name}</>}
-                  </button>)
-                : activeMusic && musicPath ? <>
-                  <Waveform className="music-lane-wave" readOnly path={musicPath} duration={0} position={0} inPoint={0} onInPoint={() => {}} />
-                  <button className="lane-tag" onClick={() => togglePanel('music')}><Music2 size={12} /> {musicTrack ? musicTrackName(musicTrack) : 'Music'} · {activeMusic.volume}%</button>
-                </> : hasSource && <button className="lane-empty" disabled={disabled} onClick={() => togglePanel('music')}><Plus size={13} /> Add music</button>}
-              </div>
-              {source && <AccessibleScrubber duration={compact ? timelineDuration : duration} seek={seekTimeline} toView={toView} />}
-            </div>
-          </div>
-          {timelineZoom > 1 && <div ref={timelineScroll} className="timeline-pan" data-scrollbar="always" tabIndex={0} aria-label="Scroll timeline"
-            onScroll={event => {
-              const bar = event.currentTarget
-              // Our own scrollLeft write echoing back. During a fast swipe it can arrive after newer
-              // wheel pans and would drag the view back to the older position, making it jitter.
-              const echo = scrollEcho.current
-              scrollEcho.current = null
-              if (echo !== null && Math.abs(bar.scrollLeft - echo) < 1.5) return
-              const travel = bar.scrollWidth - bar.clientWidth
-              if (!travel) return
-              const start = bar.scrollLeft / travel * visibleTime.maxStart
-              if (Math.abs(start - visibleTime.start) / visibleTime.maxStart <= 1 / travel) return
-              timelinePanned.current = true
-              setTimelineStart(start)
-            }}><div style={{ width: `${timelineZoom * 100}%` }} /></div>}
-          <SectionReview disabled={disabled} onReview={reviewSection} />
-          <TimelineStatus hint={showHint ? nextStep === 'split' && sourceHasNoAudio ? 'Split this video by time or at the playhead.' : EDITOR_HINTS[nextStep] : null}
-            onDismissHint={() => setVisibleHint(null)} notice={notice} onDismissNotice={() => setNotice('')}
-            active={Boolean(activeJob)} status={status}
-            progress={busy && !cancelingExport ? preparingExportArtwork ? undefined : summary?.percent : null}
-            onUndo={footerUndo ? undoEdit : null} onRedo={footerRedo ? redoEdit : null} jobs={activityJobs} />
-        </section>
+        <ClipsTimeline
+          activeJob={activeJob} activeMusic={activeMusic} activityJobs={activityJobs} addClip={addClip} busy={busy}
+          cancelingExport={cancelingExport} canCloseGaps={canCloseGaps} canSaveRange={canSaveRange} canTrim={canTrim}
+          clipEdgeDrag={clipEdgeDrag} clipName={clipName} clips={clips} closeToolbarMenu={closeToolbarMenu}
+          compact={compact} deletedRanges={deletedRanges} disabled={disabled} duration={duration}
+          editBoundary={editBoundary} editingCaptionJob={editingCaptionJob} filmTiles={filmTiles}
+          finishTrackDrag={finishTrackDrag} footerRedo={footerRedo} footerUndo={footerUndo} frames={frames}
+          grabbingTimeline={grabbingTimeline} hasKeptEdit={hasKeptEdit} hasSource={hasSource} inView={inView}
+          keptRanges={keptRanges} labelRowCount={labelRowCount} labelRowOf={labelRowOf} linkPercent={linkPercent}
+          linkProgress={linkProgress} listening={listening} listenToVideoStable={listenToVideoStable}
+          markOnScreen={markOnScreen} marks={marks} moments={moments} moveClipEdgeDrag={moveClipEdgeDrag}
+          moveTrackDrag={moveTrackDrag} musicMarks={musicMarks} musicPath={musicPath} musicTrack={musicTrack}
+          nextStep={nextStep} notice={notice} overlaps={overlaps} overviewTiles={overviewTiles} pct={pct}
+          playheadOffset={playheadOffset} preparingExportArtwork={preparingExportArtwork} previewMoment={previewMoment}
+          range={range} redoEdit={redoEdit} removeMarkId={removeMarkId} renameMark={renameMark} resetRange={resetRange}
+          resetTimeline={resetTimeline} reviewed={reviewed} reviewSection={reviewSection} scrollEcho={scrollEcho}
+          scrub={scrub} sections={sections} seek={seek} seekFromRuler={seekFromRuler} seekTimeline={seekTimeline}
+          selectClip={selectClip} selectedClip={selectedClip} selectedId={selectedId} selectedLocked={selectedLocked}
+          setDragRanges={setDragRanges} setGrabbingTimeline={setGrabbingTimeline} setNotice={setNotice}
+          setShowGaps={setShowGaps} setTimelineStart={setTimelineStart} setTimelineZoom={setTimelineZoom}
+          setToolbarMenu={setToolbarMenu} setVisibleHint={setVisibleHint} showHint={showHint} snapAt={snapAt}
+          soundPeaks={soundPeaks} source={source} sourceHasNoAudio={sourceHasNoAudio}
+          startClipEdgeDrag={startClipEdgeDrag} startPlayheadDrag={startPlayheadDrag} startScrub={startScrub}
+          startTrackDrag={startTrackDrag} status={status} stopSequence={stopSequence} summary={summary}
+          timelineBody={timelineBody} timelineCues={timelineCues} timelineDrag={timelineDrag}
+          timelineDuration={timelineDuration} timelinePanned={timelinePanned} timelinePeaks={timelinePeaks}
+          timelineScroll={timelineScroll} timelineZoom={timelineZoom} togglePanel={togglePanel}
+          toolbarMenu={toolbarMenu} toView={toView} track={track} trimDisabled={trimDisabled} trimDrag={trimDrag}
+          trimSection={trimSection} undoEdit={undoEdit} video={video} viewRange={viewRange} visibleTime={visibleTime}
+          zoomTimelineTo={zoomTimelineTo}
+        />
       </main>
 
       <ContextMenu menu={contextMenu} onClose={closeContextMenu} />

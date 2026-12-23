@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import * as phone from '../website/app/phone/choices.ts'
 import { checkOffer } from '../website/app/phone/pairing.ts'
@@ -56,4 +57,11 @@ test('sound is only accepted when it was asked for', () => {
   assert.throws(() => checkOffer('v=0\r\n' + picture + sound))
   assert.throws(() => checkOffer('v=0\r\n' + picture, true))
   assert.throws(() => checkOffer('v=0\r\n' + picture + sound.replace('recvonly', 'sendrecv'), true))
+})
+
+test('the site lets its own phone page ask for the camera and the microphone', () => {
+  const { headers } = JSON.parse(readFileSync(new URL('../website/vercel.json', import.meta.url), 'utf8'))
+  const rule = headers.flatMap(entry => entry.headers).find(header => header.key === 'Permissions-Policy').value
+  assert.match(rule, /camera=\(self\)/)
+  assert.match(rule, /microphone=\(self\)/)
 })

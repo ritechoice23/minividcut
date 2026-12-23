@@ -15,6 +15,7 @@ import { closeClipPreview } from './timeline-actions'
 import { playingMoment } from './speech-store'
 import { useCurrentCaptions } from './caption-store'
 import { musicPlayer, useActiveMusic, useMusicPath } from './music-store'
+import { registerClipActions } from './action-registry'
 
 export type ClipPlaybackContext = {
   bookends: Bookends
@@ -130,5 +131,6 @@ export function useClipPlayback(context: ClipPlaybackContext) {
       player.seek(player.currentTime + offset)
     } else if (!sequenceNow().preparing) seek(toSource(toView(playbackClock.get()) + offset))
   }
+  registerClipActions({ seekPlayback, togglePlay })
   return { captionSeek, captionPlayhead, playSequence, togglePlay, playMusicMix, seekPlayback }
 }

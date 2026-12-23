@@ -25,6 +25,7 @@ import { selectSelectedClip, useClipDocument } from './document-store'
 import { useApp } from '../app-store'
 import { useClipName, useHasKeptEdit } from './derived'
 import { useActiveCaptions } from './caption-store'
+import { registerClipActions } from './action-registry'
 
 export type ClipExportContext = {
   clipFrames: Record<number, string>
@@ -315,5 +316,6 @@ export function useClipExport(context: ClipExportContext) {
     const choice = exportChoice({ clipIds: clips.map(clip => clip.id), checked: checkedExports })
     void exportVideos(choice.includeWhole, clips.filter(clip => choice.clipIds.includes(clip.id)))
   }
+  registerClipActions({ cancelExport, openExport })
   return { cancelClipExport, cancelExport, exportItems, checkedExports, exportIsCurrent, openExport, startExport }
 }

@@ -16,6 +16,7 @@ import { setEditStatus } from './ui-store'
 import { exportLock } from './export-store'
 import { selectClip } from './timeline-actions'
 import { useCaptionKey } from './caption-store'
+import { registerClipActions } from './action-registry'
 
 export type ClipDesignContext = {
   musicSourceRevision: number
@@ -156,6 +157,7 @@ export function useClipDesign(context: ClipDesignContext) {
     }
     setSelectedDesignId(layer.id)
   }
+  registerClipActions({ addDesign })
   return {
     setSharedAddTarget, recordDesignTyping, localDesign, activeDesign, designImages, selectedLayerId,
     addDesignKey, addSharedDesign, designEntries, projectDesignEntries, updateDesign, addDesign, changeDesign,

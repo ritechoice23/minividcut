@@ -1,9 +1,7 @@
 // Keyboard shortcuts in Clips: what each key action does, and the listeners that run them.
 // The listeners read the latest state through a ref, so they are attached once.
 import { useEffect, useRef } from 'react'
-import type { Range } from '../clip'
 import { CLIP_ACTIONS, clipKeyOf } from '../clip-actions'
-import type { Draft } from '../clip-draft'
 import { activeTime } from '../editor-store'
 import { isPlaybackShortcut, isTextEditing } from '../playback-shortcut'
 import { actionForKey, needsFreeTyping } from '../shared/keys'
@@ -14,19 +12,14 @@ import { useApp } from '../app-store'
 import { redoEdit, undoEdit } from './edit-actions'
 import { zoomTimelineTo } from './timeline-actions'
 import { askInput } from './find-store'
+import { clipActions } from './action-registry'
 
 export type ClipShortcutsContext = {
-  addClip: () => void
-  addMarkAt: (at: number) => void
-  chooseVideo: (draft?: Draft) => Promise<void>
-  closeCaptions: () => void
-  editBoundary: (side: keyof Range, value: number, original?: Range) => boolean
-  seekPlayback: (offset: number) => void
-  togglePlay: () => void
+
 }
 
 export function useClipShortcuts(context: ClipShortcutsContext) {
-  const { addClip, addMarkAt, chooseVideo, closeCaptions, editBoundary, seekPlayback, togglePlay } = context
+  const { addClip, addMarkAt, chooseVideo, closeCaptions, editBoundary, seekPlayback, togglePlay } = clipActions
   const preferences = useApp(state => state.preferences)
   const settingsOpen = useApp(state => state.settingsOpen)
   const exportOpen = useExportState(state => state.exportOpen)

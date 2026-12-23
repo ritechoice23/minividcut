@@ -15,7 +15,7 @@ import { timelineTime } from '../timeline'
 import { visiblePieces } from '../timeline-axis'
 import { Waveform } from '../Waveform'
 import { WordsLane } from '../WordsLane'
-import { musicTrackName, type Panel } from './editor-shared'
+import { musicTrackName } from './editor-shared'
 import { momentKey } from './FindPanel'
 import { AccessibleScrubber, TimelinePlayhead } from './playback'
 import { SectionReview, TimelineStatus, TimelineToolbar } from './TimelineParts'
@@ -32,13 +32,12 @@ import { useTimelineWindow } from './useTimelineView'
 import { useEditingCaptionJob } from './caption-store'
 import { useActiveMusic, useMusicPath } from './music-store'
 import { useFind } from './find-store'
+import { clipActions } from './action-registry'
 
 export type ClipsTimelineProps = {
   activeJob: ActivityJob
   activityJobs: ActivityJob[]
-  addClip: () => void
   deletedRanges: Range[]
-  editBoundary: (side: keyof Range, value: number, original?: Range) => boolean
   filmTiles: { time: number; index: number; left: number; }[]
   finishTrackDrag: (event: PointerEvent<HTMLDivElement>) => void
   footerRedo: boolean
@@ -56,12 +55,8 @@ export type ClipsTimelineProps = {
   overlaps: { start: number; end: number; }[]
   overviewTiles: { index: number; time: number; left: number; }[]
   previewMoment: (moment: Moment) => void
-  removeMarkId: (id: string) => void
   renameMark: (id: string, label: string) => void
-  resetRange: () => void
-  resetTimeline: () => void
   reviewed: Range | undefined
-  reviewSection: (parts: Range[], index: number) => void
   scrub: (event: PointerEvent, edge?: keyof Range, offset?: number) => void
   seekFromRuler: (event: PointerEvent<HTMLDivElement>) => void
   seekTimeline: (time: number) => void
@@ -74,18 +69,18 @@ export type ClipsTimelineProps = {
   status: string
   timelineCues: CaptionCue[]
   timelinePeaks: number[]
-  togglePanel: (next: Exclude<Panel, null>) => void
-  trimSection: () => void
 }
 
 export function ClipsTimeline(props: ClipsTimelineProps) {
   const {
-    activeJob, activityJobs, addClip, deletedRanges, editBoundary, filmTiles, finishTrackDrag, footerRedo, footerUndo,
-    frames, labelRowCount, labelRowOf, linkPercent, listenToVideoStable, moveClipEdgeDrag, moveTrackDrag, musicMarks,
-    musicTrack, nextStep, overlaps, overviewTiles, previewMoment, removeMarkId, renameMark, resetRange, resetTimeline,
-    reviewed, reviewSection, scrub, seekFromRuler, seekTimeline, showHint, soundPeaks, startClipEdgeDrag,
-    startPlayheadDrag, startScrub, startTrackDrag, status, timelineCues, timelinePeaks, togglePanel, trimSection,
+    activeJob, activityJobs, deletedRanges, filmTiles, finishTrackDrag, footerRedo, footerUndo, frames, labelRowCount,
+    labelRowOf, linkPercent, listenToVideoStable, moveClipEdgeDrag, moveTrackDrag, musicMarks, musicTrack, nextStep,
+    overlaps, overviewTiles, previewMoment, renameMark, reviewed, scrub, seekFromRuler, seekTimeline, showHint,
+    soundPeaks, startClipEdgeDrag, startPlayheadDrag, startScrub, startTrackDrag, status, timelineCues, timelinePeaks,
   } = props
+  const {
+    addClip, editBoundary, removeMarkId, resetRange, resetTimeline, reviewSection, togglePanel, trimSection,
+  } = clipActions
   const moments = useFind(state => state.moments)
   const activeMusic = useActiveMusic()
   const musicPath = useMusicPath()

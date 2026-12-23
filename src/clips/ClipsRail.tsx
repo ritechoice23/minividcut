@@ -7,15 +7,16 @@ import { setMomentsOpen, useUi } from './ui-store'
 import { selectBusy, useExportState } from './export-store'
 import { useCanOpenPanels } from './derived'
 import { useFind } from './find-store'
+import { clipActions } from './action-registry'
 
 export type ClipsRailProps = {
   multipleVideos: boolean
   items: { id: Exclude<Panel, null>; label: string; icon: ReactNode; badge?: number; busy?: boolean; }[]
-  togglePanel: (next: Exclude<Panel, null>) => void
 }
 
 export function ClipsRail(props: ClipsRailProps) {
-  const { multipleVideos, items, togglePanel } = props
+  const { multipleVideos, items } = props
+  const { togglePanel } = clipActions
   const momentRunning = useFind(state => state.momentRunning)
   const folderSearch = useFind(state => state.folderSearch)
   const canOpenPanels = useCanOpenPanels()

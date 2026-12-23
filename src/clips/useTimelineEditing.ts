@@ -31,6 +31,7 @@ import { revealTimelineTime, selectClip } from './timeline-actions'
 import { useTimelineWindow } from './useTimelineView'
 import { captionJob, useActiveCaptions, useCaptionKey } from './caption-store'
 import { musicPlayer } from './music-store'
+import { registerClipActions } from './action-registry'
 
 export type TimelineEditingContext = {
   activeFormat: { ratio: string; aspect: number; size: string; label: string; icon: LucideIcon; } | { ratio: string; aspect: number; size: string; label: string; icon: LucideIcon; }
@@ -481,6 +482,10 @@ export function useTimelineEditing(context: TimelineEditingContext) {
     video.current?.pause()
     scrub(event)
   }
+  registerClipActions({
+    addClip, addMarkAt, centerOnSpeaker, clearAllMarks, editBoundary, removeMarkId, resetRange, resetTimeline, reviewSection,
+    setFramePosition, splitAtPlayhead, splitParts, stepMarkFrom, tightenClips, trimSection, updateClip,
+  })
   return {
     editBoundary, setFramePosition, centerOnSpeaker, startPan, movePan, endPan, resetRange, resetTimeline, addMarkAt,
     removeMarkId, renameMark, clearAllMarks, stepMarkFrom, addClip, updateClip, tightenClips, reviewSection, splitParts,

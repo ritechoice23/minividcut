@@ -19,6 +19,7 @@ import { seek } from './playback-actions'
 import { revealTimelineTime } from './timeline-actions'
 import { withSpeech } from './speech-queue'
 import { refreshCaptionModel, sharedCaptionStyle } from './caption-store'
+import { registerClipActions } from './action-registry'
 import {
   askInput, momentJob, setFindTab, setFolderSearch, setMomentCount, setMomentLength, setMomentPicks, setMomentProgress,
   setMomentQuery, setMomentRunning, setMoments, setMomentStatus, setMomentStopping, stopMomentSearch, useFind,
@@ -121,6 +122,7 @@ export function useFindClips(context: FindClipsContext) {
     }
   }
   const pickedCount = [...momentPicks].filter(key => !clips.some(clip => momentKey(clip) === key)).length
+  registerClipActions({ clearMoments })
   return {
     momentPicks, setMomentPicks, momentLength, setMomentLength, momentCount, setMomentCount, momentQuery, askInput,
     findTab, setFindTab, moments, setMoments, setMomentStatus, momentRunning, momentProgress, momentStopping,

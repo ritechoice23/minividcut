@@ -24,6 +24,7 @@ import { closeClipPreview } from './timeline-actions'
 import { cancelSpeech, withSpeech } from './speech-queue'
 import { captionJob, refreshCaptionModel, useCaptionsRunning, useCurrentCaptions } from './caption-store'
 import { musicPlayer, useCanMixPreview } from './music-store'
+import { registerClipActions } from './action-registry'
 
 export type ClipTranscriptContext = {
   folderTarget: FolderTarget | null
@@ -150,6 +151,7 @@ export function useClipTranscript(context: ClipTranscriptContext) {
     autoListened.current.add(revision)
     void listenToVideoRef.current(true)
   })
+  registerClipActions({ listenToVideo })
   return {
     timelineCues, seekTimeline, canTighten, transcriptSegments, transcriptLocked, unheard, previewTranscriptCut,
     applyTranscriptEdit, listenToVideo, cancelListening, listenToVideoStable, transcribeMedia,

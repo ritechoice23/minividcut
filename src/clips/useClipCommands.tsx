@@ -9,19 +9,17 @@ import {
 } from 'lucide-react'
 import type { Dispatch, SetStateAction } from 'react'
 import type { CaptionStyle } from '../captions'
-import { splitRange, type Clip, type Range } from '../clip'
-import type { Draft } from '../clip-draft'
+import { splitRange } from '../clip'
 import type { PaletteCommand } from '../CommandPalette'
 import { ACTIONS, keysLabel, unavailable } from '../edit-actions'
 import { useEditHost } from '../edit-bridge'
 import { CENTER_OUTCOME, TIGHTEN_OUTCOME, type splitOutcome } from '../editor-guidance'
 import { activeTime } from '../editor-store'
-import type { EditAsk } from '../EditsView'
-import { CENTER, type FramePosition } from '../framing'
+import { CENTER } from '../framing'
 import type { Mark } from '../shared/marks'
 import type { AppUpdate } from '../useAppUpdate'
 import type { AppTab } from '../workspace'
-import { message, setFraming, setReviewIndex, setSections, type Panel } from './editor-shared'
+import { message, setFraming, setReviewIndex, setSections } from './editor-shared'
 import { setMuted, setNotice, setPanel, setRenaming, setShortcuts, setSplitMode, useUi } from './ui-store'
 import { selectBusy, useExportState } from './export-store'
 import { useSpeech } from './speech-store'
@@ -32,62 +30,27 @@ import { useCanOpenPanels, useCanPosition, useCanSaveRange, useCanTrim, useDisab
 import { zoomTimelineTo } from './timeline-actions'
 import { useCaptionsRunning } from './caption-store'
 import { useFind } from './find-store'
+import { clipActions } from './action-registry'
 
 export type ClipCommandsContext = {
-  addClip: () => void
-  addDesign: (kind: "text" | "shape") => string | undefined
-  addMarkAt: (at: number) => void
-  applyCaptionStyle: (style: CaptionStyle) => boolean
-  askEdits: (ask: EditAsk, show?: boolean) => void
-  cancelExport: () => void
   captionStyle: CaptionStyle | undefined
-  centerOnSpeaker: () => Promise<void>
-  chooseExportFolder: () => Promise<void>
-  chooseVideo: (draft?: Draft) => Promise<void>
-  ck: (id: string) => string | undefined
-  clearAllMarks: () => void
-  clearMoments: () => void
-  duplicateClip: (clip: Clip) => void
-  editBoundary: (side: keyof Range, value: number, original?: Range) => boolean
-  exportOnly: (clip: Clip) => void
-  goHome: () => Promise<void>
-  listenToVideo: (auto?: boolean) => Promise<void>
-  openExport: () => void
-  openInEdits: (clip: Clip) => Promise<void>
   projectBusy: boolean
-  removeClip: (clip: Clip) => void
-  resetRange: () => void
-  resetTimeline: () => void
-  reviewSection: (parts: Range[], index: number) => void
-  setFramePosition: (next: FramePosition) => void
   setRecordRename: Dispatch<SetStateAction<number>>
   setRenameSignal: Dispatch<SetStateAction<number>>
-  showRecord: () => void
-  showSplit: (tab?: "find" | "time") => void
-  splitAtPlayhead: () => void
   splitDetail: ReturnType<typeof splitOutcome>
-  splitParts: (parts: Range[] | null, selectLast?: boolean) => void
-  stepMarkFrom: (back: boolean) => void
   TABS: AppTab[]
-  tightenClips: (targets: Clip[]) => void
-  titleClip: (clip: Clip) => Promise<void>
-  toggleAutoTitles: () => Promise<void>
-  togglePanel: (next: Exclude<Panel, null>) => void
-  togglePlay: () => void
-  trimSection: () => void
-  updateClip: (clip: Clip) => void
   updates: AppUpdate
 }
 
 export function useClipCommands(context: ClipCommandsContext) {
+  const { captionStyle, projectBusy, setRecordRename, setRenameSignal, splitDetail, TABS, updates } = context
   const {
-    addClip, addDesign, addMarkAt, applyCaptionStyle, askEdits, cancelExport, captionStyle, centerOnSpeaker,
-    chooseExportFolder, chooseVideo, ck, clearAllMarks, clearMoments, duplicateClip, editBoundary, exportOnly, goHome,
-    listenToVideo, openExport, openInEdits, projectBusy, removeClip, resetRange, resetTimeline, reviewSection,
-    setFramePosition, setRecordRename, setRenameSignal, showRecord, showSplit, splitAtPlayhead, splitDetail,
-    splitParts, stepMarkFrom, TABS, tightenClips, titleClip, toggleAutoTitles, togglePanel, togglePlay, trimSection,
-    updateClip, updates,
-  } = context
+    addClip, addDesign, addMarkAt, applyCaptionStyle, askEdits, cancelExport, centerOnSpeaker, chooseExportFolder,
+    chooseVideo, ck, clearAllMarks, clearMoments, duplicateClip, editBoundary, exportOnly, goHome, listenToVideo,
+    openExport, openInEdits, removeClip, resetRange, resetTimeline, reviewSection, setFramePosition, showRecord,
+    showSplit, splitAtPlayhead, splitParts, stepMarkFrom, tightenClips, titleClip, toggleAutoTitles, togglePanel,
+    togglePlay, trimSection, updateClip,
+  } = clipActions
   const moments = useFind(state => state.moments)
   const momentRunning = useFind(state => state.momentRunning)
   const playerPlaying = usePlayerPlaying()

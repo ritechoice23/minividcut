@@ -12,7 +12,6 @@ import { clipRate, rateLabel } from '../clip-speed'
 import type { ClipRowActions } from '../ClipRow'
 import { designLayersFor } from '../design-layers'
 import { editFromShort, prepareHandoff, resolveExtras, withClipColor, type HandoffFile } from '../edit-handoff'
-import type { EditAsk } from '../EditsView'
 import { effectiveMusic } from '../music'
 import { clipDocument, useClipDocument } from './document-store'
 import { message, setClips, setReviewClipId, setSelectedDesignId, setSelectedId } from './editor-shared'
@@ -27,26 +26,20 @@ import { selectClip } from './timeline-actions'
 import { captionJob, useCaptionsRunning, useCurrentCaptions } from './caption-store'
 import { musicPlayer, useActiveMusic, useCanMixPreview, useMusicPath } from './music-store'
 import { useFind } from './find-store'
+import { clipActions } from './action-registry'
+import { registerClipActions } from './action-registry'
 
 export type ClipListContext = {
-  askEdits: (ask: EditAsk, show?: boolean) => void
   bookends: Bookends
-  captionClip: (clip: Clip) => void
   clipPreview: { id: number; remaining: number[]; } | null
   heardCues: CaptionCue[]
   previewSegments: Range[]
   renameClip: (id: number, title: string) => void
-  resetRange: () => void
-  tightenClips: (targets: Clip[]) => void
-  titleClip: (clip: Clip) => Promise<void>
-  updateClip: (clip: Clip) => void
 }
 
 export function useClipList(context: ClipListContext) {
-  const {
-    askEdits, bookends, captionClip, clipPreview, heardCues, previewSegments, renameClip, resetRange, tightenClips,
-    titleClip, updateClip,
-  } = context
+  const { bookends, clipPreview, heardCues, previewSegments, renameClip } = context
+  const { askEdits, captionClip, resetRange, tightenClips, titleClip, updateClip } = clipActions
   const momentRunning = useFind(state => state.momentRunning)
   const activeMusic = useActiveMusic()
   const musicPath = useMusicPath()
@@ -320,6 +313,7 @@ export function useClipList(context: ClipListContext) {
       remove: clip => latest().remove(clip),
     }
   }, [])
+  registerClipActions({ duplicateClip, exportOnly, openInEdits, previewClip, removeClip })
   return {
     previewClip, playAllClips, clearClipsDisabled, clearAllClips, clipReviewIndex, keptIds, reviewAt, markReviewed,
     exportKept, openInEdits, cancelHandoff, exportOnly, duplicateClip, removeClip, addCaptionsFor, rowActions,

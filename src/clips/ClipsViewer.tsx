@@ -7,7 +7,6 @@ import { CaptionPreview } from '../CaptionPreview'
 import type { CaptionStyle } from '../captions'
 import type { Clip } from '../clip'
 import { clipColorCss } from '../clip-color'
-import type { Draft } from '../clip-draft'
 import type { DesignLayer } from '../design-layers'
 import type { DesignEntry } from '../DesignMenu'
 import { DesignPreview } from '../DesignPreview'
@@ -26,12 +25,12 @@ import { seek, setPlaybackTime, stopSequence } from './playback-actions'
 import { closeClipPreview, selectClip } from './timeline-actions'
 import { useActiveCaptions, useEditingCaptionJob } from './caption-store'
 import { musicPlayer, setMusicPlayer, useCanMixPreview, useMusicPath } from './music-store'
+import { clipActions } from './action-registry'
 
 export type ClipsViewerProps = {
   activeDesign: DesignLayer[]
   addDesignKey: string
   changeDesign: (entry: DesignEntry, next: DesignLayer) => void
-  chooseVideo: (draft?: Draft) => Promise<void>
   clipFrames: Record<number, string>
   designEntries: DesignEntry[]
   designImages: { images: Map<string, ImageBitmap>; missing: Set<string>; }
@@ -42,7 +41,6 @@ export type ClipsViewerProps = {
   previousClip: Clip
   resumeAfterSourceSwap: RefObject<boolean>
   saveCaptionStyle: (style: CaptionStyle) => void
-  seekPlayback: (offset: number) => void
   selectedLayerId: string | null
   sequence: ReturnType<typeof useSequenceCompositor>
   sequenceActive: boolean
@@ -50,16 +48,16 @@ export type ClipsViewerProps = {
   showCaptionEditor: boolean
   startPan: (event: PointerEvent<HTMLDivElement>) => void
   syncMusic: (force?: boolean) => void
-  togglePlay: () => void
   useProxy: () => Promise<void>
 }
 
 export function ClipsViewer(props: ClipsViewerProps) {
   const {
-    activeDesign, addDesignKey, changeDesign, chooseVideo, clipFrames, designEntries, designImages, endPan, movePan,
-    nextClip, objectPosition, previousClip, resumeAfterSourceSwap, saveCaptionStyle, seekPlayback, selectedLayerId,
-    sequence, sequenceActive, sequenceKey, showCaptionEditor, startPan, syncMusic, togglePlay, useProxy,
+    activeDesign, addDesignKey, changeDesign, clipFrames, designEntries, designImages, endPan, movePan, nextClip,
+    objectPosition, previousClip, resumeAfterSourceSwap, saveCaptionStyle, selectedLayerId, sequence, sequenceActive,
+    sequenceKey, showCaptionEditor, startPan, syncMusic, useProxy,
   } = props
+  const { chooseVideo, seekPlayback, togglePlay } = clipActions
   const playerPlaying = usePlayerPlaying()
   const musicPath = useMusicPath()
   const canMixPreview = useCanMixPreview()

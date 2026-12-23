@@ -4,7 +4,7 @@ import { ArrowDownToLine, Scissors, Search, Settings as SettingsIcon } from 'luc
 import type { Dispatch, ReactElement, SetStateAction } from 'react'
 import { EDITOR_ACTIVITY_ID } from './ActivityPanel'
 import { stamp } from './clip'
-import { message, type Panel } from './clips/editor-shared'
+import { message } from './clips/editor-shared'
 import { WindowControls } from './clips/WindowControls'
 import { TIGHTEN_OUTCOME } from './editor-guidance'
 import type { FolderTarget } from './FolderProject'
@@ -18,6 +18,7 @@ import { selectBusy, useExportState } from './clips/export-store'
 import { useClipDocument } from './clips/document-store'
 import { setAppTab, setSettingsOpen, useApp } from './app-store'
 import { useExportSummary } from './clips/derived'
+import { clipActions } from './clips/action-registry'
 
 export type AppTopBarProps = {
   canExport: boolean
@@ -27,7 +28,6 @@ export type AppTopBarProps = {
   multipleVideos: boolean
   nextStep: "split" | "export" | "import" | "transcribe" | "tighten"
   onHome: boolean
-  openExport: () => void
   projectBusy: boolean
   renameProject: (id: string, name: string) => void
   renameSignal: number
@@ -37,16 +37,15 @@ export type AppTopBarProps = {
   showHint: boolean
   stepButton: { label: string; icon: ReactElement; run: () => void; disabled: boolean; } | null
   tabs: AppTab[]
-  togglePanel: (next: Exclude<Panel, null>) => void
   updates: AppUpdate
 }
 
 export function AppTopBar(props: AppTopBarProps) {
   const {
-    canExport, folderTarget, homeStats, linkPercent, multipleVideos, nextStep, onHome, openExport, projectBusy,
-    renameProject, renameSignal, setActionHost, setCrumbHost, setTitleHost, showHint, stepButton, tabs, togglePanel,
-    updates,
+    canExport, folderTarget, homeStats, linkPercent, multipleVideos, nextStep, onHome, projectBusy, renameProject,
+    renameSignal, setActionHost, setCrumbHost, setTitleHost, showHint, stepButton, tabs, updates,
   } = props
+  const { openExport, togglePanel } = clipActions
   const summary = useExportSummary()
   const appTab = useApp(state => state.appTab)
   const settingsOpen = useApp(state => state.settingsOpen)

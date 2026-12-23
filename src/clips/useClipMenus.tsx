@@ -6,15 +6,13 @@ import {
   Split, Subtitles, Trash2, ZoomIn, ZoomOut,
 } from 'lucide-react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
-import { clipSegments, MAX_CLIPS, stamp, validRange, type Clip, type Range } from '../clip'
-import type { Draft } from '../clip-draft'
+import { clipSegments, MAX_CLIPS, stamp, validRange, type Clip } from '../clip'
 import { clipRate, rateLabel } from '../clip-speed'
 import type { MenuItem } from '../ContextMenu'
-import { CENTER, type FramePosition } from '../framing'
+import { CENTER } from '../framing'
 import { markNear } from '../shared/marks'
 import { MAX_TIMELINE_ZOOM } from '../timeline'
 import type { AppTab } from '../workspace'
-import type { Panel } from './editor-shared'
 import { selectDuration, selectHasSource, setVoiceSource, useSession, videoElement } from './session-store'
 import { setContextMenu, setMomentsOpen, setPaletteOpen, setRenaming, timelineBody, useUi } from './ui-store'
 import { selectBusy, useClipLocked, useExportState } from './export-store'
@@ -27,40 +25,20 @@ import { useTimelineWindow } from './useTimelineView'
 import { captionJob, useEditingCaptionJob } from './caption-store'
 import { musicPlayer, useCanMixPreview } from './music-store'
 import { askInput } from './find-store'
+import { clipActions } from './action-registry'
 
 export type ClipMenusContext = {
-  addClip: () => void
-  addMarkAt: (at: number) => void
-  captionClip: (clip: Clip) => void
-  chooseVideo: (draft?: Draft) => Promise<void>
-  ck: (id: string) => string | undefined
-  duplicateClip: (clip: Clip) => void
-  editBoundary: (side: keyof Range, value: number, original?: Range) => boolean
-  exportOnly: (clip: Clip) => void
-  goHome: () => Promise<void>
-  openExport: () => void
-  openInEdits: (clip: Clip) => Promise<void>
-  previewClip: (clip: Clip, remaining?: number[]) => void
   projectBusy: boolean
-  removeClip: (clip: Clip) => void
-  removeMarkId: (id: string) => void
-  resetTimeline: () => void
-  setFramePosition: (next: FramePosition) => void
-  splitAtPlayhead: () => void
   TABS: AppTab[]
-  titleClip: (clip: Clip) => Promise<void>
-  togglePanel: (next: Exclude<Panel, null>) => void
-  togglePlay: () => void
-  trimSection: () => void
-  updateClip: (clip: Clip) => void
 }
 
 export function useClipMenus(context: ClipMenusContext) {
+  const { projectBusy, TABS } = context
   const {
     addClip, addMarkAt, captionClip, chooseVideo, ck, duplicateClip, editBoundary, exportOnly, goHome, openExport,
-    openInEdits, previewClip, projectBusy, removeClip, removeMarkId, resetTimeline, setFramePosition, splitAtPlayhead,
-    TABS, titleClip, togglePanel, togglePlay, trimSection, updateClip,
-  } = context
+    openInEdits, previewClip, removeClip, removeMarkId, resetTimeline, setFramePosition, splitAtPlayhead, titleClip,
+    togglePanel, togglePlay, trimSection, updateClip,
+  } = clipActions
   const playerPlaying = usePlayerPlaying()
   const canMixPreview = useCanMixPreview()
   const canTrim = useCanTrim()

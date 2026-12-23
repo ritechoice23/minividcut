@@ -42,7 +42,6 @@ export function App() {
   const appTab = useApp(state => state.appTab)
   // Record starts on its first visit, then keeps running behind the other tabs.
   const [recordOpened, setRecordOpened] = useState(false)
-  const recordingNow = useApp(state => state.recordingNow)
   const [recordRename, setRecordRename] = useState(0)
   useEffect(() => { if (appTab === 'record') setRecordOpened(true) }, [appTab])
   const showRecord = useCallback(() => { setAppTab('record'); setSettingsOpen(false) }, [])
@@ -116,7 +115,7 @@ export function App() {
   const {
     multipleVideos, cancelSpeech, refreshCaptionModel, loadVideo, importVideoLink, chooseVideo, projectBusy,
     openProject, renameProject, duplicateProject, deleteProject, chooseExportFolder, clearExportFolder,
-    toggleAutoTitles, transcript, togglePanel, transcribeMedia, openExport, openContextMenu, canExport, nextStep,
+    toggleAutoTitles, transcript, transcribeMedia, openContextMenu, canExport, nextStep,
     showHint, stepButton, voiceStudio, folderView, emptyClips, handoffDialog, workspace, clipsDialogs,
   } = useClipsScreen({
     agentIssue, askEdits, folderTarget, openAiSettings, recovery, refreshProjects, setAgentIssue, setFolders,
@@ -128,10 +127,10 @@ export function App() {
       {voiceStudio}
       <AppTopBar
         canExport={canExport} folderTarget={folderTarget} homeStats={homeStats} linkPercent={linkPercent}
-        multipleVideos={multipleVideos} nextStep={nextStep} onHome={onHome} openExport={openExport}
-        projectBusy={projectBusy} renameProject={renameProject} renameSignal={renameSignal}
-        setActionHost={setActionHost} setCrumbHost={setCrumbHost} setTitleHost={setTitleHost} showHint={showHint}
-        stepButton={stepButton} tabs={TABS} togglePanel={togglePanel} updates={updates}
+        multipleVideos={multipleVideos} nextStep={nextStep} onHome={onHome} projectBusy={projectBusy}
+        renameProject={renameProject} renameSignal={renameSignal} setActionHost={setActionHost}
+        setCrumbHost={setCrumbHost} setTitleHost={setTitleHost} showHint={showHint} stepButton={stepButton} tabs={TABS}
+        updates={updates}
       />
       <Settings open={settingsOpen} onClose={() => { setSettingsOpen(false); setSettingsSection(undefined) }} section={settingsSection} update={updates}
         preferences={preferences} onPreferences={setPreferences} projectName={source ? projectName || baseName : ''} projectMeta={source ? `${stamp(duration)} · ${clips.length} ${clips.length === 1 ? 'clip' : 'clips'}` : ''}

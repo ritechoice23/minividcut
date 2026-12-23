@@ -18,6 +18,7 @@ import { recordEdit, recordRapidEdit } from './edit-actions'
 import { useHasKeptEdit } from './derived'
 import { selectClip } from './timeline-actions'
 import { speech, withSpeech } from './speech-queue'
+import { registerClipActions } from './action-registry'
 import {
   captionJob, refreshCaptionModel, setCaptionProgress, setCaptionStatus, setCaptionTab, sharedCaptionStyle, useActiveCaptions,
   useCaptionKey, useCaptionState, useCurrentCaptions, useEditingCaptionJob, useReviewed,
@@ -132,6 +133,7 @@ export function useClipCaptions(context: ClipCaptionsContext) {
       setEditStatus(`Saved ${cues.length} caption lines.`)
     } catch (error) { setEditStatus(error instanceof Error ? error.message : String(error)) }
   }
+  registerClipActions({ applyCaptionStyle, captionClip, closeCaptions })
   return {
     captionTab, setCaptionTab, captionModel, captionProgress, captionStatus, setCaptionStatus, sharedCaptionStyle,
     captionJob, reviewed, captionKey, currentCaptions, activeCaptions, captionsRunning, refreshCaptionModel,

@@ -30,6 +30,7 @@ import { setPlaybackTime } from './playback-actions'
 import { speech } from './speech-queue'
 import { captionJob, setCaptionStatus, sharedCaptionStyle } from './caption-store'
 import { setMomentPicks, setMoments, setMomentStatus, stopMomentSearch } from './find-store'
+import { registerClipActions } from './action-registry'
 
 export type ClipsProjectContext = {
   cancelSpeakerSearch: () => void
@@ -561,6 +562,7 @@ export function useClipsProject(context: ClipsProjectContext) {
       setPreview('unavailable')
     }
   }
+  registerClipActions({ chooseVideo, goHome })
   return {
     cancelingLink, setCancelingLink, savingLinkedVideo, resumeAfterSourceSwap, saveActiveProject, loadVideo,
     importVideoLink, saveLinkedVideo, chooseVideo, projectBusy, openProject, openFolderVideo, showFolderTranscript,

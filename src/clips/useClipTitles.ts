@@ -16,6 +16,7 @@ import { useApp } from '../app-store'
 import { withSpeech } from './speech-queue'
 import { refreshCaptionModel, useCaptionsRunning } from './caption-store'
 import { useFind } from './find-store'
+import { registerClipActions } from './action-registry'
 
 export type ClipTitlesContext = {
 
@@ -150,5 +151,6 @@ export function useClipTitles(context: ClipTitlesContext) {
       if (!stale()) void refreshCaptionModel().catch(() => {})
     })
   }, [autoTitles, exportOpen, busy, captionsRunning, clips, loading, momentRunning, renaming, requestedTitle, settingsOpen, source, titleError, titleProgress, refreshCaptionModel, titleAgent, preferences.aiModels, preferences.aiThinking])
+  registerClipActions({ titleClip, toggleAutoTitles })
   return { confirmTitleDownload, confirmSpeechDownload, toggleAutoTitles, titleClip }
 }

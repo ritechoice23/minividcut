@@ -11,14 +11,13 @@ import { selectBusy, setExportChecked, setExportOpen, useExportState } from './e
 import { selectSelectedClip, useClipDocument } from './document-store'
 import { setFormat, setQuality, setSettingsOpen, setSettingsSection, useApp } from '../app-store'
 import { useExportSummary } from './derived'
+import { clipActions } from './action-registry'
 
 export type ClipsExportDialogProps = {
   activeFormat: { ratio: string; aspect: number; size: string; label: string; icon: LucideIcon; } | { ratio: string; aspect: number; size: string; label: string; icon: LucideIcon; }
   addCaptionsFor: (id: number) => void
   cancelClipExport: (clipId: number) => void
-  cancelExport: () => void
   checkedExports: Set<number>
-  chooseExportFolder: () => Promise<void>
   exportIsCurrent: boolean
   exportItems: ExportItem[]
   publisher: ReturnType<typeof usePublisher>
@@ -27,9 +26,10 @@ export type ClipsExportDialogProps = {
 
 export function ClipsExportDialog(props: ClipsExportDialogProps) {
   const {
-    activeFormat, addCaptionsFor, cancelClipExport, cancelExport, checkedExports, chooseExportFolder, exportIsCurrent,
-    exportItems, publisher, startExport,
+    activeFormat, addCaptionsFor, cancelClipExport, checkedExports, exportIsCurrent, exportItems, publisher,
+    startExport,
   } = props
+  const { cancelExport, chooseExportFolder } = clipActions
   const summary = useExportSummary()
   const preferences = useApp(state => state.preferences)
   const draftFormat = useApp(state => state.draftFormat)

@@ -4,12 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
-import { ArrowUpFromLine, CheckCheck, ChevronDown, CopyPlus, Film, MoreHorizontal, Pause, Play, Plus, RectangleHorizontal, Scan, Scissors, SkipBack, SkipForward, StepBack, StepForward, Trash2, Volume2, X } from 'lucide-react'
+import { CopyPlus, Scissors, Trash2, X } from 'lucide-react'
 import { EditAssistant } from './EditAssistant'
 import { EditLibrary, type WordSelection } from './EditLibrary'
 import { routeEdit, describeChange } from './edit-director'
 import { EditTimeline, timelineTotal, type TimelineView } from './EditTimeline'
-import { ProjectTitle } from './ProjectTitle'
 import { ContextMenu, type MenuState } from './ContextMenu'
 import { captionTargets } from './edit-tiles'
 import {
@@ -24,8 +23,7 @@ import { editCapabilities } from './edit-capabilities.ts'
 import {exportSrt} from './EditAnalysis'
 import {ACTIONS,actionForKey,keyOf,runAction,type Args} from './edit-actions'
 import {creditsText} from './edit-credits'
-import {GUIDES,GUIDE_LABELS,type Guide} from './edit-guides'
-import {EditBrief} from './EditBrief'
+import {GUIDES,type Guide} from './edit-guides'
 import {briefPrompt,type Brief} from './edit-brief'
 import {setEditHost} from './edit-bridge'
 import {EditRail,type Shelf,type PickAsset} from './EditShelf'
@@ -33,13 +31,11 @@ import {recipes,styleDraft,styleGroups,draftCopy,type Recipe,type Group} from '.
 import {alignCuts,detectBeats} from './edit-analysis'
 import {position,type Props} from './edit-properties'
 import {shiftItems,resizeItem,duplicateItems,selectionIds} from './edit-precision'
-import { EditCanvas } from './EditCanvas'
 import { setProps } from './edit-render'
 import { exportEdit } from './edit-export'
-import { exportButton, type ExportStage } from './export-state'
+import { type ExportStage } from './export-state'
 import { useDirector } from './useDirector'
-import { Conversation, Scope, Strip, PreviewActions } from './EditDirector'
-import { Choice, Menu, Range, Toggle } from './ui/controls'
+import { Conversation, Scope, Strip } from './EditDirector'
 import { isTextEditing } from './playback-shortcut.ts'
 import { nameFromVideo, uniqueName } from './projects.ts'
 import { selectionRange } from './transcript-edit.ts'
@@ -49,7 +45,11 @@ import { useEditSession } from './edits/useEditSession.ts'
 import { useEditMedia, useMediaPeaks, useMissingMedia } from './edits/useEditMedia.ts'
 import { EditInspectorPane } from './edits/EditInspectorPane'
 import { EditToolbar, ShortcutsHelp } from './edits/EditToolbar'
-import { clock, fileName, MEDIA_TYPES, message, preciseClock } from './edits/edits-format.ts'
+import { EditCrumbs, EditSaveState, ExportButton } from './edits/EditTitleBar'
+import { EditViewer } from './edits/EditViewer'
+import { StyleReview, type Proposal } from './edits/StyleReview'
+import { EditEmpty, NewEditDialog } from './edits/EditStart'
+import { fileName, MEDIA_TYPES, message, preciseClock } from './edits/edits-format.ts'
 import { assistSelection, changedItemIds, nextMulti, pickedRangeOf, pickWordAt, ZOOM_STEP, zoomViewBy } from './edits/edit-selection.ts'
 
 /** A video open in Clips that Edits can bring in, with the words already heard there. */
@@ -136,7 +136,7 @@ export type EditRequest = EditAsk & { token: number }
     finally{controller.current=null;setExporting(null)}
   }
 
-  const [proposal,setProposal]=useState<{base:EditDocument;draft:EditDocument;name:string;note?:string;recipe?:Recipe;picks?:Group[];groups?:Group[];target?:number}|null>(null)
+  const [proposal,setProposal]=useState<Proposal|null>(null)
   const [before,setBefore]=useState(false)
   const savingCopy=useRef(false)
   const [help,setHelp]=useState(false)
@@ -574,37 +574,14 @@ export type EditRequest = EditAsk & { token: number }
   }, [hidden,review,!!run,!!picked])
 
   // ----------------------------------------------------------------- render
-  const stage = screen?.format === 'landscape' ? 'landscape' : 'portrait'
   const fromClipsInfo = fromClips ? { name: fromClips.name } : null
 
   const crumbs = crumbHost && !hidden ? createPortal(
-    <div className="edit-crumbs">
-      {doc && <>
-        <ProjectTitle name={doc.name} disabled={!!run||!!review} renameSignal={0} onRename={name => commit(setEditName(doc, name), 'rename')} />
-        <button type="button" className="edit-crumb-pick" aria-label="Switch edit" aria-haspopup="menu"
-          aria-expanded={switcher} onClick={() => setSwitcher(open => !open)}><ChevronDown size={14} aria-hidden="true" /></button>
-      </>}
-      {switcher && <div className="edit-switcher" role="menu" onMouseLeave={() => setSwitcher(false)}>
-        {list.map(meta => <div key={meta.id} className={`edit-switcher-row${doc?.id === meta.id ? ' on' : ''}`}>
-          {confirmDelete === meta.id
-            ? <><span>Delete “{meta.name}”?</span>
-              <button type="button" className="text-button" onClick={() => void removeEdit(meta.id)}>Delete</button>
-              <button type="button" className="text-button" onClick={() => setConfirmDelete(null)}>Keep</button></>
-            : <><button type="button" role="menuitem" onClick={() => { setSwitcher(false); if (doc?.id !== meta.id) void open_(meta.id) }}>{meta.name}</button>
-              <button type="button" className="edit-tab-close" aria-label={`Delete ${meta.name}`} title="Delete this edit"
-                onClick={() => setConfirmDelete(meta.id)}><X size={12} aria-hidden="true" /></button></>}
-        </div>)}
-        <button type="button" className="edit-switcher-new" onClick={() => { setSwitcher(false); setBriefing(true) }}>
-          <Plus size={13} aria-hidden="true" /> New edit</button>
-      </div>}
-    </div>, crumbHost) : null
+    <EditCrumbs doc={doc} list={list} locked={!!run||!!review} onRename={name => { if (doc) commit(setEditName(doc, name), 'rename') }}
+      switcher={switcher} setSwitcher={setSwitcher} confirmDelete={confirmDelete} setConfirmDelete={setConfirmDelete}
+      onDelete={id => void removeEdit(id)} onOpen={id => void open_(id)} onNew={() => setBriefing(true)} />, crumbHost) : null
 
-  const heading = titleHost && !hidden ? createPortal(<>
-    {doc && saveState && (saveState === 'Retry save'
-      ? <button className="text-button" onClick={flushPending}>Retry save</button>
-      : <small className="edit-saved"><CheckCheck size={16} aria-hidden="true" /> {saveState}</small>)}
-    {doc && <span className="edit-head-bar" aria-hidden="true" />}
-  </>, titleHost) : null
+  const heading = titleHost && !hidden ? createPortal(<EditSaveState doc={doc} saveState={saveState} onRetry={flushPending} />, titleHost) : null
 
   const activeSelection=screen?findItem(screen,selected):undefined
   const scope=activeSelection&&isVisual(activeSelection)?activeSelection.id:undefined
@@ -665,108 +642,29 @@ export type EditRequest = EditAsk & { token: number }
           onAddFiles={() => void addFiles()} onUseClips={() => void addFromClips()} onPlace={place}
           onRemoveMedia={id => {const current=targetDoc(); if(current)applyEdit(removeMedia(current, id), 'Remove media')}} onTranscribe={id => {if(run){setLibrary(undefined);director.report('Keep or discard this preview before transcribing.')}else void transcribe(id)}} onCancelTranscribe={cancelTranscribe} />:null
   const exportKey = actionHost && !hidden ? createPortal(<>
-    {doc && (() => { const state = exportButton(exporting); return <button type="button" className={'button primary small edit-export' + (exporting === null ? '' : ' running')}
-        title={able.renderer.why || undefined} disabled={((!total || !!review || !!run) && exporting === null) || !able.renderer.on || state.disabled}
-        onClick={() => void render()}><ArrowUpFromLine size={16} aria-hidden="true" /> {state.label}
-        {state.fill !== null && <i className="edit-export-fill" role="progressbar" aria-label="Export progress"
-          aria-valuemin={0} aria-valuemax={100} aria-valuenow={state.fill} style={{ width: state.fill + '%' }} />}
-        {state.fill === null && exporting !== null && <i className="edit-export-fill indeterminate" role="progressbar" aria-label="Export progress" style={{ width: '100%' }} />}</button> })()}
+    {doc && <ExportButton exporting={exporting} able={able} idle={!total || !!review || !!run} onExport={() => void render()} />}
   </>, actionHost) : null
 
   return <section className={doc?"edits-view cut-mode-on":"edits-view"} hidden={hidden} aria-label="Edits" onContextMenu={openItemMenu}>
     {crumbs}
     {heading}
     {exportKey}
-    {briefing&&<div className="edit-brief-backdrop" role="dialog" aria-modal="true" aria-label="Start a new edit" onKeyDown={e=>{if(e.key==='Escape')setBriefing(false)}}>
-      <div className="edit-brief-dialog">
-        <h2>New edit</h2>
-        <p className="edit-hint">Tell the editor what you have in mind, then choose your videos. You can skip any of it.</p>
-        <EditBrief assistant={able.assistant.on} adding={adding} onStart={brief=>{setBriefing(false);void startFromFiles(brief)}} onSkip={()=>{setBriefing(false);startEdit()}} />
-        <button type="button" className="text-button" onClick={()=>setBriefing(false)}>Cancel</button>
-      </div>
-    </div>}
+    {briefing&&<NewEditDialog assistant={able.assistant.on} adding={adding} onClose={()=>setBriefing(false)} onStart={brief=>void startFromFiles(brief)} onSkip={()=>startEdit()} />}
 
     {!doc
-      ? <div className="edit-empty">
-        <Film size={30} aria-hidden="true" />
-        <h2>Edits</h2>
-        <p>Cut, caption and polish videos on a timeline with tracks, with the AI doing the first pass. You stay in control of every change.</p>
-        <EditBrief assistant={able.assistant.on} adding={adding} onStart={brief => void startFromFiles(brief)} onSkip={() => startEdit()} />
-        <div className="tab-empty-actions">
-          <button type="button" className="button outline" onClick={onOpenProjects}>Go home</button>
-        </div>
-      </div>
+      ? <EditEmpty assistant={able.assistant.on} adding={adding} onStart={brief => void startFromFiles(brief)} onSkip={() => startEdit()} onHome={onOpenProjects} />
       : <>
         <EditRail tab={shelf} chat={able.assistant.on?()=>setLibrary(undefined):undefined} hide={able.styles.on?[]:['Styles']} choose={name=>{if(review){setNotice('Resolve this preview before using the library.');return}setLibrary(shelf===name&&able.assistant.on?undefined:name)}}/>
 
-        <div className="edit-viewer">
-          <div className="edit-panel-head preview-head">
-            {run && <b className="preview-name">{run.before?'Original':'● Live preview'}</b>}
-            <PreviewActions d={director}/>
-            {review && <span className="preview-draft">AI draft</span>}
-            <div className="titlebar-space" />
-            {!run&&!review&&<Choice inline label="Shape" icon={<RectangleHorizontal size={16} aria-hidden="true" />} value={doc.format}
-              options={[{ value: 'landscape', label: '16:9' }, { value: 'portrait', label: '9:16' }]}
-              onChange={format => { const current=targetDoc(); if(current)applyEdit(setFormat(current, format),'Shape') } } />}
-            <Choice inline label="Guides" title="Guides on the preview" value={original ? 'compare' : guide}
-              options={[...GUIDES.map(value => ({ value: value as string, label: GUIDE_LABELS[value] })), { value: 'compare', label: 'Compare' }]}
-              onChange={v => { compare(v === 'compare'); if (v !== 'compare') guides(v as Guide) }} />
-            <span className="edit-head-bar" aria-hidden="true" />
-            <button type="button" className="icon-button" aria-label="Fullscreen" title="Fullscreen"
-              onClick={e => void e.currentTarget.closest('.edit-viewer')?.querySelector('.edit-stage')?.requestFullscreen()}><Scan size={16} aria-hidden="true" /></button>
-            <Menu label="More preview settings" className="ui-icon" items={[
-              { label: guide === 'off' ? 'Show the safe area' : 'Hide the guides', run: () => guides(guide === 'off' ? 'safe' : 'off') },
-              { label: original ? 'Stop comparing' : 'Compare with the original', run: () => compare(!original) },
-            ]}><MoreHorizontal size={16} aria-hidden="true" /></Menu>
-          </div>
-          <div className="edit-frame">
-            <div className={`edit-stage ${stage}`}>
-              {!hidden && screen && <EditCanvas doc={screen} playback={playback} selected={review ? undefined : item} original={original} onError={setNotice}
-                guide={guide} resize={(scale,done)=>adjustCanvas({scale},done)} onChange={(x,y,done)=>adjustCanvas({x,y},done)}/>}
-              {run?.frame && !run.before && <span className="cut-overlay">{run.frame.label}</span>}
-            </div>
-          </div>
-          <div className="cut-scrub">
-            {run?.frame&&!run.before&&total>0&&<span style={{left:100*run.frame.at/total+'%',width:100*(run.frame.until-run.frame.at)/total+'%'}}/>}
-            <input className="cut-seek" aria-label="Preview position" type="range" min={0} max={total} step={.01} value={Math.min(total,time)} style={{background:'linear-gradient(to right,var(--lime) '+(100*time/(total||1))+'%,#464744 0)'}} onChange={e=>seek(+e.target.value)}/></div>
-          <div className="edit-transport">
-            <span className="mono edit-clock"><span className="now">{preciseClock(time)}</span> <span className="total">/ {preciseClock(total)}</span></span>
-            <div className="titlebar-space" />
-            <div className="transport-keys">
-              <button className="icon-button" aria-label="Go to start" title="Go to start" onClick={()=>{pause();seek(0)}}><SkipBack size={16} aria-hidden="true" /></button>
-              <button className="icon-button" aria-label="Previous frame" title="Previous frame" onClick={()=>{pause();seek(time-1/30)}}><StepBack size={16} aria-hidden="true" /></button>
-              <button type="button" className="icon-button play" aria-label={playing ? 'Pause' : 'Play'} title="Play / pause (Space)" disabled={total <= 0} onClick={playback.toggle}>
-                {playing ? <Pause size={18} aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}</button>
-              <button className="icon-button" aria-label="Next frame" title="Next frame" onClick={()=>{pause();seek(time+1/30)}}><StepForward size={16} aria-hidden="true" /></button>
-              <button className="icon-button" aria-label="Go to end" title="Go to end" onClick={()=>{pause();seek(total)}}><SkipForward size={16} aria-hidden="true" /></button>
-            </div>
-            <div className="titlebar-space" />
-            <Choice inline label="Preview speed" title="Playback speed" value={playback.speed}
-              options={[.5, 1, 1.5, 2].map(sp => ({ value: sp, label: sp + '×' }))} onChange={playback.setSpeed} />
-            <span className="edit-head-bar" aria-hidden="true" />
-            <span className="transport-volume" title="Monitor volume">
-              <Volume2 size={16} aria-hidden="true" />
-              <Range label="Monitor volume" min={0} max={1} step={.01} value={playback.volume} onChange={playback.setVolume} />
-            </span>
-          </div>
-        </div>
+        <EditViewer doc={doc} screen={screen} review={!!review} director={director} item={item} hidden={hidden} total={total} original={original} compare={compare}
+          guide={guide} guides={guides} onFormat={format => { const current=targetDoc(); if(current)applyEdit(setFormat(current, format),'Shape') } }
+          adjustCanvas={adjustCanvas} setNotice={setNotice} />
 
         <div className="edit-side">
           {able.assistant.on&&(!library||review)&&<div className="cut-head"><strong>AI</strong></div>}
           {!able.assistant.on&&<p className="edit-hint">{able.assistant.why}</p>}
-          {review&&<div className="edit-panel-body studio-review">
-            <h3>{review.name}</h3><b>Preview ready · {clock(editDuration(doc))} → {clock(editDuration(review.draft))}</b>
-            {review.note&&<small>{review.note}</small>}
-            {review.recipe&&<><small>{review.recipe.filter} · {review.recipe.title} · {review.recipe.transition} · {review.recipe.shot}s preset pacing</small>
-            <label>Target duration <input type="number" min="1" max="3600" placeholder="Auto" value={review.target??''}
-              onChange={e=>previewStyle(review.recipe!,review.picks,Math.max(0,Math.min(3600,Number(e.target.value)))||undefined)}/> s</label></>}
-            {review.groups?.map(g=><Toggle key={g} label={g} on={!!review.picks?.includes(g)} onChange={on=>previewStyle(review.recipe!,on?[...review.picks!,g]:review.picks!.filter(x=>x!==g),review.target)} />)}
-            <div className="edit-actions"><button className="button outline small" onClick={()=>setBefore(!before)}>{before?'Show draft':'Compare original'}</button>
-            <button className="button primary small" disabled={review.picks?.length===0} onClick={applyProposalHere}>{review.recipe?'Apply style':'Apply changes'}</button>
-            {review.recipe&&<button className="button outline small" disabled={review.picks?.length===0} onClick={()=>void applyProposal()}>Save as new edit</button>}</div>
-            {review.recipe&&<small>Apply style keeps the draft in this edit. Save as new edit keeps both.</small>}
-            <button className="text-button" onClick={()=>setProposal(null)}>Dismiss preview</button>
-          </div>}
+          {review&&<StyleReview review={review} doc={doc} before={before} setBefore={setBefore} previewStyle={previewStyle}
+            onApply={applyProposalHere} onSaveAsNew={()=>void applyProposal()} onDismiss={()=>setProposal(null)} />}
           {able.assistant.on&&<div className="assistant-body" hidden={!!review}>
           <EditAssistant director={{
             view:director,

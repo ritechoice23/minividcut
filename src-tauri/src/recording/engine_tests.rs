@@ -975,8 +975,9 @@ fn a_take_and_a_stream_run_side_by_side_and_neither_stops_the_other() {
     destination(&studio, &server);
     studio.engine.go_live().unwrap();
     until(|| live_state(&studio) == "live");
-    // A take starts and stops while live, and the stream goes on through both.
-    let saved = studio.record(Duration::from_secs(4));
+    // A take starts and stops while live, and the stream goes on through both. Long enough
+    // for a slow computer that drops frames to show several sync marks.
+    let saved = studio.record(Duration::from_secs(8));
     let (count, worst) = worst_sync(&saved.path, f64::from(saved.fps));
     assert!(count >= 2 && worst < 0.05, "the take drifted while streaming: {count} markers, {worst:.3} s");
     assert_eq!(live_state(&studio), "live", "stopping the take touched the stream");

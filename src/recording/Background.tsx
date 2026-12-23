@@ -7,7 +7,7 @@ import { cutoutApi, hex, megabytes, NO_CUTOUT, rgb, useCutoutModels, type Backdr
 import type { Source } from './types'
 
 const KINDS: { value: Backdrop['kind']; label: string }[] = [
-  { value: 'blur', label: 'Blur' }, { value: 'colour', label: 'Colour' }, { value: 'image', label: 'Image' }, { value: 'video', label: 'Video' },
+  { value: 'blur', label: 'Blur' }, { value: 'colour', label: 'Color' }, { value: 'image', label: 'Image' }, { value: 'video', label: 'Video' },
 ]
 const PRESET_COLOURS: [number, number, number][] = [[24, 24, 27], [245, 245, 244], [37, 99, 235], [22, 163, 74], [234, 88, 12], [147, 51, 234]]
 const IMAGES = ['png', 'jpg', 'jpeg', 'webp', 'bmp']
@@ -74,8 +74,8 @@ export function Background({ source, onCutout, onControl }: {
     <div className="rec-row"><strong>Background</strong><i />
       {status?.state === 'starting' && backdropOn && <LoaderCircle size={15} className="spin" aria-label="Getting ready" />}</div>
     <Choice label="Remove the background" value={cutout.mode} onChange={setMode}
-      options={[{ value: 'off', label: 'Off' }, { value: 'ai', label: 'Smart (AI)', detail: 'Finds the person, any wall' }, { value: 'key', label: 'Colour key', detail: 'For a plain green or coloured wall' }]} />
-    {!overview?.supported && overview && cutout.mode === 'ai' && <p className="rec-hint" role="alert"><TriangleAlert size={13} />The smart mode isn’t available on this computer yet. Colour key still works.</p>}
+      options={[{ value: 'off', label: 'Off' }, { value: 'ai', label: 'Smart (AI)', detail: 'Finds the person, any wall' }, { value: 'key', label: 'Color key', detail: 'For a plain green or colored wall' }]} />
+    {!overview?.supported && overview && cutout.mode === 'ai' && <p className="rec-hint" role="alert"><TriangleAlert size={13} />The smart mode isn’t available on this computer yet. Color key still works.</p>}
 
     {needsModel && <div className="rec-callout">
       <b>Download a model</b>

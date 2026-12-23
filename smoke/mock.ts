@@ -188,6 +188,7 @@ localStorage.setItem('minividcut.draft', JSON.stringify({
   format: 'portrait', quality: 'high', framing: 'fill',
   positions: { landscape: { x: .5, y: .5 }, portrait: { x: .5, y: .5 } },
   captions: {}, captionStyle: null,
+  transcript: [{ range: { start: 0, end: source.duration }, cues: said.map((text, at) => ({ start: at * 10 + 1, end: at * 10 + 8, text })) }],
 }))
 
 localStorage.setItem('minividcut.preferences', JSON.stringify({ aiProvider: 'claude', aiConsent: { claude: true } }))

@@ -3,8 +3,8 @@ import type { ReactNode } from 'react'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { confirm, open, save } from '@tauri-apps/plugin-dialog'
 import {
-  AudioLines, Clapperboard, Crop, Film, FolderOpen, Keyboard, Layers, LoaderCircle, Music2, Palette, Scissors, Sparkles, Split,
-  Subtitles, WandSparkles, X, Video,
+  AudioLines, Clapperboard, Crop, FolderOpen, Keyboard, Layers, LoaderCircle, Music2, Palette, Scissors, Split, Subtitles,
+  WandSparkles, X, Video,
 } from 'lucide-react'
 import { clipSegments, keptDuration, keptParts, MAX_CLIPS, segmentAt, splitRange, stamp, validRange } from './clip'
 import type { Clip, Range } from './clip'
@@ -97,6 +97,7 @@ import { useClipCommands } from './clips/useClipCommands'
 import { ClipsViewer } from './clips/ClipsViewer'
 import { ClipsTimeline } from './clips/ClipsTimeline'
 import { AppTopBar } from './AppTopBar'
+import { ClipsRail } from './clips/ClipsRail'
 
 export function App() {
   const capture = useCapture()
@@ -1079,25 +1080,11 @@ export function App() {
         preferences={preferences} request={editRequest} onList={setEdits} onPreferences={setPreferences} onOpenAiSettings={openAiSettings}
         onTranscribe={transcribeMedia} onCancelTranscribe={() => cancelSpeech('edits')} onOpenProjects={() => setAppTab('projects')} />
       <main hidden={settingsOpen || !hasSource || appTab !== 'clips'} className={`workspace${timelineZoom > 1 ? ' timeline-zoomed' : ''}${sections.length ? ' reviewing' : ''}${hasSource ? ' docked' : ''}${momentsOpen && hasSource ? ' finding' : ''}`}>
-        <nav className="rail" aria-label="Tools">
-          {multipleVideos && <button id="rail-videos" className="rail-button" aria-pressed={!momentsOpen && panel === 'videos'}
-            aria-controls="videos-panel" disabled={!canOpenPanels} onClick={() => togglePanel('videos')}>
-            <Film size={19} /><span>Videos</span>
-          </button>}
-          <button id="rail-smart-split" className="rail-button" aria-pressed={momentsOpen} aria-controls="find-panel" aria-expanded={momentsOpen}
-            disabled={!hasSource || loading} title="Find Clips: search with AI or split by time (/)"
-            onClick={() => setMomentsOpen(open => !open)}>
-            {momentRunning || folderSearch ? <LoaderCircle size={19} className="spin" /> : <Sparkles size={19} />}
-            <span>Find Clips</span>
-          </button>
-          {RAIL.map(item => <button key={item.id} id={`rail-${item.id}`} className="rail-button" aria-pressed={!momentsOpen && panel === item.id}
-            aria-controls={`${item.id}-panel`} disabled={!canOpenPanels || ((item.id === 'design' || item.id === 'bookends') && busy)}
-            onClick={() => togglePanel(item.id)}>
-            {item.busy ? <LoaderCircle size={19} className="spin" /> : item.icon}
-            <span>{item.label}</span>
-            {item.badge !== undefined && <em className="rail-badge">{item.badge}</em>}
-          </button>)}
-        </nav>
+        <ClipsRail
+          busy={busy} canOpenPanels={canOpenPanels} folderSearch={folderSearch} hasSource={hasSource} loading={loading}
+          momentRunning={momentRunning} momentsOpen={momentsOpen} multipleVideos={multipleVideos} panel={panel}
+          items={RAIL} setMomentsOpen={setMomentsOpen} togglePanel={togglePanel}
+        />
 
         {(momentsOpen || multipleVideos) && hasSource && <FindPanel open={momentsOpen}
           onClose={() => { setMomentsOpen(false); askInput.current?.blur() }}

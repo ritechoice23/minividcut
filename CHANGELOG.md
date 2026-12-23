@@ -6,12 +6,14 @@
 - **The AI now works in the editor, step by step.** A request in Edits is carried out with the editor's own tools. It reads what is said, makes a change, sees the result and goes on, while you watch the timeline change. One Undo takes the whole request back.
 - **Finish this video.** Type / in the AI box to go from raw footage to ready to export. You get a short plan first, and nothing changes until you say “go”.
 - **Cuts that do not clip words.** The AI's cuts land in the quiet between words, measured from the sound. Joins in the sound no longer click.
-- **Checked before it says done.** MiniVidCut looks for clipped words, long silences, unreadable text and loud music, and has the AI fix what it finds.
+- **Checked before it says done.** MiniVidCut looks for clipped words, long silences, unreadable or cut-off text and loud music, and has the AI fix what it finds.
 - **Nothing lost halfway.** If the app closes or the AI stops during a request, the steps it had done are still there. **Finish this video** also keeps a copy of the edit as it was before.
 - **Ask with markers.** Right-click a marker to ask for a change there, let the AI do them all, then approve each one.
-- **Review this edit.** A strict second look at what to fix. It changes nothing until you say “go”.
+- **Review this edit.** A strict second look at what to fix, by an assistant that did not make the edit. It changes nothing until you say “go”. **Finish with a second look** does this for you at the end.
+- **It remembers your style.** Say “always do it like this” and the AI notes the captions, titles and pace of an edit for all your videos. It also keeps in mind what you asked for when you started the edit.
 - **Point with @.** Name a file, shot, track or marker in your request.
 - **More the AI can do.** Keep the speaker in the middle of a tall video, even out the volume between recordings, and match colours by measuring them.
+- **Caption size.** Make captions in Edits bigger or smaller, in the Inspector under Look or by asking. Bigger ones wrap onto more lines.
 - **Choose how strongly noise is cleaned.** A slider in the Inspector, for voices that sounded too processed or not clean enough.
 - **More room for the AI and the library.** They now use the full height of the window, with the timeline beside them.
 - **Let it see your edit** now sends the moments the assistant asks to look at, in your edit or its files, up to 48 small stills with a request instead of 8. It can find a shot by what is in it. It is still off unless you turned it on.

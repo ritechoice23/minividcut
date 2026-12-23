@@ -41,7 +41,7 @@ The phone downloads the camera page from our website and can cache the page for 
 | You connect an account | A standard sign-in request, and your account's name and picture are read back | Google, TikTok or Meta (Facebook) |
 | First use of a speech or clip-finding model | A one-time download of the model file to your PC. No personal data is sent | The model's download host |
 | Checking for app updates | A request for the latest release | GitHub |
-| You choose an AI assistant (Claude Code, Codex or OpenCode) in Settings | Your request and relevant text such as transcript lines, timing, selection context, translation language or sticker description. In Edits this includes file names, timeline details and measured quiet parts. Audio is never sent. Pictures are sent only if you turn on **Let it see your edit** in Settings (off by default): then small still pictures of the edit and the files in it go with each Edits request, up to 48, at the moments the assistant asks to see. | The assistant you chose, under your own plan or key |
+| You choose an AI assistant (Claude Code, Codex or OpenCode) in Settings | Your request and relevant text such as transcript lines, timing, selection context, translation language or sticker description. In Edits this includes file names, timeline details, measurements of the sound and picture as numbers, and the notes it keeps about your taste (stored on this computer). Audio is never sent. Pictures are sent only if you turn on **Let it see your edit** in Settings (off by default): then small still pictures of the edit and the files in it go with each Edits request, up to 48, at the moments the assistant asks to see. | The assistant you chose, under your own plan or key |
 
 Nothing else is sent anywhere.
 

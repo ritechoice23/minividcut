@@ -3,6 +3,7 @@
 // Not part of the build: Vite only builds the root index.html.
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import { addMedia, editFileId, newEdit, placeMedia } from '../src/edit-doc'
+import { runSmoke } from './run'
 
 
 const source = { path: 'C:/smoke/talk.mp4', name: 'talk.mp4', duration: 60, width: 1920, height: 1080, bytes: 1_000_000 }
@@ -26,8 +27,10 @@ function silence(seconds: number) {
 const calls: { command: string; args: unknown }[] = []
 const unhandled = new Set<string>()
 // Set `window.smoke.accept = true` to answer Yes to every confirmation; by default they are declined.
-// Set `window.smoke.exportDelay` to a number of milliseconds to keep an export running that long.
-const smoke = { calls, unhandled, accept: false, exportDelay: 0 }
+// Set `window.smoke.exportDelay` to a number of milliseconds to keep an export running that long,
+// and `window.smoke.speechDelay` to do the same for each transcription.
+// `await window.smoke.run()` goes through the main Clips flows and reports each check (see run.ts).
+const smoke = { calls, unhandled, accept: false, exportDelay: 0, speechDelay: 0, run: runSmoke }
 Object.assign(window, { isTauri: true, smoke })
 
 /** A pretend assistant that writes its answer piece by piece, as the real one does. */
@@ -79,9 +82,12 @@ const answers: Record<string, (args: any) => unknown> = {
     speech = true
   },
   // Speech for a range, in seconds from its start; the on-device model picks the first excerpt it is shown.
-  generate_captions: ({ request }) => said.map((text, at) => ({ start: at * 10 + 1, end: at * 10 + 8, text }))
-    .filter(cue => cue.end > request.range.start && cue.start < request.range.end)
-    .map(cue => ({ ...cue, start: Math.max(0, cue.start - request.range.start), end: Math.min(request.range.end, cue.end) - request.range.start })),
+  generate_captions: async ({ request }) => {
+    if (smoke.speechDelay > 0) await new Promise(resolve => setTimeout(resolve, smoke.speechDelay))
+    return said.map((text, at) => ({ start: at * 10 + 1, end: at * 10 + 8, text }))
+      .filter(cue => cue.end > request.range.start && cue.start < request.range.end)
+      .map(cue => ({ ...cue, start: Math.max(0, cue.start - request.range.start), end: Math.min(request.range.end, cue.end) - request.range.start }))
+  },
   select_moment: () => ({ index: 0, confident: true, strength: 1 }),
   // The assistant picks the third and fourth lines of the transcript as clips (cue numbers in its prompt).
   run_agent_search: ({ task }) => task === 'clips'

@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     io::{BufRead, BufReader, Read, Write},
-    net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
+    net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream},
     sync::{
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         mpsc, Arc, Mutex, MutexGuard,
@@ -23,6 +23,8 @@ const MAX_BODY: usize = 1_000_000;
 const MAX_HEAD: u64 = 32_000;
 const MAX_CONNECTIONS: usize = 12;
 const SOCKET_WAIT: Duration = Duration::from_secs(10);
+/// How long a finished connection may take to go quiet.
+const CLOSE_WAIT: Duration = Duration::from_secs(1);
 /// The interface measures sound and draws frames for some calls, so it gets a while.
 pub(crate) const ANSWER_WAIT: Duration = Duration::from_secs(200);
 
@@ -182,7 +184,13 @@ fn reply(stream: &mut TcpStream, status: &str, body: Option<&Value>) -> std::io:
         "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )?;
-    stream.flush()
+    stream.flush()?;
+    // Closing while part of the request is still unread makes the system reset the connection,
+    // and the answer is lost with it. So say this side is done, then read what is left.
+    stream.shutdown(Shutdown::Write)?;
+    stream.set_read_timeout(Some(CLOSE_WAIT))?;
+    let _ = std::io::copy(&mut stream.take(MAX_BODY as u64), &mut std::io::sink());
+    Ok(())
 }
 
 fn serve(shared: &Shared, mut stream: TcpStream) -> std::io::Result<()> {
@@ -379,6 +387,8 @@ mod tests {
             "403"
         );
         assert_eq!(send(&server, "GET", "", &secret, "").0, "405");
+        // The refusal still arrives when a long request was not read to its end.
+        assert_eq!(send(&server, "POST", "", "wrong", &"x".repeat(400_000)).0, "401");
         assert_eq!(send(&server, "POST", "", &secret, "not json").0, "400");
         assert_ne!(secret, self::server().shared.secret);
     }

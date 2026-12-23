@@ -120,6 +120,7 @@ import { useSequenceCompositor } from './sequence-compositor'
 import { activeTime, playbackClock, useEditor } from './editor-store'
 import { AccessibleScrubber, ClockDisplay, TimelinePlayhead } from './clips/playback'
 import { TimeField } from './clips/TimeField'
+import { clearHistory, clipDocument, documentSetters, mapHistory, recordStep, redoStep, undoStep, useClipDocument } from './clips/document-store'
 import { isPlaybackShortcut, isTextEditing } from './playback-shortcut'
 import type { Bookend, Bookends } from './bookends'
 
@@ -150,6 +151,11 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
 function Key({ children }: { children: ReactNode }) {
   return <kbd>{children}</kbd>
 }
+
+const {
+  setRange, setClips, setSections, setKeptRanges, setDraftCaptions, setDraftDesign, setSharedDesign, setMarks,
+  setProjectMusic, setProjectBookends, setSelectedDesignId, setSelectedId, setReviewIndex, setReviewClipId, setFraming, setPositions,
+} = documentSetters
 
 export function App() {
   const capture = useCapture()
@@ -245,11 +251,11 @@ export function App() {
   const [savingLinkedVideo, setSavingLinkedVideo] = useState(false)
   const resumeAfterSourceSwap = useRef(false)
   const [dragging, setDragging] = useState(false)
-  const [range, setRange] = useState<Range>({ start: 0, end: 0 })
-  const [clips, setClips] = useState<Clip[]>([])
-  const [reviewClipId, setReviewClipId] = useState<number | null>(null)
+  const range = useClipDocument(state => state.range)
+  const clips = useClipDocument(state => state.clips)
+  const reviewClipId = useClipDocument(state => state.reviewClipId)
   const [clipReviewOpen, setClipReviewOpen] = useState(false)
-  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const selectedId = useClipDocument(state => state.selectedId)
   const [timelineZoom, setTimelineZoom] = useState(1)
   const [timelineStart, setTimelineStart] = useState(0)
   const timelinePanned = useRef(false)
@@ -262,10 +268,10 @@ export function App() {
   const sequencePlaying = useEditor(state => state.sequencePlaying)
   const [muted, setMuted] = useState(false)
   const [previewVolume, setPreviewVolume] = useState(100)
-  const [projectMusic, setProjectMusic] = useState<Music | null>(null)
+  const projectMusic = useClipDocument(state => state.projectMusic)
   const [musicCacheRevision, setMusicCacheRevision] = useState(0)
   const [importedTracks, setImportedTracks] = useState<ImportedTrack[]>([])
-  const [projectBookends, setProjectBookends] = useState<Bookends>({})
+  const projectBookends = useClipDocument(state => state.projectBookends)
   const musicPlayer = useRef<HTMLAudioElement>(null)
   const setMusicPlayer = useCallback((audio: HTMLAudioElement | null) => {
     if (musicPlayer.current !== audio) musicPlayer.current?.pause()
@@ -292,8 +298,8 @@ export function App() {
   }, [])
   const [draftFormat, setFormat] = useState<Format>(preferences.defaultFormat)
   const [draftQuality, setQuality] = useState<Quality>(preferences.defaultQuality)
-  const [draftFraming, setFraming] = useState<Framing>('fill')
-  const [positions, setPositions] = useState({ landscape: CENTER, portrait: CENTER })
+  const draftFraming = useClipDocument(state => state.framing)
+  const positions = useClipDocument(state => state.positions)
   const [previewAspect, setPreviewAspect] = useState(0)
   const [speakerProgress, setSpeakerProgress] = useState<{ percent: number; canceling: boolean } | null>(null)
   const findingSpeaker = speakerProgress !== null
@@ -337,8 +343,8 @@ export function App() {
   const [exportFolder, setExportFolder] = useState(() => localStorage.getItem(EXPORT_FOLDER_KEY) ?? '')
   const [shortcuts, setShortcuts] = useState(false)
   const [splitMode, setSplitMode] = useState<'mark' | 'add'>('mark')
-  const [sections, setSections] = useState<Range[]>([])
-  const [keptRanges, setKeptRanges] = useState<Range[]>([])
+  const sections = useClipDocument(state => state.sections)
+  const keptRanges = useClipDocument(state => state.keptRanges)
   const [momentsOpen, setMomentsOpen] = useState(false)
   // The Captions panel has two tabs: the words themselves, and how they look.
   const [captionTab, setCaptionTab] = useState<'captions' | 'style'>('captions')
@@ -395,7 +401,7 @@ export function App() {
     matches: Map<string, MomentPick>
   }>({ revision: 0, batches: [], matches: new Map() })
   const playingMoment = useRef<Moment | null>(null)
-  const [reviewIndex, setReviewIndex] = useState<number | null>(null)
+  const reviewIndex = useClipDocument(state => state.reviewIndex)
   const [renaming, setRenaming] = useState<number | null>(null)
   const [clipActions, setClipActions] = useState<number | null>(null)
   const closeClipActions = useCallback(() => setClipActions(null), [])
@@ -415,10 +421,10 @@ export function App() {
   const [captionModel, setCaptionModel] = useState<CaptionModel | null>(null)
   const [captionProgress, setCaptionProgress] = useState<CaptionProgress | null>(null)
   const [captionStatus, setCaptionStatus] = useState<{ key: string; text: string } | null>(null)
-  const [draftCaptions, setDraftCaptions] = useState<Record<string, CaptionTrack | undefined>>({})
-  const [draftDesign, setDraftDesign] = useState<DesignLayer[]>([])
-  const [sharedDesign, setSharedDesign] = useState<DesignLayer[]>([])
-  const [marks, setMarks] = useState<Mark[]>([])
+  const draftCaptions = useClipDocument(state => state.draftCaptions)
+  const draftDesign = useClipDocument(state => state.draftDesign)
+  const sharedDesign = useClipDocument(state => state.sharedDesign)
+  const marks = useClipDocument(state => state.marks)
   // Picture guides on the preview (safe area, short-video app zones, thirds, centre). A view setting, never saved in a project.
   const [guide, setGuideState] = useState<Guide>(() => {
     try { const saved = localStorage.getItem('minividcut.clip-guide'); return GUIDES.find(item => item === saved) ?? 'off' } catch { return 'off' }
@@ -428,7 +434,7 @@ export function App() {
     try { localStorage.setItem('minividcut.clip-guide', next) } catch { /* the guide still shows for this session */ }
   }
   const [sharedAddTarget, setSharedAddTarget] = useState<string | null>(null)
-  const [selectedDesignId, setSelectedDesignId] = useState<string | null>(null)
+  const selectedDesignId = useClipDocument(state => state.selectedDesignId)
   const sharedCaptionStyle = useRef<CaptionStyle | null>(null)
   const captionJob = useRef<{ keys: Set<string>; cancelled: boolean } | null>(null)
   const listenJob = useRef<{ canceled: boolean } | null>(null)
@@ -706,29 +712,13 @@ export function App() {
   const selectedClipRef = useRef(selectedClip)
   selectedClipRef.current = selectedClip
 
-  // Editing history is a snapshot of the timeline state, not of playback.
-  // record() is called before a mutation so undo restores the previous state.
-  const past = useRef<EditSnapshot[]>([])
-  const future = useRef<EditSnapshot[]>([])
+  // Editing history lives in the document store. recordEdit() is called before a change so undo restores the state before it.
   const captionEditAt = useRef(0)
   const designTextEdit = useRef<{ id: string; at: number } | null>(null)
-  const [, setHistoryRevision] = useState(0)
-  // Read through a ref so memoized callbacks always snapshot the latest state.
-  const editorState = useRef({ range, clips, sections, keptRanges, draftCaptions, draftDesign, sharedDesign, marks, projectMusic, projectBookends, selectedDesignId, selectedId, reviewIndex, reviewClipId })
-  editorState.current = { range, clips, sections, keptRanges, draftCaptions, draftDesign, sharedDesign, marks, projectMusic, projectBookends, selectedDesignId, selectedId, reviewIndex, reviewClipId }
-  const editorFrame = useRef({ framing: draftFraming, positions })
-  editorFrame.current = { framing: draftFraming, positions }
-  const takeSnapshot = (includeFrame: boolean): EditSnapshot => ({
-    ...editorState.current,
-    frame: includeFrame ? editorFrame.current : undefined,
-  })
   const recordEdit = (includeFrame = false) => {
     designTextEdit.current = null
-    past.current.push(takeSnapshot(includeFrame))
-    if (past.current.length > 100) past.current.shift()
-    future.current = []
+    recordStep(includeFrame)
     setEditStatus('Edit applied.')
-    setHistoryRevision(revision => revision + 1)
   }
   const recordRapidEdit = () => {
     const now = performance.now()
@@ -741,47 +731,20 @@ export function App() {
     if (prior?.id !== id || now - prior.at > 800) recordEdit()
     designTextEdit.current = { id, at: now }
   }
-  const applySnapshot = (state: EditSnapshot) => {
-    designTextEdit.current = null
-    setRange(state.range)
-    setClips(state.clips)
-    setSections(state.sections)
-    setKeptRanges(state.keptRanges)
-    setDraftCaptions(state.draftCaptions)
-    setDraftDesign(state.draftDesign)
-    setSharedDesign(state.sharedDesign)
-    setMarks(state.marks)
-    setProjectMusic(current => restoreMusic(current, state.projectMusic))
-    setProjectBookends(state.projectBookends)
-    setSelectedDesignId(state.selectedDesignId)
-    setSelectedId(state.selectedId)
-    setReviewIndex(state.reviewIndex)
-    setReviewClipId(state.reviewClipId)
-    if (state.frame) {
-      setFraming(state.frame.framing)
-      setPositions(state.frame.positions)
-    }
-  }
   const undoEdit = () => {
-    const previous = past.current.pop()
-    if (!previous) return
-    future.current.push(takeSnapshot(Boolean(previous.frame)))
-    applySnapshot(previous)
+    designTextEdit.current = null
+    if (!undoStep()) return
     setNotice('')
     setEditStatus('Undone.')
-    setHistoryRevision(revision => revision + 1)
   }
   const redoEdit = () => {
-    const next = future.current.pop()
-    if (!next) return
-    past.current.push(takeSnapshot(Boolean(next.frame)))
-    applySnapshot(next)
+    designTextEdit.current = null
+    if (!redoStep()) return
     setNotice('')
     setEditStatus('Redone.')
-    setHistoryRevision(revision => revision + 1)
   }
-  const canUndo = past.current.length > 0
-  const canRedo = future.current.length > 0
+  const canUndo = useClipDocument(state => state.past.length > 0)
+  const canRedo = useClipDocument(state => state.future.length > 0)
 
   const activeMusic = effectiveMusic(projectMusic, selectedClip?.music)
   const musicTrack = activeMusic?.track
@@ -1116,8 +1079,7 @@ export function App() {
       refreshProjects()
       ++sourceRequest.current
       cancelSpeakerSearch()
-      past.current = []
-      future.current = []
+      clearHistory()
       captionEditAt.current = 0
       designTextEdit.current = null
       stopMomentSearch()
@@ -1289,8 +1251,7 @@ export function App() {
         setRange(current => extend(current, []).range)
         setKeptRanges(current => extend({ start: 0, end: 0 }, current).keptRanges)
         const extendHistory = (state: EditSnapshot) => ({ ...state, ...extend(state.range, state.keptRanges) })
-        past.current = past.current.map(extendHistory)
-        future.current = future.current.map(extendHistory)
+        mapHistory(extendHistory)
       } catch (error) {
         setNotice(message(error))
       } finally {
@@ -1769,7 +1730,7 @@ export function App() {
   const updateDesign = (scope: DesignEntry['scope'], clipId: number | null,
     change: (items: DesignLayer[]) => DesignLayer[], typing?: string) => {
     if (musicSourceRevision !== sourceRequest.current || exportLock.current || importLock.current) return false
-    const state = editorState.current
+    const state = clipDocument.getState()
     const clip = state.clips.find(item => item.id === clipId)
     if (scope === 'local' && clipId !== null && !clip) return false
     const layers = scope === 'shared' ? state.sharedDesign : clipId === null ? state.draftDesign : clip?.design ?? []
@@ -1822,7 +1783,7 @@ export function App() {
       return layers.map(item => item.id === replacing.id ? { ...item, ...asset } : item)
     })
     if (!updated) throw new Error('The original design target is unavailable. Choose an image again.')
-    if (editorState.current.selectedId === selectedId) setSelectedDesignId(replacing?.id ?? layer.id)
+    if (clipDocument.getState().selectedId === selectedId) setSelectedDesignId(replacing?.id ?? layer.id)
   }
   /** Moves a layer made for one clip to "All clips", so it shows on every clip and edits to it update them all. */
   const shareDesign = (entry: DesignEntry) => {
@@ -3683,7 +3644,7 @@ export function App() {
     if (!await confirm(`Remove ${count} from this project? Your source video and exported files will stay unchanged. You can undo this action.`, {
       title: 'Clear all clips?', okLabel: 'Clear all clips', cancelLabel: 'Cancel',
     })) return
-    if (editorState.current.clips !== clips || exportLock.current || captionJob.current) {
+    if (clipDocument.getState().clips !== clips || exportLock.current || captionJob.current) {
       setNotice('The clip list changed or is in use. Please try again.')
       return
     }

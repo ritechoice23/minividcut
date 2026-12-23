@@ -1355,6 +1355,7 @@ fn thumbnail_batch(path: &Path, times: &[f64]) -> Vec<String> {
 
 const PEAK_RATE: u32 = 8000;
 const MAX_PEAKS: usize = 4000;
+const MAX_STEPS_SECONDS: f64 = 6.0 * 3600.0;
 
 /// Folds 16-bit mono samples into `count` loudness buckets, scaled so the
 /// loudest bucket is 255. Silent audio stays flat instead of being boosted.
@@ -1414,28 +1415,47 @@ fn peak_buckets(mut samples: impl Read, total: u64, count: usize) -> std::io::Re
 #[tauri::command]
 pub async fn audio_peaks(path: PathBuf, duration: f64, count: usize) -> Result<Vec<u8>> {
     background(move || {
-        let path = peak_source(&path)?;
-        if !duration.is_finite() || duration < MIN_CLIP || count == 0 || count > MAX_PEAKS {
+        if count > MAX_PEAKS {
             return Err("Invalid waveform request.".into());
         }
-        let mut cmd = ffmpeg();
-        input(&mut cmd, &path)
-            .args(["-vn", "-ac", "1", "-ar"])
-            .arg(PEAK_RATE.to_string())
-            .args(["-f", "s16le", "pipe:1"]);
-        let mut child = cmd
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|error| launch_error("ffmpeg", error))?;
-        let stdout = child.stdout.take().expect("FFmpeg stdout was piped");
-        let total = (duration * f64::from(PEAK_RATE)) as u64;
-        let peaks = peak_buckets(BufReader::new(stdout), total, count);
-        let _ = child.wait();
-        let peaks = peaks.map_err(|error| error.to_string())?;
-        Ok(if peaks.iter().all(|peak| *peak == 0) { Vec::new() } else { peaks })
+        measure_peaks(&path, duration, count)
     })
     .await
+}
+
+/// Loudness of every 20 ms, fine enough to find the quiet between two words.
+#[tauri::command]
+pub async fn sound_steps(path: PathBuf, duration: f64) -> Result<tauri::ipc::Response> {
+    background(move || {
+        if !duration.is_finite() || duration > MAX_STEPS_SECONDS {
+            return Err("This file is too long to measure closely.".into());
+        }
+        measure_peaks(&path, duration, (duration * 50.0).ceil() as usize).map(tauri::ipc::Response::new)
+    })
+    .await
+}
+
+fn measure_peaks(path: &Path, duration: f64, count: usize) -> Result<Vec<u8>> {
+    let path = peak_source(path)?;
+    if !duration.is_finite() || duration < MIN_CLIP || count == 0 {
+        return Err("Invalid waveform request.".into());
+    }
+    let mut cmd = ffmpeg();
+    input(&mut cmd, &path)
+        .args(["-vn", "-ac", "1", "-ar"])
+        .arg(PEAK_RATE.to_string())
+        .args(["-f", "s16le", "pipe:1"]);
+    let mut child = cmd
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| launch_error("ffmpeg", error))?;
+    let stdout = child.stdout.take().expect("FFmpeg stdout was piped");
+    let total = (duration * f64::from(PEAK_RATE)) as u64;
+    let peaks = peak_buckets(BufReader::new(stdout), total, count);
+    let _ = child.wait();
+    let peaks = peaks.map_err(|error| error.to_string())?;
+    Ok(if peaks.iter().all(|peak| *peak == 0) { Vec::new() } else { peaks })
 }
 
 #[tauri::command]

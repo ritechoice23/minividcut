@@ -1,4 +1,5 @@
 mod agent_session;
+mod agent_tools;
 mod agents;
 mod bookends;
 mod caption_overlay;
@@ -154,6 +155,7 @@ pub fn run() {
             agents::agent_models,
             agent_session::run_edit_agent,
             agent_session::end_edit_agent,
+            agent_tools::answer_edit_tool,
             models::local_models,
             models::manage_local_model,
             models::cancel_model_download,
@@ -186,6 +188,7 @@ pub fn run() {
             library::library_load,
             library::library_delete,
             video::audio_peaks,
+            video::sound_steps,
             video::allow_asset,
             video::probe_media,
             video::release_asset,

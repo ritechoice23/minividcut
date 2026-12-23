@@ -7,7 +7,10 @@
 //! allowed that separately). Every call runs from an empty temporary
 //! folder with tools disabled (or sandboxed) because transcripts are untrusted.
 
-use crate::video::background;
+use crate::{
+    agent_tools::{ToolServer, SERVER},
+    video::background,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -63,6 +66,8 @@ const TITLES_SYSTEM: &str =
     "You write titles and descriptions for short videos and answer only with the requested structured output.";
 const EDIT_SYSTEM: &str =
     "You are a careful video editor. You change a timeline only through the operations you are given, never claim a change you did not return as an operation, and answer only with the requested structured output.";
+const TOOLS_SYSTEM: &str =
+    "You are a careful video editor working inside a video editor. You change the video only with the tools you are given, look at what each change did, and never say something was done unless a tool confirmed it.";
 const PING: &str =
     "Return exactly one clip: start 0, end 0, score 1, reason \"ok\". Respond with JSON only.";
 
@@ -936,6 +941,25 @@ fn extract_json(text: &str) -> Option<String> {
 }
 
 pub(crate) fn claude_outcome(out: &Captured) -> std::result::Result<String, Failure> {
+    let value = claude_result(out)?;
+    match value
+        .get("structured_output")
+        .filter(|answer| !answer.is_null())
+    {
+        Some(answer) => Ok(answer.to_string()),
+        None => Err(Failure::Failed(
+            "Claude Code didn’t return a usable answer.".into(),
+        )),
+    }
+}
+
+/// The closing words of an assistant that worked with tools.
+pub(crate) fn claude_words(out: &Captured) -> std::result::Result<String, Failure> {
+    let value = claude_result(out)?;
+    Ok(value.get("result").and_then(Value::as_str).unwrap_or("").trim().to_owned())
+}
+
+fn claude_result(out: &Captured) -> std::result::Result<Value, Failure> {
     finished(out)?;
     let value: Value = serde_json::from_str(out.stdout.trim()).map_err(|_| {
         Failure::Failed(match short(&out.stderr) {
@@ -952,15 +976,7 @@ pub(crate) fn claude_outcome(out: &Captured) -> std::result::Result<String, Fail
             Failure::Failed(result.chars().take(200).collect())
         });
     }
-    match value
-        .get("structured_output")
-        .filter(|answer| !answer.is_null())
-    {
-        Some(answer) => Ok(answer.to_string()),
-        None => Err(Failure::Failed(
-            "Claude Code didn’t return a usable answer.".into(),
-        )),
-    }
+    Ok(value)
 }
 
 fn codex_outcome(answer: Option<String>, out: &Captured) -> std::result::Result<String, Failure> {
@@ -1038,7 +1054,7 @@ pub(crate) fn ask(
         .env_remove("OLDPWD");
     match provider {
         Provider::Claude => {
-            claude_args(&mut command, dir, task, choice).map_err(failed)?;
+            claude_args(&mut command, dir, task, choice, None).map_err(failed)?;
             command.args(["--output-format", "json"]);
             let out = run(&mut command, input, limit, None, true).map_err(Failure::Failed)?;
             claude_outcome(&out)
@@ -1104,19 +1120,25 @@ pub(crate) fn ask(
 /// The locked-down Claude Code call every task shares: no tools, no user plugins
 /// or servers, no saved session. A lean call costs a fraction of one that loads
 /// the user's setup.
+///
+/// With `editor` it gets the editor's own tools and nothing else, and answers in plain words.
 pub(crate) fn claude_args(
     command: &mut Command,
     dir: &Path,
     task: Task,
     choice: Choice,
+    editor: Option<&ToolServer>,
 ) -> std::io::Result<()> {
     let mcp = dir.join("mcp.json");
-    fs::write(&mcp, r#"{"mcpServers":{}}"#)?;
+    let config = editor.map(|server| server.config().to_string());
+    fs::write(&mcp, config.as_deref().unwrap_or(r#"{"mcpServers":{}}"#))?;
+    command.arg("-p");
+    match editor {
+        Some(_) => command.args(["--allowedTools", &format!("mcp__{SERVER}")]),
+        None => command.args(["--json-schema", task.schema()]),
+    };
     command
         .args([
-            "-p",
-            "--json-schema",
-            task.schema(),
             "--tools",
             "",
             "--no-session-persistence",
@@ -1127,7 +1149,7 @@ pub(crate) fn claude_args(
             "--mcp-config",
         ])
         .arg(&mcp)
-        .args(["--system-prompt", task.system()]);
+        .args(["--system-prompt", if editor.is_some() { TOOLS_SYSTEM } else { task.system() }]);
     if let Some(model) = choice.model {
         command.args(["--model", model]);
     }

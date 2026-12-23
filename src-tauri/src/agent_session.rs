@@ -3,12 +3,16 @@
 //! sent once and a follow-up costs only its own words. Codex and OpenCode have no
 //! such mode, so each of their requests carries everything.
 //!
+//! Claude Code works on the edit with the editor's own tools (see `agent_tools`), one step at a
+//! time; the others answer once with everything they want changed.
+//!
 //! The answer is passed on while it is being written. Nothing here interprets it:
 //! the interface checks every operation before showing it.
 
 use crate::{
+    agent_tools::ToolServer,
     agents::{
-        ask, base_command, claude_args, claude_outcome, clean_effort, clean_model, find_program,
+        ask, base_command, claude_args, claude_outcome, claude_words, clean_effort, clean_model, find_program,
         kill_tree, AgentEngine, Captured, Choice, EditJob, Failure, Provider, Task, CANCEL,
         MAX_PROMPT, SEARCH_TIMEOUT,
     },
@@ -36,10 +40,14 @@ type Result<T> = std::result::Result<T, String>;
 
 /// A process nobody has talked to for this long is closed.
 const IDLE: Duration = Duration::from_secs(10 * 60);
+/// Working step by step takes longer than one answer, but never without end.
+const WORK_TIMEOUT: Duration = Duration::from_secs(25 * 60);
+/// The interface falls back to a single answer when the assistant could not reach the tools.
+const NO_TOOLS: &str = "editor-tools-unavailable";
 const MAX_IMAGES: usize = 16;
 const MAX_IMAGE_BYTES: usize = 400_000;
 
-#[derive(Clone, Serialize, Debug, PartialEq, Eq)]
+#[derive(Clone, Serialize, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum AgentEvent {
     /// The assistant is working but has written nothing yet.
@@ -48,8 +56,10 @@ pub enum AgentEvent {
     Thought { text: String },
     /// It began its answer, or began it again.
     Restart,
-    /// The next piece of the answer's JSON.
+    /// The next piece of the answer: its JSON, or plain words when it works with tools.
     Text { text: String },
+    /// It uses one of the editor's tools and waits for `answer_edit_tool`.
+    Tool { call: u64, name: String, args: Value },
 }
 
 #[derive(Deserialize)]
@@ -66,6 +76,9 @@ pub struct EditRequest {
     turn: String,
     /// JPEG data addresses, sent only when the person allowed frames.
     images: Vec<String>,
+    /// The editor's tools as the interface describes them, for an assistant that can work with them.
+    #[serde(default)]
+    tools: Option<Value>,
 }
 
 struct Live {
@@ -75,6 +88,7 @@ struct Live {
     lines: mpsc::Receiver<String>,
     errors: Arc<Mutex<String>>,
     used: Instant,
+    editor: Option<ToolServer>,
     _folder: tempfile::TempDir,
 }
 
@@ -100,21 +114,23 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// What one line of Claude's output means for the interface.
-fn event_of(value: &Value) -> Option<AgentEvent> {
+fn event_of(value: &Value, tools: bool) -> Option<AgentEvent> {
     if value.get("type")?.as_str()? != "stream_event" {
         return None;
     }
     let event = value.get("event")?;
     match event.get("type")?.as_str()? {
         "content_block_start" => match event.pointer("/content_block/type")?.as_str()? {
-            "tool_use" => Some(AgentEvent::Restart),
+            // Words between two tools replace the words before them.
+            "text" if tools => Some(AgentEvent::Restart),
+            "tool_use" if !tools => Some(AgentEvent::Restart),
             "thinking" => Some(AgentEvent::Thinking),
             _ => None,
         },
         "content_block_delta" => {
             let delta = event.get("delta")?;
             let piece = |name: &str| delta.get(name)?.as_str().map(str::to_owned);
-            if let Some(text) = piece("partial_json") {
+            if let Some(text) = piece(if tools { "text" } else { "partial_json" }) {
                 return Some(AgentEvent::Text { text });
             }
             // Empty pieces only say that it is still thinking.
@@ -123,6 +139,17 @@ fn event_of(value: &Value) -> Option<AgentEvent> {
         _ => None,
     }
 }
+
+/// Whether the assistant started but was refused the editor's tools, for example by a company policy.
+fn without_tools(value: &Value) -> bool {
+    value.get("subtype").and_then(Value::as_str) == Some("init")
+        && !value.get("mcp_servers").and_then(Value::as_array).is_some_and(|servers| {
+            servers.iter().any(|server| matches!(server["status"].as_str(), Some("connected" | "pending")))
+        })
+}
+
+/// Makes what receives the assistant's tool calls during one request.
+type Calls = dyn Fn() -> Box<dyn Fn(crate::agent_tools::Call) + Send>;
 
 fn message(text: &str, images: &[Vec<u8>]) -> Vec<u8> {
     let mut content = vec![json!({ "type": "text", "text": text })];
@@ -153,7 +180,7 @@ fn read_images(images: &[String]) -> Result<Vec<Vec<u8>>> {
 }
 
 impl Live {
-    fn start(key: u64, choice: Choice) -> std::result::Result<Self, Failure> {
+    fn start(key: u64, choice: Choice, tools: Option<&Value>) -> std::result::Result<Self, Failure> {
         let failed = |error: std::io::Error| Failure::Failed(error.to_string());
         let path = find_program(Provider::Claude)
             .ok_or_else(|| Failure::Failed("Claude Code isn’t installed.".into()))?;
@@ -163,7 +190,8 @@ impl Live {
             .current_dir(folder.path())
             .env("PWD", folder.path())
             .env_remove("OLDPWD");
-        claude_args(&mut command, folder.path(), Task::Assist, choice).map_err(failed)?;
+        let editor = tools.map(|tools| ToolServer::open(tools.clone())).transpose().map_err(failed)?;
+        claude_args(&mut command, folder.path(), Task::Assist, choice, editor.as_ref()).map_err(failed)?;
         // Without this, thinking arrives as empty pieces and the person watches a blank wait.
         // A setting rather than a flag: a version that does not know it carries on.
         let settings = folder.path().join("settings.json");
@@ -210,7 +238,7 @@ impl Live {
                 }
             }
         });
-        Ok(Self { key, child, stdin, lines, errors, used: Instant::now(), _folder: folder })
+        Ok(Self { key, child, stdin, lines, errors, used: Instant::now(), editor, _folder: folder })
     }
 
     /// Sends one message and waits for its answer. An `Err(None)` means the process
@@ -219,17 +247,23 @@ impl Live {
         &mut self,
         line: &[u8],
         report: &dyn Fn(AgentEvent),
+        calls: &Calls,
     ) -> std::result::Result<String, Option<Failure>> {
+        let _attending = self.editor.as_ref().map(|editor| editor.attend(calls()));
         if self.stdin.write_all(line).and_then(|()| self.stdin.flush()).is_err() {
             return Err(None);
         }
-        let deadline = Instant::now() + SEARCH_TIMEOUT;
+        let limit = if self.editor.is_some() { WORK_TIMEOUT } else { SEARCH_TIMEOUT };
+        let deadline = Instant::now() + limit;
+        let mut last = Instant::now();
         let mut heard = false;
         loop {
             if CANCEL.load(Ordering::SeqCst) {
                 return Err(Some(Failure::Canceled));
             }
-            if Instant::now() >= deadline {
+            let stuck = last.elapsed() >= SEARCH_TIMEOUT
+                && self.editor.as_ref().is_none_or(|editor| editor.quiet() >= SEARCH_TIMEOUT);
+            if stuck || Instant::now() >= deadline {
                 return Err(Some(Failure::Failed(
                     "The assistant took too long to answer. Try again.".into(),
                 )));
@@ -244,14 +278,19 @@ impl Live {
                 }
             };
             heard = true;
+            last = Instant::now();
             let Ok(value) = serde_json::from_str::<Value>(&line) else {
                 continue;
             };
+            if self.editor.is_some() && without_tools(&value) {
+                return Err(Some(Failure::Failed(NO_TOOLS.into())));
+            }
             if value.get("type").and_then(Value::as_str) == Some("result") {
                 self.used = Instant::now();
-                return claude_outcome(&Captured::ended(line, String::new())).map_err(Some);
+                let read = if self.editor.is_some() { claude_words } else { claude_outcome };
+                return read(&Captured::ended(line, String::new())).map_err(Some);
             }
-            if let Some(event) = event_of(&value) {
+            if let Some(event) = event_of(&value, self.editor.is_some()) {
                 report(event);
             }
         }
@@ -264,9 +303,10 @@ fn claude(
     request: &EditRequest,
     images: &[Vec<u8>],
     report: &dyn Fn(AgentEvent),
+    calls: &Calls,
 ) -> std::result::Result<String, Failure> {
     let mut hasher = DefaultHasher::new();
-    (choice.model, choice.effort, &request.intro).hash(&mut hasher);
+    (choice.model, choice.effort, &request.intro, request.tools.as_ref().map(Value::to_string)).hash(&mut hasher);
     let key = hasher.finish();
     let epoch = session.epoch.load(Ordering::SeqCst);
     let open = lock(&session.live).take().filter(|live| live.key == key);
@@ -276,7 +316,7 @@ fn claude(
         }
     };
     if let Some(mut live) = open {
-        match live.turn(&message(&request.turn, images), report) {
+        match live.turn(&message(&request.turn, images), report, calls) {
             Ok(answer) => {
                 keep(live);
                 return Ok(answer);
@@ -286,8 +326,8 @@ fn claude(
             Err(None) => {}
         }
     }
-    let mut live = Live::start(key, choice)?;
-    match live.turn(&message(&whole(request), images), report) {
+    let mut live = Live::start(key, choice, request.tools.as_ref())?;
+    match live.turn(&message(&whole(request), images), report, calls) {
         Ok(answer) => {
             keep(live);
             Ok(answer)
@@ -341,7 +381,14 @@ pub async fn run_edit_agent(
         report(AgentEvent::Thinking);
         let answer = match request.provider {
             Provider::Claude => {
-                let answer = claude(&app.state::<EditSession>(), choice, &request, &images, &report);
+                let sender = events.clone();
+                let calls = move || -> Box<dyn Fn(crate::agent_tools::Call) + Send> {
+                    let events = sender.clone();
+                    Box::new(move |call| {
+                        let _ = events.send(AgentEvent::Tool { call: call.id, name: call.name, args: call.args });
+                    })
+                };
+                let answer = claude(&app.state::<EditSession>(), choice, &request, &images, &report, &calls);
                 close_when_idle(app.clone());
                 answer
             }
@@ -390,12 +437,13 @@ mod tests {
             history: String::new(),
             turn: turn.into(),
             images: vec![],
+            tools: None,
         }
     }
 
     #[test]
     fn the_answer_and_its_thinking_are_passed_on() {
-        let read = |text: &str| event_of(&serde_json::from_str(text).unwrap());
+        let read = |text: &str| event_of(&serde_json::from_str(text).unwrap(), false);
         assert_eq!(
             read(r#"{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"tool_use"}}}"#),
             Some(AgentEvent::Restart)
@@ -413,6 +461,23 @@ mod tests {
             None
         );
         assert_eq!(read(r#"{"type":"system"}"#), None);
+    }
+
+    fn none() -> Box<dyn Fn(crate::agent_tools::Call) + Send> {
+        Box::new(|_| {})
+    }
+
+    #[test]
+    fn an_assistant_with_tools_is_heard_in_plain_words() {
+        let read = |text: &str| event_of(&serde_json::from_str(text).unwrap(), true);
+        assert_eq!(read(r#"{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"text"}}}"#), Some(AgentEvent::Restart));
+        assert_eq!(read(r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Done"}}}"#), Some(AgentEvent::Text { text: "Done".into() }));
+        assert_eq!(read(r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{"}}}"#), None);
+        let init = |status: &str| without_tools(&json!({ "type": "system", "subtype": "init", "mcp_servers": [{ "name": "editor", "status": status }] }));
+        assert!(!init("connected"));
+        assert!(init("failed"));
+        assert!(without_tools(&json!({ "type": "system", "subtype": "init", "mcp_servers": [] })));
+        assert!(!without_tools(&json!({ "type": "system", "subtype": "status" })));
     }
 
     #[test]
@@ -441,11 +506,11 @@ mod tests {
         let report = |event| lock(&events).push(event);
         let intro = "Answer with \"reply\" and an empty \"ops\" list. The secret word is marzipan.";
         let puzzle = "Clips of 7, 11, 13, 17, 19, 23 and 29 seconds must fill two reels as evenly as possible, with the 11 and 17 second clips never in the same reel. Find the best split, prove that no other is better, and reply with it.";
-        claude(&session, choice, &request(intro, puzzle), &[], &report).unwrap();
+        claude(&session, choice, &request(intro, puzzle), &[], &report, &none).unwrap();
         assert!(lock(&events).iter().any(|event| matches!(event, AgentEvent::Thought { .. })), "no readable thinking");
         assert!(lock(&events).iter().any(|event| matches!(event, AgentEvent::Text { .. })));
         let first = lock(&session.live).as_ref().unwrap().child.id();
-        let answer = claude(&session, choice, &request(intro, "Reply with the secret word."), &[], &report).unwrap();
+        let answer = claude(&session, choice, &request(intro, "Reply with the secret word."), &[], &report, &none).unwrap();
         assert!(answer.contains("marzipan"), "{answer}");
         assert_eq!(lock(&session.live).as_ref().unwrap().child.id(), first, "the same process answered");
     }
@@ -458,7 +523,34 @@ mod tests {
         let session = EditSession::default();
         let choice = Choice { model: Some("claude-sonnet-5-6"), effort: Some("low") };
         let intro = "Answer with \"reply\" and an empty \"ops\" list.";
-        let answer = claude(&session, choice, &request(intro, "Reply with the main colour of the attached picture, in one word."), &[picture], &|_| {}).unwrap();
+        let answer = claude(&session, choice, &request(intro, "Reply with the main colour of the attached picture, in one word."), &[picture], &|_| {}, &none).unwrap();
         assert!(answer.to_lowercase().contains("red"), "{answer}");
+    }
+
+    #[test]
+    #[ignore = "requires Claude Code signed in; sends two small requests"]
+    fn live_claude_works_with_the_editors_tools() {
+        let session = EditSession::default();
+        let choice = Choice { model: Some("claude-sonnet-5-6"), effort: Some("low") };
+        let mut asked = request("You work in a video editor with tools.", "How long is the edit, and what is its secret name? Use your tools.");
+        asked.tools = Some(json!([{ "name": "read-edit", "description": "Describes the edit", "inputSchema": { "type": "object", "properties": {} } }]));
+        let used = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let kept = used.clone();
+        let calls = move || -> Box<dyn Fn(crate::agent_tools::Call) + Send> {
+            let used = kept.clone();
+            Box::new(move |call| {
+                used.lock().unwrap().push(call.name.clone());
+                std::thread::spawn(move || {
+                    let answer = serde_json::from_value(json!({ "text": "42 seconds long, secret name marzipan" })).unwrap();
+                    crate::agent_tools::answer_edit_tool(call.id, answer);
+                });
+            })
+        };
+        let answer = claude(&session, choice, &asked, &[], &|_| {}, &calls).unwrap();
+        assert!(answer.to_lowercase().contains("marzipan") && answer.contains("42"), "{answer}");
+        assert_eq!(used.lock().unwrap().as_slice(), ["read-edit"]);
+        // The same assistant is still there for the next message.
+        asked.turn = "Say only the secret name again, without tools.".into();
+        assert!(claude(&session, choice, &asked, &[], &|_| {}, &calls).unwrap().to_lowercase().contains("marzipan"));
     }
 }

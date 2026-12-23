@@ -6,7 +6,7 @@ import test from 'node:test'
 // module, and lower the number when a file shrinks.
 const LIMITS = {
   'src/App.tsx': 4980,
-  'src/EditsView.tsx': 1392,
+  'src/EditsView.tsx': 1319,
   'src/recording/RecordView.tsx': 703,
 }
 

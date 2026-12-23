@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { GanttChart, FileText, Music2, ArrowDownToLine, ArrowUpFromLine, CheckCheck, ChevronDown, CopyPlus, Crop, DiamondPlus, Film, Flag, FoldHorizontal, Gauge, Link2, Magnet, Minus, MoreHorizontal, Pause, Play, Plus, RectangleHorizontal, Redo2, Scan, RotateCcw, Scissors, Settings2, SkipBack, SkipForward, Sparkles, StepBack, StepForward, Trash2, Type, Undo2, Volume2, X, ZoomIn, ZoomOut } from 'lucide-react'
-import { EditAssistant, type AssistSelection } from './EditAssistant'
+import { EditAssistant } from './EditAssistant'
 import { EditLibrary, type WordSelection } from './EditLibrary'
 import { routeEdit, describeChange } from './edit-director'
 import { EditTimeline, timelineTotal, type TimelineView } from './EditTimeline'
@@ -49,9 +49,11 @@ import { Choice, Figure, Menu, Range, Slider, Toggle } from './ui/controls'
 import { isTextEditing } from './playback-shortcut.ts'
 import { nameFromVideo, uniqueName } from './projects.ts'
 import { selectionRange } from './transcript-edit.ts'
-import { zoomTimeline, MAX_TIMELINE_ZOOM } from './timeline.ts'
+import { MAX_TIMELINE_ZOOM } from './timeline.ts'
 import type { CaptionCue } from './captions'
 import type { Preferences } from './preferences'
+import { clock, fileName, MEDIA_TYPES, mediaKindOf, message, preciseClock } from './edits/edits-format.ts'
+import { assistSelection, changedItemIds, nextMulti, pickedRangeOf, pickWordAt, ZOOM_STEP, zoomViewBy } from './edits/edit-selection.ts'
 
 /** A video open in Clips that Edits can bring in, with the words already heard there. */
 export type FromClips = { path: string; name: string; duration: number; width: number; height: number; previewPath: string; transcript: CaptionCue[] }
@@ -65,11 +67,6 @@ export type EditRequest = EditAsk & { token: number }
 type MediaInfo = { kind: MediaKind; path: string; name: string; duration: number; width: number; height: number; bytes: number; modified: number }
 
 const EDIT_KEY = (id: string) => `minividcut.edit.${id}`
-const ZOOM_STEP = 1.6
-const VIDEO_TYPES = ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'mts', 'm2ts', 'wmv', 'mpg', 'mpeg', 'ts', '3gp']
-const SOUND_TYPES = ['mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'opus']
-const PICTURE_TYPES = ['png', 'jpg', 'jpeg', 'webp']
-
 const store = editStorage({
   async write(id, json) {
     if (isTauri()) await invoke('project_save', { id: editFileId(id), json })
@@ -84,32 +81,6 @@ const store = editStorage({
     else localStorage.removeItem(EDIT_KEY(id))
   },
 })
-
-const clock = (seconds: number) => {
-  const whole = Math.max(0, Math.round(seconds))
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
-}
-/** The transport's own clock: minutes, seconds and hundredths, as the design reads. */
-const preciseClock = (seconds: number) => {
-  const safe = Math.max(0, seconds)
-  const minutes = Math.floor(safe / 60)
-  const rest = safe - minutes * 60
-  return `${String(minutes).padStart(2, '0')}:${rest < 10 ? '0' : ''}${rest.toFixed(2)}`
-}
-const message = (error: unknown) => typeof error === 'string' ? error : error instanceof Error ? error.message : 'Something went wrong.'
-
-/** Items whose placement or look differs between two documents — what a preview changed, for highlighting. */
-function changedItemIds(a: EditDocument, b: EditDocument): Set<string> {
-  const out = new Set<string>()
-  const inB = new Map(b.items.map(i => [i.id, i]))
-  const inA = new Set(a.items.map(i => i.id))
-  for (const i of a.items) {
-    const j = inB.get(i.id)
-    if (!j || JSON.stringify(i) !== JSON.stringify(j)) out.add(i.id)
-  }
-  for (const i of b.items) if (!inA.has(i.id)) out.add(i.id)
-  return out
-}
 
 /** Plays a few seconds of an item's sound the way an export would make it, so noise reduction can be heard first. */
 let audition: HTMLAudioElement | undefined
@@ -451,11 +422,6 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   }, [request])
 
   // ------------------------------------------------------------------ media
-  const classify = (path: string): MediaKind | null => {
-    const extension = path.split('.').pop()?.toLowerCase() ?? ''
-    return VIDEO_TYPES.includes(extension) ? 'video' : SOUND_TYPES.includes(extension) ? 'audio' : PICTURE_TYPES.includes(extension) ? 'image' : null
-  }
-
   const addPaths = async (paths: string[], startTimeline = false) => {
     if (runRef.current) { setNotice('Keep or discard the preview before changing media.'); return }
     if (!docRef.current) return
@@ -465,7 +431,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     let next = docRef.current
     try {
       for (const path of paths) {
-        if (!classify(path)) { failures.push(`${path.split(/[\\/]/).pop()} is not a video, sound or picture I can use.`); continue }
+        if (!mediaKindOf(path)) { failures.push(`${fileName(path)} is not a video, sound or picture I can use.`); continue }
         try {
           const info = await invoke<MediaInfo>('probe_media', { path })
           const result = addMedia(next, { kind: info.kind, path: info.path, name: info.name, duration: info.duration, width: info.width, height: info.height })
@@ -475,7 +441,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             const onTimeline = placeMedia(next, result.id, { track: next.tracks[next.tracks.length - 1].id, start: editDuration(next) })
             if (onTimeline) next = onTimeline.doc
           }
-        } catch (error) { failures.push(`${path.split(/[\\/]/).pop()}: ${message(error)}`) }
+        } catch (error) { failures.push(`${fileName(path)}: ${message(error)}`) }
       }
     } finally { setAdding(false) }
     if (docRef.current !== initial) { setNotice("Edit changed during import. Please import again."); return }
@@ -507,7 +473,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const addFiles = async () => {
     if (!isTauri()) { setNotice('Open MiniVidCut as a desktop app to choose files.'); return }
     try {
-      const chosen = await open({ title: 'Add files to this edit', multiple: true, filters: [{ name: 'Videos, sounds and pictures', extensions: [...VIDEO_TYPES, ...SOUND_TYPES, ...PICTURE_TYPES] }] })
+      const chosen = await open({ title: 'Add files to this edit', multiple: true, filters: [{ name: 'Videos, sounds and pictures', extensions: MEDIA_TYPES }] })
       if (chosen) await addPaths(Array.isArray(chosen) ? chosen : [chosen])
     } catch (error) { setNotice(message(error)) }
   }
@@ -518,11 +484,11 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     if (!isTauri()) { setNotice('Open MiniVidCut as a desktop app to choose files.'); return }
     let chosen: string | string[] | null
     try {
-      chosen = await open({ title: 'Choose what to edit', multiple: true, filters: [{ name: 'Videos, sounds and pictures', extensions: [...VIDEO_TYPES, ...SOUND_TYPES, ...PICTURE_TYPES] }] })
+      chosen = await open({ title: 'Choose what to edit', multiple: true, filters: [{ name: 'Videos, sounds and pictures', extensions: MEDIA_TYPES }] })
     } catch (error) { setNotice(message(error)); return }
     const paths = chosen === null ? [] : Array.isArray(chosen) ? chosen : [chosen]
     if (!paths.length) return
-    const title = nameFromVideo(paths[0].split(/[\\/]/).pop() ?? '')
+    const title = nameFromVideo(fileName(paths[0]) ?? '')
     startEdit(title, brief ? setFormat(newEdit({ id: crypto.randomUUID(), name: title, now: Date.now() }), brief.format) : undefined)
     await addPaths(paths, true)
     const started = docRef.current
@@ -582,21 +548,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const picked = wordSelection && wordSelection.track === wordTrack ? wordSelection : null
 
   /** The words picked, as the AI sees them: lines of one video's transcript, in that video's own time. */
-  const aiSelection = useMemo((): AssistSelection | null => {
-    if (!screenDoc || !picked) return null
-    const first = words[Math.min(picked.anchor, picked.focus)]
-    const last = words[Math.max(picked.anchor, picked.focus)]
-    if (!first || !last) return null
-    const clips = screenDoc.items.filter(isClip).filter(clip => clip.track === picked.track)
-    const from = clips.find(clip => first.start >= clip.start - 1e-6 && first.start < clip.start + clip.length)
-    if (!from) return null
-    const to = clips.find(clip => clip.media === from.media && last.end > clip.start && last.end <= clip.start + clip.length + 1e-6) ?? from
-    return {
-      media: from.media,
-      range: { start: timelineToSource(from, first.start), end: timelineToSource(to, Math.min(last.end, to.start + to.length)) },
-      text: words.slice(Math.min(picked.anchor, picked.focus), Math.max(picked.anchor, picked.focus) + 1).map(word => word.text.trim()).join(' '),
-    }
-  }, [screenDoc, picked, words])
+  const aiSelection = useMemo(() => assistSelection(screenDoc, picked, words), [screenDoc, picked, words])
 
   // ----------------------------------------------------------------- actions
   const split = () => {
@@ -671,7 +623,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const select = useCallback((id: string | null,more=false) => {
     settings('')
 
-    setMulti(prev=>!id?[]:more?[...new Set([...prev,...(selected?[selected]:[]),id])]:prev.includes(id)&&prev.length>1?prev:[id])
+    setMulti(prev=>nextMulti(prev,id,more,selected))
     setSelected(id)
     if(id)setWordSelection(null)
   }, [selected])
@@ -694,7 +646,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   }, [applyEdit,targetDoc,multi])
   const pickWord = useCallback((index: number, extend: boolean) => {
     setSelected(null)
-    setWordSelection(current => extend && current && current.track === wordTrackRef.current ? { track: current.track, anchor: current.anchor, focus: index } : { track: wordTrackRef.current, anchor: index, focus: index })
+    setWordSelection(current => pickWordAt(current, wordTrackRef.current, index, extend))
   }, [])
   const wordTrackRef = useRef(wordTrack)
   wordTrackRef.current = wordTrack
@@ -851,10 +803,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   }
   // The axis follows the document the timeline draws (the preview draft while one is open).
   const axis = screenDoc ? timelineTotal(screenDoc) : 10
-  const zoomBy = (factor: number) => setView(current => {
-    const zoom = Math.min(MAX_TIMELINE_ZOOM, Math.max(1, current.zoom * factor))
-    return { zoom, start: zoom === 1 ? 0 : zoomTimeline(axis, zoom, time) }
-  })
+  const zoomBy = (factor: number) => setView(current => zoomViewBy(current, factor, axis, time))
 
   // While playing, a zoomed timeline follows the playhead.
   useEffect(() => {
@@ -874,11 +823,9 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     const at = list.findIndex(w => Math.abs(w.start - start) < 1e-6)
     if (at < 0) return
     setSelected(null)
-    setWordSelection(cur => extend && cur && cur.track === track ? { track, anchor: cur.anchor, focus: at } : { track, anchor: at, focus: at })
+    setWordSelection(cur => pickWordAt(cur, track, at, extend))
   }
-  const pickedRange = picked && words[Math.min(picked.anchor, picked.focus)] && words[Math.max(picked.anchor, picked.focus)]
-    ? { track: picked.track, start: words[Math.min(picked.anchor, picked.focus)].start, end: words[Math.max(picked.anchor, picked.focus)].end }
-    : null
+  const pickedRange = pickedRangeOf(picked, words)
   /** Runs an editor action on the edit the person is looking at. The one way buttons, keys, the palette and the assistant change the timeline. */
   const act = (id: string, args: Args = {}) => {
     const current = targetDoc()

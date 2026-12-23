@@ -120,6 +120,7 @@ import { useSequenceCompositor } from './sequence-compositor'
 import { activeTime, playbackClock, useEditor } from './editor-store'
 import { AccessibleScrubber, ClockDisplay, TimelinePlayhead } from './clips/playback'
 import { TimeField } from './clips/TimeField'
+import { ClipsSheet } from './clips/ClipsSheet'
 import { CaptionsSheet, type CaptionTab } from './clips/CaptionsSheet'
 import { SectionReview, TimelineStatus, TimelineToolbar } from './clips/TimelineParts'
 import { FindPanel, momentKey, type FindTab } from './clips/FindPanel'
@@ -4164,101 +4165,31 @@ export function App() {
         {hasSource && folderTarget && <div ref={setFolderDock} className="sheet right folder-dock"
           hidden={panel !== 'videos'} />}
 
-        {hasSource && <section className="sheet left clips-sheet" id="clips-panel" aria-labelledby="clips-title">
-          <header className="sheet-head">
-            <div><h2 id="clips-title" className="display-title">Clips</h2>
-              <p>{clips.length ? `${clips.length} ${clips.length === 1 ? 'clip' : 'clips'} · ${clipDuration(totalClipSeconds)} total` : 'Nothing cut yet'}</p></div>
-            <button className="button outline small" disabled={disabled} onClick={() => { setMomentsOpen(true); askInput.current?.focus() }}><Sparkles size={14} /> {clips.length ? 'Find more' : 'Find clips'}</button>
-            <button type="button" className="icon-button compact boxed" title="Clips actions" aria-label="Clips actions"
-              aria-expanded={toolbarMenu === 'clips'} aria-controls={toolbarMenu === 'clips' ? 'clips-toolbar-actions' : undefined}
-              disabled={disabled} onClick={() => setToolbarMenu(current => current === 'clips' ? null : 'clips')}><Ellipsis size={17} /></button>
-            {toolbarMenu === 'clips' && <ClipActions id="clips-toolbar-actions" label="Clips actions" onClose={closeToolbarMenu}>
-              <button type="button" disabled={!selectedClip || !canMixPreview} onClick={() => {
-                closeToolbarMenu()
-                if (selectedClip) previewClip(selectedClip)
-              }}><Play size={14} /> Play selected clip</button>
-              <button type="button" disabled={!clips.length || !canMixPreview} onClick={() => {
-                closeToolbarMenu()
-                playAllClips()
-              }}><Play size={14} /> Play all clips</button>
-              <button type="button" className="danger" disabled={clearClipsDisabled} onClick={clearAllClips}>
-                <Trash2 size={14} /> Clear all clips
-              </button>
-            </ClipActions>}
-          </header>
-          {clipReviewOpen && reviewClip && <section className="clip-review-controls" id="clip-review-controls" aria-label="Clip review"
-              onKeyDown={event => {
-                const option = REVIEW_OPTIONS.find(option => option.key === event.key)
-                if (!option || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
-                event.preventDefault()
-                event.stopPropagation()
-                markReviewed(option.value)
-              }}>
-              <div className="clip-review-navigation">
-                <button type="button" className="icon-button compact" aria-label="Previous clip to review"
-                  disabled={disabled || busy || clipReviewIndex === 0} onClick={() => reviewAt(clipReviewIndex - 1)}><ChevronLeft size={16} /></button>
-                <span role="status" title={clipName(reviewClip)}>{clipReviewIndex + 1}/{clips.length} · {clipName(reviewClip)}</span>
-                <button type="button" className="icon-button compact" aria-label="Next clip to review"
-                  disabled={disabled || busy || clipReviewIndex === clips.length - 1} onClick={() => reviewAt(clipReviewIndex + 1)}><ChevronRight size={16} /></button>
-                <button type="button" className="icon-button compact" aria-label="Preview clip under review"
-                  disabled={disabled || !canMixPreview} onClick={() => previewClip(reviewClip)}><Play size={14} /></button>
-              </div>
-              <div className="clip-review-decisions">{REVIEW_OPTIONS.map(option =>
-                <button type="button" key={option.value} className="button outline small" title={`${option.label} (${option.key})`}
-                  aria-keyshortcuts={option.key} aria-pressed={reviewClip.reviewStatus === option.value}
-                  disabled={disabled || busy} onClick={() => markReviewed(option.value)}>{option.label}</button>)}</div>
-            </section>}
-          {source?.linked && !source.partial && <button type="button" className="button outline small"
-            disabled={disabled || busy || savingLinkedVideo || preview === 'preparing'} onClick={() => void saveLinkedVideo()}>
-            <ArrowDownToLine size={14} /> {savingLinkedVideo ? 'Saving video…' : 'Download video'}
-          </button>}
-          {source?.partial && <div className="sheet-status" role="status">
-            {linkProgress ? 'Ready footage can be edited and exported while the rest loads.' : 'Only the downloaded portion of the video is available.'}
-          </div>}
-          {(titleProgress || titleError) && <div className="sheet-status" role="status">{titleProgress || titleError}
-            {titleError && autoTitles && <button className="link-button" onClick={() => { titledClips.current.clear(); setTitleError('') }}>Retry</button>}
-          </div>}
-          {displayedClips.length === 0 ? <div className="empty-queue"><Scissors size={20} strokeWidth={1.5} /><span>No clips yet</span>
-            <p>Find clips with AI, or mark In and Out on the timeline and press Add clip.</p></div> :
-            <ol className="clip-list">{displayedClips.map((clip, index) => {
-              const batchIndex = batchIndices.get(clip.id)
-              const locked = clipLocked(clip.id)
-              const clipOptions = locked ? exportBatch?.options : undefined
-              const thumbPosition = clipOptions?.position ?? position
-              const ends = effectiveBookends(projectBookends, clip.bookends)
-              return <ClipRow key={clip.id} clip={clip} position={index} savedIndex={clips.indexOf(clip)}
-                title={clip.title ?? `Clip ${String(index + 1).padStart(2, '0')}`}
-                selected={clip.id === selectedId} locked={locked} editing={renaming === clip.id}
-                disabled={disabled} busy={busy} reorderable={clips.length > 1}
-                aspect={FORMATS[clipOptions?.format ?? format].aspect}
-                fit={(clipOptions?.framing ?? framing) === 'fill' ? 'cover' : 'contain'}
-                objectPosition={`${thumbPosition.x}% ${thumbPosition.y}%`}
-                thumbnail={clipFrames[clip.start]}
-                hasMusic={Boolean(effectiveMusic(projectMusic, clip.music))}
-                hasDesign={sharedDesign.some(designVisible) || Boolean(clip.design?.some(designVisible))}
-                hasBookends={Boolean(ends.intro || ends.outro)}
-                needsCaptions={!clip.captions?.cues.some(cue => cue.text.trim())}
-                state={batchIndex === undefined ? undefined : exportBatch?.states[batchIndex]}
-                menuOpen={clipActions === clip.id}
-                canUpdate={!busy && validRange(range, duration)}
-                canDuplicate={!busy && clips.length < MAX_CLIPS}
-                canRemove={!captionJob.current?.keys.has(`clip-${clip.id}`)}
-                actions={rowActions} />
-            })}</ol>}
-          <footer className="sheet-foot">
-            {clips.length > 0 && <button type="button" className="button outline small" aria-expanded={clipReviewOpen}
-              aria-controls={clipReviewOpen ? 'clip-review-controls' : undefined} disabled={disabled || busy} onClick={() => {
-                if (!clipReviewOpen) reviewAt(clipReviewIndex)
-                setClipReviewOpen(!clipReviewOpen)
-              }}><ListChecks size={14} /> {clipReviewOpen ? 'Exit review' : 'Review clips'}</button>}
-            {clipReviewOpen && reviewClip
-              ? <button type="button" className="button primary small" disabled={disabled || busy || !keptIds.size}
-                onClick={exportKept}>Export kept ({keptIds.size})</button>
-              : <button type="button" className="button outline small" disabled={disabled} onClick={openExport}>
-                {clips.length ? `Export all ${clips.length}` : 'Export'} <ChevronRight size={14} />
-              </button>}
-          </footer>
-        </section>}
+        {hasSource && <ClipsSheet disabled={disabled} busy={busy} clipName={clipName} canPreview={canMixPreview} totalSeconds={totalClipSeconds}
+          onFind={() => { setMomentsOpen(true); askInput.current?.focus() }}
+          menuOpen={toolbarMenu === 'clips'} onMenu={() => setToolbarMenu(current => current === 'clips' ? null : 'clips')} onCloseMenu={closeToolbarMenu}
+          onPreviewClip={clip => previewClip(clip)} onPlayAll={playAllClips} clearDisabled={clearClipsDisabled} onClearAll={clearAllClips}
+          review={{ open: clipReviewOpen, index: clipReviewIndex, onGoTo: reviewAt, onMark: markReviewed, keptCount: keptIds.size, onExportKept: exportKept,
+            onToggle: () => {
+              if (!clipReviewOpen) reviewAt(clipReviewIndex)
+              setClipReviewOpen(!clipReviewOpen)
+            } }}
+          download={{ shown: Boolean(source?.linked && !source.partial), disabled: disabled || busy || savingLinkedVideo || preview === 'preparing',
+            saving: savingLinkedVideo, onDownload: () => void saveLinkedVideo() }}
+          partialNote={source?.partial ? linkProgress ? 'Ready footage can be edited and exported while the rest loads.' : 'Only the downloaded portion of the video is available.' : null}
+          titles={{ note: titleProgress || titleError, canRetry: Boolean(titleError && autoTitles), onRetry: () => { titledClips.current.clear(); setTitleError('') } }}
+          displayed={displayedClips} rowLook={clip => {
+            const batchIndex = batchIndices.get(clip.id)
+            const locked = clipLocked(clip.id)
+            const clipOptions = locked ? exportBatch?.options : undefined
+            const thumbPosition = clipOptions?.position ?? position
+            return { locked, state: batchIndex === undefined ? undefined : exportBatch?.states[batchIndex],
+              aspect: FORMATS[clipOptions?.format ?? format].aspect,
+              fit: (clipOptions?.framing ?? framing) === 'fill' ? 'cover' : 'contain',
+              objectPosition: `${thumbPosition.x}% ${thumbPosition.y}%` }
+          }}
+          thumbnails={clipFrames} renaming={renaming} menuFor={clipActions} canUpdate={!busy && validRange(range, duration)}
+          canRemove={clip => !captionJob.current?.keys.has(`clip-${clip.id}`)} actions={rowActions} onOpenExport={openExport} />}
 
         {panel === 'captions' && <CaptionsSheet label={captionLabel} onClose={closeCaptions}
           emptyReason={showCaptionEditor ? null : !hasSource ? 'Open a video to add captions.' : selectedLocked ? 'This clip is locked while it exports.' : 'Select a clip or mark a range to add captions.'}

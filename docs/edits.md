@@ -79,9 +79,21 @@ General chat, translation and assistant-designed sticker labels require a suppor
 
 ## Adjust the result
 
-The Inspector sorts its controls into tabs: **Layout**, **Look**, **Effects**, **Motion**, **Audio** and **Timing**. An item shows only the tabs it can use, and the open tab stays open when you select something else. **Split here** and **Delete** stay at the bottom.
+The Inspector sorts its controls into tabs: **Layout**, **Look**, **Captions**, **Effects**, **Motion**, **Audio** and **Timing**. An item shows only the tabs it can use, and the open tab stays open when you select something else. **Split here** and **Delete** stay at the bottom.
 
-A **filter** changes the colours, and a clip has one at a time. An **effect** adds movement, light or texture, and you can use several together.
+A **filter** changes the colours, and a clip has one at a time. An **effect** adds movement, light or texture, and you can use several together. Both are sorted by kind and can be searched. Point at a tile to see it move. The tiles use sample scenes, never your footage.
+
+Clips on the timeline show their frames. Zoom in to see more of them, closer together.
+
+### Captions
+
+Choose a style in the **Captions** shelf. While it is open, the Inspector shows the caption settings: capitals, typeface, weight, size, place, words at a time, how they arrive, the colour of the spoken word, outline, shadow and the box behind. Changes go to every clip, or to one if you select it and choose **This clip**. A new style keeps your capitals, size and height. **Back to the style** clears your own settings. **Caption text** below them corrects what the captions say.
+
+You can also ask the AI, for example “make all captions uppercase and yellow”.
+
+### Your own styles
+
+**Create a style** in the **Styles** shelf needs no video. Set the pace, transitions, colour, effect, titles and captions while a sample plays, then choose **Save style**. **Make it mine** on a ready style starts from its settings. **Copy from a video** measures the cuts and colour of a video you choose and opens the result for you to adjust. Your styles stay on this computer, up to 30 of them, and can be edited, duplicated or deleted. When you send the AI a request, the names of your styles go with it, so you can ask for one by name.
 
 - **Audio** lets you audition local tracks and record a voiceover on supported devices. Choose the microphone, record, stop and select **Use take** or **Discard**. Takes are limited to ten minutes. Ducking lowers music during transcribed speech. It dips and recovers over a fifth of a second, keeps the music down through short pauses between sentences, and **Lowered to** sets how far it drops. Noise reduction is applied in the exported file. Use **Hear original** and **Hear with noise reduction** in the Inspector to play a few seconds of a sound each way first. **Free music and sound effects** in the Audio shelf opens the CC0 library: choose a track and it is added on a new track at the playhead.
 - **Text** adds titles, lower thirds or callouts. Use the Inspector to change font, size, placement and animation. Add keyframes at different times to animate position, scale, opacity or rotation.
@@ -93,7 +105,7 @@ A **filter** changes the colours, and a clip has one at a time. An **effect** ad
 
 Everything below is also an action the assistant can run, so you can ask for it in words or use the button, and **Ctrl K** finds it. Settings → Shortcuts lists every action and lets you add, remove or reset its keys.
 
-- **Shapes and effect layers.** The **Shapes** shelf adds rectangles, ellipses, polygons and stars with a fill, a gradient and a stroke. The **Layers** shelf adds an effect layer that applies blur, a colour look or another effect to everything beneath it for as long as the layer lasts. Each item keeps its own effect stack: add, reorder, switch off or change the strength of each effect. **Separate audio** moves a video's sound onto its own track.
+- **Shapes.** The **Shapes** shelf has 65 shapes, from boxes, arrows and speech bubbles to frames, symbols and nature, each with a fill, a gradient and a stroke. **Add an effect layer** in **Search actions** applies blur, a colour look or another effect to everything beneath it for as long as the layer lasts. Each item keeps its own effect stack: add, reorder, switch off or change the strength of each effect. **Separate audio** moves a video's sound onto its own track.
 - **Speed, reverse and freeze.** Speed runs from 0.25× to 4× with preset buttons. **Play backwards** reverses the picture and, in the export, the sound. **Freeze frame here** holds one frame for two seconds and moves the rest of the track later.
 - **Masks.** Show part of a picture inside a rectangle, ellipse, diamond, heart, star, split, cinematic bars or the letters of a text, with position, size, rotation, a soft edge and an invert switch.
 - **Green screen.** Pick the colour to remove, how much counts as that colour and how soft the edge is. It is applied in the preview and the export.

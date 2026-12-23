@@ -13,7 +13,13 @@
 - **It remembers your style.** Say “always do it like this” and the AI notes the captions, titles and pace of an edit for all your videos. It also keeps in mind what you asked for when you started the edit.
 - **Point with @.** Name a file, shot, track or marker in your request.
 - **More the AI can do.** Keep the speaker in the middle of a tall video, even out the volume between recordings, and match colours by measuring them.
-- **Caption size.** Make captions in Edits bigger or smaller, in the Inspector under Look or by asking. Bigger ones wrap onto more lines.
+- **Frames on the timeline.** Every video clip shows its frames, also when a long recording is cut into many clips. Zoom in to see more of them.
+- **Captions your way.** 26 caption styles, and full settings in the Inspector: capitals, typeface, size, place, words at a time, colours, outline, shadow, box and motion. The AI can change all of them, for every clip or just one. The caption text is in the Inspector too.
+- **Make your own style without a video.** **Create a style** in Styles sets pace, transitions, colour, effect, titles and captions, with a sample that plays while you choose. You can also start from any ready style, and edit, duplicate or delete your own.
+- **12 more styles, and the AI can use them all.** Ask for “the Sunday message style”, or for a style of your own by name.
+- **Many more effects, filters, shapes and transitions.** 65 effects, 56 filters, 65 shapes and 22 transitions, sorted by kind and with a search.
+- **Library tiles have their own pictures.** Point at an effect, filter, transition, title or caption to see it move on a sample scene instead of your footage.
+- **No more Layers tab.** It repeated Effects and Filters. Effect layers already in your edits still work, and you can still add one from Search actions.
 - **Choose how strongly noise is cleaned.** A slider in the Inspector, for voices that sounded too processed or not clean enough.
 - **More room for the AI and the library.** They now use the full height of the window, with the timeline beside them.
 - **Let it see your edit** now sends the moments the assistant asks to look at, in your edit or its files, up to 48 small stills with a request instead of 8. It can find a shot by what is in it. It is still off unless you turned it on.

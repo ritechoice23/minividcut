@@ -89,6 +89,15 @@ const answers: Record<string, (args: any) => unknown> = {
   'plugin:dialog|message': ({ buttons }) => smoke.accept ? buttons?.OkCancelCustom?.[0] ?? buttons?.OkCustom ?? (buttons === 'YesNo' ? 'Yes' : 'Ok') : null,
   dictate: () => 'make it black and white',
   agent_models: () => [{ id: 'smoke-model', name: 'Smoke model', efforts: ['low', 'high'] }],
+  // No accounts connected, as on a fresh install.
+  youtube_status: () => ({ configured: true, channels: [] }),
+  tiktok_status: () => ({ configured: true, accounts: [] }),
+  meta_status: () => ({ configured: true, accounts: [] }),
+  // Every clip in the batch is saved, as the real command answers once it finishes.
+  export_clips: ({ clips }) => clips.map((_: unknown, index: number) =>
+    ({ status: 'saved', bytes: 1_000_000, encoder: 'libx264', path: `C:/smoke/out/clip-${index + 1}.mp4` })),
+  open_export_folder: () => null,
+  discard_caption_overlays: () => null,
   'plugin:dialog|open': args => (JSON.stringify(args).includes('mp3') ? track.path : intro),
 }
 

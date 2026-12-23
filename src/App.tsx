@@ -34,7 +34,7 @@ import type { Section } from './Settings'
 import { agentMessage, agentMeta } from './agents'
 import { UpdatePrompt } from './UpdatePrompt'
 import { useAppUpdate } from './useAppUpdate'
-import { exportFileName, readEditorGuidance, readPreferences, RECENT_COMMAND_LIMIT, writeEditorGuidance, writePreferences } from './preferences'
+import { readEditorGuidance, readPreferences, RECENT_COMMAND_LIMIT, writeEditorGuidance, writePreferences } from './preferences'
 import type { AgentId, EditorStep, Format, Preferences, Quality } from './preferences'
 import { CENTER_OUTCOME, EDITOR_HINTS, editorStep, splitOutcome, TIGHTEN_OUTCOME } from './editor-guidance'
 import { CaptionEditor, progressLabel } from './CaptionEditor'
@@ -95,7 +95,7 @@ import { CLIP_ACTIONS, clipKeyLabel, clipKeyOf } from './clip-actions'
 import { parseSubtitles, toAss, toSrt, toVtt } from './subtitles'
 import { captionFileName, exportedCues, placeCues } from './clip-subtitles'
 import { EditGuides } from './EditGuides'
-import { clipColorCss, colorSteps, withColor, type ClipColor } from './clip-color'
+import { clipColorCss, withColor, type ClipColor } from './clip-color'
 import { ClipColorPanel } from './ClipColorPanel'
 import type { PreparedClip } from './clips/prepared-clip'
 import { clipRate, outputSeconds, rateLabel, scaleCaptions, withRate } from './clip-speed'
@@ -113,6 +113,7 @@ import { activeTime, playbackClock, useEditor } from './editor-store'
 import { AccessibleScrubber, TimelinePlayhead } from './clips/playback'
 import { FramePanel } from './clips/FramePanel'
 import { FORMATS, ImportPrompt, Transport } from './clips/ViewerParts'
+import { planExportBatch, prepareExportClip, skippedNotice } from './clips/export-batch'
 import { listenToVideo as listenToVideoFor, type ListenJob } from './clips/listen'
 import { runCaptionJob as runCaptionJobFor, type CaptionAction, type CaptionJob, type CaptionTarget } from './clips/caption-job'
 import { writeClipTitle } from './clips/clip-titles'
@@ -2156,36 +2157,13 @@ export function App() {
   const exportVideos = async (includeWhole: boolean, picked: Clip[]) => {
     if (!source || exportLock.current || importLock.current || fileDialog.current) return
     if (!clips.length && sections.length) return
-    // A ripple-deleted video is one edited timeline, not a set of separate
-    // clips. Export it as a single file containing every kept range.
-    const editedClip: Clip = {
-      id: 0,
-      start: 0,
-      end: keptDuration(keptRanges),
-      segments: keptRanges.map(part => ({ ...part })),
-      title: 'Edited video',
-      captions: captionsForKept(draftCaptions.range, keptRanges),
-      design: draftDesign,
-    }
-    // Footage deleted from the video is left out of the clips too. A clip with a deletion in the
-    // middle closes up into one file, with its captions moved along, like the edited video does.
-    const closedUp = new Set<number>()
-    const skipped: string[] = []
-    const fromClips: Clip[] = picked.flatMap(clip => {
-      const prepared = prepareClipExport(clip, keptRanges, duration, hasKeptEdit)
-      if (!prepared) { skipped.push(clip.title || 'A clip'); return [] }
-      if (prepared.joined) closedUp.add(clip.id)
-      return [prepared.clip]
-    })
-    const batch: Clip[] = clips.length ? fromClips
-      : includeWhole ? [hasKeptEdit ? editedClip : { ...range, id: 0, captions: activeCaptions, design: draftDesign }] : []
-    if (!batch.length) return
-    /** One file made of several ranges joined together, rather than one file per range. */
-    const isJoined = (clip: Clip) => (hasKeptEdit && !clips.length && clip.id === 0) || closedUp.has(clip.id)
+    const plan = planExportBatch({ clips, picked, includeWhole, keptRanges, hasKeptEdit, duration, range,
+      activeCaptions, rangeCaptions: draftCaptions.range, design: draftDesign })
+    if (!plan) return
+    const { batch, joined: isJoined } = plan
     const options = { format: draftFormat, framing: draftFraming, position: positions[draftFormat], quality: draftQuality, levelAudio: preferences.levelAudio }
-    if (!batch.every(clip => validRange(clip, duration))) return
     exportLock.current = true
-    setNotice(skipped.length ? `${skipped.join(', ')} ${skipped.length === 1 ? 'is' : 'are'} entirely inside deleted video, so ${skipped.length === 1 ? 'it was' : 'they were'} left out.` : '')
+    setNotice(skippedNotice(plan.skipped))
     setEditStatus('')
     cancelRequested.current = false
     exportReady.current = null
@@ -2289,20 +2267,8 @@ export function App() {
         rendered.forEach((result, offset) => {
           if (result.status === 'rejected') throw result.reason
           const clip = chunk[offset]
-          const ends = effectiveBookends(projectBookends, clip.bookends)
-          const music = effectiveMusic(projectMusic, clip.music)
-          prepared.push({
-            start: clip.start, end: clip.end,
-            title: exportFileName(preferences.fileNameParts, {
-              title: clip.title, video: baseName,
-              number: Math.max(0, clips.findIndex(item => item.id === clip.id)) + 1,
-            }),
-            ...result.value,
-            music: music ?? null,
-            bookends: ends,
-            segments: isJoined(clip) ? clipSegments(clip).map(part => ({ ...part })) : undefined,
-            ...(clipRate(clip) !== 1 ? { rate: clipRate(clip) } : {}), color: colorSteps(clip),
-          })
+          prepared.push(prepareExportClip(clip, result.value, isJoined(clip),
+            { clips, projectMusic, projectBookends, fileNameParts: preferences.fileNameParts, baseName }))
         })
       }
       if (hasArtwork) setPreparingExportArtwork(false)

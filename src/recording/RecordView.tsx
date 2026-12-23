@@ -3,7 +3,6 @@ import { Phone } from './Phone'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open } from '@tauri-apps/plugin-dialog'
 import { Square } from 'lucide-react'
 import { ContextMenu, type MenuState } from '../ContextMenu'
@@ -12,17 +11,18 @@ import { recorder } from './client'
 import { CropTool } from './CropTool'
 import { Inspector, type InspectorActions } from './Inspector'
 import { defaultFraming } from './layout'
-import { endsStream, reason, startPrompt } from './prompts'
+import { reason } from './prompts'
 import { tileSpace } from './scenes'
 import { menuFor, type MenuContext } from './menus'
 import { Ask, type Question } from './parts'
 import { Sources, type SourceActions } from './Sources'
-import type { LiveActions } from './Live'
+import { liveActions } from './live-actions'
 import { Stage, type StageActions } from './Stage'
 import { clockLabel, DEFAULTS, health, nextLabel, wouldEcho } from './studio'
 import { useCropping } from './useCropping'
 import { useDeviceSettings } from './useDeviceSettings'
 import { usePhonePairing } from './usePhonePairing'
+import { useCloseGuard, useMarkShortcut, useStartTake } from './useTake'
 import { useWindowsMode } from './useWindowsMode'
 import { useDevices } from './useDevices'
 import { useRecordPreferences } from './useRecordPreferences'
@@ -62,14 +62,12 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const [menu, setMenu] = useState<MenuState>(null)
   const [voice, setVoice] = useState<VoiceSource | null>(null)
   const frame = useRef<HTMLDivElement>(null)
-  const displayExplained = useRef(false)
-  const closing = useRef(false)
 
   // Devices are looked for again while the tab is on screen.
   const { inputs, outputs, screenSupported, scanning, refresh, listening } = useDevices({ watching: Boolean(session) && !hidden, preferences, setError })
   const settings = useDeviceSettings({ session, setSession, run, patchSource, preferences, remember, outputs, listening })
   useRecorderStartup({
-    recorder: recording, capture, preferences, refresh, closeRequest: () => closeRequest.current(),
+    recorder: recording, capture, preferences, refresh, closeRequest: () => closeRequest(),
     adopt: scenes.adopt,
   })
 
@@ -84,14 +82,8 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const phase = session?.phase ?? 'setup'
   const active = phase !== 'setup'
   useEffect(() => { onActive(active) }, [active, onActive])
-  useEffect(() => {
-    if (active || !closing.current) return
-    closing.current = false
-    // Stay open when saving went wrong, so the problem is seen. A cancelled countdown leaves nothing to save.
-    // Closing was already agreed to, stream included, so it is not asked about again.
-    if (!session?.problem) void (async () => { if (session?.live.on) await recorder.liveEnd().catch(() => {}); await getCurrentWindow().close() })()
-    else onShow()
-  }, [active, onShow, session])
+  const stop = () => void run(recorder.stop())
+  const closeRequest = useCloseGuard({ session, active, run, stop, ask: setQuestion, onShow })
 
   useEffect(() => { if (ready) void recorder.monitorDelay(listening.delay).catch(() => {}) }, [ready, listening.delay])
 
@@ -104,20 +96,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   })
 
   const mark = useCallback((undo = false) => void run(recorder.mark(undo)), [run])
-  const capturing = phase === 'recording' || phase === 'paused'
-  useEffect(() => {
-    if (hidden || cropping || !capturing) return
-    const key = (event: KeyboardEvent) => {
-      // Our drop-down is a button, not a <select>, so it has to be named here too or a
-      // shortcut would fire while its list is open.
-      const typing = (event.target as HTMLElement).closest?.('input:not([type="range"]), select, textarea, dialog, [role="combobox"]')
-      if (typing || event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.key.toLowerCase() !== 'm') return
-      event.preventDefault()
-      mark()
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [hidden, cropping, capturing, mark])
+  useMarkShortcut({ hidden, cropping, capturing: phase === 'recording' || phase === 'paused', mark })
 
   const hiding = useSceneSync({ ready, tiles, shown, accept, setError, revision })
 
@@ -158,71 +137,15 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     } catch (problem) { setError(reason(problem)) }
   }
 
-
   const canStart = !cropping && tiles.length > 0 && !(session?.encoderCheck && 'Err' in session.encoderCheck)
-  const start = (continuing = false) => {
-    if (!canStart) return
-    const previous = continuing ? session?.saved : null
-    if (continuing && !previous) return
-    const begin = (silent: boolean) => void run(recorder.start(preferences.countdown, silent, preferences.minimize, previous?.path))
-    setArranging(false)
-    setCropping(null)
-    const silent = !before.some(source => !isPicture(source.kind) && !source.muted)
-    const display = before.some(source => source.kind === 'display' && shown.includes(source.id)) && !displayExplained.current
-    const prompt = startPrompt({
-      previous: previous ?? null, silent, display, globalKeys: capture.globalKeys, screenControls: capture.screenControls,
-      shield: Boolean(session?.shield), minimize: preferences.minimize, exporting,
-    })
-    if (!prompt) { begin(false); return }
-    setQuestion({
-      title: prompt.title, body: prompt.body,
-      actions: [{ label: 'Cancel', run: () => {} }, { label: prompt.confirm, primary: true, run: () => { displayExplained.current ||= display; begin(silent) } }],
-    })
-  }
-  const stop = () => void run(recorder.stop())
-  const closeRequest = useRef(() => {})
-  closeRequest.current = () => {
-    if (session?.phase === 'finalizing') { closing.current = true; return }
-    if (session?.phase === 'setup' && session.live.on) {
-      setQuestion({
-        title: 'You are live', body: 'Closing MiniVidCut ends the stream on every destination.',
-        actions: [{ label: 'Stay live', run: () => {} }, { label: 'End stream and close', primary: true, run: () => void (async () => {
-          closing.current = true
-          if (await run(recorder.liveEnd())) await getCurrentWindow().close()
-        })() }],
-      })
-      return
-    }
-    setQuestion({
-      title: 'A recording is in progress', body: `Stop and save it before closing, or keep recording.${session?.live.on ? ' Closing also ends the stream.' : ''}`,
-      actions: [{ label: 'Keep recording', run: () => {} }, { label: 'Stop and save', primary: true, run: () => { closing.current = true; stop() } }],
-    })
-  }
+  const start = useStartTake({
+    session, canStart, shown, capture, preferences, exporting, run, ask: setQuestion,
+    onStart: () => { setArranging(false); setCropping(null) },
+  })
 
   if (!session) return hidden ? null : <section className="rec-view loading" aria-busy={!error}>{error && <p role="alert">{error}</p>}</section>
 
-  const liveActions: LiveActions = {
-    // A link that is wrong is explained beside the box it was pasted into, not in the corner.
-    add: link => recorder.liveAdd(link).then(next => { accept(next); return null }, problem => reason(problem)),
-    remove: id => void run(recorder.liveRemove(id)),
-    rename: (id, name) => void run(recorder.liveRename(id, name)),
-    toggle: (id, on) => {
-      const destination = session.live.destinations.find(item => item.id === id)
-      // Turning off the last one that is sending ends the stream, so that is asked like End stream.
-      const last = endsStream(session.live, on)
-      if (!last) { void run(recorder.liveToggle(id, on)); return }
-      setQuestion({
-        title: 'End the stream?', body: `${destination?.name ?? 'This'} is the only destination still on, so turning it off ends the stream.${session.phase === 'recording' || session.phase === 'paused' ? ' The recording goes on.' : ''}`,
-        actions: [{ label: 'Stay live', run: () => {} }, { label: 'End stream', primary: true, run: () => void run(recorder.liveToggle(id, false)) }],
-      })
-    },
-    quality: quality => void run(recorder.liveQuality(quality)),
-    start: async () => { await run(recorder.liveStart()) },
-    end: () => setQuestion({
-      title: 'End the stream?', body: `Viewers on every destination see it end.${session.phase === 'recording' || session.phase === 'paused' ? ' The recording goes on.' : ''}`,
-      actions: [{ label: 'Stay live', run: () => {} }, { label: 'End stream', primary: true, run: () => void run(recorder.liveEnd()) }],
-    }),
-  }
+  const live = liveActions({ session, accept, run, ask: setQuestion })
   const sourceActions: SourceActions = {
     add: input => void add(input), addSystem: () => void (async () => addTo(await run(recorder.add('system', 'System audio')), before))(),
     phone: () => void phone.pair(), share: () => void share(), shareArea: () => void share(true), remove, reconnect, toggle,
@@ -339,7 +262,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
       {phase !== 'finalizing' && <button type="button" onClick={stop}><Square size={12} /> Stop & save</button>}</div>, titleHost)}
     <section className={`rec-view${drawer ? ` open-${drawer}` : ''}`} hidden={hidden} aria-label="Record" onContextMenu={openMenu}>
       <Sources session={pendingArea ? { ...session, sources: session.sources.filter(item => item.id !== pendingArea) } : session} inputs={inputs} outputs={outputs} listening={listening} shown={shown} hiding={hiding} selected={selected} cropped={cropped} screenSupported={screenSupported} scanning={scanning}
-        naming={naming} setNaming={setNaming} actions={sourceActions} live={liveActions} />
+        naming={naming} setNaming={setNaming} actions={sourceActions} live={live} />
       <Stage session={session} portrait={portrait} preset={scene.manual ? null : scene.preset} order={scene.order} tiles={tiles} selected={selected}
         arranging={arranging} canUndo={scenes.canUndo} setArranging={setArranging} frame={frame} actions={stageActions}
         cropper={cropSource && <CropTool key={cropSource.id} source={cropSource} crop={framingOf(cropSource.id).crop} space={space(cropSource.id)}

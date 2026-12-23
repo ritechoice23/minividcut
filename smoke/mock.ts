@@ -26,7 +26,8 @@ function silence(seconds: number) {
 const calls: { command: string; args: unknown }[] = []
 const unhandled = new Set<string>()
 // Set `window.smoke.accept = true` to answer Yes to every confirmation; by default they are declined.
-const smoke = { calls, unhandled, accept: false }
+// Set `window.smoke.exportDelay` to a number of milliseconds to keep an export running that long.
+const smoke = { calls, unhandled, accept: false, exportDelay: 0 }
 Object.assign(window, { isTauri: true, smoke })
 
 /** A pretend assistant that writes its answer piece by piece, as the real one does. */
@@ -94,8 +95,11 @@ const answers: Record<string, (args: any) => unknown> = {
   tiktok_status: () => ({ configured: true, accounts: [] }),
   meta_status: () => ({ configured: true, accounts: [] }),
   // Every clip in the batch is saved, as the real command answers once it finishes.
-  export_clips: ({ clips }) => clips.map((_: unknown, index: number) =>
-    ({ status: 'saved', bytes: 1_000_000, encoder: 'libx264', path: `C:/smoke/out/clip-${index + 1}.mp4` })),
+  export_clips: async ({ clips }) => {
+    if (smoke.exportDelay > 0) await new Promise(resolve => setTimeout(resolve, smoke.exportDelay))
+    return clips.map((_: unknown, index: number) =>
+      ({ status: 'saved', bytes: 1_000_000, encoder: 'libx264', path: `C:/smoke/out/clip-${index + 1}.mp4` }))
+  },
   open_export_folder: () => null,
   // Opening a clip in Edits makes a short video of just that clip.
   clip_to_edit: ({ parts }) => ({ ...source, path: 'C:/smoke/clip.mp4', name: 'clip.mp4',

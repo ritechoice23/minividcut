@@ -27,7 +27,7 @@ export function useStartTake({ session, canStart, shown, capture, preferences, e
     if (continuing && !previous) return
     const begin = (silent: boolean) => void run(recorder.start(preferences.countdown, silent, preferences.minimize, previous?.path))
     onStart()
-    const silent = !before.some(source => !isPicture(source.kind) && !source.muted)
+    const silent = !before.some(source => !isPicture(source.kind) && !source.muted && !source.away)
     const display = before.some(source => source.kind === 'display' && shown.includes(source.id)) && !displayExplained.current
     const prompt = startPrompt({
       previous: previous ?? null, silent, display, globalKeys: capture.globalKeys, screenControls: capture.screenControls,

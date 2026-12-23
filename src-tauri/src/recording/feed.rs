@@ -4,11 +4,12 @@ use super::{
     compositor::Frame,
     mixer::{Ring, Sample},
 };
+use recording_picture::turn::{turn, turned_size};
 use serde::Serialize;
 use std::{
     collections::VecDeque,
     sync::{
-        atomic::{AtomicBool, AtomicI64, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicI64, AtomicU8, Ordering::Relaxed},
         Arc, Mutex, MutexGuard, PoisonError, Weak,
     },
     time::{Duration, Instant},
@@ -136,6 +137,10 @@ pub(super) struct VideoFeed {
     pub requests: Mutex<Vec<(String, Option<i32>)>>,
     pub cursor: AtomicBool,
     pub shield: AtomicBool,
+    /// Clockwise quarter turns chosen by hand, for a camera that is mounted sideways.
+    pub turn: AtomicU8,
+    /// Quarter turns the device itself asks for, because it knows it is being held sideways.
+    pub tilt: AtomicU8,
 }
 
 impl VideoFeed {
@@ -153,7 +158,30 @@ impl VideoFeed {
         self.held.store(held, Relaxed);
     }
 
+    /// Turned here, once, so the preview, the file, the crop tool and background removal
+    /// all see the same picture.
+    fn upright(&self, frame: Frame) -> Frame {
+        let quarters = (self.turn.load(Relaxed) + self.tilt.load(Relaxed)) % 4;
+        if quarters == 0 {
+            return frame;
+        }
+        let mut data = self.buffer();
+        turn(&frame.data, frame.width, frame.height, quarters, &mut data);
+        let (width, height) = turned_size(frame.width, frame.height, quarters);
+        let upright = Frame { width, height, data, ..frame };
+        self.keep(frame.data);
+        upright
+    }
+
+    fn keep(&self, data: Vec<u8>) {
+        let mut spare = lock(&self.spare);
+        if spare.len() < 2 {
+            spare.push(data);
+        }
+    }
+
     pub fn push(&self, frame: Frame) {
+        let frame = self.upright(frame);
         let held = self.held.load(Relaxed).max(HELD);
         let most = (HOARD / frame.data.len().max(1)).clamp(LEAST, 64);
         let newest = frame.time;
@@ -164,10 +192,7 @@ impl VideoFeed {
         while frames.len() > LEAST && (frames.len() > most || frames.front().is_some_and(|old| newest - old.time > held)) {
             let Some(old) = frames.pop_front() else { break };
             if let Ok(old) = Arc::try_unwrap(old) {
-                let mut spare = lock(&self.spare);
-                if spare.len() < 2 {
-                    spare.push(old.data);
-                }
+                self.keep(old.data);
             }
         }
         self.line.arrived();
@@ -317,6 +342,22 @@ mod tests {
         feed.push(480 * SECOND / 48_000, &[[0.5; 2]; 480]);
         assert_eq!(feed.heard(), 1);
         assert_eq!(lock(&feed.listeners).len(), 1);
+    }
+
+    #[test]
+    fn a_turned_feed_delivers_turned_pictures() {
+        let feed = VideoFeed::new(true);
+        let wide = |time| Frame { width: 4, height: 2, data: vec![1, 2, 3, 4, 5, 6, 7, 8, 50, 51, 60, 61], ..frame(time) };
+        feed.push(wide(1));
+        assert_eq!((feed.frame(None).unwrap().width, feed.frame(None).unwrap().height), (4, 2));
+        feed.turn.store(1, Relaxed);
+        feed.push(wide(2));
+        let turned = feed.frame(None).unwrap();
+        assert_eq!((turned.width, turned.height, &turned.data[..2]), (2, 4, &[5, 1][..]));
+        // Held sideways the other way as well, the two cancel out.
+        feed.tilt.store(3, Relaxed);
+        feed.push(wide(3));
+        assert_eq!(feed.frame(None).unwrap().data, wide(3).data);
     }
 
     #[test]

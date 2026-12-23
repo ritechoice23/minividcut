@@ -13,6 +13,7 @@ MiniVidCut is a free desktop app for turning long videos into short clips. It ru
 ## What is stored on your computer
 
 - **Your project and settings**, such as clips, titles, captions and preferences. These stay in the app's own data folder on your PC.
+- **Your chat with the AI in Edits** is kept on your computer with the edit, so you can go on where you stopped. Right-click the chat and choose **Clear the chat** to remove it.
 - **Videos imported from links** are downloaded to MiniVidCut's local data folder so the editor can open the source and restore drafts after a restart.
 - **Sign-in tokens** for the YouTube channels, TikTok accounts, Facebook Pages and Instagram accounts you connect. They are kept in the Windows Credential Manager, not in a plain file. MiniVidCut never sees your Google, TikTok or Facebook password, because you sign in on the official Google, TikTok or Facebook page in your browser.
 - **Your account's public details** (channel or profile name, picture and ID), so the app can show which account is connected.
@@ -23,7 +24,7 @@ You can remove all of this: disconnect an account in **Settings**, or uninstall 
 
 ## Phone camera on Windows
 
-If you choose **Phone camera**, the phone asks for camera permission. It sends video directly to your computer over encrypted WebRTC on your local network. It does not request the phone microphone. The pairing service never carries video. Stop the camera on the phone or remove the source to disconnect. Changing tabs or hiding the picture keeps the connection open.
+If you choose **Phone camera**, the phone asks for camera permission. It sends video directly to your computer over encrypted WebRTC on your local network. The phone microphone stays off until you tap **Unmute mic** on the phone, which then asks for permission. Its sound goes the same way as the video, straight to your computer, and stops when you mute it. The pairing service never carries video or sound. Stop the camera on the phone or remove the source to disconnect. Changing tabs or hiding the picture keeps the connection open.
 
 The phone downloads the camera page from our website and can cache the page for faster loading. The Cloudflare pairing service handles a random room ID and encrypted connection details, including local network addresses and the computer name. Each pairing lasts up to two minutes. The service uses IP addresses for a ten-minute rate limit. With a QR code, the key stays on the two devices. Requesting six digits temporarily shares the key with the service. Treat both codes as private.
 

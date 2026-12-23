@@ -4,7 +4,7 @@ import type { Session, Source } from '../src/recording/types'
 const look = { exposure: 0, brightness: 0, contrast: 0, warmth: 0, saturation: 0, tint: 0, shadows: 0, highlights: 0, balance: [[0, 0], [0, 0], [0, 0]] }
 const one = (id: string, kind: Source['kind'], label: string, more: Partial<Source> = {}) => ({
   id, kind, label, device: label, deviceId: id, status: 'live', failure: null, strained: false, mode: '1080p 30', controls: [], look,
-  cutout: { mode: 'off' }, cutoutStatus: null, gain: 0, boost: 0, leveling: false, levelNote: null, muted: false, clean: false, cancel: false, heard: false, cursor: true,
+  cutout: { mode: 'off', backdrop: { kind: 'blur' }, model: '', edge: 0, softness: 0, key: [0, 1, 0], tolerance: .3 }, cutoutStatus: null, gain: 0, boost: 0, leveling: false, levelNote: null, muted: false, clean: false, cancel: false, heard: false, cursor: true,
   width: 1920, height: 1080, turn: 0, ...more,
 }) as unknown as Source
 const full = { x: 0, y: 0, w: 1, h: 1 }
@@ -31,5 +31,7 @@ export const recording: Record<string, (args: any) => unknown> = {
   recording_turn: ({ id, turn }) => set(id, { turn }),
   recording_look: ({ id, look }) => set(id, { look }),
   recording_mix: ({ id, gain, muted }) => set(id, { gain, muted }),
+  // The rest only have to answer with the session.
+  ...Object.fromEntries(['cancel_pairing', 'shield', 'focus', 'monitor', 'monitor_level', 'master', 'clean', 'cancel', 'boost', 'cutout', 'control', 'cursor', 'hear', 'level', 'rename', 'balance', 'remove', 'dismiss', 'live_quality', 'monitor_delay', 'mark'].map(name => [`recording_${name}`, () => next()])),
   recording_output: ({ output }) => next({ output }),
 }

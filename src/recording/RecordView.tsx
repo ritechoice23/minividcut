@@ -19,6 +19,7 @@ import { Sources, type SourceActions } from './Sources'
 import { liveActions } from './live-actions'
 import { Stage, type StageActions } from './Stage'
 import { clockLabel, DEFAULTS, health, nextLabel, wouldEcho } from './studio'
+import { phoneBehind } from './device-settings'
 import { useCropping } from './useCropping'
 import { useDevices } from './useDevices'
 import { useDeviceSettings } from './useDeviceSettings'
@@ -65,7 +66,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
 
   // Devices are looked for again while the tab is on screen.
   const { inputs, outputs, screenSupported, scanning, refresh, listening } = useDevices({ watching: Boolean(session) && !hidden, preferences, setError })
-  const settings = useDeviceSettings({ session, setSession, run, patchSource, preferences, remember, outputs, listening })
+  const settings = useDeviceSettings({ session, setSession, run, patchSource, preferences, remember, outputs, listening, onTurn: scenes.turnRegion })
   useRecorderStartup({
     recorder: recording, capture, preferences, refresh, closeRequest: () => closeRequest(),
     adopt: scenes.adopt,
@@ -121,8 +122,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     scenes.drop(id)
     void run(recorder.remove(id))
   }
-  const reconnect = (id: string) => before.some(s => s.id === id && s.kind === 'phone')
-    ? void phone.pair(id) : void run(recorder.reconnect(id))
+  const reconnect = (id: string) => { const behind = phoneBehind(before, id); void (behind ? phone.pair(behind) : run(recorder.reconnect(id))) }
 
   const setOutput = (change: Partial<Output>) => {
     if (!session) return
@@ -188,7 +188,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     saveLook: settings.saveLook, deleteLook: settings.deleteLook,
     replace: (id, device) => void run(recorder.reconnect(id, device)), pickScreen: id => void run(recorder.pickScreen(id)), reconnect, remove,
     rename: (id, label) => void run(recorder.rename(id, label)),
-    look: settings.look, cutout: settings.cutout, control: settings.control,
+    look: settings.look, cutout: settings.cutout, turn: settings.turn, control: settings.control,
     cursor: (id, visible) => void run(recorder.cursor(id, visible)),
     frame: (id, change) => reframeSource(id, change),
     crop: stageActions.crop, expand: stageActions.expand, auto,
@@ -220,7 +220,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     session, inputs, tiles, order: scene.order, preset: scene.manual ? null : scene.preset, portrait, arranging, canUndo: scenes.canUndo,
     minimize: preferences.minimize, copied, canStart,
     phone: sourceActions.phone, add: sourceActions.add, addSystem: sourceActions.addSystem, addCamera: stageActions.addCamera, share: sourceActions.share, shareArea: sourceActions.shareArea, refresh: sourceActions.refresh,
-    toggle, crop: stageActions.crop, expand: stageActions.expand, frame: reframeSource, round: stageActions.round, raise: stageActions.raise,
+    toggle, crop: stageActions.crop, expand: stageActions.expand, frame: reframeSource, turn: settings.turn, round: stageActions.round, raise: stageActions.raise,
     place: () => setArranging(value => !value), undo: stageActions.undo, reset: stageActions.reset,
     auto, look: inspectorActions.look, copy: setCopied, cursor: inspectorActions.cursor, pickScreen: inspectorActions.pickScreen,
     rename: id => { if (pictures.some(source => source.id === id)) { setSelected(id); if (window.innerWidth <= 1120) setDrawer('right') } setNaming(id) },

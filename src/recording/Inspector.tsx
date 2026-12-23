@@ -3,16 +3,16 @@ import { useEffect, useState } from 'react'
 import { ChevronRight, Crop, Ellipsis, Expand, HardDrive, Lock, Monitor, Move, Pencil, RotateCw, Settings2, ShieldCheck, SlidersHorizontal, Trash2, Video } from 'lucide-react'
 import { Background } from './Background'
 import { Colour } from './Colour'
-import { canPan, defaultFraming, framingSlack, isFull, type Framing, type Slack } from './layout'
+import { canPan, defaultFraming, framingSlack, isFull, turnBy, type Framing, type Slack } from './layout'
 import { Choice, Menu, PanelTabs, NameInput, Slider, Switch } from './parts'
 import { adjustmentLabel, hourlySize, megabits, QUALITY_LABEL, type SavedLook } from './studio'
 import type { Cutout } from './cutout'
-import { isScreen, type Input, type Look, type Output, type Session, type Source } from './types'
+import { isScreen, type Input, type Look, type Output, type Session, type Source, type Turn } from './types'
 
 export type InspectorActions = {
   replace: (id: string, device: string) => void; pickScreen: (id: string) => void; reconnect: (id: string) => void
   remove: (id: string) => void; rename: (id: string, label: string) => void; look: (id: string, look: Look) => void
-  cutout: (id: string, cutout: Cutout) => void
+  cutout: (id: string, cutout: Cutout) => void; turn: (id: string, turn: Turn) => void
   /** An empty value means automatic. */
   control: (id: string, control: string, value: number | null) => void
   cursor: (id: string, shown: boolean) => void; frame: (id: string, change: Partial<Framing>) => void
@@ -52,6 +52,8 @@ function SourcePanel({ source, spare, visible, framing, slack, naming, setNaming
             : 'The preview waits for phone video to keep sound in sync. Headphones stay live.')}</p>
         : <Choice label="Input" value={source.deviceId} onChange={device => actions.replace(id, device)}
           options={[{ value: source.deviceId, label: source.device }, ...spare.map(input => ({ value: input.id, label: input.name }))]} />}
+      {source.kind === 'phone' && visible && source.status === 'live' && Math.min(source.width, source.height) < 720 && source.width > 0 && <p className="rec-hint">The phone is sending a small picture. It records fine, only softer. Choose a larger size under Quality on the phone if it has one.</p>}
+      {source.kind === 'phone' && !source.failure && <p className="rec-hint">To record the phone’s sound, tap <b>Unmute mic</b> on the phone. It then appears in the Audio tab.</p>}
       {source.width > 0 && <p className="rec-hint">{source.width} × {source.height} source</p>}
       {screen && capture.screenControls && <div className="rec-row rec-muted rec-inline">Show the pointer<i /><Switch label="Show the pointer" on={source.cursor} onChange={shown => actions.cursor(id, shown)} /></div>}
       <div className="rec-row rec-head"><Crop size={16} /> Crop & position</div>
@@ -73,6 +75,10 @@ function SourcePanel({ source, spare, visible, framing, slack, naming, setNaming
         <Slider label="Vertical" shown={adjustmentLabel((framing.panY - .5) * 100)} value={framing.panY} min={0} max={1} step={.01}
           edit={{ value: (framing.panY - .5) * 100, unit: '%', min: -50, max: 50, step: 1, onChange: percent => frame({ panY: percent / 100 + .5 }) }}
           onChange={panY => frame({ panY })} onReset={() => frame({ panY: .5 })} />
+        <div className="ui-field"><span>Rotate</span>
+          <div className="ui-tabs" role="group" aria-label="Rotate the picture">
+            {([0, 90, 180, 270] as const).map(turn => <button key={turn} type="button" aria-pressed={turnBy(source.turn, 0) === turn}
+              title={turn ? `Turn the picture ${turn}° clockwise` : 'As the camera sends it'} onClick={() => actions.turn(id, turn)}>{turn}°</button>)}</div></div>
         {canPan(slack)
           ? <p className="rec-hint"><Move size={13} /> Drag the picture in the preview to place it, or use the arrow keys.</p>
           : <p className="rec-hint">Zoom in, or choose Fill, to have something to place.</p>}

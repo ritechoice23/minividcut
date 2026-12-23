@@ -80,19 +80,34 @@ Only ever scan a code shown on your own computer. Tap **Start camera** on the pa
 opens and allow it the camera. Use Safari on an iPhone or Chrome on Android if the browser
 built into another app will not open one.
 
-Keep that page open and the phone unlocked while you record. **Flip** swaps the front and
-back cameras, and the page shows a recording light whenever the computer is recording. The
+Keep that page open and the phone unlocked while you record. **Flip camera** swaps the front
+and back cameras, and the page shows a recording light whenever the computer is recording. The
 tile behaves like any other picture: crop it, position it, mirror it, give it a look. The
-size and the frame rate are the ones set on the computer, although a phone may send less
-than it is asked for when it is busy or the connection is poor.
+frame rate is the one set on the computer.
+
+**Which way up.** Hold the phone upright for a tall picture or sideways for a wide one. You can
+turn it at any time, even while recording, and the picture follows. The page tells you when
+turning the phone would fill its place better. If the picture is still the wrong way up, choose
+**Rotate** beside Zoom in the panel on the right, or right-click the picture and choose
+**Rotate right**. Rotate works for every camera and screen, and a camera stays turned the next
+time you use it.
+
+**The phone's microphone** is off until you tap **Unmute mic** on the phone. The first time, the
+phone asks for permission. Its sound then appears in the **Audio** tab as its own microphone, with
+a level, a volume and the same clean-up as any other. Muting it, or losing the phone, leaves
+silence and never stops a recording. It counts as one of the four sounds a recording can hold.
+
+**Quality** on the phone is **Best** to begin with: the largest picture its camera can give, up to
+4K. Choose a smaller size, or **Match the recording**, if the phone grows warm. When the phone, the
+Wi-Fi or the computer cannot keep up, the size drops a step by itself and the phone says so. A
+camera that only gives a small picture still works. It just looks softer.
 
 You can pair more than one phone, up to the four pictures a layout holds, which is enough
-for a multi-camera shoot with no cameras in it. Each phone is asked only for the picture its
-own tile shows, so four phones in a grid each send a quarter-size picture rather than four
-full ones: much less work for every phone, for the Wi-Fi and for this computer. Making one
-of them fill the frame asks that one for more, and the others are left alone. While a
-recording is running the size only ever goes up, so rearranging the layout mid-take cannot
-soften what is already being written.
+for a multi-camera shoot with no cameras in it. On **Best**, one phone may send up to 4K and two up
+to 1440p. Three or four send up to 1080p each, or more when one of them needs it to fill its place.
+A phone hidden from the picture sends only a thumbnail. While a recording is running,
+rearranging the layout never asks a phone for less, so it cannot soften what is already being
+written.
 
 Tap **Stop camera**, or remove the source here, to disconnect. Hiding the tile, switching
 tabs, or stopping the take all leave the camera connected.
@@ -103,9 +118,9 @@ instead. A scanned code keeps the pairing key between your two devices; asking f
 leaves that key with the pairing service for up to two minutes, so never pass the digits
 on. Either way the pairing expires after two minutes — use **New code** for another.
 
-The picture itself travels straight from the phone to this computer, encrypted, across your
-own network. The pairing service only passes the two devices' connection details: it never
-sees the video, and there is no relay to fall back on. The phone has to send H.264 and
+The picture, and the sound if you unmute it, travel straight from the phone to this computer,
+encrypted, across your own network. The pairing service only passes the two devices' connection details: it never
+sees or hears any of it, and there is no relay to fall back on. The phone has to send H.264 and
 share a private IPv4 network with the computer. See [↗](privacy) **Privacy**.
 
 If no picture ever arrives, the network is usually the reason: leave guest Wi-Fi, turn off

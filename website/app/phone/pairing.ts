@@ -52,13 +52,17 @@ export async function mailbox(link: string, signal: AbortSignal) {
   };
 }
 
-// The native receiver offers a single H.264 track and optional control channel.
+// The native receiver offers a single H.264 track and optional control channel. Once the
+// microphone is unmuted it asks again, with a line that only receives Opus sound.
 // Never pass arbitrary remote ICE addresses from a scanned link to the browser.
-export function checkOffer(sdp: string) {
+export function checkOffer(sdp: string, sound = false) {
   if (typeof sdp !== "string" || /\r(?!\n)/.test(sdp)) throw new PairError(expired);
   const media = sdp.split(/^m=/m).slice(1);
   const videos = media.filter(m => m.startsWith("video "));
-  if (videos.length !== 1 || media.some(m => !/^(video|application) /.test(m)) ||
+  const sounds = media.filter(m => m.startsWith("audio "));
+  if (sounds.length !== (sound ? 1 : 0) || sounds.some(m => !/^a=recvonly\r?$/m.test(m) || !/^a=rtpmap:\d+ opus\/48000/im.test(m)))
+    throw new PairError("The microphone could not be connected.");
+  if (videos.length !== 1 || media.some(m => !/^(video|application|audio) /.test(m)) ||
       !/^a=recvonly\r?$/m.test(videos[0]) || !/^a=rtpmap:\d+ H264\/90000\r?$/im.test(videos[0]) ||
       /^a=rtpmap:\d+ (?!H264\/|rtx\/)/im.test(videos[0])) {
     throw new PairError("MiniVidCut needs an H.264 video connection. Try another browser.");

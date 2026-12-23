@@ -67,7 +67,11 @@
 .rec-gain { flex: none; padding: 1px 5px; border-radius: 4px; background: #cefa7218; color: var(--lime); font: 11px Consolas, var(--mono); white-space: nowrap; }
 .rec-clean.on { color: var(--lime); background: #cefa7218; }
 .rec-channel > .rec-hint { margin: 4px 0 0; }
-.rec-channel .rec-row { gap: 9px; }
+.rec-channel .rec-row { gap: 6px 9px; flex-wrap: wrap; }
+/* The name comes first. Where there is no room beside it, the tools go on a line of their own. */
+.rec-channel .rec-row > b { flex: 1 1 88px; min-width: 88px; }
+.rec-channel .rec-row > b + i { display: none; }
+.rec-tools { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 .rec-master { padding-top: 16px; border-top: 1px solid var(--line); }
 .rec-monitor { margin-top: 25px; }
 .rec-monitor .ui-field, .rec-monitor .ui-slider { margin-top: 12px; }

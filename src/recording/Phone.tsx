@@ -25,7 +25,7 @@ export function Phone({ pairing, busy, problem, renew, close }: {
       {problem ? <p role="alert">{problem}</p> : <>
         <p>Join the same Wi-Fi, scan this code and tap <b>Start camera</b>. The link expires in two minutes.</p>
         <QRCodeSVG className="rec-phone-qr" value={pairing.url} title="Scan to pair this phone" size={208} marginSize={4} />
-        <p>Pairing uses the internet. Video stays on your network. Keep the camera page open.</p>
+        <p>Pairing uses the internet. Picture and sound stay on your network. The phone’s microphone is off until you tap <b>Unmute mic</b> on it. Keep the camera page open.</p>
         {pairing.firewall === false && <p role="status">No private Windows Firewall rule detected. If prompted, allow MiniVidCut on private networks only.</p>}
         {code ? <p role="status">Open minividcut.zionstack.com/phone and enter <strong>{code}</strong></p> : <>
           <button type="button" className="ui-button" disabled={loading} onClick={requestCode}>Show six-digit code</button>

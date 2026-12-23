@@ -1,4 +1,4 @@
-import type { Rect, Tile } from './types'
+import type { Rect, Tile, Turn } from './types'
 
 export type Preset = 'solo' | 'side' | 'stacked' | 'pip' | 'spotlight' | 'grid'
 export const PRESETS: { id: Preset; label: string }[] = [
@@ -142,6 +142,24 @@ export function reframe(arrangement: Arrangement, id: string, change: Partial<Fr
   const framing = { ...arrangement.framing, [id]: { ...(arrangement.framing[id] ?? defaultFraming(screen)), ...change } }
   const manual = arrangement.manual?.map(tile => tile.source === id ? { ...tile, ...change } : tile) ?? null
   return { ...arrangement, framing, manual }
+}
+
+/** The turn after going `by` degrees further, clockwise when positive. */
+export const turnBy = (turn: Turn | undefined, by: number) => (((turn ?? 0) + by + 360) % 360) as Turn
+
+/** Where a region is once the picture under it has been turned clockwise by `degrees`. */
+export function turnedRegion({ x, y, w, h }: Rect, degrees: Turn): Rect {
+  if (degrees === 90) return { x: 1 - y - h, y: x, w: h, h: w }
+  if (degrees === 180) return { x: 1 - x - w, y: 1 - y - h, w, h }
+  if (degrees === 270) return { x: y, y: 1 - x - w, w: h, h: w }
+  return { x, y, w, h }
+}
+
+/** Keeps the chosen region on the same part of a picture that was turned. */
+export function turnFraming(arrangement: Arrangement, id: string, degrees: Turn): Arrangement {
+  const framing = arrangement.framing[id]
+  if (!framing || isFull(framing.crop)) return arrangement
+  return reframe(arrangement, id, { crop: turnedRegion(framing.crop, degrees) }, false)
 }
 
 /** Forgets sources that are gone. Returns the same object when nothing changed. */

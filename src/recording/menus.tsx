@@ -4,9 +4,9 @@ import {
   Settings2, ShieldCheck, Square, SquareStack, Trash2, Undo2, Video, Volume2, VolumeX, WandSparkles, Waves,
 } from 'lucide-react'
 import type { MenuItem } from '../ContextMenu'
-import { isFull, PRESETS, type Preset } from './layout'
+import { isFull, PRESETS, turnBy, type Preset } from './layout'
 import { NEUTRAL, nextBoost, sameLook } from './studio'
-import { isScreen, type Input, type Look, type Session, type Source, type Tile } from './types'
+import { isScreen, type Input, type Look, type Session, type Source, type Tile, type Turn } from './types'
 
 /** Everything a right-click can reach. Each menu below picks what fits the thing that was clicked. */
 export type MenuContext = {
@@ -16,6 +16,7 @@ export type MenuContext = {
   minimize: boolean; copied: Look | null; canStart: boolean
   add: (input: Input) => void; addSystem: () => void; phone: () => void; addCamera: () => void; share: () => void; shareArea: () => void; refresh: () => void
   toggle: (id: string) => void; crop: (id: string) => void; expand: (id: string) => void; frame: (id: string, change: Partial<Pick<Tile, 'fit' | 'mirror' | 'crop' | 'panX' | 'panY'>>) => void
+  turn: (id: string, turn: Turn) => void
   round: (id: string, circle: boolean) => void; raise: (id: string, forward: boolean) => void; place: () => void; undo: () => void; reset: () => void
   auto: (id: string) => void; look: (id: string, look: Look) => void; copy: (look: Look) => void; cursor: (id: string, shown: boolean) => void
   pickScreen: (id: string) => void; rename: (id: string) => void; reconnect: (id: string) => void; remove: (id: string) => void
@@ -50,6 +51,12 @@ const crop = (source: Source, c: MenuContext, cropped: boolean): (MenuItem | fal
   cropped && { label: isScreen(source.kind) ? 'Record the whole screen' : 'Use the whole picture', icon: <Maximize size={S} />, run: () => c.frame(source.id, { crop: { x: 0, y: 0, w: 1, h: 1 } }) },
 ]
 
+const rotate = (source: Source, c: MenuContext): (MenuItem | false)[] => [
+  { label: 'Rotate right', icon: <RotateCw size={S} />, run: () => c.turn(source.id, turnBy(source.turn, 90)) },
+  { label: 'Rotate left', icon: <RotateCcw size={S} />, run: () => c.turn(source.id, turnBy(source.turn, -90)) },
+  Boolean(source.turn) && { label: 'Stop rotating', icon: <Undo2 size={S} />, run: () => c.turn(source.id, 0) },
+]
+
 const manage = (source: Source, c: MenuContext): MenuItem[] => [
   { label: 'Rename', icon: <Pencil size={S} />, run: () => c.rename(source.id) },
   { label: 'Reconnect', icon: <RotateCw size={S} />, run: () => c.reconnect(source.id) },
@@ -62,6 +69,7 @@ function sourceRow(source: Source, c: MenuContext, cropped: boolean): MenuItem[]
   const screen = isScreen(source.kind)
   return groups(
     [{ label: shown ? 'Hide from the recording' : 'Show in the recording', icon: shown ? <EyeOff size={S} /> : <Eye size={S} />, run: () => c.toggle(source.id) }, ...crop(source, c, cropped)],
+    rotate(source, c),
     screen ? [
       c.capture.screenControls && { label: source.cursor ? 'Hide the pointer' : 'Show the pointer', icon: <MousePointer2 size={S} />, run: () => c.cursor(source.id, !source.cursor) },
       { label: 'Share something else…', icon: <Monitor size={S} />, run: () => c.pickScreen(source.id) },
@@ -84,6 +92,7 @@ function tile(picture: Tile, source: Source, c: MenuContext): MenuItem[] {
       (picture.panX !== .5 || picture.panY !== .5) && { label: 'Centre the picture', icon: <Move size={S} />, run: () => c.frame(id, { panX: .5, panY: .5 }) },
       !isFull(picture.rect) && { label: picture.circle ? 'Make it a rectangle' : 'Make it a circle', icon: <Circle size={S} />, run: () => c.round(id, !picture.circle) },
     ],
+    rotate(source, c),
     [
       several && index < c.tiles.length - 1 && { label: 'Bring forward', icon: <SquareStack size={S} />, shortcut: c.arranging ? ']' : undefined, run: () => c.raise(id, true) },
       several && index > 0 && { label: 'Send back', icon: <SquareStack size={S} />, shortcut: c.arranging ? '[' : undefined, run: () => c.raise(id, false) },

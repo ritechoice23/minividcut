@@ -2,7 +2,7 @@
 #[path="phone_tests.rs"]
 mod tests;
 
-use super::{clock::{now, SECOND}, engine::Output as Settings, feed::{lock, Failure, Reason, VideoFeed}, platform::decode::Decoder, usage::{timed, Stage}};
+use super::{clock::{now, SECOND}, engine::Output as Settings, feed::{lock, AudioFeed, Failure, Reason, VideoFeed}, phone_sound::{self, Packet}, platform::decode::Decoder, usage::{timed, Stage}};
 use std::sync::Arc;
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce, aead::{Aead, Payload}};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -10,7 +10,7 @@ use reqwest::blocking::Client;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{net::{Ipv4Addr, SocketAddr, UdpSocket}, sync::{Mutex, mpsc::{sync_channel, Receiver, SyncSender, TrySendError}, atomic::{AtomicBool, AtomicI64, Ordering::Relaxed}}, time::{Instant, Duration, UNIX_EPOCH}};
-use str0m::{Rtc, Candidate, Input, Output, Event, change::{SdpAnswer, SdpPendingOffer}, media::{Direction,MediaKind}, net::{Protocol,Receive}, rtp::Extension, channel::ChannelId};
+use str0m::{Rtc, Candidate, Input, Output, Event, change::{SdpAnswer, SdpPendingOffer}, media::{Direction,MediaKind,Mid}, net::{Protocol,Receive}, rtp::Extension, channel::ChannelId};
 
 const HOST: &str = "https://minividcut-pair.zionstack.com";
 const OFFLINE: &str = "Pairing needs internet access. Check your connection and try again.";
@@ -31,9 +31,40 @@ const RECEIVE_BUFFER: usize = 4 * 1024 * 1024;
 /// Frames waiting for the decoder. More than this and it has fallen behind: the backlog is
 /// dropped and the phone asked for a fresh keyframe, so the picture catches up.
 const QUEUE: usize = 8;
+/// Sound packets waiting for theirs, a second of them.
+const SOUNDS: usize = 50;
+/// The longest message a phone may send. Its answer to being asked for sound is the largest.
+const LETTER: usize = 16 * 1024;
+/// This many backlogs within `STRUGGLE` means the computer cannot decode what it is sent.
+const BACKLOGS: usize = 4;
+const STRUGGLE: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, PartialEq, Serialize)]
-struct Profile { width:u32, height:u32, fps:u32, bitrate:u32 }
+struct Profile {
+    /// The size the layout needs, which is what a phone set to match the recording sends.
+    width:u32, height:u32, fps:u32, bitrate:u32,
+    /// The most, by its short side, that a phone set to its best may send. A camera often
+    /// has more to give than the layout needs, and it shows in a crop or a zoom.
+    most:u32,
+    /// Nothing larger than this, whatever the phone is set to: the computer fell behind.
+    limit:u32,
+    /// The way to hold the phone so it fills its place, or empty when either will do.
+    hold:&'static str,
+}
+
+/// What the layout asks of one phone.
+#[derive(Clone, Copy)]
+pub(super) struct Need {
+    /// How much of the frame's own height it has to fill, or zero when it is hidden.
+    pub share:f64,
+    /// Width over height of its place, when it has one and has not been turned by hand.
+    pub shape:Option<f64>,
+    /// How many phones are in the picture. They share the Wi-Fi and this computer.
+    pub phones:usize,
+}
+impl Need {
+    pub const WHOLE:Self=Self{share:1.0,shape:None,phones:1};
+}
 
 impl Profile {
     /// `share` is how much of the frame's own height this phone has to fill. A quarter of the
@@ -41,7 +72,8 @@ impl Profile {
     /// gets hot, carried over the Wi-Fi and decoded here, all to be thrown away on the way
     /// into a small tile. With four phones in a grid that is the difference between holding
     /// the take and dropping frames.
-    fn new(output: &Settings, share: f64) -> Self {
+    fn new(output: &Settings, need: Need) -> Self {
+        let share = need.share;
         let full = output.resolution.min(2160);
         let wanted = (f64::from(full) * share.clamp(0.0, 1.0)).ceil() as u32;
         // A phone in no tile is only a thumbnail in the list, so it keeps the smallest size.
@@ -52,7 +84,9 @@ impl Profile {
         let fps=output.fps;
         // 10 Mb/s at 1080p30: a phone's hardware encoder at 6 smeared fine detail and motion.
         let bitrate = (10_000_000u64 * u64::from(short).pow(2) * u64::from(fps) / (1080*1080*30)).min(24_000_000) as u32;
-        Self {width,height,fps,bitrate}
+        let most = if share > 0.0 { short.max(match need.phones {0|1=>2160,2=>1440,_=>1080}) } else { short };
+        let hold = match need.shape { Some(shape) if shape>=1.2=>"landscape", Some(shape) if shape<=0.8=>"portrait", _=>"" };
+        Self {width,height,fps,bitrate,most,limit:2160,hold}
     }
 }
 
@@ -87,6 +121,12 @@ fn client()->Result<Client>{
 /// Held by the source, independent of whether the Record tab is visible.
 pub(super) struct Link {
     pub feed:Arc<VideoFeed>,
+    /// The phone's microphone. Silent until it is unmuted on the phone.
+    pub sound:Arc<AudioFeed>,
+    /// The microphone is on, as the phone last said.
+    pub unmuted:AtomicBool,
+    /// Ask the phone to mute itself again, and why.
+    hush:Mutex<Option<&'static str>>,
     secret:Secret,
     profile:Mutex<Profile>,
     pub recording:AtomicBool,
@@ -101,9 +141,29 @@ pub(super) struct Link {
 }
 
 impl Link {
+    fn new(feed:Arc<VideoFeed>,secret:Secret,profile:Profile)->Self{
+        Self{feed,secret,profile:Mutex::new(profile),
+            // A muted microphone delivers nothing, and that is not a fault.
+            sound:Arc::new(AudioFeed{steady:false,..AudioFeed::default()}),
+            unmuted:AtomicBool::new(false),hush:Mutex::new(None),recording:AtomicBool::new(false),contributed:AtomicBool::new(false),
+            strained:AtomicBool::new(false),latency:AtomicI64::new(0),created:Instant::now()}
+    }
+
     #[cfg(test)]
     pub(super) fn fake(feed: Arc<VideoFeed>, output: &Settings) -> Arc<Self> {
-        Arc::new(Self {feed, secret:Secret::new().unwrap(), profile:Mutex::new(Profile::new(output,1.0)), recording:AtomicBool::new(false), contributed:AtomicBool::new(false), strained:AtomicBool::new(false), latency:AtomicI64::new(SECOND/4), created:Instant::now()})
+        let link=Self::new(feed,Secret::new().unwrap(),Profile::new(output,Need::WHOLE));
+        link.latency.store(SECOND/4,Relaxed);
+        Arc::new(link)
+    }
+
+    /// The most a phone set to its best may send, and how it should be held.
+    #[cfg(test)]
+    pub(super) fn offered(&self)->(u32,&'static str){ let it=*lock(&self.profile); (it.most,it.hold) }
+
+    /// Mutes the phone from here. `why` is shown on it, unless it is empty.
+    pub fn hush(&self,why:&'static str){
+        if !self.unmuted.swap(false,Relaxed) {return}
+        *lock(&self.hush)=Some(why);
     }
 
     /// The size the phone is being asked for, so a test can check that we never ask for
@@ -117,7 +177,7 @@ impl Link {
     /// sender a keyframe and shows as a step in the picture, so while the recorder is running
     /// the ask only ever grows: a layout somebody is still playing with must never soften what
     /// is already being written.
-    pub fn configure(&self,settings:&Settings,share:f64,recording:bool){
+    pub fn configure(&self,settings:&Settings,need:Need,recording:bool){
         // A phone that has not sent a frame into this take has nothing to soften yet, so one
         // paired in the middle of a shoot still settles straight to the size of its tile.
         // Once it has sent one, a stall must not reopen the guard: coming back smaller
@@ -128,9 +188,11 @@ impl Link {
             self.contributed.store(true,Relaxed);
         }
         let settled=recording && self.contributed.load(Relaxed);
-        let next=Profile::new(settings,share);
+        let next=Profile::new(settings,need);
         let mut profile=lock(&self.profile);
+        let (most,hold)=(next.most.max(profile.most),next.hold);
         if !settled || next.height>profile.height || next.fps>profile.fps { *profile=next; }
+        if settled { (profile.most,profile.hold)=(most,hold); }
     }
     pub fn code(&self)->Result<String>{
         if self.feed.line.stopping() || self.created.elapsed().as_secs()>=120 || self.feed.line.status(true)!=super::feed::Status::Opening {return Err(EXPIRED)}
@@ -141,7 +203,7 @@ impl Link {
         data["code"].as_str().filter(|s|s.len()==6 && s.bytes().all(|b|b.is_ascii_digit())).map(String::from).ok_or(EXPIRED)
     }
     pub fn prepare(settings:&Settings)->Result<Arc<Self>>{
-        let link=Arc::new(Self{feed:VideoFeed::new(true),secret:Secret::new()?,profile:Mutex::new(Profile::new(settings,1.0)),recording:AtomicBool::new(false),contributed:AtomicBool::new(false),strained:AtomicBool::new(false),latency:AtomicI64::new(0),created:Instant::now()});
+        let link=Arc::new(Self::new(VideoFeed::new(true),Secret::new()?,Profile::new(settings,Need::WHOLE)));
         let shared=link.clone();
         let (ready,wait)=std::sync::mpsc::sync_channel(1);
         std::thread::Builder::new().name("phone-camera".into()).spawn(move||{
@@ -158,8 +220,12 @@ impl Link {
             })();
             if let Err(message)=result {
                 let _=ready.try_send(Err(message));
-                shared.feed.line.fail(Failure{reason:if shared.latency.load(Relaxed)>0{Reason::Lost}else{Reason::Failed}, message:message.into()});
+                let failure=Failure{reason:if shared.latency.load(Relaxed)>0{Reason::Lost}else{Reason::Failed}, message:message.into()};
+                shared.sound.line.fail(failure.clone());
+                shared.feed.line.fail(failure);
             }
+            shared.unmuted.store(false,Relaxed);
+            shared.sound.line.close(Ok(()));
             shared.feed.line.close(Ok(()));
         }).map_err(|_|VIDEO)?;
         wait.recv().map_err(|_|VIDEO)??;
@@ -187,6 +253,9 @@ struct Peer {
     rtc:Rtc,
     pending:Option<SdpPendingOffer>,
     control:Option<ChannelId>,
+    /// The phone's microphone, once it has been unmuted, and the offer it has yet to answer.
+    voice:Option<Mid>,
+    asked:Option<SdpPendingOffer>,
 }
 
 impl Peer {
@@ -201,6 +270,7 @@ impl Peer {
         // detail than Constrained Baseline at the same rate.
         config.codec_config().add_h264(114.into(),Some(115.into()),true,0x640033);
         config.codec_config().add_h264(108.into(),Some(109.into()),true,0x42e033);
+        config.codec_config().enable_opus(true,false);
         let mut rtc=config.build(Instant::now());
         let mut addresses=Vec::new();
         for interface in if_addrs::get_if_addrs().map_err(|_|NETWORK)? {
@@ -212,7 +282,7 @@ impl Peer {
             if addresses.len()==6{break}
         }
         if addresses.is_empty(){return Err(NETWORK)}
-        Ok(Self{socket,addresses,rtc,pending:None,control:None})
+        Ok(Self{socket,addresses,rtc,pending:None,control:None,voice:None,asked:None})
     }
     fn local(&self,remote:SocketAddr)->Option<SocketAddr>{
         let SocketAddr::V4(remote)=remote else{return None};
@@ -237,15 +307,37 @@ impl Peer {
         // the phone like a crowded network, and it answers by sending a softer picture.
         let (frames,queue)=sync_channel(QUEUE);
         let (opened,open)=sync_channel(1);
+        let (sounds,heard)=sync_channel(SOUNDS);
         std::thread::scope(|scope|{
+            std::thread::Builder::new().name("phone-sound".into()).spawn_scoped(scope,move||phone_sound::play(&link.sound,heard)).map_err(|_|VIDEO)?;
             std::thread::Builder::new().name("phone-decode".into()).spawn_scoped(scope,move||decode(link,queue,opened)).map_err(|_|VIDEO)?;
             open.recv().map_err(|_|VIDEO)??;
             // Dropping the queue ends the decoder, and the scope waits for it.
-            self.run(link,frames)
+            self.run(link,frames,sounds)
         })
     }
 
-    fn keyframe(&mut self,mid:str0m::media::Mid){
+    /// Asks for the microphone over the open connection. It is not part of the pairing, so a
+    /// phone that is never unmuted is never asked, and an older camera page still pairs.
+    fn listen(&mut self) {
+        if self.voice.is_some() || self.asked.is_some() {return}
+        let mut api=self.rtc.sdp_api();
+        let mid=api.add_media(MediaKind::Audio,Direction::RecvOnly,None,None,None);
+        let Some((offer,pending))=api.apply() else {return};
+        (self.voice,self.asked)=(Some(mid),Some(pending));
+        self.send(json!({"type":"offer","sdp":offer.to_sdp_string()}));
+    }
+
+    fn heard(&mut self,link:&Link,msg:&Value) {
+        let Some(pending)=self.asked.take() else {return};
+        let answer=msg["sdp"].as_str().and_then(|sdp|SdpAnswer::from_sdp_string(sdp).ok());
+        if !answer.is_some_and(|answer|self.rtc.sdp_api().accept_answer(pending,answer).is_ok()) {
+            // The picture does not depend on it, so only the microphone is given up.
+            link.hush("The microphone could not be connected.");
+        }
+    }
+
+    fn keyframe(&mut self,mid:Mid){
         if let Some(mut writer)=self.rtc.writer(mid){
             let _=writer.request_keyframe(None,str0m::media::KeyframeRequestKind::Pli);
         }
@@ -257,10 +349,13 @@ impl Peer {
         }
     }
 
-    fn run(&mut self,link:&Link,frames:SyncSender<(Arc<[u8]>,i64)>)->Result<()>{
+    fn run(&mut self,link:&Link,frames:SyncSender<(Arc<[u8]>,i64)>,sounds:SyncSender<Packet>)->Result<()>{
         // The decoder fell behind and dropped its backlog: nothing but a keyframe decodes now.
         let mut skipping=false;
         let mut clock=SyncClock::default();
+        let (mut seen,mut spoken)=(Anchor::default(),Anchor::default());
+        let mut limit=2160;
+        let mut backlogs:Vec<Instant>=Vec::new();
         let mut buf=[0u8;65536];
         let mut ping=Instant::now();
         let mut last=Instant::now();
@@ -270,13 +365,16 @@ impl Peer {
         while self.rtc.is_alive() {
             if link.feed.line.stopping(){ self.send(json!({"type":"stop"})); }
             if self.control.is_some() && !link.feed.line.stopping() {
-                let profile=*lock(&link.profile);
+                let mut profile=*lock(&link.profile);
+                profile.limit=limit;
                 if sent!=Some(profile) {
                     let mut message=json!(profile);
                     message["type"]=json!("profile");
                     self.send(message);
                     sent=Some(profile);
                 }
+                let hush=lock(&link.hush).take();
+                if let Some(why)=hush { self.send(json!({"type":"sound","on":false,"why":why})); }
                 let active=link.recording.load(Relaxed);
                 if recording!=Some(active){
                     self.send(json!({"type":"recording","active":active}));
@@ -297,15 +395,28 @@ impl Peer {
                     }
                     Output::Event(Event::ChannelOpen(id,label)) if label=="control"=>self.control=Some(id),
                     Output::Event(Event::ChannelClose(id)) if Some(id)==self.control=>return Err(LOST),
-                    Output::Event(Event::ChannelData(data)) if Some(data.id)==self.control && data.data.len()<1024=>{
+                    Output::Event(Event::ChannelData(data)) if Some(data.id)==self.control && data.data.len()<LETTER=>{
                         if let Ok(msg)=serde_json::from_slice::<Value>(&data.data) {
                             match msg["type"].as_str(){
                                 Some("stop")=>return Err(LOST),
                                 Some("pong")=>clock.pong(&msg),
                                 Some("strain")=>link.strained.store(msg["high"].as_bool().unwrap_or(false),Relaxed),
+                                // A phone whose screen does not turn says so when it is held sideways.
+                                Some("camera")=>link.feed.tilt.store((msg["turn"].as_u64().unwrap_or(0)%4) as u8,Relaxed),
+                                Some("sound")=>{
+                                    let on=msg["on"]==json!(true);
+                                    link.unmuted.store(on,Relaxed);
+                                    if on {self.listen()}
+                                }
+                                Some("answer")=>self.heard(link,&msg),
                                 _=>{}
                             }
                         }
+                    }
+                    Output::Event(Event::MediaData(packet)) if Some(packet.mid)==self.voice=>{
+                        // Late sound is worth nothing, so a full queue simply drops it.
+                        let (time,place)=(clock.capture(&packet,&mut spoken),place(&packet));
+                        if link.unmuted.load(Relaxed) {let _=sounds.try_send((packet.data,time,place));}
                     }
                     Output::Event(Event::MediaData(frame))=>{
                         let keyframe=frame.is_keyframe();
@@ -314,11 +425,23 @@ impl Peer {
                             if !keyframe{continue}
                         }
                         if skipping && !keyframe{continue}
-                        let capture=clock.capture(&frame);
+                        let capture=clock.capture(&frame,&mut seen);
                         let mid=frame.mid;
                         match frames.try_send((frame.data,capture)) {
                             Ok(())=>skipping=false,
-                            Err(TrySendError::Full(_))=>{ skipping=true; self.keyframe(mid); }
+                            Err(TrySendError::Full(_))=>{
+                                if !skipping {
+                                    backlogs.retain(|at|at.elapsed()<STRUGGLE);
+                                    backlogs.push(Instant::now());
+                                    if backlogs.len()>=BACKLOGS {
+                                        backlogs.clear();
+                                        let short=link.feed.frame(None).map_or(limit,|f|f.width.min(f.height) as u32);
+                                        limit=below(short.min(limit));
+                                    }
+                                }
+                                skipping=true;
+                                self.keyframe(mid);
+                            }
                             Err(TrySendError::Disconnected(_))=>return Err(VIDEO),
                         }
                         started=true;
@@ -345,6 +468,22 @@ impl Peer {
     }
 }
 
+/// The next size down, never under what every phone can send.
+fn below(short:u32)->u32{
+    STEPS.into_iter().rev().find(|step|*step<short).unwrap_or(LEAST).max(LEAST)
+}
+
+/// Where a packet sits on the phone's own media clock.
+fn place(packet:&str0m::media::MediaData)->i64{(packet.time.as_seconds()*SECOND as f64) as i64}
+
+/// The part of an Annex B picture that says what size it is, when it has one.
+fn shape(data:&[u8])->Option<&[u8]>{
+    let start=data.windows(4).position(|b|b[..3]==[0,0,1] && b[3]&31==7)?+3;
+    let rest=&data[start..];
+    let end=rest.windows(3).position(|b|b[..2]==[0,0] && b[2]<=1).unwrap_or(rest.len());
+    Some(&rest[..end])
+}
+
 /// The phone's decoder thread. It owns every decoder object, so none crosses a thread.
 fn decode(link:&Link,queue:Receiver<(Arc<[u8]>,i64)>,opened:SyncSender<Result<()>>){
     let started=super::platform::decode::Session::start().map_err(|_|VIDEO)
@@ -353,7 +492,18 @@ fn decode(link:&Link,queue:Receiver<(Arc<[u8]>,i64)>,opened:SyncSender<Result<()
         Ok(it)=>{ let _=opened.send(Ok(())); it }
         Err(error)=>{ let _=opened.send(Err(error)); return }
     };
+    let mut known:Option<Vec<u8>>=None;
     for (data,capture) in queue {
+        // Turning the phone changes the size of its picture. FFmpeg would squeeze the new one
+        // into the shape it began with, so a new shape gets a new decoder.
+        if let Some(next)=shape(&data).filter(|next|known.as_deref()!=Some(*next)) {
+            if known.is_some() {
+                drop(decoder);
+                let Ok(next)=Decoder::open(&link.feed) else {return};
+                decoder=next;
+            }
+            known=Some(next.to_vec());
+        }
         // Returning drops the queue, and the network loop sees the decoder has gone.
         if timed(Stage::Decode,||decoder.give(&data,capture,&link.feed)).is_err(){return}
         // Measured once decoded, because the frame is only ready to compose from then.
@@ -369,9 +519,10 @@ fn decode(link:&Link,queue:Receiver<(Arc<[u8]>,i64)>,opened:SyncSender<Result<()
 struct SyncClock {
     ping:i64,
     offset:Option<(i64,i64)>,
-    anchor:Option<(i64,i64)>,
-    previous:i64,
 }
+/// Picture and sound count from different places, so each has its own anchor to one clock.
+#[derive(Default)]
+struct Anchor { at:Option<(i64,i64)>, previous:i64 }
 impl SyncClock {
     fn pong(&mut self,msg:&Value) {
         if msg["id"].as_i64()!=Some(self.ping){return}
@@ -381,9 +532,9 @@ impl SyncClock {
             self.offset=Some((elapsed,self.ping+elapsed/2-(ms*10000.) as i64));
         }
     }
-    fn capture(&mut self,frame:&str0m::media::MediaData)->i64{
+    fn capture(&self,frame:&str0m::media::MediaData,anchor:&mut Anchor)->i64{
         let arrival=now();
-        let rtp=(frame.time.as_seconds()*SECOND as f64) as i64;
+        let rtp=place(frame);
         let absolute=frame.ext_vals.abs_capture_time.as_ref().and_then(|t|{
             let (_,offset)=self.offset?;
             let epoch=t.capture_time.duration_since(UNIX_EPOCH).ok()?;
@@ -391,15 +542,15 @@ impl SyncClock {
             ts.checked_add(offset)?.checked_sub((t.clock_offset_secs().unwrap_or_default()*SECOND as f64) as i64)
         });
         let valid=|t:&i64|(arrival-SECOND/2..=arrival).contains(t);
-        if let Some(time)=absolute.filter(valid){self.anchor=Some((rtp,time));}
-        let estimated=self.anchor.map(|(base,t)|t+rtp-base).filter(valid).unwrap_or_else(||{
+        if let Some(time)=absolute.filter(valid){anchor.at=Some((rtp,time));}
+        let estimated=anchor.at.map(|(base,t)|t+rtp-base).filter(valid).unwrap_or_else(||{
             let transit=self.offset.map_or(0,|(rtt,_)|rtt/2);
             let time=arrival-SECOND/20-transit.min(SECOND/5);
-            self.anchor=Some((rtp,time));
+            anchor.at=Some((rtp,time));
             time
         });
-        self.previous=estimated.max(self.previous+1).min(arrival);
-        self.previous
+        anchor.previous=estimated.max(anchor.previous+1).min(arrival);
+        anchor.previous
     }
 }
 

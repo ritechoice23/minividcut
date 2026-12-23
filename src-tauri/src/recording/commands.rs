@@ -240,6 +240,11 @@ pub(crate) async fn recording_scene(engine: Shared<'_>, scene: Scene) -> Reply {
 }
 
 #[tauri::command]
+pub(crate) async fn recording_turn(engine: Shared<'_>, id: String, turn: u32) -> Reply {
+    off_thread(engine, move |engine| engine.set_turn(&id, turn)).await
+}
+
+#[tauri::command]
 pub(crate) async fn recording_look(engine: Shared<'_>, id: String, look: Look) -> Reply {
     engine.set_look(&id, look)
 }

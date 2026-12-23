@@ -4,6 +4,9 @@ export type Phase = 'setup' | 'preparing' | 'countdown' | 'recording' | 'paused'
 export type SourceKind = 'camera' | 'phone' | 'window' | 'display' | 'microphone' | 'system'
 export type SourceStatus = 'opening' | 'live' | 'stalled' | 'lost' | 'released'
 
+/** A picture turns by a quarter at a time. */
+export type Turn = 0 | 90 | 180 | 270
+
 export type Rect = { x: number; y: number; w: number; h: number }
 
 /** One picture in the frame, listed from the back to the front. Positions run from 0 to 1. */
@@ -34,6 +37,10 @@ export type Source = {
   failure: { reason: 'denied' | 'busy' | 'lost' | 'failed'; message: string } | null
   /** A phone that says it is working hard. */
   strained: boolean
+  /** A phone's microphone that is muted on the phone itself. */
+  away?: boolean
+  /** Degrees the picture is turned clockwise by hand. */
+  turn?: Turn
   mode: string; controls: Control[]; look: Look; cutout: Cutout; cutoutStatus: CutoutStatus | null; gain: number
   /** Added ahead of the fader: 0, 10 or 20 dB. Microphones only. */
   boost: number

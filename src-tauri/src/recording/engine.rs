@@ -97,6 +97,8 @@ impl Output {
 pub(super) enum Origin {
     Camera(String),
     Phone(Arc<super::phone::Link>),
+    /// The microphone of a phone that is also a camera here.
+    PhoneSound(Arc<super::phone::Link>),
     Microphone(String),
     System,
     Screen(ScreenTarget, Kind),
@@ -117,7 +119,7 @@ impl Origin {
         match self {
             Self::Camera(_) => Kind::Camera,
             Self::Phone(_) => Kind::Phone,
-            Self::Microphone(_) => Kind::Microphone,
+            Self::Microphone(_) | Self::PhoneSound(_) => Kind::Microphone,
             Self::System => Kind::System,
             Self::Screen(_, kind) => *kind,
             #[cfg(test)]
@@ -127,9 +129,19 @@ impl Origin {
         }
     }
 
+    /// The phone this comes from. It holds its own connection, so it is never closed and
+    /// opened like a device that is plugged in.
+    fn phone(&self) -> Option<&Arc<super::phone::Link>> {
+        match self {
+            Self::Phone(link) | Self::PhoneSound(link) => Some(link),
+            _ => None,
+        }
+    }
+
     fn open(&self, output: &Output, cursor: bool, shield: bool) -> Input {
         match self {
             Self::Phone(link) => Input::Video(link.feed.clone()),
+            Self::PhoneSound(link) => Input::Audio(link.sound.clone()),
             Self::Camera(path) => Input::Video(camera::open(path.clone(), output.resolution, output.fps)),
             Self::Microphone(path) => Input::Audio(listen(Some(path.clone()), false)),
             Self::System => Input::Audio(listen(None, true)),
@@ -171,6 +183,27 @@ impl Input {
 }
 
 impl Source {
+    fn new(id: String, origin: Origin, input: Input, device: String, device_id: String, label: &str) -> Self {
+        Self { id, label: short(label, 40), device, device_id, origin, input: Some(input), look: Look::default(), cutout: Cutout::default(), stage: None, turn: 0, gain: 0.0, boost: 0.0, leveling: false, level_note: None, muted: false, clean: false, cancel: false, heard: true, cursor: true }
+    }
+
+    /// Opens the device, turned the way it was turned before.
+    fn open(&mut self, output: &Output, shield: bool) {
+        self.input = Some(self.origin.open(output, self.cursor, shield));
+        self.apply_turn();
+    }
+
+    /// A phone's microphone that is muted on the phone, so nothing comes from it.
+    fn away(&self) -> bool {
+        matches!(&self.origin, Origin::PhoneSound(link) if !link.unmuted.load(Relaxed))
+    }
+
+    fn apply_turn(&self) {
+        if let Some(Input::Video(feed)) = &self.input {
+            feed.turn.store((self.turn / 90) as u8, Relaxed);
+        }
+    }
+
     /// Starts the background work when the camera needs it, stops it when it does not, and
     /// starts it afresh when the camera has been replaced by another feed.
     fn tend_stage(&mut self, hub: &Arc<cutout::Hub>) {
@@ -197,6 +230,8 @@ struct Source {
     /// `None` while the Record tab is closed and its devices are released.
     input: Option<Input>,
     look: Look,
+    /// Degrees the picture is turned clockwise by hand: 0, 90, 180 or 270.
+    turn: u32,
     /// What to do with the background behind the person. Cameras only.
     cutout: Cutout,
     /// Works while `cutout` is on. Made when the frame loop first needs it, and again if the
@@ -315,6 +350,10 @@ pub(crate) struct SourceView {
     failure: Option<Failure>,
     /// A phone that says it is working hard.
     strained: bool,
+    /// A phone's microphone that is muted on the phone itself.
+    away: bool,
+    /// Degrees the picture is turned clockwise by hand.
+    turn: u32,
     mode: String,
     controls: Vec<Control>,
     look: Look,
@@ -393,6 +432,8 @@ impl State {
                 status: source.input.as_ref().map_or(Status::Released, Input::status),
                 failure: source.input.as_ref().and_then(Input::failure),
                 strained: matches!(&source.origin, Origin::Phone(link) if link.strained.load(Relaxed)),
+                away: source.away(),
+                turn: source.turn,
                 mode: video.map(|feed| lock(&feed.mode).clone()).unwrap_or_default(),
                 controls: video.map(|feed| lock(&feed.controls).clone()).unwrap_or_default(),
                 look: source.look,
@@ -538,11 +579,43 @@ impl State {
             .fold(0.0, f64::max)
     }
 
+    /// Where a phone sits in the layout, which decides what it is asked to send.
+    fn need(&self, source: &Source) -> super::phone::Need {
+        let phones = self.sources.iter().filter(|other| matches!(other.origin, Origin::Phone(_)) && self.scene.tiles.iter().any(|tile| tile.source == other.id)).count();
+        let (w, h) = if self.output.portrait { (9.0, 16.0) } else { (16.0, 9.0) };
+        let shape = self.scene.tiles.iter().find(|tile| tile.source == source.id && source.turn == 0).map(|tile| tile.rect.w * w / (tile.rect.h * h));
+        super::phone::Need { share: self.share(&source.id), shape, phones }
+    }
+
+    /// Gives a phone that was just unmuted its own place in the mixer. It stays there when it
+    /// is muted again, with its level, and leaves with the phone.
+    fn tend_phone_sounds(&mut self) {
+        if matches!(self.phase, Phase::Preparing | Phase::Finalizing) {
+            return;
+        }
+        let known = |link: &Arc<super::phone::Link>| self.sources.iter().any(|source| matches!(&source.origin, Origin::PhoneSound(other) if Arc::ptr_eq(other, link)));
+        let new: Vec<_> = self.sources.iter().filter_map(|source| match &source.origin {
+            Origin::Phone(link) if link.unmuted.load(Relaxed) && !known(link) => Some((link.clone(), source.label.clone())),
+            _ => None,
+        }).collect();
+        for (link, label) in new {
+            if self.sources.iter().filter(|source| !source.origin.kind().is_video()).count() >= MAX_AUDIO {
+                link.hush("The recording already has four sounds. Remove one on the computer first.");
+                continue;
+            }
+            let origin = Origin::PhoneSound(link.clone());
+            let input = origin.open(&self.output, true, self.shield);
+            let id = format!("s{}", self.next);
+            self.next += 1;
+            self.sources.push(Source::new(id, origin, input, "Phone microphone".into(), sound_id(&link), &format!("{} mic", short(&label, 36))));
+        }
+    }
+
     /// Tells the headphones about levels and devices that changed.
     fn tune(&self) {
         for source in &self.sources {
             if let Origin::Phone(link) = &source.origin {
-                link.configure(&self.output, self.share(&source.id), self.phase == Phase::Recording);
+                link.configure(&self.output, self.need(source), self.phase == Phase::Recording);
                 link.recording.store(self.phase == Phase::Recording, Relaxed);
             }
         }
@@ -583,6 +656,11 @@ impl State {
         self.ending = self.ending.take().or(reason);
         // The writer keeps queueing until it is finished, so the taps stay until then.
     }
+}
+
+/// How a phone's microphone is named, apart from the phone itself.
+fn sound_id(link: &super::phone::Link) -> String {
+    format!("phone-mic:{}", link.room())
 }
 
 pub(crate) enum Event {
@@ -721,6 +799,7 @@ impl Engine {
         let view = {
             let mut state = lock(&self.state);
             change(&mut state)?;
+            state.tend_phone_sounds();
             state.tune_reference();
             state.tune();
             state.view()
@@ -788,8 +867,8 @@ impl Engine {
             }
             let id = format!("s{}", state.next);
             state.next += 1;
-            let input = Some(origin.open(&state.output, true, state.shield));
-            state.sources.push(Source { id, label: short(&label, 40), device, device_id, origin, input, look: Look::default(), cutout: Cutout::default(), stage: None, gain: 0.0, boost: 0.0, leveling: false, level_note: None, muted: false, clean: false, cancel: false, heard: true, cursor: true });
+            let input = origin.open(&state.output, true, state.shield);
+            state.sources.push(Source::new(id, origin, input, device, device_id, &label));
             if state.echoes(state.monitor_path.as_deref()) {
                 state.monitor = None;
             }
@@ -881,7 +960,16 @@ impl Engine {
             old.feed.line.stop();
             source.device_id = next.room().into();
             source.input = Some(Input::Video(next.feed.clone()));
-            source.origin = Origin::Phone(next);
+            let gone = std::mem::replace(&mut source.origin, Origin::Phone(next.clone()));
+            source.apply_turn();
+            // Its microphone keeps its place and its level, and stays muted until the phone unmutes it.
+            for sound in &mut state.sources {
+                if matches!((&sound.origin, &gone), (Origin::PhoneSound(a), Origin::Phone(b)) if Arc::ptr_eq(a, b)) {
+                    sound.device_id = sound_id(&next);
+                    sound.input = Some(Input::Audio(next.sound.clone()));
+                    sound.origin = Origin::PhoneSound(next.clone());
+                }
+            }
             Ok(())
         })?;
         self.wake();
@@ -900,15 +988,24 @@ impl Engine {
     }
 
     pub fn remove(self: &Arc<Self>, id: &str) -> Result<Snapshot, String> {
-        let mut gone = None;
+        let mut gone = Vec::new();
         let view = self.change(|state| {
-            state.source(id)?;
+            let origin = state.source(id)?.origin.clone();
+            if let Origin::PhoneSound(link) = &origin {
+                link.hush("The computer turned your microphone off.");
+            }
             state.scene.tiles.retain(|tile| tile.source != id);
-            let index = state.sources.iter().position(|source| source.id == id).unwrap_or_default();
-            gone = state.sources.remove(index).input;
+            // A phone takes its microphone with it.
+            state.sources.retain_mut(|source| {
+                let leaves = source.id == id || matches!((&source.origin, &origin), (Origin::PhoneSound(a), Origin::Phone(b)) if Arc::ptr_eq(a, b));
+                if leaves {
+                    gone.extend(source.input.take());
+                }
+                !leaves
+            });
             Ok(())
         });
-        if let Some(input) = gone {
+        for input in gone {
             input.stop();
         }
         self.tend_following();
@@ -924,7 +1021,7 @@ impl Engine {
                     return Err("That device is already in use here.".into());
                 }
             }
-            if state.source(id)?.origin.kind() == Kind::Phone { return Err("Pair this phone with a new QR code.".into()); }
+            if state.source(id)?.origin.phone().is_some() { return Err("Pair this phone with a new QR code.".into()); }
             state.source(id)?.input.take()
         };
         if let Some(input) = old {
@@ -938,7 +1035,7 @@ impl Engine {
             if let Some((origin, name, device_id)) = device {
                 (source.origin, source.device, source.device_id) = (origin, name, device_id);
             }
-            source.input = Some(source.origin.open(&output, source.cursor, shield));
+            source.open(&output, shield);
             Ok(())
         })?;
         self.wake();
@@ -953,13 +1050,13 @@ impl Engine {
             }
             let output = state.output.clone();
             for source in &mut state.sources {
-                if source.origin.kind() == Kind::Phone { continue; }
+                if source.origin.phone().is_some() { continue; }
                 if !visible {
                     if let Some(input) = source.input.take() {
                         input.stop();
                     }
                 } else if source.input.is_none() {
-                    source.input = Some(source.origin.open(&output, source.cursor, state.shield));
+                    source.open(&output, state.shield);
                 }
             }
             if !visible {
@@ -1012,6 +1109,22 @@ impl Engine {
                 _ => {}
             }
             source.cutout = cutout;
+            Ok(())
+        })
+    }
+
+    /// Turns a picture by hand. Everything that shows it, and the file, follows at once.
+    pub fn set_turn(&self, id: &str, turn: u32) -> Result<Snapshot, String> {
+        if ![0, 90, 180, 270].contains(&turn) {
+            return Err("A picture turns by a quarter at a time.".into());
+        }
+        self.change(|state| {
+            let source = state.source(id)?;
+            if !source.origin.kind().is_video() {
+                return Err("This source has no picture.".into());
+            }
+            source.turn = turn;
+            source.apply_turn();
             Ok(())
         })
     }
@@ -1366,11 +1479,12 @@ impl Engine {
             if let Some(source) = pictures.find(|source| !live(source)) {
                 return Err(format!("{} is not ready. Reconnect or remove it first.", source.label));
             }
-            let mut sounds = state.sources.iter().filter(|source| !source.origin.kind().is_video() && !source.muted).peekable();
+            let mut sounds = state.sources.iter().filter(|source| !source.origin.kind().is_video() && !source.muted && !source.away()).peekable();
             if sounds.peek().is_none() && !silent {
                 return Err("This recording has no sound. Confirm to record without it.".into());
             }
-            if let Some(source) = sounds.find(|source| !live(source)) {
+            // A phone's microphone may join or drop out at any time, so a take never waits for one.
+            if let Some(source) = sounds.find(|source| !live(source) && source.origin.phone().is_none()) {
                 return Err(format!("{} is not ready. Reconnect, mute or remove it first.", source.label));
             }
             if let Some(path) = continue_from {

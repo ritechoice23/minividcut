@@ -88,6 +88,7 @@ pub fn run() {
             recording::commands::recording_rename,
             recording::commands::recording_scene,
             recording::commands::recording_look,
+            recording::commands::recording_turn,
             recording::commands::recording_cutout,
             recording::cutout::commands::cutout_models,
             recording::cutout::commands::cutout_install,

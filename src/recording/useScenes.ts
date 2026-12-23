@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type RefObject } from 'react'
 import { latest, recorder } from './client'
 import {
-  arrange, capacity, defaultFraming, exclude, expand, include, isFull, promote, prune, reframe, reorder, rounded, swap,
+  arrange, capacity, defaultFraming, exclude, expand, include, isFull, promote, prune, reframe, reorder, rounded, swap, turnFraming,
   type Arrangement, type Framing, type Preset,
 } from './layout'
 import type { Question } from './parts'
@@ -9,7 +9,7 @@ import { reason } from './prompts'
 import { addedWindows, emptyScenes, screenIn, withArea, withoutSources, withPicture, withWindows, type Scenes } from './scenes'
 import type { StageActions } from './Stage'
 import type { Preferences } from './studio'
-import { isScreen, type Rect, type Session, type Source, type Tile } from './types'
+import { isScreen, type Rect, type Session, type Source, type Tile, type Turn } from './types'
 import { isChosenWindow } from './windows'
 
 /**
@@ -96,6 +96,11 @@ export function useScenes({ sources, portrait, preferences, remember, ask }: {
     commit, toggle, reframeSource, actions,
     /** Forgets every earlier layout, after a change Undo could not take back cleanly. */
     forgetUndo: () => setPast([]),
+    /** Turns the chosen region along with its picture, in both orientations. */
+    turnRegion: (id: string, degrees: Turn) => {
+      if (cropped(id)) setPast([])
+      setScenes(all => ({ landscape: turnFraming(all.landscape, id, degrees), portrait: turnFraming(all.portrait, id, degrees) }))
+    },
     /** Shows what a session that kept going while the window reloaded is drawing. */
     adopt: (next: Scenes, first: string | null) => { setScenes(next); setSelected(first) },
     /** Puts a new picture into both layouts and selects it. */

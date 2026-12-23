@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as layout from '../src/recording/layout.ts'
-import { DEFAULTS, MAX_SAVED_LOOKS } from '../src/recording/studio.ts'
+import { DEFAULTS, MAX_SAVED_LOOKS, readPreferences } from '../src/recording/studio.ts'
 import * as scenes from '../src/recording/scenes.ts'
 import * as settings from '../src/recording/device-settings.ts'
 import { endsStream, reason, startPrompt } from '../src/recording/prompts.ts'
@@ -63,6 +63,39 @@ test('windows ticked in Windows mode are found in the order they were ticked, le
   assert.deepEqual(all.portrait.order, ['c', 'a'])
 })
 
+test('a region stays on the same part of a picture that is turned', () => {
+  const region = { x: .1, y: .2, w: .3, h: .4 }
+  const near = (a, b) => ['x', 'y', 'w', 'h'].forEach(key => assert.ok(Math.abs(a[key] - b[key]) < 1e-9, `${key} ${a[key]} ${b[key]}`))
+  near(layout.turnedRegion(region, 90), { x: .4, y: .1, w: .4, h: .3 })
+  near(layout.turnedRegion(layout.turnedRegion(region, 90), 270), region)
+  near(layout.turnedRegion(layout.turnedRegion(region, 90), 90), layout.turnedRegion(region, 180))
+  assert.equal(layout.turnBy(undefined, 90), 90)
+  assert.equal(layout.turnBy(270, 90), 0)
+  assert.equal(layout.turnBy(0, -90), 270)
+  const plain = scenes.withPicture(scenes.emptyScenes(), 'a', () => false, { landscape: 'side', portrait: 'stacked' }).landscape
+  assert.equal(layout.turnFraming(plain, 'a', 90), plain)
+  const cropped = layout.reframe(plain, 'a', { crop: region, zoom: 2 }, false)
+  const turned = layout.turnFraming(cropped, 'a', 90).framing.a
+  near(turned.crop, { x: .4, y: .1, w: .4, h: .3 })
+  assert.equal(turned.zoom, 2)
+})
+
+test('a camera stays turned the next time, and settings from before turning existed still open', () => {
+  assert.deepEqual(readPreferences(JSON.stringify({ version: 1 })).turns, {})
+  assert.deepEqual(readPreferences(JSON.stringify({ version: 1, turns: { cam: 90, odd: 45, up: 0 } })).turns, { cam: 90 })
+  const preferences = { ...DEFAULTS, turns: { cam: 90, room: 180 } }
+  assert.equal(settings.savedSettings(source('1', 'camera', 'cam'), preferences).turn, 90)
+  assert.equal(settings.savedSettings(source('2', 'phone', 'room'), preferences).turn, null)
+  assert.deepEqual(settings.turnsWith(preferences.turns, 'cam', 0), { room: 180 })
+})
+
+test('reconnecting a phone’s microphone pairs the phone again', () => {
+  const sources = [source('1', 'phone', 'room'), source('2', 'microphone', 'phone-mic:room'), source('3', 'microphone', 'usb')]
+  assert.equal(settings.phoneBehind(sources, '1'), '1')
+  assert.equal(settings.phoneBehind(sources, '2'), '1')
+  assert.equal(settings.phoneBehind(sources, '3'), undefined)
+})
+
 test('the crop tool gets the shape of the tile in output pixels', () => {
   const tiles = [tile('wide', { x: 0, y: 0, w: .5, h: 1 })]
   assert.equal(scenes.tileSpace(tiles, 'wide', false), 8 / 9)
@@ -78,11 +111,11 @@ test('a device gets back only the settings that were kept for it and apply to it
     clean: ['mic', 'cam'], cancel: ['mic'], unheard: ['mic', 'cam'],
   }
   assert.deepEqual(settings.savedSettings(source('1', 'camera', 'cam'), preferences),
-    { look, cutout, gain: null, boost: null, clean: false, cancel: false, unheard: false })
+    { look, turn: null, cutout, gain: null, boost: null, clean: false, cancel: false, unheard: false })
   assert.deepEqual(settings.savedSettings(source('2', 'microphone', 'mic'), preferences),
-    { look, cutout: null, gain: -6, boost: 10, clean: true, cancel: true, unheard: true })
+    { look, turn: null, cutout: null, gain: -6, boost: 10, clean: true, cancel: true, unheard: true })
   assert.deepEqual(settings.savedSettings(source('3', 'phone', 'new'), preferences),
-    { look: null, cutout: null, gain: null, boost: null, clean: false, cancel: false, unheard: false })
+    { look: null, turn: null, cutout: null, gain: null, boost: null, clean: false, cancel: false, unheard: false })
 })
 
 test('per-device preferences are put in, taken out and replaced without duplicates', () => {

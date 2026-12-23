@@ -16,6 +16,7 @@ mod check;
 pub(crate) mod cutout;
 mod mixer;
 mod phone;
+mod phone_sound;
 mod preview;
 mod stream;
 mod studio;

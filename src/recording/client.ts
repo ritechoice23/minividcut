@@ -1,7 +1,7 @@
 import type { Cutout } from './cutout'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { Input, LiveQuality, Look, Output, Session, Speaker, Tile } from './types'
+import type { Input, LiveQuality, Look, Output, Session, Speaker, Tile, Turn } from './types'
 
 export type Pairing = { session: Session; room: string; url: string; firewall: boolean | null }
 
@@ -21,6 +21,8 @@ export const recorder = {
   rename: (id: string, label: string) => call('rename', { id, label }),
   scene: (revision: number, tiles: Tile[]) => call('scene', { scene: { revision, tiles } }),
   look: (id: string, look: Look) => call('look', { id, look }),
+  /** Turns a picture clockwise by hand, in the preview and in the file. */
+  turn: (id: string, turn: Turn) => call('turn', { id, turn }),
   cutout: (id: string, cutout: Cutout) => call('cutout', { id, cutout }),
   mix: (id: string, gain: number, muted: boolean) => call('mix', { id, gain, muted }),
   master: (gain: number) => call('master', { gain }),

@@ -4,6 +4,8 @@ const { chromium } = require('playwright')
 const fs = require('node:fs')
 const path = require('node:path')
 
+let step = 'open the page'
+
 async function run() {
   const { link, offer } = JSON.parse(fs.readFileSync(0, 'utf8'))
   const browser = await chromium.launch({ channel: 'chrome', args: [
@@ -28,13 +30,26 @@ async function run() {
     })
     await page.goto(link)
     await page.getByText('Use a code instead').waitFor()
+    step = 'start the camera'
     await page.getByText('Start camera').click()
     await page.getByText('● Recording').waitFor()
-    await page.getByText('640 × 480').waitFor()
-    await page.waitForTimeout(2500)
+    step = 'send the size that was asked for'
+    await page.getByText(/^\d+ × 480$/).waitFor()
+    await page.waitForTimeout(1500)
+    step = 'use the microphone'
+    // Muted until it is tapped, then heard on the computer, and silent once muted again.
+    await page.getByText('Unmute mic').click()
+    await page.getByText('Mute mic', { exact: true }).waitFor()
+    await page.waitForTimeout(3000)
+    await page.getByText('Mute mic', { exact: true }).click()
+    await page.getByText('Unmute mic').waitFor()
+    step = 'choose a size'
+    await page.getByLabel('Quality').selectOption('match')
+    await page.waitForTimeout(500)
+    step = 'stop'
     await page.getByText('Stop camera').click()
     await page.locator('input').waitFor()
   } finally { await browser.close() }
 }
 
-run().catch(error => { console.error('Phone check failed', error.name); process.exitCode = 1 })
+run().catch(error => { console.error('Phone check failed to ' + step, error.name); process.exitCode = 1 })

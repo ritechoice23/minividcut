@@ -1,19 +1,22 @@
 import { recorder } from './client'
 import type { Cutout } from './cutout'
-import { boostsWith, controlsWith, listedWith, savedLooksWith, savedSettings, unheardWith } from './device-settings'
+import { boostsWith, controlsWith, listedWith, savedLooksWith, savedSettings, turnsWith, unheardWith } from './device-settings'
+import { turnBy } from './layout'
 import { listening as listeningOn, wouldEcho, type Listening, type Preferences } from './studio'
-import type { Look, Session, Source, Speaker } from './types'
+import type { Look, Session, Source, Speaker, Turn } from './types'
 
 /**
  * Changes to one source that are also kept for its device, so the next time that camera or
  * microphone is added it comes back the way it was left. Each one is sent to the session too.
  */
-export function useDeviceSettings({ session, setSession, run, patchSource, preferences, remember, outputs, listening }: {
+export function useDeviceSettings({ session, setSession, run, patchSource, preferences, remember, outputs, listening, onTurn }: {
   session: Session | null; setSession: (change: (value: Session | null) => Session | null) => void
   run: (work: Promise<Session>) => Promise<Session | null>
   patchSource: (id: string, change: Partial<Source>) => void
   preferences: Preferences; remember: (change: Partial<Preferences>) => void
   outputs: Speaker[]; listening: Listening
+  /** Called with how much further a picture was turned, so its chosen region can follow. */
+  onTurn: (id: string, degrees: Turn) => void
 }) {
   const before = session?.sources ?? []
   const deviceOf = (id: string) => before.find(source => source.id === id)?.deviceId
@@ -21,8 +24,9 @@ export function useDeviceSettings({ session, setSession, run, patchSource, prefe
   return {
     /** Sends what was kept for a device that was just added. */
     restore: (added: Source) => {
-      const { look, cutout, gain, boost, clean, cancel, unheard } = savedSettings(added, preferences)
+      const { look, turn, cutout, gain, boost, clean, cancel, unheard } = savedSettings(added, preferences)
       if (look) void run(recorder.look(added.id, look))
+      if (turn) void run(recorder.turn(added.id, turn))
       if (cutout) { patchSource(added.id, { cutout }); void run(recorder.cutout(added.id, cutout)) }
       if (gain) void run(recorder.mix(added.id, gain, false))
       if (boost) void run(recorder.boost(added.id, boost))
@@ -75,6 +79,13 @@ export function useDeviceSettings({ session, setSession, run, patchSource, prefe
       if (deviceId) remember({ looks: { ...preferences.looks, [deviceId]: look } })
       patchSource(id, { look })
       void run(recorder.look(id, look))
+    },
+    turn: (id: string, turn: Turn) => {
+      const source = before.find(item => item.id === id)
+      if (source?.kind === 'camera') remember({ turns: turnsWith(preferences.turns, source.deviceId, turn) })
+      onTurn(id, turnBy(turn, -(source?.turn ?? 0)))
+      patchSource(id, { turn })
+      void run(recorder.turn(id, turn))
     },
     cutout: (id: string, cutout: Cutout) => {
       const deviceId = deviceOf(id)

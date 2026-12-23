@@ -310,6 +310,8 @@ fn several_phones_are_asked_for_their_tile_and_never_less_than_720p() {
     studio.scene(vec![quarter("s1", 0.0, 0.0), quarter("s2", 0.5, 0.0), quarter("s3", 0.0, 0.5), quarter("s4", 0.5, 0.5)]);
     for link in &phones {
         assert_eq!(link.asked(), (1280, 720, 30));
+        // A phone set to its best may send more, but four of them share one computer.
+        assert_eq!(link.offered(), (1080, "landscape"));
     }
     // One of them across the whole frame is asked for the whole frame, and a phone in no
     // tile at all drops to a thumbnail until it is put back.
@@ -317,10 +319,14 @@ fn several_phones_are_asked_for_their_tile_and_never_less_than_720p() {
     assert_eq!(phones[0].asked(), (1920, 1080, 30));
     assert_eq!(phones[1].asked(), (1280, 720, 30));
     assert_eq!(phones[2].asked(), (640, 360, 30));
+    assert_eq!(phones[2].offered().0, 360);
+    // Two phones may each send more than four, and one on its own as much as it can.
+    assert_eq!(phones[0].offered().0, 1440);
     // A quarter of the frame showing a quarter of the picture needs all of the picture.
     let close = Tile { crop: Rect { x: 0.0, y: 0.0, w: 0.5, h: 0.5 }, ..quarter("s3", 0.0, 0.0) };
     studio.scene(vec![close]);
     assert_eq!(phones[2].asked(), (1920, 1080, 30));
+    assert_eq!(phones[2].offered().0, 2160);
     // While a take is running the ask only grows, so a layout being played with cannot
     // soften what is already being written. The phone keeps sending, because a phone
     // that has put nothing into the take has nothing to soften.
@@ -337,6 +343,85 @@ fn several_phones_are_asked_for_their_tile_and_never_less_than_720p() {
     // A stall does not reopen the guard either.
     studio.scene(vec![quarter("s3", 0.5, 0.5)]);
     assert_eq!(phones[2].asked(), (1920, 1080, 30));
+}
+
+#[test]
+fn an_unmuted_phone_gets_its_own_place_in_the_mixer() {
+    let studio = Studio::new(1, 0, (320, 180));
+    let engine = &studio.engine;
+    let output = engine.snapshot().output;
+    let link = super::super::phone::Link::fake(studio.video[0].clone(), &output);
+    lock(&engine.state).sources[0].origin = Origin::Phone(link.clone());
+    let sounds = || engine.snapshot().sources.into_iter().filter(|source| source.kind == Kind::Microphone).collect::<Vec<_>>();
+    engine.set_master(0.0).unwrap();
+    assert!(sounds().is_empty());
+    link.unmuted.store(true, Relaxed);
+    engine.set_master(0.0).unwrap();
+    let mic = sounds().remove(0);
+    assert!(!mic.away);
+    engine.set_mix(&mic.id, 6.0, false).unwrap();
+    // A take runs whether it speaks or not, and leaving the tab does not close it.
+    engine.start(0, false).unwrap();
+    studio.phase(Phase::Recording);
+    link.sound.push(now(), &[[0.5; 2]; 960]);
+    std::thread::sleep(Duration::from_millis(400));
+    link.unmuted.store(false, Relaxed);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(engine.snapshot().phase, Phase::Recording);
+    let quiet = sounds().remove(0);
+    assert!(quiet.away);
+    assert_eq!((quiet.status, quiet.gain), (Status::Live, 6.0));
+    assert!(studio.finish().duration > 1.5);
+    engine.show(false).unwrap();
+    assert!(!link.sound.line.stopping());
+    engine.show(true).unwrap();
+    // Paired again, it is the same sound with the same level, on the new connection.
+    let next = super::super::phone::Link::fake(VideoFeed::new(true), &output);
+    engine.replace_phone("s1", next.clone()).unwrap();
+    assert_eq!(sounds().len(), 1);
+    assert_eq!(sounds()[0].gain, 6.0);
+    next.unmuted.store(true, Relaxed);
+    engine.set_master(0.0).unwrap();
+    assert_eq!(sounds().len(), 1);
+    // Taken out of the mixer, the phone is muted too, so it does not come straight back.
+    engine.remove(&mic.id).unwrap();
+    assert!(!next.unmuted.load(Relaxed));
+    assert!(sounds().is_empty());
+    next.unmuted.store(true, Relaxed);
+    engine.set_master(0.0).unwrap();
+    assert_eq!(sounds().len(), 1);
+    // And the phone takes its microphone with it.
+    engine.remove("s1").unwrap();
+    assert!(engine.snapshot().sources.is_empty());
+}
+
+#[test]
+fn a_fifth_sound_mutes_the_phone_instead_of_joining() {
+    let studio = Studio::new(1, 4, (320, 180));
+    let engine = &studio.engine;
+    let link = super::super::phone::Link::fake(studio.video[0].clone(), &engine.snapshot().output);
+    lock(&engine.state).sources[0].origin = Origin::Phone(link.clone());
+    link.unmuted.store(true, Relaxed);
+    engine.set_master(0.0).unwrap();
+    assert!(!link.unmuted.load(Relaxed));
+    assert_eq!(engine.snapshot().sources.len(), 5);
+}
+
+#[test]
+fn a_source_turned_by_hand_stays_turned() {
+    let studio = Studio::new(1, 0, (320, 180));
+    let engine = &studio.engine;
+    assert_eq!(engine.snapshot().sources[0].turn, 0);
+    assert!(engine.set_turn("s1", 45).is_err());
+    engine.set_turn("s1", 90).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    let view = engine.snapshot().sources.remove(0);
+    assert_eq!((view.turn, view.width, view.height), (90, 180, 320));
+    let next = super::super::phone::Link::fake(VideoFeed::new(true), &engine.snapshot().output);
+    lock(&engine.state).sources[0].origin = Origin::Phone(next.clone());
+    let again = super::super::phone::Link::fake(VideoFeed::new(true), &engine.snapshot().output);
+    engine.replace_phone("s1", again.clone()).unwrap();
+    assert_eq!(again.feed.turn.load(Relaxed), 1);
 }
 
 #[test]

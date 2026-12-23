@@ -142,7 +142,8 @@ fn read_frames(mut stream: impl BufRead, times: Receiver<i64>, feed: &VideoFeed)
             height,
             data,
             time,
-            bt709: height >= 720,
+            // By the short side, so turning the phone does not shift its colours.
+            bt709: width.min(height) >= 720,
             full_range: false,
         });
     }

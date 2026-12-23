@@ -108,12 +108,12 @@ function Channel({ source, input, label, naming, setNaming, actions }: {
   source?: Source; input?: Input; label: string; naming: boolean; setNaming: (id: string | null) => void; actions: MixerActions
 }) {
   const system = source ? source.kind === 'system' : !input
-  const off = !source ? 'Off' : source.muted ? 'Muted' : null
+  const off = !source ? 'Off' : source.muted ? 'Muted' : source.away ? 'Off on phone' : null
   const { bar, text } = useLevel(source?.id, off)
   const echo = useEcho(source?.id, !!source?.cancel)
   const broken = Boolean(source?.failure) || source?.status === 'lost'
   const toggle = () => source ? actions.mix(source.id, source.gain, !source.muted) : input ? actions.add(input) : actions.addSystem()
-  const what = !source ? `Turn on ${label}` : `${source.muted ? 'Unmute' : 'Mute'} ${label}`
+  const what = source?.away && !source.muted ? `${label} is muted on the phone. Tap Unmute mic there. Click to mute it here too` : !source ? `Turn on ${label}` : `${source.muted ? 'Unmute' : 'Mute'} ${label}`
   const icon = system ? off ? <VolumeX size={16} /> : <Volume2 size={16} /> : off ? <MicOff size={16} /> : <Mic size={16} />
   return <div className={`rec-channel${off ? ' off' : ''}${!source ? ' idle' : ''}`} data-menu={source ? `channel:${source.id}` : input ? `device:${input.id}` : 'system'}>
     <div className="rec-row">
@@ -126,6 +126,7 @@ function Channel({ source, input, label, naming, setNaming, actions }: {
       <span ref={text} className="rec-mono" hidden={broken} />
       {broken && source && <button type="button" className="ui-link bad" title={source.failure?.message} onClick={() => actions.reconnect(source.id)}>
         <RotateCw size={12} /> Reconnect</button>}
+      {source && <span className="rec-tools">
       {source && !system && <button type="button" className={`ui-icon rec-clean${source.leveling ? ' on' : ''}`} aria-label={source.leveling ? `Stop setting the level of ${label}` : `Set the level of ${label} automatically`}
         aria-pressed={source.leveling} disabled={Boolean(off) || broken}
         title={source.leveling ? 'Listening… keep talking at your normal volume. Click to cancel.' : 'Auto level: talk normally for a few seconds and the level is set for you.'}
@@ -135,6 +136,7 @@ function Channel({ source, input, label, naming, setNaming, actions }: {
       {source && !system && <button ref={echo} type="button" className={`ui-icon rec-clean${source.cancel ? ' on' : ''}`} aria-label={`Remove room echo for ${label}`}
         aria-pressed={source.cancel} onClick={() => actions.cancel(source.id, !source.cancel)}><Waves size={15} /></button>}
       {source && <button type="button" className="ui-icon" aria-label={`More for ${label}`} aria-haspopup="menu" title={`More for ${label}`} onClick={actions.menu}><Ellipsis size={15} /></button>}
+      </span>}
     </div>
     <Fader label={`${label} volume`} gain={source?.gain ?? 0} bar={bar} disabled={!source} top={INPUT_TOP} onChange={gain => source && actions.mix(source.id, gain, source.muted)} />
     {source?.leveling && <p className="rec-hint" role="status">Listening… talk at your normal volume for a few seconds.</p>}

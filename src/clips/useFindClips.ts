@@ -9,8 +9,9 @@ import { momentStatusText, type Moment, type MomentSearchStatus } from '../momen
 import type { AgentId, Preferences } from '../preferences'
 import { message, setClips, setRange, setReviewIndex, setSelectedId } from './editor-shared'
 import { momentKey, type FindTab } from './FindPanel'
-import { searchMoments as runMomentSearch, type MomentCache, type MomentJob } from './moment-search'
+import { searchMoments as runMomentSearch, type MomentJob } from './moment-search'
 import { importLock, nextId, sourceRequest, useSession, videoElement } from './session-store'
+import { momentCache, setTranscriptRevision } from './speech-store'
 import { setEditStatus, setMomentsOpen, setNotice, useUi } from './ui-store'
 import { exportLock } from './export-store'
 
@@ -31,7 +32,6 @@ export type FindClipsContext = {
   seek: (position: number, keepSequence?: boolean) => void
   setAgentIssue: Dispatch<SetStateAction<AgentId | null>>
   setFolderSearch: Dispatch<SetStateAction<{ request: string; limit: number; total: number; } | null>>
-  setTranscriptRevision: Dispatch<SetStateAction<number>>
   sharedCaptionStyle: RefObject<CaptionStyle | null>
   withSpeech: <T>(owner: string, work: () => Promise<T>) => Promise<T>
 }
@@ -40,7 +40,7 @@ export function useFindClips(context: FindClipsContext) {
   const {
     cancelSpeech, clips, confirmSpeechDownload, confirmTitleDownload, draftCaptions, folderSearch, playUntil,
     preferences, recordEdit, refreshCaptionModel, revealTimelineTime, searchFolder, sections, seek, setAgentIssue,
-    setFolderSearch, setTranscriptRevision, sharedCaptionStyle, withSpeech,
+    setFolderSearch, sharedCaptionStyle, withSpeech,
   } = context
   const momentsOpen = useUi(state => state.momentsOpen)
   const source = useSession(state => state.source)
@@ -58,7 +58,6 @@ export function useFindClips(context: FindClipsContext) {
   const [momentProgress, setMomentProgress] = useState<number | null>(null)
   const [momentStopping, setMomentStopping] = useState(false)
   const momentJob = useRef<MomentJob | null>(null)
-  const momentCache = useRef<MomentCache>({ revision: 0, batches: [], matches: new Map() })
   const playingMoment = useRef<Moment | null>(null)
 
   function stopMomentSearch() {
@@ -142,7 +141,7 @@ export function useFindClips(context: FindClipsContext) {
   return {
     momentPicks, setMomentPicks, momentLength, setMomentLength, momentCount, setMomentCount, momentQuery, askInput,
     findTab, setFindTab, moments, setMoments, setMomentStatus, momentRunning, momentProgress, momentStopping,
-    momentCache, playingMoment, stopMomentSearch, clearMoments, requestSearch, previewMoment, momentMessage,
+    playingMoment, stopMomentSearch, clearMoments, requestSearch, previewMoment, momentMessage,
     addPickedMoments, pickedCount,
   }
 }

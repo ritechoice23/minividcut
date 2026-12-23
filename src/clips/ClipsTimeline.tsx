@@ -23,6 +23,7 @@ import { SectionReview, TimelineStatus, TimelineToolbar } from './TimelineParts'
 import { selectDuration, selectHasSource, useSession, videoElement } from './session-store'
 import { closeToolbarMenu, setDragRanges, setGrabbingTimeline, setNotice, setShowGaps, setTimelineStart, setTimelineZoom, setToolbarMenu, setVisibleHint, useUi } from './ui-store'
 import { selectBusy, useExportState } from './export-store'
+import { useSpeech } from './speech-store'
 
 export type ClipsTimelineProps = {
   activeJob: ActivityJob
@@ -51,7 +52,6 @@ export type ClipsTimelineProps = {
   labelRowCount: number
   labelRowOf: Map<number, number>
   linkPercent: number | undefined
-  listening: number | null
   listenToVideoStable: () => undefined
   markOnScreen: (at: number) => boolean
   marks: Mark[]
@@ -117,15 +117,16 @@ export function ClipsTimeline(props: ClipsTimelineProps) {
   const {
     activeJob, activeMusic, activityJobs, addClip, canCloseGaps, canSaveRange, canTrim, clipEdgeDrag, clipName, clips,
     compact, deletedRanges, disabled, editBoundary, editingCaptionJob, filmTiles, finishTrackDrag, footerRedo,
-    footerUndo, frames, hasKeptEdit, inView, keptRanges, labelRowCount, labelRowOf, linkPercent, listening,
-    listenToVideoStable, markOnScreen, marks, moments, moveClipEdgeDrag, moveTrackDrag, musicMarks, musicPath,
-    musicTrack, nextStep, overlaps, overviewTiles, pct, playheadOffset, previewMoment, range, redoEdit, removeMarkId,
-    renameMark, resetRange, resetTimeline, reviewed, reviewSection, scrollEcho, scrub, sections, seek, seekFromRuler,
-    seekTimeline, selectClip, selectedClip, selectedId, selectedLocked, showHint, soundPeaks, startClipEdgeDrag,
-    startPlayheadDrag, startScrub, startTrackDrag, status, stopSequence, summary, timelineBody, timelineCues,
-    timelineDrag, timelineDuration, timelinePanned, timelinePeaks, timelineScroll, togglePanel, toView, track,
-    trimDisabled, trimDrag, trimSection, undoEdit, viewRange, visibleTime, zoomTimelineTo,
+    footerUndo, frames, hasKeptEdit, inView, keptRanges, labelRowCount, labelRowOf, linkPercent, listenToVideoStable,
+    markOnScreen, marks, moments, moveClipEdgeDrag, moveTrackDrag, musicMarks, musicPath, musicTrack, nextStep,
+    overlaps, overviewTiles, pct, playheadOffset, previewMoment, range, redoEdit, removeMarkId, renameMark, resetRange,
+    resetTimeline, reviewed, reviewSection, scrollEcho, scrub, sections, seek, seekFromRuler, seekTimeline, selectClip,
+    selectedClip, selectedId, selectedLocked, showHint, soundPeaks, startClipEdgeDrag, startPlayheadDrag, startScrub,
+    startTrackDrag, status, stopSequence, summary, timelineBody, timelineCues, timelineDrag, timelineDuration,
+    timelinePanned, timelinePeaks, timelineScroll, togglePanel, toView, track, trimDisabled, trimDrag, trimSection,
+    undoEdit, viewRange, visibleTime, zoomTimelineTo,
   } = props
+  const listening = useSpeech(state => state.listening)
   const cancelingExport = useExportState(state => state.cancelingExport)
   const preparingExportArtwork = useExportState(state => state.preparingExportArtwork)
   const busy = useExportState(selectBusy)

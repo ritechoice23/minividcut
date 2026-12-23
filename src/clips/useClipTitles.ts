@@ -2,7 +2,7 @@
 // turning automatic titles on and off, and writing a title for a clip.
 import { isTauri } from '@tauri-apps/api/core'
 import { confirm } from '@tauri-apps/plugin-dialog'
-import { useEffect, type Dispatch, type RefObject, type SetStateAction } from 'react'
+import { useEffect } from 'react'
 import { agentMessage, agentMeta } from '../agents'
 import type { CaptionModel } from '../CaptionEditor'
 import type { Clip } from '../clip'
@@ -12,34 +12,24 @@ import { AUTO_TITLES_KEY, message, setClips, TITLE_DOWNLOAD_KEY } from './editor
 import { importLock, sourceRequest, useSession } from './session-store'
 import { setNotice, useUi } from './ui-store'
 import { selectBusy, useClipLocked, useExportState } from './export-store'
+import { describedClips, setAutoTitles, setRequestedTitle, setTitleError, setTitleProgress, titledClips, titleJob, useSpeech } from './speech-store'
 
 export type ClipTitlesContext = {
-  autoTitles: boolean
   captionsRunning: boolean
   clips: Clip[]
-  describedClips: RefObject<Set<string>>
   momentRunning: boolean
   preferences: Preferences
   refreshCaptionModel: () => Promise<CaptionModel>
-  requestedTitle: { id: number; sourceRevision: number; } | null
-  setAutoTitles: Dispatch<SetStateAction<boolean>>
-  setRequestedTitle: Dispatch<SetStateAction<{ id: number; sourceRevision: number; } | null>>
   settingsOpen: boolean
-  setTitleError: Dispatch<SetStateAction<string>>
-  setTitleProgress: Dispatch<SetStateAction<string>>
-  titledClips: RefObject<Set<string>>
-  titleError: string
-  titleJob: RefObject<boolean>
-  titleProgress: string
   withSpeech: <T>(owner: string, work: () => Promise<T>) => Promise<T>
 }
 
 export function useClipTitles(context: ClipTitlesContext) {
-  const {
-    autoTitles, captionsRunning, clips, describedClips, momentRunning, preferences, refreshCaptionModel,
-    requestedTitle, setAutoTitles, setRequestedTitle, settingsOpen, setTitleError, setTitleProgress, titledClips,
-    titleError, titleJob, titleProgress, withSpeech,
-  } = context
+  const { captionsRunning, clips, momentRunning, preferences, refreshCaptionModel, settingsOpen, withSpeech } = context
+  const autoTitles = useSpeech(state => state.autoTitles)
+  const titleProgress = useSpeech(state => state.titleProgress)
+  const titleError = useSpeech(state => state.titleError)
+  const requestedTitle = useSpeech(state => state.requestedTitle)
   const exportOpen = useExportState(state => state.exportOpen)
   const busy = useExportState(selectBusy)
   const clipLocked = useClipLocked()

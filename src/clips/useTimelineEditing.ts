@@ -26,6 +26,7 @@ import {
 import { nextId, selectDuration, sourceRequest, useSession, videoElement } from './session-store'
 import { setCaptionsOpen, setClipActions, setDragRanges, setEditStatus, setGrabbingTimeline, setMomentsOpen, setNotice, setPanning, setPlaying, setRenaming, setTimelineStart, setTimelineZoom, useUi } from './ui-store'
 import { selectBusy, useClipLocked, useExportState } from './export-store'
+import { setSpeakerProgress, speakerJob } from './speech-store'
 
 export type TimelineEditingContext = {
   activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
@@ -64,9 +65,7 @@ export type TimelineEditingContext = {
   sendSpeakerCancellation: (jobId: string) => void
   sequence: ReturnType<typeof useSequenceCompositor>
   setClipPreview: Dispatch<SetStateAction<{ id: number; remaining: number[]; } | null>>
-  setSpeakerProgress: Dispatch<SetStateAction<{ percent: number; canceling: boolean; } | null>>
   snapView: (wanted: number, skip: number | null, bypass: boolean) => number
-  speakerJob: RefObject<{ id: string; ready: boolean; canceled: boolean; } | null>
   stopSequence: () => void
   timelineDrag: RefObject<{ x: number; start: number; width: number; moved: boolean; } | null>
   timelineDuration: number
@@ -85,8 +84,8 @@ export function useTimelineEditing(context: TimelineEditingContext) {
     frameDrag, framing, joined, keptRanges, localDesign, marks, markShown, musicPlayer, pct, playheadOffset,
     playingMoment, playUntil, position, previewAspect, range, recordEdit, resetWheelZoom, revealTimelineTime,
     reviewIndex, seek, selectedClip, selectedId, selectedLocked, sendSpeakerCancellation, sequence, setClipPreview,
-    setSpeakerProgress, snapView, speakerJob, stopSequence, timelineDrag, timelineDuration, timelinePanned, toSource,
-    toView, track, transcript, trimDrag, visibleTime,
+    snapView, stopSequence, timelineDrag, timelineDuration, timelinePanned, toSource, toView, track, transcript,
+    trimDrag, visibleTime,
   } = context
   const busy = useExportState(selectBusy)
   const clipLocked = useClipLocked()

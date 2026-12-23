@@ -10,7 +10,7 @@ import { documentSetters } from './document-store'
 export type LinkProgress = { received: number; total: number | null; preview?: string; duration?: number }
 export type Panel = 'videos' | 'captions' | 'transcript' | 'design' | 'music' | 'bookends' | 'frame' | 'color' | null
 export type ExportSettings = { format: Format; framing: Framing; position: FramePosition; quality: Quality }
-export const AUTO_TITLES_KEY = 'minividcut.auto-titles'
+export { AUTO_TITLES_KEY } from './speech-store'
 export const TITLE_DOWNLOAD_KEY = 'minividcut.title-download-allowed'
 export { EXPORT_FOLDER_KEY } from './export-store'
 

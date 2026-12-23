@@ -16,11 +16,11 @@ import type { useSequenceCompositor } from '../sequence-compositor'
 import { findCuts } from '../tighten'
 import type { CaptionJob } from './caption-job'
 import { setClips, setKeptRanges, setRange, setReviewIndex } from './editor-shared'
-import { listenToVideo as listenToVideoFor, type ListenJob } from './listen'
-import type { MomentCache } from './moment-search'
+import { listenToVideo as listenToVideoFor } from './listen'
 import { importLock, selectDuration, setSourceHasNoAudio, sourceRequest, useSession, videoElement } from './session-store'
 import { setEditStatus, setNotice, useUi } from './ui-store'
 import { exportLock, selectBusy, useExportState } from './export-store'
+import { listenJob, momentCache, setListening, setListeningCanceling, setTranscriptRevision, useSpeech } from './speech-store'
 
 export type ClipTranscriptContext = {
   cancelSpeech: (owner: string) => void
@@ -37,8 +37,6 @@ export type ClipTranscriptContext = {
   framing: Framing
   joined: Range[]
   keptRanges: Range[]
-  listenJob: RefObject<ListenJob | null>
-  momentCache: RefObject<MomentCache>
   musicPlayer: RefObject<HTMLAudioElement | null>
   position: FramePosition
   preferences: Preferences
@@ -49,25 +47,21 @@ export type ClipTranscriptContext = {
   selectedClip: Clip | undefined
   sequence: ReturnType<typeof useSequenceCompositor>
   setClipPreview: Dispatch<SetStateAction<{ id: number; remaining: number[]; } | null>>
-  setListening: Dispatch<SetStateAction<number | null>>
-  setListeningCanceling: Dispatch<SetStateAction<boolean>>
   settingsOpen: boolean
-  setTranscriptRevision: Dispatch<SetStateAction<number>>
   stopSequence: () => void
   toSource: (time: number) => number
   transcript: CaptionCue[]
-  transcriptRevision: number
   withSpeech: <T>(owner: string, work: () => Promise<T>) => Promise<T>
 }
 
 export function useClipTranscript(context: ClipTranscriptContext) {
   const {
     cancelSpeech, canMixPreview, captionJob, captionsRunning, clips, closeClipPreview, compact, currentCaptions,
-    disabled, folderTarget, format, framing, joined, keptRanges, listenJob, momentCache, musicPlayer, position,
-    preferences, recordEdit, recordingNow, refreshCaptionModel, seek, selectedClip, sequence, setClipPreview,
-    setListening, setListeningCanceling, settingsOpen, setTranscriptRevision, stopSequence, toSource, transcript,
-    transcriptRevision, withSpeech,
+    disabled, folderTarget, format, framing, joined, keptRanges, musicPlayer, position, preferences, recordEdit,
+    recordingNow, refreshCaptionModel, seek, selectedClip, sequence, setClipPreview, settingsOpen, stopSequence,
+    toSource, transcript, withSpeech,
   } = context
+  const transcriptRevision = useSpeech(state => state.transcriptRevision)
   const busy = useExportState(selectBusy)
   const panel = useUi(state => state.panel)
   const muted = useUi(state => state.muted)

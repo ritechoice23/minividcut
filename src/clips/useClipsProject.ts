@@ -29,12 +29,11 @@ import type { CaptionJob } from './caption-job'
 import { clipDocument, mapHistory, openDocument, openedDocument } from './document-store'
 import { DRAFT_KEY, draftProject, saveProjectFile, touchProject } from './drafts'
 import { EXTENSIONS, message, setKeptRanges, setRange, type LinkProgress } from './editor-shared'
-import type { ListenJob } from './listen'
-import type { MomentCache } from './moment-search'
 import type { SpeechQueue } from './speech-queue'
 import { fileDialog, importLock, nextId, setDragging, setLinkProgress, setLoading, setPreview, setPreviewPath, setProjectName, setSource, setSourceHasNoAudio, sourceRequest, useSession, videoElement } from './session-store'
 import { setCaptionsOpen, setClipActions, setClipReviewOpen, setEditStatus, setMomentsOpen, setNotice, setPanel, setPlaying, setRenaming, setShowGaps, setTimelineStart, setTimelineZoom, setVisibleHint, useUi } from './ui-store'
 import { exportLock, selectBusy, setExportBatch, setExportChecked, setExportOpen, useExportState } from './export-store'
+import { listenJob, momentCache, setRequestedTitle, setTitleError, setTranscriptRevision, titledClips, useSpeech } from './speech-store'
 
 export type ClipsProjectContext = {
   activeProjectId: RefObject<string | null>
@@ -52,9 +51,7 @@ export type ClipsProjectContext = {
   draftQuality: Quality
   importMusicRef: RefObject<(path: string, scope: "project" | "clip") => Promise<void>>
   keptRanges: Range[]
-  listenJob: RefObject<ListenJob | null>
   marks: Mark[]
-  momentCache: RefObject<MomentCache>
   playingMoment: RefObject<Moment | null>
   positions: Record<Format, FramePosition>
   preferences: Preferences
@@ -77,30 +74,25 @@ export type ClipsProjectContext = {
   setPreviewAspect: Dispatch<SetStateAction<number>>
   setQuality: Dispatch<SetStateAction<Quality>>
   setRecovery: Dispatch<SetStateAction<Draft | null>>
-  setRequestedTitle: Dispatch<SetStateAction<{ id: number; sourceRevision: number; } | null>>
   setSettingsOpen: Dispatch<SetStateAction<boolean>>
   setSharedAddTarget: Dispatch<SetStateAction<string | null>>
-  setTitleError: Dispatch<SetStateAction<string>>
-  setTranscriptRevision: Dispatch<SetStateAction<number>>
   sharedCaptionStyle: RefObject<CaptionStyle | null>
   sharedDesign: DesignLayer[]
   speech: SpeechQueue
   stopMomentSearch: () => void
   timelinePanned: RefObject<boolean>
-  titledClips: RefObject<Set<string>>
-  transcriptRevision: number
 }
 
 export function useClipsProject(context: ClipsProjectContext) {
   const {
     activeProjectId, cancelSpeakerSearch, captionEditAt, captionJob, clearClipPictures, clearFilmstrip, clips,
     designTextEdit, draftCaptions, draftDesign, draftFormat, draftFraming, draftQuality, importMusicRef, keptRanges,
-    listenJob, marks, momentCache, playingMoment, positions, preferences, projectBookends, projectMusic, range,
-    recovery, refreshProjects, reviewClipId, sections, selectedClipRef, setAppTab, setCaptionStatus, setFolderTarget,
-    setFormat, setMomentPicks, setMoments, setMomentStatus, setPlaybackTime, setPreviewAspect, setQuality, setRecovery,
-    setRequestedTitle, setSettingsOpen, setSharedAddTarget, setTitleError, setTranscriptRevision, sharedCaptionStyle,
-    sharedDesign, speech, stopMomentSearch, timelinePanned, titledClips, transcriptRevision,
+    marks, playingMoment, positions, preferences, projectBookends, projectMusic, range, recovery, refreshProjects,
+    reviewClipId, sections, selectedClipRef, setAppTab, setCaptionStatus, setFolderTarget, setFormat, setMomentPicks,
+    setMoments, setMomentStatus, setPlaybackTime, setPreviewAspect, setQuality, setRecovery, setSettingsOpen,
+    setSharedAddTarget, sharedCaptionStyle, sharedDesign, speech, stopMomentSearch, timelinePanned,
   } = context
+  const transcriptRevision = useSpeech(state => state.transcriptRevision)
   const busy = useExportState(selectBusy)
   const panel = useUi(state => state.panel)
   const source = useSession(state => state.source)

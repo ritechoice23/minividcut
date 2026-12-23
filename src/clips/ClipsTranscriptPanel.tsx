@@ -1,6 +1,6 @@
 // // The Transcript panel: the heard words, edited to cut the clip.
 import type { CaptionCue } from '../captions'
-import type { Clip, Range } from '../clip'
+import type { Range } from '../clip'
 import { TranscriptEditor } from '../TranscriptEditor'
 import { closeClipPreview, closePanel } from './timeline-actions'
 import { setPanel, useUi } from './ui-store'
@@ -8,13 +8,11 @@ import { useSession } from './session-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
 import { useClipName } from './derived'
 import { useCanMixPreview } from './music-store'
+import { clipActions } from './action-registry'
 
 export type ClipsTranscriptPanelProps = {
-  applyTranscriptEdit: (segments: Range[]) => void
   listening: number | null
-  listenToVideoStable: () => undefined
   musicSourceRevision: number
-  previewTranscriptCut: (segments: Range[]) => void
   transcript: CaptionCue[]
   transcriptLocked: boolean
   transcriptSegments: Range[]
@@ -22,10 +20,8 @@ export type ClipsTranscriptPanelProps = {
 }
 
 export function ClipsTranscriptPanel(props: ClipsTranscriptPanelProps) {
-  const {
-    applyTranscriptEdit, listening, listenToVideoStable, musicSourceRevision, previewTranscriptCut, transcript,
-    transcriptLocked, transcriptSegments, unheard,
-  } = props
+  const { listening, musicSourceRevision, transcript, transcriptLocked, transcriptSegments, unheard } = props
+  const { applyTranscriptEdit, listenToVideoStable, previewTranscriptCut } = clipActions
   const sourceHasNoAudio = useSession(state => state.sourceHasNoAudio)
   const selectedClip = useClipDocument(selectSelectedClip)
   const panel = useUi(state => state.panel)

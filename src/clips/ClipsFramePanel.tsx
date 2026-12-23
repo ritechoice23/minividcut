@@ -1,9 +1,5 @@
 // // The Frame panel: the export shape, framing, position and speed.
-import type { LucideIcon } from 'lucide-react'
 import { setFormat } from '../app-store'
-import type { Clip } from '../clip'
-import type { FramePosition, Framing } from '../framing'
-import type { Format } from '../preferences'
 import { FramePanel } from './FramePanel'
 import { closePanel } from './timeline-actions'
 import { setGuide, useUi } from './ui-store'

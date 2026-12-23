@@ -1,14 +1,7 @@
 // // The clips list: every clip with its thumbnail, review, and the list's actions.
-import { validRange, type Clip, type Range } from '../clip'
-import type { VideoInfo } from '../clip-draft'
-import type { ClipReviewStatus } from '../clip-review'
+import { validRange, type Clip } from '../clip'
 import type { ClipRowActions } from '../ClipRow'
-import type { FramePosition, Framing } from '../framing'
-import type { Format } from '../preferences'
-import type { CaptionJob } from './caption-job'
 import { ClipsSheet } from './ClipsSheet'
-import type { ExportBatch, LinkProgress } from './editor-shared'
-import type { PreviewMode } from './session-store'
 import { setTitleError, titledClips } from './speech-store'
 import { closeToolbarMenu, setClipReviewOpen, setMomentsOpen, setToolbarMenu, useUi } from './ui-store'
 import { FORMATS } from './ViewerParts'
@@ -24,34 +17,30 @@ import { clipActions as sharedActions } from './action-registry'
 export type ClipsListPanelProps = {
   autoTitles: boolean
   batchIndices: Map<number, number>
-  clearAllClips: () => Promise<void>
   clearClipsDisabled: boolean
   clipActions: number | null
   clipFrames: Record<number, string>
   clipLocked: (id: number) => boolean
   clipReviewIndex: number
-  clipReviewOpen: boolean
   displayedClips: Clip[]
-  exportKept: () => void
   keptIds: Set<number>
-  markReviewed: (status: ClipReviewStatus) => void
-  playAllClips: () => void
-  reviewAt: (index: number) => void
   rowActions: ClipRowActions
-  saveLinkedVideo: () => Promise<void>
   savingLinkedVideo: boolean
   titleError: string
   titleProgress: string
-  toolbarMenu: "clips" | "timeline" | null
   totalClipSeconds: number
 }
 
 export function ClipsListPanel(props: ClipsListPanelProps) {
   const {
-    autoTitles, batchIndices, clearAllClips, clearClipsDisabled, clipActions, clipFrames, clipLocked, clipReviewIndex,
-    clipReviewOpen, displayedClips, exportKept, keptIds, markReviewed, playAllClips, reviewAt, rowActions,
-    saveLinkedVideo, savingLinkedVideo, titleError, titleProgress, toolbarMenu, totalClipSeconds,
+    autoTitles, batchIndices, clearClipsDisabled, clipActions, clipFrames, clipLocked, clipReviewIndex, displayedClips,
+    keptIds, rowActions, savingLinkedVideo, titleError, titleProgress, totalClipSeconds,
   } = props
+  const toolbarMenu = useUi(state => state.toolbarMenu)
+  const clipReviewOpen = useUi(state => state.clipReviewOpen)
+  const {
+    clearAllClips, exportKept, markReviewed, openExport, playAllClips, previewClip, reviewAt, saveLinkedVideo,
+  } = sharedActions
   const preview = useSession(state => state.preview)
   const linkProgress = useSession(state => state.linkProgress)
   const source = useSession(state => state.source)
@@ -67,7 +56,6 @@ export function ClipsListPanel(props: ClipsListPanelProps) {
   const position = useOutputPosition()
   const clipName = useClipName()
   const canMixPreview = useCanMixPreview()
-  const { openExport, previewClip } = sharedActions
   return (
     hasSource && <ClipsSheet disabled={disabled} busy={busy} clipName={clipName} canPreview={canMixPreview} totalSeconds={totalClipSeconds}
       onFind={() => { setMomentsOpen(true); askInput.current?.focus() }}

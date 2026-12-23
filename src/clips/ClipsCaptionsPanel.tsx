@@ -1,12 +1,6 @@
 // // The Captions panel: writing, editing and styling captions, and caption files.
 import { isTauri } from '@tauri-apps/api/core'
-import type { SetStateAction } from 'react'
-import type { CaptionModel } from '../CaptionEditor'
-import type { CaptionCue, CaptionProgress, CaptionStyle, CaptionTrack } from '../captions'
-import type { Clip, Range } from '../clip'
-import type { Format } from '../preferences'
-import type { CaptionStatus } from './caption-job'
-import { CaptionsSheet, type CaptionTab } from './CaptionsSheet'
+import { CaptionsSheet } from './CaptionsSheet'
 import { selectHasSource, useSession } from './session-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
 import { useUi } from './ui-store'
@@ -16,24 +10,17 @@ import { setCaptionTab, sharedCaptionStyle, useActiveCaptions, useCaptionKey, us
 import { clipActions } from './action-registry'
 
 export type ClipsCaptionsPanelProps = {
-  cancelCaptions: () => void
   captionLabel: string
-  captionPlayhead: () => number
-  captionSeek: (position: number) => void
-  generateCaptions: () => undefined
-  importCaptionFile: (mode: "clip" | "video") => Promise<void>
-  saveCaptionFile: (format: "srt" | "vtt" | "ass") => Promise<void>
-  saveCaptions: (track: CaptionTrack) => void
-  saveCaptionStyle: (style: CaptionStyle) => void
   showCaptionEditor: boolean
   titleProgress: string
 }
 
 export function ClipsCaptionsPanel(props: ClipsCaptionsPanelProps) {
+  const { captionLabel, showCaptionEditor, titleProgress } = props
   const {
-    cancelCaptions, captionLabel, captionPlayhead, captionSeek, generateCaptions, importCaptionFile, saveCaptionFile,
-    saveCaptions, saveCaptionStyle, showCaptionEditor, titleProgress,
-  } = props
+    applyCaptionStyle, cancelCaptions, captionPlayhead, captionSeek, closeCaptions, generateCaptions,
+    importCaptionFile, saveCaptionFile, saveCaptions, saveCaptionStyle,
+  } = clipActions
   const hasSource = useSession(selectHasSource)
   const clips = useClipDocument(state => state.clips)
   const range = useClipDocument(state => state.range)
@@ -50,7 +37,6 @@ export function ClipsCaptionsPanel(props: ClipsCaptionsPanelProps) {
   const captionModel = useCaptionState(state => state.captionModel)
   const captionProgress = useCaptionState(state => state.captionProgress)
   const captionStatus = useCaptionState(state => state.captionStatus)
-  const { applyCaptionStyle, closeCaptions } = clipActions
   return (
     panel === 'captions' && <CaptionsSheet label={captionLabel} onClose={closeCaptions}
       emptyReason={showCaptionEditor ? null : !hasSource ? 'Open a video to add captions.' : selectedLocked ? 'This clip is locked while it exports.' : 'Select a clip or mark a range to add captions.'}

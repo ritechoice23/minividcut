@@ -1,6 +1,6 @@
 // // The Music panel: the project's or the selected clip's music and its mix.
-import { validRange, type Clip, type Range } from '../clip'
-import type { KainoCollection, Music } from '../music'
+import { validRange } from '../clip'
+import type { Music } from '../music'
 import { MusicMenu, type ImportedTrack } from '../MusicMenu'
 import { closePanel } from './timeline-actions'
 import { selectDuration, useSession } from './session-store'
@@ -9,23 +9,16 @@ import { useUi } from './ui-store'
 import { selectBusy, useExportState } from './export-store'
 import { useDisabled, usePlayerPlaying } from './derived'
 import { useCanMixPreview, useMusicPath } from './music-store'
+import { clipActions } from './action-registry'
 
 export type ClipsMusicPanelProps = {
-  changeMusic: (scope: "project" | "clip", music: Music | null | undefined, path?: string, mix?: boolean) => void
-  changeMusicMix: (scope: "project" | "clip", music: Music | null | undefined) => void
   importedTracks: ImportedTrack[]
-  importMusic: (path: string, scope: "project" | "clip") => Promise<void>
   musicSourceRevision: number
-  playMusicMix: () => void
-  refreshKainoTrack: (id: string, removed: boolean, collection?: KainoCollection) => void
-  removeImportedMusic: (id: string) => void
 }
 
 export function ClipsMusicPanel(props: ClipsMusicPanelProps) {
-  const {
-    changeMusic, changeMusicMix, importedTracks, importMusic, musicSourceRevision, playMusicMix, refreshKainoTrack,
-    removeImportedMusic,
-  } = props
+  const { importedTracks, musicSourceRevision } = props
+  const { changeMusic, changeMusicMix, importMusic, playMusicMix, refreshKainoTrack, removeImportedMusic } = clipActions
   const dragging = useSession(state => state.dragging)
   const duration = useSession(selectDuration)
   const range = useClipDocument(state => state.range)

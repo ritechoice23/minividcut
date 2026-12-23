@@ -14,6 +14,7 @@ import { exportLock } from './export-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
 import { recordEdit, recordRapidEdit } from './edit-actions'
 import { musicPlayer, setMusicPlayer, setPreviewMusic, useActiveMusic, useCanMixPreview, useMusicPath } from './music-store'
+import { registerClipActions } from './action-registry'
 
 export type ClipMusicContext = {
   previewRate: number
@@ -182,6 +183,9 @@ export function useClipMusic(context: ClipMusicContext) {
         ? { ...clip, bookends: { ...clip.bookends, [end]: value } } : clip))
     }
   }
+  registerClipActions({
+    changeBookend, changeMusic, changeMusicMix, importMusic, refreshKainoTrack, removeImportedMusic, syncMusic
+  })
   return {
     musicCacheRevision, importedTracks, musicPlayer, setMusicPlayer, importMusicRef, activeMusic, musicTrack, musicPath,
     canMixPreview, refreshKainoTrack, syncMusic, musicSourceRevision, changeMusic, changeMusicMix, importMusic,

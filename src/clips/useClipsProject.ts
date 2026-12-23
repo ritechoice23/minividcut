@@ -562,7 +562,10 @@ export function useClipsProject(context: ClipsProjectContext) {
       setPreview('unavailable')
     }
   }
-  registerClipActions({ chooseVideo, goHome })
+  registerClipActions({
+    chooseVideo, deleteProject, duplicateProject, goHome, importVideoLink, loadVideo, openFolderVideo, openProject,
+    renameProject, resumeAfterSourceSwap, saveActiveProject, saveLinkedVideo, showFolderTranscript
+  })
   return {
     cancelingLink, setCancelingLink, savingLinkedVideo, resumeAfterSourceSwap, saveActiveProject, loadVideo,
     importVideoLink, saveLinkedVideo, chooseVideo, projectBusy, openProject, openFolderVideo, showFolderTranscript,

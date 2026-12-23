@@ -133,7 +133,10 @@ export function useClipCaptions(context: ClipCaptionsContext) {
       setEditStatus(`Saved ${cues.length} caption lines.`)
     } catch (error) { setEditStatus(error instanceof Error ? error.message : String(error)) }
   }
-  registerClipActions({ applyCaptionStyle, captionClip, closeCaptions })
+  registerClipActions({
+    applyCaptionStyle, cancelCaptions, captionClip, closeCaptions, generateCaptions, importCaptionFile,
+    saveCaptionFile, saveCaptions, saveCaptionStyle
+  })
   return {
     captionTab, setCaptionTab, captionModel, captionProgress, captionStatus, setCaptionStatus, sharedCaptionStyle,
     captionJob, reviewed, captionKey, currentCaptions, activeCaptions, captionsRunning, refreshCaptionModel,

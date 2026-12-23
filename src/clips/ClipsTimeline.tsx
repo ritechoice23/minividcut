@@ -1,14 +1,13 @@
 // The Clips timeline: its toolbar, the ruler, the video, captions and music lanes, the clips
 // and marks on them, and the status bar under it.
 import { Film, Music2, Plus, Sparkles, Split } from 'lucide-react'
-import { Fragment, type CSSProperties, type PointerEvent } from 'react'
+import { Fragment, type CSSProperties } from 'react'
 import type { ActivityJob } from '../ActivityPanel'
 import type { CaptionCue } from '../captions'
 import { clipDuration, clipSegments, keptDuration, keptParts, stamp, type Clip, type Range } from '../clip'
 import { clipColor } from '../ClipRow'
 import { EDITOR_HINTS } from '../editor-guidance'
 import { MarkerFlags } from '../MarkerFlags'
-import type { Moment } from '../moments'
 import type { Music, MusicTrack } from '../music'
 import { SoundLane } from '../SoundLane'
 import { timelineTime } from '../timeline'
@@ -39,31 +38,19 @@ export type ClipsTimelineProps = {
   activityJobs: ActivityJob[]
   deletedRanges: Range[]
   filmTiles: { time: number; index: number; left: number; }[]
-  finishTrackDrag: (event: PointerEvent<HTMLDivElement>) => void
   footerRedo: boolean
   footerUndo: boolean
   frames: Record<string, string>
   labelRowCount: number
   labelRowOf: Map<number, number>
   linkPercent: number | undefined
-  listenToVideoStable: () => undefined
-  moveClipEdgeDrag: (event: PointerEvent) => void
-  moveTrackDrag: (event: PointerEvent<HTMLDivElement>) => void
   musicMarks: { key: string; clip: Clip; start: number; end: number; first: boolean; own: boolean; name: string; }[]
   musicTrack: MusicTrack | undefined
   nextStep: "split" | "export" | "import" | "transcribe" | "tighten"
   overlaps: { start: number; end: number; }[]
   overviewTiles: { index: number; time: number; left: number; }[]
-  renameMark: (id: string, label: string) => void
-  scrub: (event: PointerEvent, edge?: keyof Range, offset?: number) => void
-  seekFromRuler: (event: PointerEvent<HTMLDivElement>) => void
-  seekTimeline: (time: number) => void
   showHint: boolean
   soundPeaks: number[]
-  startClipEdgeDrag: (event: PointerEvent, clip: Clip, side: "start" | "end") => void
-  startPlayheadDrag: (event: PointerEvent) => void
-  startScrub: (event: PointerEvent, edge?: keyof Range) => void
-  startTrackDrag: (event: PointerEvent<HTMLDivElement>) => void
   status: string
   timelineCues: CaptionCue[]
   timelinePeaks: number[]
@@ -71,16 +58,16 @@ export type ClipsTimelineProps = {
 
 export function ClipsTimeline(props: ClipsTimelineProps) {
   const {
-    activeJob, activityJobs, deletedRanges, filmTiles, finishTrackDrag, footerRedo, footerUndo, frames, labelRowCount,
-    labelRowOf, linkPercent, listenToVideoStable, moveClipEdgeDrag, moveTrackDrag, musicMarks, musicTrack, nextStep,
-    overlaps, overviewTiles, renameMark, scrub, seekFromRuler, seekTimeline, showHint, soundPeaks, startClipEdgeDrag,
-    startPlayheadDrag, startScrub, startTrackDrag, status, timelineCues, timelinePeaks,
+    activeJob, activityJobs, deletedRanges, filmTiles, footerRedo, footerUndo, frames, labelRowCount, labelRowOf,
+    linkPercent, musicMarks, musicTrack, nextStep, overlaps, overviewTiles, showHint, soundPeaks, status, timelineCues,
+    timelinePeaks,
   } = props
-  const reviewed = useReviewed()
   const {
-    addClip, editBoundary, previewMoment, removeMarkId, resetRange, resetTimeline, reviewSection, togglePanel,
-    trimSection,
+    addClip, editBoundary, finishTrackDrag, listenToVideoStable, moveClipEdgeDrag, moveTrackDrag, previewMoment,
+    removeMarkId, renameMark, resetRange, resetTimeline, reviewSection, scrub, seekFromRuler, seekTimeline,
+    startClipEdgeDrag, startPlayheadDrag, startScrub, startTrackDrag, togglePanel, trimSection,
   } = clipActions
+  const reviewed = useReviewed()
   const moments = useFind(state => state.moments)
   const activeMusic = useActiveMusic()
   const musicPath = useMusicPath()

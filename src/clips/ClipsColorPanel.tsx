@@ -1,5 +1,4 @@
 // // The Color panel: a look and adjustments for one clip or all of them.
-import type { Clip } from '../clip'
 import type { ClipColor } from '../clip-color'
 import { ClipColorPanel } from '../ClipColorPanel'
 import { closePanel } from './timeline-actions'

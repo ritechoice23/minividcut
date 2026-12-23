@@ -483,8 +483,10 @@ export function useTimelineEditing(context: TimelineEditingContext) {
     scrub(event)
   }
   registerClipActions({
-    addClip, addMarkAt, centerOnSpeaker, clearAllMarks, editBoundary, removeMarkId, resetRange, resetTimeline, reviewSection,
-    setFramePosition, splitAtPlayhead, splitParts, stepMarkFrom, tightenClips, trimSection, updateClip,
+    addClip, addMarkAt, centerOnSpeaker, clearAllMarks, editBoundary, endPan, finishTrackDrag, moveClipEdgeDrag,
+    movePan, moveTrackDrag, removeMarkId, renameMark, resetRange, resetTimeline, reviewSection, scrub,
+    seekFromRuler, setFramePosition, splitAtPlayhead, splitParts, startClipEdgeDrag, startPan, startPlayheadDrag,
+    startScrub, startTrackDrag, stepMarkFrom, tightenClips, trimSection, updateClip
   })
   return {
     editBoundary, setFramePosition, centerOnSpeaker, startPan, movePan, endPan, resetRange, resetTimeline, addMarkAt,

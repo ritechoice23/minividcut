@@ -316,6 +316,6 @@ export function useClipExport(context: ClipExportContext) {
     const choice = exportChoice({ clipIds: clips.map(clip => clip.id), checked: checkedExports })
     void exportVideos(choice.includeWhole, clips.filter(clip => choice.clipIds.includes(clip.id)))
   }
-  registerClipActions({ cancelExport, openExport })
+  registerClipActions({ cancelClipExport, cancelExport, openExport, startExport })
   return { cancelClipExport, cancelExport, exportItems, checkedExports, exportIsCurrent, openExport, startExport }
 }

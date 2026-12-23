@@ -151,6 +151,6 @@ export function useClipTitles(context: ClipTitlesContext) {
       if (!stale()) void refreshCaptionModel().catch(() => {})
     })
   }, [autoTitles, exportOpen, busy, captionsRunning, clips, loading, momentRunning, renaming, requestedTitle, settingsOpen, source, titleError, titleProgress, refreshCaptionModel, titleAgent, preferences.aiModels, preferences.aiThinking])
-  registerClipActions({ titleClip, toggleAutoTitles })
+  registerClipActions({ confirmSpeechDownload, confirmTitleDownload, titleClip, toggleAutoTitles })
   return { confirmTitleDownload, confirmSpeechDownload, toggleAutoTitles, titleClip }
 }

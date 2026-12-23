@@ -26,6 +26,7 @@ import { captionJob, useEditingCaptionJob } from './caption-store'
 import { musicPlayer, useCanMixPreview } from './music-store'
 import { askInput } from './find-store'
 import { clipActions } from './action-registry'
+import { registerClipActions } from './action-registry'
 
 export type ClipMenusContext = {
   projectBusy: boolean
@@ -160,5 +161,6 @@ export function useClipMenus(context: ClipMenusContext) {
       { label: 'Settings', icon: <SettingsIcon size={14} />, run: () => setSettingsOpen(true) },
     ] })
   }
+  registerClipActions({ openContextMenu })
   return { openContextMenu }
 }

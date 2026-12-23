@@ -13,22 +13,39 @@ import type { useClipTitles } from './useClipTitles.ts'
 import type { useClipTranscript } from './useClipTranscript.ts'
 import type { useFindClips } from './useFindClips.ts'
 import type { useTimelineEditing } from './useTimelineEditing.ts'
+import type { useClipMusic } from './useClipMusic.ts'
+import type { useClipMenus } from './useClipMenus.tsx'
 
 type From<Hook extends (...args: never[]) => object, Keys extends keyof ReturnType<Hook>> = Pick<ReturnType<Hook>, Keys>
 
 export type ClipActions =
-  From<typeof useTimelineEditing, 'addClip' | 'addMarkAt' | 'centerOnSpeaker' | 'clearAllMarks' | 'editBoundary'
-    | 'removeMarkId' | 'resetRange' | 'resetTimeline' | 'reviewSection' | 'setFramePosition' | 'splitAtPlayhead'
-    | 'splitParts' | 'stepMarkFrom' | 'tightenClips' | 'trimSection' | 'updateClip'>
-  & From<typeof useClipList, 'duplicateClip' | 'exportOnly' | 'openInEdits' | 'previewClip' | 'removeClip'>
-  & From<typeof useClipsProject, 'chooseVideo' | 'goHome'>
-  & From<typeof useClipExport, 'cancelExport' | 'openExport'>
-  & From<typeof useClipPlayback, 'seekPlayback' | 'togglePlay'>
-  & From<typeof useClipCaptions, 'applyCaptionStyle' | 'captionClip' | 'closeCaptions'>
-  & From<typeof useClipTitles, 'titleClip' | 'toggleAutoTitles'>
-  & From<typeof useClipDesign, 'addDesign'>
+  From<typeof useTimelineEditing, 'addClip' | 'addMarkAt' | 'centerOnSpeaker' | 'clearAllMarks'
+    | 'editBoundary' | 'endPan' | 'finishTrackDrag' | 'moveClipEdgeDrag' | 'movePan' | 'moveTrackDrag'
+    | 'removeMarkId' | 'renameMark' | 'resetRange' | 'resetTimeline' | 'reviewSection' | 'scrub'
+    | 'seekFromRuler' | 'setFramePosition' | 'splitAtPlayhead' | 'splitParts' | 'startClipEdgeDrag'
+    | 'startPan' | 'startPlayheadDrag' | 'startScrub' | 'startTrackDrag' | 'stepMarkFrom'
+    | 'tightenClips' | 'trimSection' | 'updateClip'>
+  & From<typeof useClipList, 'addCaptionsFor' | 'cancelHandoff' | 'clearAllClips' | 'duplicateClip'
+    | 'exportKept' | 'exportOnly' | 'markReviewed' | 'openInEdits' | 'playAllClips' | 'previewClip'
+    | 'removeClip' | 'reviewAt'>
+  & From<typeof useClipsProject, 'chooseVideo' | 'deleteProject' | 'duplicateProject' | 'goHome'
+    | 'importVideoLink' | 'loadVideo' | 'openFolderVideo' | 'openProject' | 'renameProject'
+    | 'resumeAfterSourceSwap' | 'saveActiveProject' | 'saveLinkedVideo' | 'showFolderTranscript'>
+  & From<typeof useClipExport, 'cancelClipExport' | 'cancelExport' | 'openExport' | 'startExport'>
+  & From<typeof useClipPlayback, 'captionPlayhead' | 'captionSeek' | 'playMusicMix' | 'playSequence'
+    | 'seekPlayback' | 'togglePlay'>
+  & From<typeof useClipCaptions, 'applyCaptionStyle' | 'cancelCaptions' | 'captionClip' | 'closeCaptions'
+    | 'generateCaptions' | 'importCaptionFile' | 'saveCaptionFile' | 'saveCaptions' | 'saveCaptionStyle'>
+  & From<typeof useClipTitles, 'confirmSpeechDownload' | 'confirmTitleDownload' | 'titleClip'
+    | 'toggleAutoTitles'>
+  & From<typeof useClipDesign, 'addDesign' | 'changeDesign' | 'copyTextDesign' | 'importImageDesign'
+    | 'jumpToDesign' | 'setSharedAddTarget' | 'shareDesign' | 'updateDesign'>
   & From<typeof useFindClips, 'addPickedMoments' | 'clearMoments' | 'previewMoment' | 'requestSearch'>
-  & From<typeof useClipTranscript, 'listenToVideo'>
+  & From<typeof useClipTranscript, 'applyTranscriptEdit' | 'listenToVideo' | 'listenToVideoStable'
+    | 'previewTranscriptCut' | 'seekTimeline' | 'transcribeMedia'>
+  & From<typeof useClipMusic, 'changeBookend' | 'changeMusic' | 'changeMusicMix' | 'importMusic'
+    | 'refreshKainoTrack' | 'removeImportedMusic' | 'syncMusic'>
+  & From<typeof useClipMenus, 'openContextMenu'>
   & {
     askEdits: (ask: EditAsk, show?: boolean) => void
     showRecord: () => void

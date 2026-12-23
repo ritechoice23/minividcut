@@ -2,9 +2,7 @@
 // playback bar under it.
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { FolderOpen, LoaderCircle } from 'lucide-react'
-import type { PointerEvent, RefObject } from 'react'
 import { CaptionPreview } from '../CaptionPreview'
-import type { CaptionStyle } from '../captions'
 import type { Clip } from '../clip'
 import { clipColorCss } from '../clip-color'
 import type { DesignLayer } from '../design-layers'
@@ -30,34 +28,29 @@ import { clipActions } from './action-registry'
 export type ClipsViewerProps = {
   activeDesign: DesignLayer[]
   addDesignKey: string
-  changeDesign: (entry: DesignEntry, next: DesignLayer) => void
   clipFrames: Record<number, string>
   designEntries: DesignEntry[]
   designImages: { images: Map<string, ImageBitmap>; missing: Set<string>; }
-  endPan: () => void
-  movePan: (event: PointerEvent<HTMLDivElement>) => void
   nextClip: Clip | undefined
   objectPosition: string
   previousClip: Clip
-  resumeAfterSourceSwap: RefObject<boolean>
-  saveCaptionStyle: (style: CaptionStyle) => void
   selectedLayerId: string | null
   sequence: ReturnType<typeof useSequenceCompositor>
   sequenceActive: boolean
   sequenceKey: string
   showCaptionEditor: boolean
-  startPan: (event: PointerEvent<HTMLDivElement>) => void
-  syncMusic: (force?: boolean) => void
   useProxy: () => Promise<void>
 }
 
 export function ClipsViewer(props: ClipsViewerProps) {
   const {
-    activeDesign, addDesignKey, changeDesign, clipFrames, designEntries, designImages, endPan, movePan, nextClip,
-    objectPosition, previousClip, resumeAfterSourceSwap, saveCaptionStyle, selectedLayerId, sequence, sequenceActive,
-    sequenceKey, showCaptionEditor, startPan, syncMusic, useProxy,
+    activeDesign, addDesignKey, clipFrames, designEntries, designImages, nextClip, objectPosition, previousClip,
+    selectedLayerId, sequence, sequenceActive, sequenceKey, showCaptionEditor, useProxy,
   } = props
-  const { chooseVideo, seekPlayback, togglePlay } = clipActions
+  const {
+    changeDesign, chooseVideo, endPan, movePan, resumeAfterSourceSwap, saveCaptionStyle, seekPlayback, startPan,
+    syncMusic, togglePlay,
+  } = clipActions
   const playerPlaying = usePlayerPlaying()
   const musicPath = useMusicPath()
   const canMixPreview = useCanMixPreview()

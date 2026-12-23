@@ -131,6 +131,6 @@ export function useClipPlayback(context: ClipPlaybackContext) {
       player.seek(player.currentTime + offset)
     } else if (!sequenceNow().preparing) seek(toSource(toView(playbackClock.get()) + offset))
   }
-  registerClipActions({ seekPlayback, togglePlay })
+  registerClipActions({ captionPlayhead, captionSeek, playMusicMix, playSequence, seekPlayback, togglePlay })
   return { captionSeek, captionPlayhead, playSequence, togglePlay, playMusicMix, seekPlayback }
 }

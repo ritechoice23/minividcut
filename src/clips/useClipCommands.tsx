@@ -26,7 +26,7 @@ import { useSpeech } from './speech-store'
 import { selectCanRedo, selectCanUndo, selectSelectedClip, useClipDocument } from './document-store'
 import { setFormat, setSettingsOpen, useApp } from '../app-store'
 import { redoEdit, undoEdit } from './edit-actions'
-import { useCanOpenPanels, useCanPosition, useCanSaveRange, useCanTrim, useDisabled, useExportSummary, useFindingSpeaker, useOutputFormat, useOutputFraming, usePlayerPlaying, useSelectedLocked, useTrimDisabled } from './derived'
+import { useCanOpenPanels, useCanPosition, useCanSaveRange, useCanTrim, useDisabled, useExportSummary, useFindingSpeaker, useOutputFormat, useOutputFraming, usePlayerPlaying, useProjectBusy, useSelectedLocked, useSplitDetail, useTrimDisabled } from './derived'
 import { zoomTimelineTo } from './timeline-actions'
 import { useCaptionsRunning } from './caption-store'
 import { useFind } from './find-store'
@@ -34,16 +34,16 @@ import { clipActions } from './action-registry'
 
 export type ClipCommandsContext = {
   captionStyle: CaptionStyle | undefined
-  projectBusy: boolean
   setRecordRename: Dispatch<SetStateAction<number>>
   setRenameSignal: Dispatch<SetStateAction<number>>
-  splitDetail: ReturnType<typeof splitOutcome>
   TABS: AppTab[]
   updates: AppUpdate
 }
 
 export function useClipCommands(context: ClipCommandsContext) {
-  const { captionStyle, projectBusy, setRecordRename, setRenameSignal, splitDetail, TABS, updates } = context
+  const { captionStyle, setRecordRename, setRenameSignal, TABS, updates } = context
+  const splitDetail = useSplitDetail()
+  const projectBusy = useProjectBusy()
   const {
     addClip, addDesign, addMarkAt, applyCaptionStyle, askEdits, cancelExport, centerOnSpeaker, chooseExportFolder,
     chooseVideo, ck, clearAllMarks, clearMoments, duplicateClip, editBoundary, exportOnly, goHome, listenToVideo,

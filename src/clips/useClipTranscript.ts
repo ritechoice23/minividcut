@@ -151,7 +151,9 @@ export function useClipTranscript(context: ClipTranscriptContext) {
     autoListened.current.add(revision)
     void listenToVideoRef.current(true)
   })
-  registerClipActions({ listenToVideo })
+  registerClipActions({
+    applyTranscriptEdit, listenToVideo, listenToVideoStable, previewTranscriptCut, seekTimeline, transcribeMedia
+  })
   return {
     timelineCues, seekTimeline, canTighten, transcriptSegments, transcriptLocked, unheard, previewTranscriptCut,
     applyTranscriptEdit, listenToVideo, cancelListening, listenToVideoStable, transcribeMedia,

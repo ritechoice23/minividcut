@@ -11,7 +11,7 @@ import { frameTravel, type FramePosition, type Framing } from '../framing.ts'
 import type { Format } from '../preferences.ts'
 import { clipDocument, useClipDocument } from './document-store.ts'
 import type { ExportBatch } from './editor-shared.tsx'
-import { useExportState } from './export-store.ts'
+import { selectBusy, useExportState } from './export-store.ts'
 import { useSpeech } from './speech-store.ts'
 import { captionJob, useCaptionsRunning } from './caption-store.ts'
 import { selectDuration, selectSourceSpan, session, useSession } from './session-store.ts'
@@ -203,4 +203,12 @@ export const useFindingSpeaker = () => useSpeech(state => state.speakerProgress 
 export function useExportSummary() {
   const batch = useExportState(state => state.exportBatch)
   return useMemo(() => batch && summarizeExport(batch.weights, batch.states), [batch])
+}
+
+/** Opening, saving or exporting is under way, so projects can't be opened, renamed or removed. */
+export function useProjectBusy() {
+  const busy = useExportState(selectBusy)
+  const loading = useSession(state => state.loading)
+  const linking = useSession(state => Boolean(state.linkProgress))
+  return busy || loading || linking
 }

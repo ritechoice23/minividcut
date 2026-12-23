@@ -313,7 +313,10 @@ export function useClipList(context: ClipListContext) {
       remove: clip => latest().remove(clip),
     }
   }, [])
-  registerClipActions({ duplicateClip, exportOnly, openInEdits, previewClip, removeClip })
+  registerClipActions({
+    addCaptionsFor, cancelHandoff, clearAllClips, duplicateClip, exportKept, exportOnly, markReviewed, openInEdits,
+    playAllClips, previewClip, removeClip, reviewAt
+  })
   return {
     previewClip, playAllClips, clearClipsDisabled, clearAllClips, clipReviewIndex, keptIds, reviewAt, markReviewed,
     exportKept, openInEdits, cancelHandoff, exportOnly, duplicateClip, removeClip, addCaptionsFor, rowActions,

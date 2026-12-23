@@ -1,7 +1,6 @@
 // The export window for Clips, wired to the export and to publishing: which clips go, how
 // they come out, where they are saved and which accounts they are posted to.
 import { invoke } from '@tauri-apps/api/core'
-import type { LucideIcon } from 'lucide-react'
 import { ExportDialog, type ExportItem } from '../ExportDialog'
 import type { usePublisher } from '../usePublisher'
 import { message } from './editor-shared'
@@ -15,21 +14,16 @@ import { clipActions } from './action-registry'
 import { useActiveFormat } from './ViewerParts'
 
 export type ClipsExportDialogProps = {
-  addCaptionsFor: (id: number) => void
-  cancelClipExport: (clipId: number) => void
   checkedExports: Set<number>
   exportIsCurrent: boolean
   exportItems: ExportItem[]
   publisher: ReturnType<typeof usePublisher>
-  startExport: () => void
 }
 
 export function ClipsExportDialog(props: ClipsExportDialogProps) {
-  const {
-    addCaptionsFor, cancelClipExport, checkedExports, exportIsCurrent, exportItems, publisher, startExport,
-  } = props
+  const { checkedExports, exportIsCurrent, exportItems, publisher } = props
+  const { addCaptionsFor, cancelClipExport, cancelExport, chooseExportFolder, startExport } = clipActions
   const activeFormat = useActiveFormat()
-  const { cancelExport, chooseExportFolder } = clipActions
   const summary = useExportSummary()
   const preferences = useApp(state => state.preferences)
   const draftFormat = useApp(state => state.draftFormat)

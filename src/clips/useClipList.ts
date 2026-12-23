@@ -20,8 +20,8 @@ import type { useSequenceCompositor } from '../sequence-compositor'
 import type { CaptionJob } from './caption-job'
 import { clipDocument, useClipDocument } from './document-store'
 import { message, setClips, setReviewClipId, setSelectedDesignId, setSelectedId } from './editor-shared'
-import { nextId, selectDuration, sourceRequest, useSession, videoElement } from './session-store'
-import { closeClipActions, closeToolbarMenu, setCaptionsOpen, setClipActions, setClipReviewOpen, setEditStatus, setMomentsOpen, setNotice, setPanel, setRenaming, useUi } from './ui-store'
+import { nextId, playUntil, selectDuration, sourceRequest, useSession, videoElement } from './session-store'
+import { closeClipActions, closeToolbarMenu, renameClick, setCaptionsOpen, setClipActions, setClipReviewOpen, setEditStatus, setMomentsOpen, setNotice, setPanel, setRenaming, useUi } from './ui-store'
 import { exportLock, selectBusy, setExportChecked, setExportOpen, setHandoff, useExportState } from './export-store'
 import { useApp } from '../app-store'
 import { recordEdit } from './edit-actions'
@@ -41,9 +41,7 @@ export type ClipListContext = {
   momentRunning: boolean
   musicPath: string
   musicPlayer: RefObject<HTMLAudioElement | null>
-  playUntil: RefObject<number | null>
   previewSegments: Range[]
-  renameClick: RefObject<number | null>
   renameClip: (id: number, title: string) => void
   resetRange: () => void
   selectClip: (clip: Clip) => void
@@ -58,8 +56,8 @@ export type ClipListContext = {
 export function useClipList(context: ClipListContext) {
   const {
     activeMusic, askEdits, bookends, canMixPreview, captionClip, captionJob, captionsRunning, clipPreview,
-    currentCaptions, heardCues, momentRunning, musicPath, musicPlayer, playUntil, previewSegments, renameClick,
-    renameClip, resetRange, selectClip, sequence, setClipPreview, stopSequence, tightenClips, titleClip, updateClip,
+    currentCaptions, heardCues, momentRunning, musicPath, musicPlayer, previewSegments, renameClip, resetRange,
+    selectClip, sequence, setClipPreview, stopSequence, tightenClips, titleClip, updateClip,
   } = context
   const disabled = useDisabled()
   const format = useOutputFormat()

@@ -9,7 +9,7 @@ import type { Moment } from '../moments'
 import type { Music } from '../music'
 import type { useSequenceCompositor } from '../sequence-compositor'
 import { message } from './editor-shared'
-import { selectDuration, useSession, videoElement } from './session-store'
+import { ignoreTimeUpdateUntil, playUntil, selectDuration, useSession, videoElement } from './session-store'
 import { setNotice, useUi } from './ui-store'
 import { useExportState } from './export-store'
 import { useClipDocument } from './document-store'
@@ -20,11 +20,9 @@ export type ClipPlaybackContext = {
   bookends: Bookends
   closeClipPreview: () => void
   currentCaptions: CaptionTrack | undefined
-  ignoreTimeUpdateUntil: RefObject<number>
   musicPath: string
   musicPlayer: RefObject<HTMLAudioElement | null>
   playingMoment: RefObject<Moment | null>
-  playUntil: RefObject<number | null>
   previewSegments: Range[]
   sequence: ReturnType<typeof useSequenceCompositor>
   sequenceActive: boolean
@@ -37,9 +35,8 @@ export type ClipPlaybackContext = {
 
 export function useClipPlayback(context: ClipPlaybackContext) {
   const {
-    activeMusic, bookends, closeClipPreview, currentCaptions, ignoreTimeUpdateUntil, musicPath, musicPlayer,
-    playingMoment, playUntil, previewSegments, sequence, sequenceActive, sequenceKey, setPlaybackTime, stopSequence,
-    toSource, toView,
+    activeMusic, bookends, closeClipPreview, currentCaptions, musicPath, musicPlayer, playingMoment, previewSegments,
+    sequence, sequenceActive, sequenceKey, setPlaybackTime, stopSequence, toSource, toView,
   } = context
   const format = useOutputFormat()
   const framing = useOutputFraming()

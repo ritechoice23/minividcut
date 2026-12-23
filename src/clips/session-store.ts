@@ -74,3 +74,9 @@ export const fileDialog = { current: false }
 export const nextId = { current: 1 }
 /** The player in the Clips preview. */
 export const videoElement: { current: HTMLVideoElement | null } = { current: null }
+/** The project file open now, if any. */
+export const activeProjectId: { current: string | null } = { current: null }
+/** Where playback stops by itself, when playing one clip or range. */
+export const playUntil: { current: number | null } = { current: null }
+/** Time updates before this moment are ignored, while the video swaps to a new file. */
+export const ignoreTimeUpdateUntil = { current: 0 }

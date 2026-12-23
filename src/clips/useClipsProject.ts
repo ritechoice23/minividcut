@@ -19,19 +19,18 @@ import {
 import { episodeLink } from '../publish'
 import { extendReadyFootage } from '../timeline'
 import type { CaptionJob } from './caption-job'
-import { clipDocument, mapHistory, openDocument, openedDocument, useClipDocument } from './document-store'
+import { clipDocument, mapHistory, openDocument, openedDocument, selectSelectedClip, useClipDocument } from './document-store'
 import { DRAFT_KEY, draftProject, saveProjectFile, touchProject } from './drafts'
 import { EXTENSIONS, message, setKeptRanges, setRange, type LinkProgress } from './editor-shared'
 import type { SpeechQueue } from './speech-queue'
-import { fileDialog, importLock, nextId, setDragging, setLinkProgress, setLoading, setPreview, setPreviewPath, setProjectName, setSource, setSourceHasNoAudio, sourceRequest, useSession, videoElement } from './session-store'
-import { setCaptionsOpen, setClipActions, setClipReviewOpen, setEditStatus, setMomentsOpen, setNotice, setPanel, setPlaying, setRenaming, setShowGaps, setTimelineStart, setTimelineZoom, setVisibleHint, useUi } from './ui-store'
+import { activeProjectId, fileDialog, importLock, nextId, setDragging, setLinkProgress, setLoading, setPreview, setPreviewPath, setProjectName, setSource, setSourceHasNoAudio, sourceRequest, useSession, videoElement } from './session-store'
+import { setCaptionsOpen, setClipActions, setClipReviewOpen, setEditStatus, setMomentsOpen, setNotice, setPanel, setPlaying, setRenaming, setShowGaps, setTimelineStart, setTimelineZoom, setVisibleHint, timelinePanned, useUi } from './ui-store'
 import { exportLock, selectBusy, setExportBatch, setExportChecked, setExportOpen, useExportState } from './export-store'
 import { listenJob, momentCache, setRequestedTitle, setTitleError, setTranscriptRevision, titledClips, useSpeech } from './speech-store'
 import { setAppTab, setFormat, setQuality, setSettingsOpen, useApp } from '../app-store'
 import { captionEditAt, designTextEdit } from './edit-actions'
 
 export type ClipsProjectContext = {
-  activeProjectId: RefObject<string | null>
   cancelSpeakerSearch: () => void
   captionJob: RefObject<CaptionJob | null>
   clearClipPictures: () => void
@@ -40,7 +39,6 @@ export type ClipsProjectContext = {
   playingMoment: RefObject<Moment | null>
   recovery: Draft | null
   refreshProjects: () => void
-  selectedClipRef: RefObject<Clip | undefined>
   setCaptionStatus: Dispatch<SetStateAction<{ key: string; text: string; } | null>>
   setFolderTarget: Dispatch<SetStateAction<FolderTarget | null>>
   setMomentPicks: Dispatch<SetStateAction<Set<string>>>
@@ -53,15 +51,13 @@ export type ClipsProjectContext = {
   sharedCaptionStyle: RefObject<CaptionStyle | null>
   speech: SpeechQueue
   stopMomentSearch: () => void
-  timelinePanned: RefObject<boolean>
 }
 
 export function useClipsProject(context: ClipsProjectContext) {
   const {
-    activeProjectId, cancelSpeakerSearch, captionJob, clearClipPictures, clearFilmstrip, importMusicRef, playingMoment,
-    recovery, refreshProjects, selectedClipRef, setCaptionStatus, setFolderTarget, setMomentPicks, setMoments,
-    setMomentStatus, setPlaybackTime, setPreviewAspect, setRecovery, setSharedAddTarget, sharedCaptionStyle, speech,
-    stopMomentSearch, timelinePanned,
+    cancelSpeakerSearch, captionJob, clearClipPictures, clearFilmstrip, importMusicRef, playingMoment, recovery,
+    refreshProjects, setCaptionStatus, setFolderTarget, setMomentPicks, setMoments, setMomentStatus,
+    setPlaybackTime, setPreviewAspect, setRecovery, setSharedAddTarget, sharedCaptionStyle, speech, stopMomentSearch,
   } = context
   const preferences = useApp(state => state.preferences)
   const draftFormat = useApp(state => state.draftFormat)
@@ -544,7 +540,7 @@ export function useClipsProject(context: ClipsProjectContext) {
       if (payload.type === 'drop') {
         if (panel === 'music') {
           if (payload.paths.length !== 1) setNotice('Drop one audio file at a time.')
-          else void importMusicRef.current(payload.paths[0], selectedClipRef.current ? 'clip' : 'project')
+          else void importMusicRef.current(payload.paths[0], selectSelectedClip(clipDocument.getState()) ? 'clip' : 'project')
           return
         }
         if (payload.paths.length !== 1) setNotice('Drop one video at a time.')

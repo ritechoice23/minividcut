@@ -18,7 +18,7 @@ import type { AppTab } from '../workspace'
 import type { CaptionJob } from './caption-job'
 import type { Panel } from './editor-shared'
 import { selectDuration, selectHasSource, setVoiceSource, useSession, videoElement } from './session-store'
-import { setContextMenu, setMomentsOpen, setPaletteOpen, setRenaming, useUi } from './ui-store'
+import { setContextMenu, setMomentsOpen, setPaletteOpen, setRenaming, timelineBody, useUi } from './ui-store'
 import { selectBusy, useClipLocked, useExportState } from './export-store'
 import { useClipDocument } from './document-store'
 import { setSettingsOpen, useApp } from '../app-store'
@@ -57,7 +57,6 @@ export type ClipMenusContext = {
   setFramePosition: (next: FramePosition) => void
   splitAtPlayhead: () => void
   TABS: AppTab[]
-  timelineBody: RefObject<HTMLDivElement | null>
   titleClip: (clip: Clip) => Promise<void>
   togglePanel: (next: Exclude<Panel, null>) => void
   togglePlay: () => void
@@ -73,8 +72,8 @@ export function useClipMenus(context: ClipMenusContext) {
     addClip, addMarkAt, askInput, canMixPreview, canPosition, canSaveRange, canTrim, captionClip, captionJob,
     chooseVideo, ck, duplicateClip, editBoundary, editingCaptionJob, exportOnly, goHome, markShown, musicPlayer,
     openExport, openInEdits, playerPlaying, previewClip, projectBusy, removeClip, removeMarkId, resetTimeline, seek,
-    selectClip, sequence, setFramePosition, splitAtPlayhead, TABS, timelineBody, titleClip, togglePanel, togglePlay,
-    toSource, trimSection, updateClip, visibleTime, zoomTimelineTo,
+    selectClip, sequence, setFramePosition, splitAtPlayhead, TABS, titleClip, togglePanel, togglePlay, toSource,
+    trimSection, updateClip, visibleTime, zoomTimelineTo,
   } = context
   const disabled = useDisabled()
   const trimDisabled = useTrimDisabled()

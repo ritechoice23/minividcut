@@ -22,8 +22,8 @@ import {
   message, setClips, setDraftCaptions, setDraftDesign, setFraming, setKeptRanges, setMarks, setPositions, setRange,
   setReviewIndex, setSections, setSelectedDesignId, setSelectedId,
 } from './editor-shared'
-import { nextId, selectDuration, sourceRequest, useSession, videoElement } from './session-store'
-import { setCaptionsOpen, setClipActions, setDragRanges, setEditStatus, setGrabbingTimeline, setMomentsOpen, setNotice, setPanning, setPlaying, setRenaming, setTimelineStart, setTimelineZoom, useUi } from './ui-store'
+import { nextId, playUntil, selectDuration, sourceRequest, useSession, videoElement } from './session-store'
+import { clipEdgeDrag, frameDrag, playheadOffset, setCaptionsOpen, setClipActions, setDragRanges, setEditStatus, setGrabbingTimeline, setMomentsOpen, setNotice, setPanning, setPlaying, setRenaming, setTimelineStart, setTimelineZoom, timelineDrag, timelinePanned, timelineTrack, trimDrag, useUi } from './ui-store'
 import { selectBusy, useClipLocked, useExportState } from './export-store'
 import { setSpeakerProgress, speakerJob } from './speech-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
@@ -37,17 +37,13 @@ export type TimelineEditingContext = {
   canTrim: boolean
   captionJob: RefObject<CaptionJob | null>
   captionKey: string
-  clipEdgeDrag: RefObject<{ clip: Clip; side: "start" | "end"; axisPointer: number; value: number; recorded: boolean; } | null>
   compact: boolean
-  frameDrag: RefObject<{ x: number; y: number; travel: FramePosition; position: FramePosition; } | null>
   joined: Range[]
   localDesign: DesignLayer[] | undefined
   markShown: (at: number) => boolean
   musicPlayer: RefObject<HTMLAudioElement | null>
   pct: (value: number) => number
-  playheadOffset: RefObject<number>
   playingMoment: RefObject<Moment | null>
-  playUntil: RefObject<number | null>
   previewAspect: number
   resetWheelZoom: () => void
   revealTimelineTime: (point: number) => void
@@ -57,25 +53,21 @@ export type TimelineEditingContext = {
   setClipPreview: Dispatch<SetStateAction<{ id: number; remaining: number[]; } | null>>
   snapView: (wanted: number, skip: number | null, bypass: boolean) => number
   stopSequence: () => void
-  timelineDrag: RefObject<{ x: number; start: number; width: number; moved: boolean; } | null>
   timelineDuration: number
-  timelinePanned: RefObject<boolean>
   toSource: (time: number) => number
   toView: (time: number) => number
-  track: RefObject<HTMLDivElement | null>
   transcript: CaptionCue[]
-  trimDrag: RefObject<{ range: Range; offset: number; } | null>
   visibleTime: { start: number; end: number; span: number; maxStart: number; }
 }
 
 export function useTimelineEditing(context: TimelineEditingContext) {
   const {
-    activeCaptions, activeFormat, canPosition, canTrim, captionJob, captionKey, clipEdgeDrag, compact, frameDrag,
-    joined, localDesign, markShown, musicPlayer, pct, playheadOffset, playingMoment, playUntil, previewAspect,
-    resetWheelZoom, revealTimelineTime, seek, sendSpeakerCancellation, sequence, setClipPreview, snapView,
-    stopSequence, timelineDrag, timelineDuration, timelinePanned, toSource, toView, track, transcript, trimDrag,
-    visibleTime,
+    activeCaptions, activeFormat, canPosition, canTrim, captionJob, captionKey, compact, joined, localDesign,
+    markShown, musicPlayer, pct, playingMoment, previewAspect, resetWheelZoom, revealTimelineTime, seek,
+    sendSpeakerCancellation, sequence, setClipPreview, snapView, stopSequence, timelineDuration, toSource, toView,
+    transcript, visibleTime,
   } = context
+  const track = timelineTrack
   const selectedLocked = useSelectedLocked()
   const format = useOutputFormat()
   const framing = useOutputFraming()

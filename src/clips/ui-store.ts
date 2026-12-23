@@ -5,7 +5,8 @@ import { useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
 import type { MenuState } from '../ContextMenu.tsx'
 import { GUIDES, type Guide } from '../edit-guides.ts'
-import type { Range } from '../clip.ts'
+import type { Clip, Range } from '../clip.ts'
+import type { FramePosition } from '../framing.ts'
 import type { EditorStep } from '../preferences.ts'
 import type { Panel } from './editor-shared.tsx'
 
@@ -109,3 +110,20 @@ export function setGuide(next: Guide) {
   ui.setState({ guide: next })
   try { localStorage.setItem(GUIDE_KEY, next) } catch { /* the guide still shows for this session */ }
 }
+
+// Timeline elements and the gesture in progress. These never redraw anything, so they stay outside the store.
+export const timelineScroll: { current: HTMLDivElement | null } = { current: null }
+export const timelineBody: { current: HTMLDivElement | null } = { current: null }
+export const timelineTrack: { current: HTMLDivElement | null } = { current: null }
+/** The scroll position the timeline set itself, so its scroll event isn't taken as the person panning. */
+export const scrollEcho: { current: number | null } = { current: null }
+/** The person panned the timeline away from the playhead, so it stops following playback. */
+export const timelinePanned = { current: false }
+export const timelineDrag: { current: { x: number; start: number; width: number; moved: boolean } | null } = { current: null }
+export const trimDrag: { current: { range: Range; offset: number } | null } = { current: null }
+export const clipEdgeDrag: { current: { clip: Clip; side: 'start' | 'end'; axisPointer: number; value: number; recorded: boolean } | null } = { current: null }
+/** How far from the playhead the pointer grabbed it, so dragging doesn't make it jump. */
+export const playheadOffset = { current: 0 }
+export const frameDrag: { current: { x: number; y: number; travel: FramePosition; position: FramePosition } | null } = { current: null }
+/** The clip whose name was clicked last, so a second click renames it. */
+export const renameClick: { current: number | null } = { current: null }

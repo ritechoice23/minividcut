@@ -1,7 +1,7 @@
 // The window's top bar: the app tabs, the open project's title, search, settings, the next
 // step button and the window controls.
 import { ArrowDownToLine, Scissors, Search, Settings as SettingsIcon } from 'lucide-react'
-import type { Dispatch, ReactElement, RefObject, SetStateAction } from 'react'
+import type { Dispatch, ReactElement, SetStateAction } from 'react'
 import { EDITOR_ACTIVITY_ID } from './ActivityPanel'
 import { stamp } from './clip'
 import { message, type Panel } from './clips/editor-shared'
@@ -12,7 +12,7 @@ import { ProjectTitle } from './ProjectTitle'
 import { UpdatePrompt } from './UpdatePrompt'
 import type { AppUpdate } from './useAppUpdate'
 import { TAB_LABELS, type AppTab } from './workspace'
-import { selectBaseName, selectDuration, selectHasSource, useSession } from './clips/session-store'
+import { activeProjectId, selectBaseName, selectDuration, selectHasSource, useSession } from './clips/session-store'
 import { setMomentsOpen, setNotice, setPaletteOpen, setVisibleHint } from './clips/ui-store'
 import { selectBusy, useExportState } from './clips/export-store'
 import { useClipDocument } from './clips/document-store'
@@ -20,7 +20,6 @@ import { setAppTab, setSettingsOpen, useApp } from './app-store'
 import { useExportSummary } from './clips/derived'
 
 export type AppTopBarProps = {
-  activeProjectId: RefObject<string | null>
   canExport: boolean
   folderTarget: FolderTarget | null
   homeStats: string
@@ -44,9 +43,9 @@ export type AppTopBarProps = {
 
 export function AppTopBar(props: AppTopBarProps) {
   const {
-    activeProjectId, canExport, folderTarget, homeStats, linkPercent, multipleVideos, nextStep, onHome, openExport,
-    projectBusy, renameProject, renameSignal, setActionHost, setCrumbHost, setTitleHost, showHint, stepButton, tabs,
-    togglePanel, updates,
+    canExport, folderTarget, homeStats, linkPercent, multipleVideos, nextStep, onHome, openExport, projectBusy,
+    renameProject, renameSignal, setActionHost, setCrumbHost, setTitleHost, showHint, stepButton, tabs, togglePanel,
+    updates,
   } = props
   const summary = useExportSummary()
   const appTab = useApp(state => state.appTab)

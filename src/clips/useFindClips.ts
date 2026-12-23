@@ -10,7 +10,7 @@ import type { AgentId } from '../preferences'
 import { message, setClips, setRange, setReviewIndex, setSelectedId } from './editor-shared'
 import { momentKey, type FindTab } from './FindPanel'
 import { searchMoments as runMomentSearch, type MomentJob } from './moment-search'
-import { importLock, nextId, sourceRequest, useSession, videoElement } from './session-store'
+import { importLock, nextId, playUntil, sourceRequest, useSession, videoElement } from './session-store'
 import { momentCache, setTranscriptRevision } from './speech-store'
 import { setEditStatus, setMomentsOpen, setNotice, useUi } from './ui-store'
 import { exportLock } from './export-store'
@@ -23,7 +23,6 @@ export type FindClipsContext = {
   confirmSpeechDownload: (hasTranscript: boolean) => Promise<boolean>
   confirmTitleDownload: (automatic: boolean, hasTranscript?: boolean, searching?: boolean) => Promise<boolean>
   folderSearch: { request: string; limit: number; total: number; } | null
-  playUntil: RefObject<number | null>
   refreshCaptionModel: () => Promise<CaptionModel>
   revealTimelineTime: (point: number) => void
   searchFolder: boolean
@@ -36,8 +35,8 @@ export type FindClipsContext = {
 
 export function useFindClips(context: FindClipsContext) {
   const {
-    cancelSpeech, confirmSpeechDownload, confirmTitleDownload, folderSearch, playUntil, refreshCaptionModel,
-    revealTimelineTime, searchFolder, seek, setAgentIssue, setFolderSearch, sharedCaptionStyle, withSpeech,
+    cancelSpeech, confirmSpeechDownload, confirmTitleDownload, folderSearch, refreshCaptionModel, revealTimelineTime,
+    searchFolder, seek, setAgentIssue, setFolderSearch, sharedCaptionStyle, withSpeech,
   } = context
   const preferences = useApp(state => state.preferences)
   const clips = useClipDocument(state => state.clips)

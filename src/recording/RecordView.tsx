@@ -1,6 +1,5 @@
 import { useCapture } from './capabilities'
 import { Phone } from './Phone'
-import type { Pairing } from './client'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -21,7 +20,10 @@ import { Sources, type SourceActions } from './Sources'
 import type { LiveActions } from './Live'
 import { Stage, type StageActions } from './Stage'
 import { clockLabel, DEFAULTS, health, nextLabel, wouldEcho } from './studio'
+import { useCropping } from './useCropping'
 import { useDeviceSettings } from './useDeviceSettings'
+import { usePhonePairing } from './usePhonePairing'
+import { useWindowsMode } from './useWindowsMode'
 import { useDevices } from './useDevices'
 import { useRecordPreferences } from './useRecordPreferences'
 import { useRecorderSession, useRecorderStartup } from './useRecorderSession'
@@ -29,13 +31,9 @@ import { useScenes, useSceneSync } from './useScenes'
 import { Transport, type TransportActions } from './Transport'
 import { StudioVoice, type VoiceSource } from './StudioVoice'
 import { WindowsPicker } from './WindowsPicker'
-import { onFocus, windowsMode } from './windows-client'
-import { follow, isChosenWindow, MAX_PICTURES } from './windows'
+import { MAX_PICTURES } from './windows'
 import { isPicture, isScreen, type Input, type Look, type Output, type Rect, type Session, type Source } from './types'
 import './recording.css'
-
-/** Whether chosen windows follow the keyboard. On unless turned off. */
-const FOLLOW_KEY = 'minividcut-recording-follow'
 
 export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenInClips, onActive, onShow }: {
   hidden: boolean; titleHost: HTMLElement | null
@@ -54,41 +52,15 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const [question, setQuestion] = useState<Question | null>(null)
   const [drawer, setDrawer] = useState<'left' | 'right' | null>(null)
   const sources = session?.sources
+  const before = sources ?? []
   const portrait = session?.output.portrait ?? preferences.portrait
   const scenes = useScenes({ sources, portrait, preferences, remember, ask: setQuestion })
   const { selected, setSelected, scene, tiles, shown, isScreenId, framingOf, cropped, commit, toggle, reframeSource } = scenes
-  const [pairing, setPairing] = useState<Pairing | null>(null)
-  const [pairingBusy, setPairingBusy] = useState(false)
-  const pairingSource = session?.sources.find(source => source.kind === 'phone' && source.deviceId === pairing?.room)
-  useEffect(() => {
-    if (pairing && (pairingSource?.status === 'live' || !pairingSource)) setPairing(null)
-    else if (pairing && hidden) {
-      void runCancel(pairing.room)
-      setPairing(null)
-    }
-    async function runCancel(room: string) {
-      try { await recorder.cancelPairing(room) } catch (problem) { setError(reason(problem)) }
-    }
-  }, [pairing, pairingSource, hidden])
-  const [pendingArea, setPendingArea] = useState<string | null>(null)
-  const [cropping, setCropping] = useState<string | null>(null)
+  const phone = usePhonePairing({ session, hidden, accept, run, setError, onStart: () => setDrawer(null), onPaired: next => addTo(next, before) })
   const [naming, setNaming] = useState<string | null>(null)
   const [copied, setCopied] = useState<Look | null>(null)
   const [menu, setMenu] = useState<MenuState>(null)
   const [voice, setVoice] = useState<VoiceSource | null>(null)
-  // Windows mode: the window list, whether the picture follows focus, and the window it is
-  // staying on while an unticked one has the keyboard.
-  const [choosing, setChoosing] = useState(false)
-  const [choosingBusy, setChoosingBusy] = useState(false)
-  const [choosingProblem, setChoosingProblem] = useState('')
-  const [following, setFollowing] = useState(() => localStorage.getItem(FOLLOW_KEY) !== 'off')
-  const [held, setHeld] = useState<string | null>(null)
-  const focusMoved = useRef<(id: string | null) => void>(() => {})
-  useEffect(() => { localStorage.setItem(FOLLOW_KEY, following ? 'on' : 'off') }, [following])
-  useEffect(() => {
-    const off = onFocus(id => focusMoved.current(id))
-    return () => { void off.then(stop => stop()) }
-  }, [])
   const frame = useRef<HTMLDivElement>(null)
   const displayExplained = useRef(false)
   const closing = useRef(false)
@@ -108,13 +80,6 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     if (!ready) return
     void run(recorder.show(!hidden))
   }, [hidden, ready, run])
-  useEffect(() => {
-    if (hidden) {
-      setArranging(false)
-      setCropping(null)
-      if (pendingArea) { void run(recorder.remove(pendingArea)); setPendingArea(null) }
-    }
-  }, [hidden, run, pendingArea])
 
   const phase = session?.phase ?? 'setup'
   const active = phase !== 'setup'
@@ -132,17 +97,11 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
 
   const pictures = sources?.filter(source => isPicture(source.kind)) ?? []
   const current = pictures.find(source => source.id === selected) ?? null
-  const cropSource = pictures.find(source => source.id === cropping) ?? null
-  const focus = cropSource?.id ?? null
-  useEffect(() => {
-    if (cropping && (!cropSource || cropSource.status === 'lost') && !hidden) {
-      if (pendingArea && cropSource) void run(recorder.remove(pendingArea))
-      setPendingArea(null)
-      setCropping(null)
-    }
-  }, [cropping, pendingArea, cropSource, hidden, run])
-  // The preview shows the whole source while its region is being chosen.
-  useEffect(() => { if (ready) void run(recorder.focus(focus)) }, [focus, ready, run])
+  const { cropping, setCropping, pendingArea, setPendingArea, cropSource, startArea } = useCropping({ hidden, ready, pictures, run, setArranging })
+  const windows = useWindowsMode({
+    sources, scene, commit, paused: Boolean(cropping) || arranging, accept, setError,
+    place: (next, keys) => scenes.addWindows(next, keys, before),
+  })
 
   const mark = useCallback((undo = false) => void run(recorder.mark(undo)), [run])
   const capturing = phase === 'recording' || phase === 'paused'
@@ -169,7 +128,6 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     if (isPicture(added.kind)) scenes.addPicture(next, added.id)
     return added
   }
-  const before = sources ?? []
   const add = async (input: Input) => { addTo(await run(recorder.add(input.id, nextLabel(input.kind, before))), before) }
   const share = async (area = false) => {
     if (cropping) return
@@ -178,53 +136,14 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     if (!area) { addTo(next, before); return }
     // The native input feeds only the crop preview until Apply.
     const added = next?.sources.find(source => isScreen(source.kind) && !before.some(old => old.id === source.id))
-    if (added) { setPendingArea(added.id); setCropping(added.id) }
-  }
-  const placeWindows = (next: Session, keys: string[]) => scenes.addWindows(next, keys, before)
-  const shareWindows = async (keys: string[]) => {
-    setChoosingBusy(true)
-    try {
-      const next = await windowsMode.add(keys)
-      accept(next)
-      placeWindows(next, keys)
-      setChoosing(false)
-      setChoosingProblem('')
-      setError('')
-    } catch (problem) {
-      setChoosingProblem(reason(problem))
-      // Windows added before the one that failed are still shared, so they still get a place.
-      try { const now = await recorder.snapshot(); accept(now); placeWindows(now, keys) } catch { /* The error above says enough. */ }
-    } finally { setChoosingBusy(false) }
-  }
-  focusMoved.current = id => {
-    if (!following || cropping || arranging) return
-    const main = sources?.find(source => source.id === scene.order[0])
-    if (id === null) { setHeld(isChosenWindow(main) ? main?.id ?? null : null); return }
-    setHeld(null)
-    if (!isChosenWindow(sources?.find(source => source.id === id))) return
-    const next = follow(scene, id)
-    // Not kept for Undo: focus moves too often to fill it.
-    if (next !== scene) commit(next, false)
+    if (added) startArea(added.id)
   }
   const remove = (id: string) => {
     scenes.drop(id)
     void run(recorder.remove(id))
   }
-  const pairPhone = async (replace?: string) => {
-    if (pairingBusy) return
-    setPairingBusy(true)
-    setDrawer(null)
-    try {
-      const next = await recorder.pairPhone(replace)
-      accept(next.session)
-      if (!replace) addTo(next.session, before)
-      setError('')
-      setPairing(next)
-    } catch (problem) { setError(reason(problem)) }
-    finally { setPairingBusy(false) }
-  }
   const reconnect = (id: string) => before.some(s => s.id === id && s.kind === 'phone')
-    ? void pairPhone(id) : void run(recorder.reconnect(id))
+    ? void phone.pair(id) : void run(recorder.reconnect(id))
 
   const setOutput = (change: Partial<Output>) => {
     if (!session) return
@@ -306,9 +225,9 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   }
   const sourceActions: SourceActions = {
     add: input => void add(input), addSystem: () => void (async () => addTo(await run(recorder.add('system', 'System audio')), before))(),
-    phone: () => void pairPhone(), share: () => void share(), shareArea: () => void share(true), remove, reconnect, toggle,
-    shareWindows: () => { if (cropping) return; setDrawer(null); setChoosingProblem(''); setChoosing(true) },
-    followFocus: before.some(isChosenWindow) ? { on: following, set: on => { setFollowing(on); if (!on) setHeld(null) } } : null,
+    phone: () => void phone.pair(), share: () => void share(), shareArea: () => void share(true), remove, reconnect, toggle,
+    shareWindows: () => { if (cropping) return; setDrawer(null); windows.open() },
+    followFocus: windows.followFocus,
     mix: settings.mix, master: settings.master, monitorLevel: settings.monitorLevel, clean: settings.clean, cancel: settings.cancel, boost: settings.boost,
     // The engine listens for a few seconds and reports the level it set. Remember what it chose.
     level: (id, on) => void run(recorder.level(id, on)),
@@ -407,16 +326,12 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
 
   return <>
     {voice && <StudioVoice source={voice} close={() => setVoice(null)} />}
-    {!hidden && choosing && <WindowsPicker room={MAX_PICTURES - pictures.length} busy={choosingBusy} problem={choosingProblem}
-      share={keys => void shareWindows(keys)} close={() => setChoosing(false)} />}
-    {held && following && frame.current && createPortal(<div className="rec-held" role="status">
-      Staying on {before.find(source => source.id === held)?.label ?? 'the last shared window'}</div>, frame.current)}
-    {!hidden && (pairing || pairingBusy) && <Phone key={pairing?.room} pairing={pairing} busy={pairingBusy}
-      problem={pairingSource?.failure?.message || error} renew={() => void pairPhone(pairingSource?.id)}
-      close={() => {
-        if (pairing) void run(recorder.cancelPairing(pairing.room))
-        setPairing(null)
-      }} />}
+    {!hidden && windows.choosing && <WindowsPicker room={MAX_PICTURES - pictures.length} busy={windows.busy} problem={windows.problem}
+      share={keys => void windows.share(keys)} close={windows.close} />}
+    {windows.held && frame.current && createPortal(<div className="rec-held" role="status">
+      Staying on {before.find(source => source.id === windows.held)?.label ?? 'the last shared window'}</div>, frame.current)}
+    {!hidden && (phone.pairing || phone.busy) && <Phone key={phone.pairing?.room} pairing={phone.pairing} busy={phone.busy}
+      problem={phone.source?.failure?.message || error} renew={() => void phone.pair(phone.source?.id)} close={phone.close} />}
     {titleHost && !hidden && createPortal(<ProjectTitle name={session.output.name} disabled={active} renameSignal={renameSignal}
       onRename={name => { if (name.trim()) setOutput({ name: name.trim() }) }} />, titleHost)}
     {titleHost && hidden && active && createPortal(<div className="rec-pill" role="status">

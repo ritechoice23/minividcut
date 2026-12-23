@@ -55,7 +55,7 @@ import { copyDesignText, createDesignLayer, DESIGN_MAX_LAYERS, designLayersFor, 
 import type { DesignImage, DesignLayer } from './design-layers'
 import type { TextOverlay } from './text-overlay'
 import type { CaptionModel, CaptionProgress } from './CaptionEditor'
-import { captionCut, captionSlice, captionsForKept, clipsNeedingCaptions, DEFAULT_CAPTION_STYLE, offsetCaption, restyleCaptionedClip } from './captions'
+import { captionCut, captionSlice, captionsForKept, clipsNeedingCaptions, DEFAULT_CAPTION_STYLE, restyleCaptionedClip } from './captions'
 import type { CaptionCue, CaptionStyle, CaptionTrack } from './captions'
 import { DEFAULT_MOMENT_QUERY, missingTranscriptRanges, MOMENT_PRESETS, momentStatusText } from './moments'
 import type { Moment, MomentSearchStatus } from './moments'
@@ -118,6 +118,7 @@ import { useSequenceCompositor } from './sequence-compositor'
 import { activeTime, playbackClock, useEditor } from './editor-store'
 import { AccessibleScrubber, ClockDisplay, TimelinePlayhead } from './clips/playback'
 import { TimeField } from './clips/TimeField'
+import { listenToVideo as listenToVideoFor, type ListenJob } from './clips/listen'
 import { runCaptionJob as runCaptionJobFor, type CaptionAction, type CaptionJob, type CaptionTarget } from './clips/caption-job'
 import { writeClipTitle } from './clips/clip-titles'
 import { searchMoments as runMomentSearch, type MomentCache, type MomentJob } from './clips/moment-search'
@@ -407,7 +408,7 @@ export function App() {
   const selectedDesignId = useClipDocument(state => state.selectedDesignId)
   const sharedCaptionStyle = useRef<CaptionStyle | null>(null)
   const captionJob = useRef<CaptionJob | null>(null)
-  const listenJob = useRef<{ canceled: boolean } | null>(null)
+  const listenJob = useRef<ListenJob | null>(null)
   // The speech engine transcribes one range at a time. Captions, titles,
   // Find clips and the timeline transcript share it through this queue, one
   // short request each, so they take turns instead of refusing to start.
@@ -2728,70 +2729,10 @@ export function App() {
   // `auto` is the background run that starts when a video opens: it never shows a download
   // prompt more than once per session and never interrupts with a dialog for a model that is ready.
   const autoListenAsked = useRef(false)
-  const listenToVideo = async (auto = false) => {
-    if (!source || listenJob.current || importLock.current) return
-    const revision = sourceRequest.current
-    if (momentCache.current.revision !== revision) momentCache.current = { revision, batches: [], matches: new Map() }
-    const known = transcript.map(cue => ({ start: cue.start, end: cue.end }))
-    const missing = missingTranscriptRanges({ start: 0, end: source.duration },
-      [...known, ...momentCache.current.batches.map(batch => batch.range)])
-    if (!missing.length) return
-    try {
-      const model = await refreshCaptionModel()
-      if (sourceRequest.current !== revision) return
-      if (!model.installed) {
-        if (auto) {
-          if (autoListenAsked.current) return
-          autoListenAsked.current = true
-        }
-        if (!await confirm(
-          auto
-            ? `Download the ${Math.round(model.bytes / 1_000_000)} MB speech model? MiniVidCut will then transcribe your videos automatically, on this PC. You can turn this off in Settings.`
-            : `Download the ${Math.round(model.bytes / 1_000_000)} MB speech model to show the words on the timeline?`,
-          { title: auto ? 'Transcribe videos automatically?' : 'Show words on the timeline?', okLabel: 'Download & listen', cancelLabel: 'Not now' })) return
-      }
-    } catch (error) {
-      if (sourceRequest.current === revision) setNotice(message(error))
-      return
-    }
-    if (listenJob.current || sourceRequest.current !== revision) return
-    const job = { canceled: false }
-    listenJob.current = job
-    const total = missing.reduce((sum, gap) => sum + gap.end - gap.start, 0)
-    let done = 0
-    setListening(0)
-    try {
-      for (const gap of missing) {
-        if (job.canceled || sourceRequest.current !== revision) break
-        const progress = new Channel<CaptionProgress>()
-        progress.onmessage = update => {
-          if (!job.canceled && sourceRequest.current === revision && update.stage === 'transcribing') {
-            setListening((done + (gap.end - gap.start) * update.fraction) / total)
-          }
-        }
-        const result = await withSpeech('listen', () => job.canceled || sourceRequest.current !== revision
-          ? Promise.resolve([] as CaptionCue[])
-          : invoke<CaptionCue[]>('generate_captions', {
-            request: { path: source.path, range: gap, duration: source.duration, allowDownload: true }, progress,
-          }))
-        if (job.canceled || sourceRequest.current !== revision) break
-        momentCache.current.batches.push({ range: gap, cues: result.map(cue => offsetCaption(cue, gap.start)) })
-        setTranscriptRevision(value => value + 1)
-        done += gap.end - gap.start
-      }
-    } catch (error) {
-      if (sourceRequest.current === revision && !job.canceled) {
-        const detail = message(error)
-        if (detail === 'This video has no audio track to caption.') setSourceHasNoAudio(true)
-        setNotice(detail)
-      }
-    } finally {
-      if (listenJob.current === job) listenJob.current = null
-      setListening(null)
-      setListeningCanceling(false)
-      void refreshCaptionModel().catch(() => {})
-    }
-  }
+  const listenToVideo = (auto = false) => listenToVideoFor({
+    source, sourceRequest, importLock, listenJob, momentCache, transcript, autoListenAsked, refreshCaptionModel, withSpeech,
+    setNotice, setListening, setListeningCanceling, setSourceHasNoAudio, setTranscriptRevision,
+  }, auto)
 
   const cancelListening = () => {
     const job = listenJob.current

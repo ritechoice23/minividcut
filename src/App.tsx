@@ -120,6 +120,7 @@ import { useSequenceCompositor } from './sequence-compositor'
 import { activeTime, playbackClock, useEditor } from './editor-store'
 import { AccessibleScrubber, ClockDisplay, TimelinePlayhead } from './clips/playback'
 import { TimeField } from './clips/TimeField'
+import { CaptionsSheet, type CaptionTab } from './clips/CaptionsSheet'
 import { SectionReview, TimelineStatus, TimelineToolbar } from './clips/TimelineParts'
 import { FindPanel, momentKey, type FindTab } from './clips/FindPanel'
 import { WindowControls } from './clips/WindowControls'
@@ -342,7 +343,7 @@ export function App() {
   const keptRanges = useClipDocument(state => state.keptRanges)
   const [momentsOpen, setMomentsOpen] = useState(false)
   // The Captions panel has two tabs: the words themselves, and how they look.
-  const [captionTab, setCaptionTab] = useState<'captions' | 'style'>('captions')
+  const [captionTab, setCaptionTab] = useState<CaptionTab>('captions')
   // The tools column always shows one panel, chosen from the left rail.
   // The clips list lives in its own column on the right.
   const [panel, setPanelState] = useState<Exclude<Panel, null>>('captions')
@@ -3347,8 +3348,6 @@ export function App() {
   const baseName = source ? source.name.replace(/\.[^.]+$/, '') : ''
   const totalClipSeconds = clips.reduce((sum, clip) => sum + clipSegments(clip).reduce((part, segment) => part + segment.end - segment.start, 0), 0)
   const captionStyle = activeCaptions?.style
-  const currentLook = captionStyle ? activeLook(captionStyle) : undefined
-  const captionScale = Math.round((captionStyle?.scale ?? (captionStyle?.size === 'small' ? 0.81 : captionStyle?.size === 'large' ? 1.25 : 1)) * 100)
   // Music lane: one mark under every clip that has music, in the clip's
   // colour, so it is clear which clip each track belongs to.
   const musicMarks = clips.flatMap(clip => {
@@ -4261,62 +4260,17 @@ export function App() {
           </footer>
         </section>}
 
-        {panel === 'captions' && <section className="sheet right captions-sheet" id="captions-panel" aria-labelledby="captions-title" onKeyDown={event => {
-          if (event.key === 'Escape' && !(event.target instanceof Element && event.target.closest('input, select, textarea'))) { event.stopPropagation(); closeCaptions() }
-        }}>
-          <header className="sheet-head">
-            <div><h2 id="captions-title" className="display-title">Captions</h2><p title={captionLabel}>For “{captionLabel}”</p></div>
-            <button className="icon-button compact" aria-label="Close captions" onClick={closeCaptions}><X size={16} /></button>
-          </header>
-          {showCaptionEditor ? <>
-            <div className="seg wide caption-tabs" role="tablist" aria-label="Captions view">
-              <button type="button" role="tab" aria-selected={captionTab === 'captions'} aria-pressed={captionTab === 'captions'} onClick={() => setCaptionTab('captions')}><Subtitles size={13} /> Captions</button>
-              <button type="button" role="tab" aria-selected={captionTab === 'style'} aria-pressed={captionTab === 'style'} onClick={() => setCaptionTab('style')}><SlidersHorizontal size={13} /> Style</button>
-            </div>
-            <div className="sheet-body">
-              {captionTab === 'captions' && <CaptionEditor key={captionKey} label={captionLabel} range={range} track={activeCaptions}
-                model={captionModel} progress={captionProgress} status={captionStatus?.key === captionKey || captionStatus?.key === 'batch' ? captionStatus.text : ''}
-                editing={editingCaptionJob} canGenerate={!titleProgress}
-                defaultStyle={sharedCaptionStyle.current ?? undefined}
-                onChange={saveCaptions} onGenerate={generateCaptions} onCancel={cancelCaptions}
-                onSeek={captionSeek} getTime={captionPlayhead} />}
-              {captionTab === 'captions' && !editingCaptionJob && isTauri() && <div className="caption-files" role="group" aria-label="Caption files">
-                <button type="button" className="button outline small" disabled={busy} onClick={() => void importCaptionFile(selectedClip ? 'clip' : 'video')}
-                  title={selectedClip ? 'Times in the file start at the beginning of this clip' : 'Times in the file are seconds into the video'}>Import captions…</button>
-                {selectedClip && <button type="button" className="button outline small" disabled={busy} onClick={() => void importCaptionFile('video')}
-                  title="Times in the file are seconds into the whole video">Import (video time)…</button>}
-                {Boolean(activeCaptions?.cues.length) && (['srt', 'vtt', 'ass'] as const).map(format =>
-                  <button key={format} type="button" className="button outline small" disabled={busy} onClick={() => void saveCaptionFile(format)}>Save as {format.toUpperCase()}</button>)}
-              </div>}
-              {captionTab === 'style' && (captionStyle && activeCaptions && activeCaptions.cues.length > 0 && !editingCaptionJob ? <>
-                <div className="field-label">Look</div>
-                <div className="looks" role="radiogroup" aria-label="Caption look">{CAPTION_LOOKS.map(look =>
-                  <button key={look.id} role="radio" aria-checked={currentLook?.id === look.id} className={`look look-${look.id}`}
-                    onClick={() => saveCaptionStyle(applyLook(captionStyle, look))}>{look.label}</button>)}</div>
-                <div className="field-label">Placement</div>
-                <div className="field-row"><span>Position</span>
-                  <div className="seg" role="group" aria-label="Caption position">{(['top', 'middle', 'bottom'] as const).map(place =>
-                    <button key={place} aria-pressed={!captionStyle.points?.[format] && captionStyle.position === place}
-                      onClick={() => saveCaptionStyle({ ...captionStyle, position: place, points: { ...captionStyle.points, [format]: undefined } })}>{place[0].toUpperCase() + place.slice(1)}</button>)}</div></div>
-                <label className="field-row"><span>Text size</span>
-                  <PercentInput min={55} max={200} step={5} value={Math.round(captionScale)} label="Caption text size"
-                    onCommit={value => saveCaptionStyle({ ...captionStyle, scale: value / 100 })} /></label>
-                <div className="field-label">Text and outline</div>
-                <CaptionStylePanel key={captionKey} embedded style={captionStyle}
-                  format={format} editing={editingCaptionJob} canApplyStyle={!busy && !captionsRunning}
-                  onStyle={saveCaptionStyle} onApplyStyle={applyCaptionStyle} onClose={() => setCaptionTab('captions')} />
-                <div className="sheet-actions">
-                  <button className="button primary" disabled={busy} onClick={() => applyCaptionStyle(captionStyle)}
-                    title={`Give all ${clips.length > 1 ? `${clips.length} clips` : 'clips'} this look, position and size`}>
-                    <Copy size={14} /> Apply to all clips</button>
-                </div>
-              </> : <p className="sheet-note">{editingCaptionJob ? 'Captions are being generated…' : <>Add captions to this clip first, then style them here. <button type="button" className="link-button" onClick={() => setCaptionTab('captions')}>Go to Captions</button></>}</p>)}
-            </div>
-          </> : <div className="empty-queue">
-            <Subtitles size={21} />
-            <p>{!hasSource ? 'Open a video to add captions.' : selectedLocked ? 'This clip is locked while it exports.' : 'Select a clip or mark a range to add captions.'}</p>
-          </div>}
-        </section>}
+        {panel === 'captions' && <CaptionsSheet label={captionLabel} onClose={closeCaptions}
+          emptyReason={showCaptionEditor ? null : !hasSource ? 'Open a video to add captions.' : selectedLocked ? 'This clip is locked while it exports.' : 'Select a clip or mark a range to add captions.'}
+          tab={captionTab} onTab={setCaptionTab} editorKey={captionKey}
+          editor={{ label: captionLabel, range, track: activeCaptions, model: captionModel, progress: captionProgress,
+            status: captionStatus?.key === captionKey || captionStatus?.key === 'batch' ? captionStatus.text : '',
+            editing: editingCaptionJob, canGenerate: !titleProgress, defaultStyle: sharedCaptionStyle.current ?? undefined,
+            onChange: saveCaptions, onGenerate: generateCaptions, onCancel: cancelCaptions, onSeek: captionSeek, getTime: captionPlayhead }}
+          canUseFiles={isTauri()} busy={busy} clipSelected={Boolean(selectedClip)}
+          onImport={mode => void importCaptionFile(mode)} onSave={format => void saveCaptionFile(format)}
+          format={format} canApplyStyle={!busy && !captionsRunning} onStyle={saveCaptionStyle} onApplyStyle={applyCaptionStyle}
+          clipCount={clips.length} />}
 
         {panel === 'transcript' && <TranscriptEditor key={`${musicSourceRevision}:${selectedClip?.id ?? 'video'}`}
           cues={transcript} segments={transcriptSegments} clipName={selectedClip ? clipName(selectedClip) : undefined}

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { editDuration, isClip, type EditDocument } from '../edit-doc.ts'
+import { saveBrief } from '../agent-tools/keep.ts'
 import type { Director } from '../useDirector'
 import { preciseClock } from './edits-format.ts'
 
-/** The label of a request that reworks the whole edit. */
-const WHOLE_JOB = 'Finish this video'
+/** The labels of requests that rework the whole edit. */
+const WHOLE_JOBS = ['Finish this video', 'Finish with a second look']
 
 /**
  * What is asked of the assistant: keeping its preview, plain undo and redo, anything else
@@ -36,9 +37,10 @@ export function useAssistantRequests({ doc, docRef, run, review, adding, transcr
     director.add('✓ Kept '+run.label+' · '+preciseClock(editDuration(run.draft)))
     director.finish()
     // Undo is gone once another edit is opened, so what a whole-video job started from is kept as well.
-    if(run.label===WHOLE_JOB)void saveVersion(before,before.name+' (before)').catch(()=>{})
+    if(WHOLE_JOBS.includes(run.label))void saveVersion(before,before.name+' (before)').catch(()=>{})
   }
-  const [firstPass,setFirstPass]=useState<{id:string;text:string}|null>(null)
+  const [firstPass,pend]=useState<{id:string;text:string}|null>(null)
+  const setFirstPass=(pass:{id:string;text:string})=>{saveBrief(localStorage,pass.id,pass.text);pend(pass)}
   const [firstRequest,pass]=useState<{text:string}|null>(null)
   const requestEdit=(text:string)=>{
     setLibrary(undefined)
@@ -58,9 +60,9 @@ export function useAssistantRequests({ doc, docRef, run, review, adding, transcr
   useEffect(()=>{
     if(!firstPass)return
     // The brief belongs to the edit it was made for; if another edit is open now, drop it.
-    if(doc&&doc.id!==firstPass.id){setFirstPass(null);return}
+    if(doc&&doc.id!==firstPass.id){pend(null);return}
     if(!doc||adding||run||review||Object.keys(transcribing).length||!doc.items.some(isClip))return
-    setFirstPass(null)
+    pend(null)
     setLibrary(undefined)
     pass({text:firstPass.text})
   })

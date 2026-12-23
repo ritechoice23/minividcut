@@ -89,7 +89,7 @@ export function AgentSetup({ preferences, onPreferences, localReady, only, onDon
     let consent = latest.current.aiConsent
     if (!consent[id]) {
       const agreed = await confirm(
-        `${meta.name} will receive the text of your video’s transcript to pick clips. Your video and audio never leave this PC. In Edits it also receives your request, file names and the timeline as text. This counts toward ${meta.plan}.`,
+        `${meta.name} will receive the text of your video’s transcript to pick clips. Your video and audio never leave this PC. In Edits it also receives your request, file names, the timeline, measurements and its notes about your taste as text. This counts toward ${meta.plan}.`,
         { title: `Use ${meta.name}?`, okLabel: `Use ${meta.name}` },
       )
       if (!agreed) return
@@ -234,6 +234,6 @@ export function AgentSetup({ preferences, onPreferences, localReady, only, onDon
     </div>}
     {chosen && <Toggle label="Let it see your edit" detail={`In Edits, sends small still pictures of your edit and its files to ${agentMeta(chosen).name} when it asks to look, up to 48 for each request, so it can find a shot, judge the picture and check its work. Slower, and needs a model that reads images.`}
       on={preferences.aiFrames[chosen]} onChange={on => onPreferences({ ...latest.current, aiFrames: { ...latest.current.aiFrames, [chosen]: on } })} />}
-    {!only && <p className="agent-note">An assistant receives text: what is said, and in Edits your request, file names and the timeline. It never receives your video or audio files{chosen && preferences.aiFrames[chosen] ? '. You also let it see small still pictures of your edits' : ', or any picture unless you turn that on'}. MiniVidCut never sees your sign-in.</p>}
+    {!only && <p className="agent-note">An assistant receives text: what is said, and in Edits your request, file names, the timeline, measurements and its notes about your taste. It never receives your video or audio files{chosen && preferences.aiFrames[chosen] ? '. You also let it see small still pictures of your edits' : ', or any picture unless you turn that on'}. MiniVidCut never sees your sign-in.</p>}
   </div>
 }

@@ -33,16 +33,16 @@ export const READ_TOOLS: readonly ToolDef[] = [
   tool('read-sound', 'Measured quiet stretches of the edit, and which files are too noisy to tell.', object({ least: { type: 'number', description: 'Shortest stretch to list, in seconds; 0.6 when left out', minimum: 0.2, maximum: 30 } })),
   tool('find-retakes', 'Sentences that were started or said again shortly after, with word numbers. Judge each one: some repeats are meant.', object({})),
   tool('find-beats', 'The beats of a music item, in seconds on the timeline.', object({ item: text('Id of the music item') }, ['item'])),
-  tool('measure-colour', 'Brightness, warmth and colour strength of clips, measured from their footage without filters. For matching shots, measure instead of judging by eye.', object({ items: ids('Ids of video clips') }, ['items'])),
-  tool('check-edit', 'Looks for mistakes: words cut in half, gaps in the picture, long pauses, text that is too short, too wide or on top of captions, music over speech.', object({ target: time('Length asked for in seconds, if any') })),
+  tool('measure-colour', 'Brightness, darkest and lightest parts, warmth and colour strength of clips, measured from their footage without filters. For matching shots, measure instead of judging by eye.', object({ items: ids('Ids of video clips') }, ['items'])),
+  tool('check-edit', 'Looks for mistakes: words cut in half, gaps in the picture, long pauses, text that is too short, too wide, off the frame or on top of captions, music over speech. Also measures for black or frozen pictures and voices far apart in volume, and points out bare cuts within a shot and shots of one length.', object({ target: time('Length asked for in seconds, if any') })),
 ]
 
 export const LOOK_TOOLS: readonly ToolDef[] = [
-  tool('overview', 'One sheet of small stills spread over a stretch, each with its time. Shows the edit, or one file in its own time when given a media id. The way to find a shot by what is in it: look wide first, then again over the part that matters.', object({
+  tool('overview', 'One sheet of small stills spread over a stretch, each with its time and, below it, how loud that part is. Shows the edit, or one file in its own time when given a media id. The way to find a shot by what is in it: look wide first, then again over the part that matters.', object({
     media: text('Media id such as m2, to look through that file instead of the edit'), from: time('From this second'), to: time('To this second'),
     count: { type: 'integer', description: 'How many stills; 12 when left out', minimum: 2, maximum: 16 },
   })),
-   tool('look-at', 'Small pictures of the finished edit at up to 8 moments, with text, captions and colour as exported. Lines mark every tenth of the frame.', object({ times: { type: 'array', items: time('Second on the timeline'), description: 'Moments to look at', minItems: 1, maxItems: 8 } }, ['times'])),
+   tool('look-at', 'Small pictures of the finished edit at up to 8 moments, with text, captions and colour as exported. Lines mark every tenth of the frame. Says which items show at each moment, from top to bottom.', object({ times: { type: 'array', items: time('Second on the timeline'), description: 'Moments to look at', minItems: 1, maxItems: 8 } }, ['times'])),
 ]
 
 /** Tools that do more than one editor action does. */
@@ -81,7 +81,10 @@ const EDIT_TOOLS: readonly ToolDef[] = [
   tool('center-speaker', 'Finds the face in video clips and moves the picture so that it sits in the middle of the frame. For wide footage in a tall video.', change({ items: ids('Ids of video clips') }, ['items'])),
   tool('match-volume', 'Measures how loud the recordings are and turns the louder ones down to the quietest, so that nobody has to reach for the volume between them. Music without words is left alone.', change({})),
   tool('step-back', 'Takes back your last change, when it went too far. It never touches what the person did.', object({})),
-  tool('remember', 'Keeps one short note about what the person likes for this video, for next time.', object({ note: text('One sentence') }, ['note'])),
+  tool('remember', 'Keeps a short note about what the person likes, for next time. For all their videos only when they say so, such as “always do it like this”: then note exact values from this edit, such as caption style, title size and place, pace and music level.', object({
+    note: text('One sentence, or a few for all videos'), where: { type: 'string', enum: ['this-video', 'all-videos'], description: 'this-video when left out' },
+  }, ['note'])),
+  tool('forget', 'Throws away the notes kept for this video or for all videos, when the person asks.', object({ where: { type: 'string', enum: ['this-video', 'all-videos'] } }, ['where'])),
 ]
 
 const LEFT_OUT = new Set(['link'])

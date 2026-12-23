@@ -7,8 +7,11 @@ import type { Step } from './worker.ts'
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 const NOTES = 'minividcut.edit-notes.v1'
 const RUN = 'minividcut.edit-run.v1'
+const BRIEFS = 'minividcut.edit-briefs.v1'
+/** Notes that hold for every video are kept under this instead of an edit. */
+export const ALL_VIDEOS = '*'
 const MAX_NOTES = 8
-const MAX_EDITS = 60
+const MAX_EDITS = 120
 
 const read = (store: Store, key: string): Record<string, unknown> => {
   try {
@@ -23,11 +26,33 @@ export const notesFor = (store: Store, edit: string): string[] => {
   return Array.isArray(list) ? list.filter((note): note is string => typeof note === 'string').slice(-MAX_NOTES) : []
 }
 export function addNote(store: Store, edit: string, note: string) {
-  const said = note.replace(/\s+/g, ' ').trim().slice(0, 200)
+  const said = note.replace(/\s+/g, ' ').trim().slice(0, edit === ALL_VIDEOS ? 600 : 200)
   if (!said) return
-  const { [edit]: _old, ...others } = read(store, NOTES)
+  const { [edit]: _old, [ALL_VIDEOS]: always, ...others } = read(store, NOTES)
   const mine = [...notesFor(store, edit).filter(entry => entry !== said), said].slice(-MAX_NOTES)
-  write(store, NOTES, Object.fromEntries([...Object.entries(others).slice(-(MAX_EDITS - 1)), [edit, mine]]))
+  write(store, NOTES, Object.fromEntries([...Object.entries(others).slice(-(MAX_EDITS - 1)), ...(always && edit !== ALL_VIDEOS ? [[ALL_VIDEOS, always]] : []), [edit, mine]]))
+}
+
+/** What was asked and done on an edit, for a conversation that starts after the app was closed. */
+const pastOf = (edit: string) => `past:${edit}`
+export const pastFor = (store: Store, edit: string) => notesFor(store, pastOf(edit))
+export const addPast = (store: Store, edit: string, request: string, steps: readonly string[]) =>
+  addNote(store, pastOf(edit), `“${request.replace(/\s+/g, ' ').slice(0, 70)}”: ${steps.join('; ')}`)
+
+/** Throws away the notes of an edit, or those for every video. */
+export function forgetNotes(store: Store, edit: string) {
+  const { [edit]: _gone, [pastOf(edit)]: _past, ...others } = read(store, NOTES)
+  write(store, NOTES, others)
+}
+
+/** What the person had in mind when they started an edit, so later requests know it too. */
+export function saveBrief(store: Store, edit: string, brief: string) {
+  const { [edit]: _old, ...others } = read(store, BRIEFS)
+  write(store, BRIEFS, Object.fromEntries([...Object.entries(others).slice(-(MAX_EDITS - 1)), [edit, brief.slice(0, 1000)]]))
+}
+export const briefFor = (store: Store, edit: string): string => {
+  const brief = read(store, BRIEFS)[edit]
+  return typeof brief === 'string' ? brief : ''
 }
 
 type Saved = { edit: string; stamp: number; label: string; steps: number } & Pick<EditDocument, 'items' | 'tracks' | 'format' | 'markers' | 'name'> & { words: Pick<Media, 'id' | 'transcript'>[] }

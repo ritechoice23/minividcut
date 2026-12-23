@@ -10,7 +10,7 @@ import { askHistory, runAsk, settleChanges, soundNote, type AskProgress } from '
 import { askEditor, askOnce, cancelAgent, endEditor, withoutTools, type AgentLine } from './edit-agent'
 import { workOn, type Job as Work, type Stage } from './agent-tools/work'
 import { cutOffRun, forgetRun } from './agent-tools/keep.ts'
-import { asksForSeveral, asksToFinish, FINISH_REQUEST, MARKER_REQUEST, REVIEW_REQUEST, saysGo, SERIES_REQUEST } from './agent-tools/prompt.ts'
+import { asksForSeveral, asksToFinish, finishesAtOnce, FINISH_REQUEST, MARKER_REQUEST, REVIEW_REQUEST, saysGo, SERIES_REQUEST } from './agent-tools/prompt.ts'
 import type { MadeVideo } from './agent-tools/videos.ts'
 import { useDictation } from './useDictation'
 import { sampleFrames } from './edit-frames'
@@ -52,6 +52,7 @@ const TOOL_ICON: Record<string, ReactElement> = {
 /** Everything "/" brings up: the whole job, the quick tools, then the two that need more than a draft. */
 const SLASH_TOOLS = [
   { name: 'Finish this video', icon: 'finish', hint: 'A plan first, then cuts, captions and checks until it is ready to export' },
+  { name: 'Finish with a second look', icon: 'finish', hint: 'The same, then someone who did not make the edit checks it. Uses more of your plan' },
   { name: 'Make several videos', icon: 'clapper', hint: 'One recording into a set of finished videos, each saved on its own' },
   { name: 'Review this edit', icon: 'frame', hint: 'A strict second look: what to fix, and why. Changes nothing' },
   { name: 'Do my markers', icon: 'clapper', hint: 'Works through the changes you asked for on the timeline' },
@@ -59,7 +60,7 @@ const SLASH_TOOLS = [
   { name: 'Find B-roll', icon: 'images', hint: 'Match footage to the transcript' },
   { name: 'Translate captions', icon: 'captions', hint: 'Then type a language' },
 ] as const
-const JOB_NAME: Record<Work, SlashName> = { finish: 'Finish this video', several: 'Make several videos', review: 'Review this edit' }
+const JOB_NAME: Record<Work, SlashName> = { finish: 'Finish this video', thorough: 'Finish with a second look', several: 'Make several videos', review: 'Review this edit' }
 type SlashName = (typeof SLASH_TOOLS)[number]['name']
 
 export type AssistSelection = { media: string; range: Range; text: string }
@@ -358,6 +359,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     }
     // Going ahead with a plan is for the assistant that made it.
     if (planned.current && agentId && !toolless.current.has(agentId)) { setText(''); ask(request, { job: planned.current, part: saysGo(request) ? 'go' : 'answer' }); return }
+    if (finishesAtOnce(request)) { setText(''); ask(request, { job: 'finish', part: 'now' }); return }
     if (asksToFinish(request)) { setText(''); ask(FINISH_REQUEST, { job: 'finish', part: 'plan' }); return }
     if (agentId && !toolless.current.has(agentId) && asksForSeveral(request)) { setText(''); ask(request, { job: 'several', part: 'plan' }); return }
     if(director.ask(request)){setText('');return}
@@ -440,6 +442,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     point(0)
     if (name === 'Translate captions') { setText('/translate '); input.current?.focus(); return }
     setText('')
+    if (name === 'Finish with a second look') { ask(FINISH_REQUEST, { job: 'thorough', part: 'plan' }); return }
     if (name === 'Finish this video') { ask(FINISH_REQUEST, { job: 'finish', part: 'plan' }); return }
     if (name === 'Review this edit') { ask(REVIEW_REQUEST, { job: 'review', part: 'plan' }); return }
     if (name === 'Do my markers') {

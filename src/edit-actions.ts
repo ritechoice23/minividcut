@@ -421,6 +421,16 @@ export const ACTIONS: readonly ActionDef[] = [
     },
   },
   {
+    id: 'set-caption-size', label: 'Set the caption size', group: 'Text', keywords: 'subtitles bigger smaller',
+    description: 'Make captions bigger or smaller on one clip, or on every clip when none is given. Long lines wrap when they no longer fit.', params: [...itemParams, { name: 'percent', type: 'number', hint: '100 is the normal size, 130 clearly bigger', min: 50, max: 200 }],
+    run: (ctx, args) => {
+      const only = args.item !== undefined || args.scene !== undefined ? clipTarget(ctx, args).id : undefined
+      const clips = ctx.doc.items.filter(isClip).filter(item => !only || item.id === only)
+      if (!clips.length) fail('There are no clips with captions.')
+      return clips.reduce((doc, item) => setNumeric({ ...ctx, doc }, args, item, 'captionSize', num(args, 'percent')), ctx.doc)
+    },
+  },
+  {
     id: 'add-track', label: 'Add a track', group: 'Tracks', keywords: 'layer',
     description: 'Add a track above the others.', params: [],
     run: ({ doc }) => addTrack(doc)?.doc ?? fail('An edit can have at most 12 tracks.'),
@@ -814,7 +824,7 @@ export function timelineSummary(ctx: ActionContext): string {
       const state = [
         item.kind === 'clip' && `plays ${sec(item.sourceStart)}-${sec(item.sourceStart + item.length * (props.rate ?? 1))} of ${item.media}`,
         props.rate && props.rate !== 1 && `speed ${props.rate}x`, props.filter && `filter ${props.filter}`,
-        item.kind === 'clip' && `captions ${props.caption ?? captions[0]}`, isSound && props.muted && 'muted', isSound && props.gain && `volume ${props.gain} dB`,
+        item.kind === 'clip' && `captions ${props.caption ?? captions[0]}${props.captionSize ? ` at ${props.captionSize}%` : ''}`, isSound && props.muted && 'muted', isSound && props.gain && `volume ${props.gain} dB`,
         isSound && props.enhance && 'sound cleaned up', isSound && props.duck && 'lowered under speech', props.fadeIn && `fades in ${props.fadeIn}s`, props.fadeOut && `fades out ${props.fadeOut}s`,
         isVisual(item) && item.transition && `enters with ${item.transition.kind}`, props.scale && props.scale !== 100 && `scale ${props.scale}%`,
       ].filter(Boolean).join(', ')

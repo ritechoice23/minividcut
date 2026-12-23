@@ -6,14 +6,14 @@ import { answerTool, askEditor, type AgentLine } from '../edit-agent'
 import { askHistory, type AskProgress, type AskResult } from '../edit-ask.ts'
 import { mediaById, type ClipItem, type EditDocument } from '../edit-doc.ts'
 import type { Pin } from '../edit-director.ts'
-import { analyzeShots } from '../edit-analysis.ts'
 import { onlyFile, sampleFrames, storyboard } from '../edit-frames'
 import { fingerprint } from '../edit-cache.ts'
-import { addNote, forgetRun, notesFor, saveRun } from './keep.ts'
-import { aboutPlan, FINISH_PLAN, FINISH_STEPS, REVIEW_PLAN, REVIEW_STEPS, SERIES_PLAN, SERIES_STEPS, WORK_INTRO, workTurn } from './prompt.ts'
+import { addNote, addPast, ALL_VIDEOS, briefFor, forgetNotes, forgetRun, notesFor, pastFor, saveRun } from './keep.ts'
+import { aboutPlan, CRITIC_INTRO, CRITIC_TURN, FINISH_NOW, FINISH_PLAN, FINISH_STEPS, REVIEW_PLAN, REVIEW_STEPS, SERIES_PLAN, SERIES_STEPS, WORK_INTRO, workTurn } from './prompt.ts'
 import { runWork } from './run.ts'
+import { measurePicture, type Colour } from './picture.ts'
 import type { Reading } from './speech.ts'
-import { createWorker, MAX_SERIES_CALLS } from './worker.ts'
+import { createWorker, MAX_LOOKS, MAX_SERIES_CALLS, type Helpers } from './worker.ts'
 
 const measured = new Map<string, Promise<Uint8Array | undefined>>()
 /** Loudness of a file every 20 ms. Measured once while the app is open. */
@@ -34,10 +34,24 @@ function soundOf(doc: EditDocument, id: string): Promise<Uint8Array | undefined>
 const MEASURED_SECONDS = 60
 const spanOf = (clip: ClipItem) => ({ start: clip.sourceStart, seconds: Math.min(MEASURED_SECONDS, Math.max(0.5, clip.length * (clip.props?.rate ?? 1))) })
 
-async function colourOf(doc: EditDocument, clip: ClipItem) {
+const pictures = new Map<string, Promise<Colour>>()
+/** Checks look at the same clips again and again, so what was measured is kept while the app is open. */
+function colourOf(doc: EditDocument, clip: ClipItem): Promise<Colour> {
+  const { start, seconds } = spanOf(clip)
+  const key = [fingerprint(mediaById(doc, clip.media)!), start.toFixed(1), seconds.toFixed(1)].join()
+  let known = pictures.get(key)
+  if (!known) {
+    known = sampleColour(doc, clip)
+    known.catch(() => pictures.delete(key))
+    if (pictures.size >= 200) pictures.delete(pictures.keys().next().value!)
+    pictures.set(key, known)
+  }
+  return known
+}
+async function sampleColour(doc: EditDocument, clip: ClipItem) {
   const { start, seconds } = spanOf(clip)
   const bytes = await invoke<ArrayBuffer>('edit_samples', { path: mediaById(doc, clip.media)!.path, start, seconds, count: 8 })
-  return analyzeShots(new Uint8Array(bytes), seconds)
+  return measurePicture(new Uint8Array(bytes), seconds)
 }
 async function faceOf(doc: EditDocument, clip: ClipItem) {
   const { start, seconds } = spanOf(clip)
@@ -54,15 +68,21 @@ async function loudnessOf(doc: EditDocument, id: string) {
   return invoke<number | null>('edit_loudness', { path: mediaById(doc, id)!.path, start, seconds })
 }
 
+/** Of the pictures one request may send, those kept for the second look. */
+const CRITIC_LOOKS = 16
+
 /** The words each edit's assistant read last, so “go” can start from the plan at once. */
 let lastRead: { edit: string; reading?: Reading } | undefined
 
-/** The jobs that begin with a plan: finishing this video, or making several from it. `plan` asks for a plan and changes nothing; `finish` carries out the plan shown before; `about-plan` answers whatever else the person says to it. */
-export type Job = 'finish' | 'several' | 'review'
-export type Stage = { job: Job; part: 'plan' | 'go' | 'answer' } | undefined
-const STEPS = { finish: FINISH_STEPS, several: SERIES_STEPS, review: REVIEW_STEPS }
-const PLANS = { finish: FINISH_PLAN, several: SERIES_PLAN, review: REVIEW_PLAN }
-const extraFor = ({ job, part }: NonNullable<Stage>) => part === 'plan' ? PLANS[job] : part === 'go' ? STEPS[job] : aboutPlan(STEPS[job])
+/**
+ * The jobs that begin with a plan; `thorough` is finishing with a second look at the end. `plan` asks for the plan and
+ * changes nothing, `go` carries it out, `answer` is whatever else they say to it, and `now` finishes without asking.
+ */
+export type Job = 'finish' | 'thorough' | 'several' | 'review'
+export type Stage = { job: Job; part: 'plan' | 'go' | 'answer' | 'now' } | undefined
+const STEPS = { finish: FINISH_STEPS, thorough: FINISH_STEPS, several: SERIES_STEPS, review: REVIEW_STEPS }
+const PLANS = { finish: FINISH_PLAN, thorough: FINISH_PLAN, several: SERIES_PLAN, review: REVIEW_PLAN }
+const extraFor = ({ job, part }: NonNullable<Stage>) => part === 'plan' ? PLANS[job] : part === 'now' ? FINISH_NOW : part === 'go' ? STEPS[job] : aboutPlan(STEPS[job])
 
 export async function workOn({ line, request, stage: phase, words, time, selection, pins, locks, missing, pictures, turns, current, show, save, progress, label }: {
   line: AgentLine
@@ -85,31 +105,47 @@ export async function workOn({ line, request, stage: phase, words, time, selecti
   label: string
 }): Promise<AskResult> {
   const doc = current()
-  const worker = createWorker({
-    base: current, time, selection, pins, planning: phase?.part === 'plan', most: phase?.job === 'several' ? MAX_SERIES_CALLS : undefined, missing, known: lastRead?.edit === doc.id ? lastRead.reading : undefined,
-    helpers: {
+  /** The review and the second look are made by someone new, who only knows the edit. */
+  const reviewing = phase?.job === 'review' && phase.part === 'plan'
+  const helpers: Helpers = {
       sound: media => soundOf(doc, media),
       look: pictures ? (doc, times) => sampleFrames(doc, line.stopped, times) : undefined,
       show: draft => show(draft, true),
       stopped: line.stopped,
-      board: pictures ? (doc, media, times) => storyboard(media ? onlyFile(doc, media) : doc, line.stopped, times) : undefined,
+      board: pictures ? (doc, media, times, loud) => storyboard(media ? onlyFile(doc, media) : doc, line.stopped, times, loud) : undefined,
       colour: colourOf, face: faceOf, loudness: loudnessOf,
       save,
-      remember: note => addNote(localStorage, doc.id, note),
-    },
+      remember: (note, everywhere) => addNote(localStorage, everywhere ? ALL_VIDEOS : doc.id, note),
+      forget: everywhere => forgetNotes(localStorage, everywhere ? ALL_VIDEOS : doc.id),
+  }
+  const worker = createWorker({
+    base: current, time, selection, pins, planning: phase?.part === 'plan', most: phase?.job === 'several' ? MAX_SERIES_CALLS : undefined, missing, stills: phase?.job === 'thorough' ? MAX_LOOKS - CRITIC_LOOKS : undefined, known: lastRead?.edit === doc.id ? lastRead.reading : undefined,
+    helpers,
   })
-  const history = askHistory(turns)
-  const first = workTurn({ request, doc, time, selection, words, locks, missing: missing.map(id => mediaById(doc, id)?.name ?? id), notes: notesFor(localStorage, doc.id), pictures, extra: phase ? extraFor(phase) : '' })
+  const history = reviewing ? '' : askHistory(turns)
+  const about = { time, selection, locks, missing: missing.map(id => mediaById(doc, id)?.name ?? id), pictures, brief: briefFor(localStorage, doc.id) }
+  const first = workTurn({ ...about, request, doc, words, notes: notesFor(localStorage, doc.id), always: notesFor(localStorage, ALL_VIDEOS), past: turns.length || reviewing ? [] : pastFor(localStorage, doc.id), extra: phase ? extraFor(phase) : '' })
+  const critic = async () => {
+    const draft = worker.steps.at(-1)!.doc
+    const looking = createWorker({ base: () => draft, time: 0, selection: [], pins: [], planning: true, missing, stills: CRITIC_LOOKS, helpers: { ...helpers, show: () => false, save: undefined, remember() {}, forget() {} } })
+    return askEditor(line, {
+      intro: CRITIC_INTRO, history: '', images: [], tools: looking.tools,
+      turn: workTurn({ ...about, time: 0, selection: [], request: 'Take a second look at this edit.', doc: draft, extra: CRITIC_TURN }),
+    }, event => { if (event.kind === 'tool') void looking.run(event.name, event.args).then(answer => answerTool(event.call, answer)) })
+  }
   try {
     const result = await runWork({
-      worker, progress, reply: answerTool,
+      worker, progress, critic: phase?.job === 'thorough' && phase.part !== 'plan' ? critic : undefined, reply: answerTool,
       first,
       // One that starts afresh for each message has to be told what it was working on.
-      send: (turn, report) => askEditor(line, { intro: WORK_INTRO, history: turn === first ? history : [history, `What you were asked, and have been working on:\n${request}`].filter(Boolean).join('\n\n'), images: [], turn, tools: worker.tools }, report),
+      send: (turn, report) => askEditor(line, { intro: reviewing ? CRITIC_INTRO : WORK_INTRO, history: turn === first ? history : [history, `What you were asked, and have been working on:\n${request}`].filter(Boolean).join('\n\n'), images: [], turn, tools: worker.tools }, report),
       saved: () => { if (worker.start) saveRun(localStorage, worker.start, label, worker.steps); else forgetRun(localStorage) },
       failed: line.stopped,
     })
-    if (worker.steps.length) show(worker.steps.at(-1)!.doc, false)
+    if (worker.steps.length) {
+      show(worker.steps.at(-1)!.doc, false)
+      addPast(localStorage, doc.id, label, worker.steps.map(step => step.label))
+    }
     return result
   } finally { lastRead = { edit: doc.id, reading: worker.reading }; forgetRun(localStorage) }
 }

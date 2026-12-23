@@ -125,8 +125,6 @@ export function switchCamera(doc: EditDocument, track: string, range: Range): Ed
   return { ...next, items: next.items.filter(item => !gone.has(item.id)), updatedAt: Date.now() }
 }
 
-/** Brightness and colour from 0 to 255; warmth is red against blue. */
-export type Colour = { brightness: number; warmth: number; saturation: number }
 /** The middle of a face, as fractions of the footage's width and height. */
 export type Face = { x: number; y: number }
 

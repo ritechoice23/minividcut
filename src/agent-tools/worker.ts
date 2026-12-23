@@ -8,11 +8,12 @@ import { editDuration, isClip, mediaById, prependHook, type ClipItem, type EditD
 import { bRoll } from '../edit-sequence.ts'
 import { isFiller } from '../tighten.ts'
 import type { Range } from '../clip'
-import { checkEdit } from './check.ts'
+import { checkEdit, checkFootage, isAdvice } from './check.ts'
 import { LOOK_TOOLS, READ_TOOLS, readArgs, toolList } from './catalog.ts'
-import { addFootage, arrange, centerSpeaker, copyLook, itemOf, lineUp, matchVolume, switchCamera, type Colour, type Face } from './moves.ts'
+import { addFootage, arrange, centerSpeaker, copyLook, itemOf, lineUp, matchVolume, switchCamera, type Face } from './moves.ts'
+import { writeColour, type Colour } from './picture.ts'
 import { receipt } from './receipt.ts'
-import { levelsOf, quietestMoment, quietParts, soundOffset, STEP, type Sounds } from './sound.ts'
+import { levelsOf, loudnessOver, quietestMoment, quietParts, soundOffset, STEP, type Sounds } from './sound.ts'
 import { MAX_VIDEOS, type MadeVideo } from './videos.ts'
 import { cutAround, findRetakes, joinSpans, removeRanges, sameWords, sourceOf, spanOf, spokenWords, writeWords, type Reading, type Spoken, type WordSpan } from './speech.ts'
 
@@ -24,7 +25,7 @@ export type Helpers = {
   /** Pictures of the draft; left out when the person does not allow them. */
   look?: (doc: EditDocument, times: number[]) => Promise<{ times: number[]; images: string[] }>
   /** One sheet of small stills, of the draft or of one file in its own time. */
-  board?: (doc: EditDocument, media: string | undefined, times: number[]) => Promise<{ times: number[]; image?: string }>
+  board?: (doc: EditDocument, media: string | undefined, times: number[], loud: number[][]) => Promise<{ times: number[]; image?: string }>
   colour?: (doc: EditDocument, clip: ClipItem) => Promise<Colour>
   /** Where the face mostly is in a clip, or nothing when none is seen often enough. */
   face?: (doc: EditDocument, clip: ClipItem) => Promise<Face | null>
@@ -33,7 +34,8 @@ export type Helpers = {
   /** Shows the draft. False means the person has taken over the preview. */
   show: (draft: EditDocument) => boolean
   stopped: () => boolean
-  remember: (note: string) => void
+  remember: (note: string, everywhere: boolean) => void
+  forget?: (everywhere: boolean) => void
   /** Saves a draft as a video of its own, next to the open edit. */
   save?: (draft: EditDocument, name: string) => Promise<{ id: string; name: string }>
 }
@@ -48,7 +50,7 @@ const TAKEN = 'The person is working on this preview now, so nothing more can be
 const READS = new Set([...READ_TOOLS, ...LOOK_TOOLS].map(tool => tool.name))
 const sec = (value: number) => `${(Math.round(value * 10) / 10).toFixed(1)}s`
 
-export function createWorker({ base, time, selection, pins, helpers, planning = false, known, most = MAX_TOOL_CALLS, missing = [] }: {
+export function createWorker({ base, time, selection, pins, helpers, planning = false, known, most = MAX_TOOL_CALLS, missing = [], stills = MAX_LOOKS }: {
   /** The edit to start from. Until the first change this is read afresh, since a transcript may still finish. */
   base: () => EditDocument
   time: number
@@ -63,6 +65,8 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
   most?: number
   /** Files of the edit that are gone from the disk. */
   missing?: readonly string[]
+  /** Pictures it may be sent. */
+  stills?: number
 }) {
   const tools = new Map(toolList(!!helpers.look).map(tool => [tool.name, tool]))
   let start: EditDocument | undefined
@@ -116,6 +120,18 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       return !!heard?.length && heard[Math.floor(source!.start / STEP)] > levelsOf(heard).speech * 0.6
     }
     return { range, loud: loudAt(range.start, all[from]) || loudAt(range.end, all[to]) }
+  }
+
+  /** An edge that would fall inside a word moves to the quiet beside it; any other stays exactly where it was put. */
+  function offWord(doc: EditDocument, all: readonly Spoken[], time: number): number {
+    const at = all.findIndex(word => word.start < time - 0.04 && word.end > time + 0.04)
+    if (at < 0) return time
+    const word = all[at]
+    const before = time - word.start <= word.end - time
+    const [edge, search] = before
+      ? [word.start, { start: Math.max(all[at - 1]?.end ?? 0, word.start - 0.2), end: word.start }]
+      : [word.end, { start: word.end, end: Math.min(all[at + 1]?.start ?? editDuration(doc), word.end + 0.2) }]
+    return search.end > search.start ? quietestMoment(doc, sounds, word.track, edge, search) : edge
   }
 
   function trackId(doc: EditDocument, given: unknown) {
@@ -172,9 +188,15 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       return { text: here.length ? here.slice(0, 400).map(beat => beat.toFixed(2)).join(', ') : 'No steady beat found.' }
     }
     if (name === 'check-edit') {
-      const problems = [...lost(doc).map(text => ({ text })), ...checkEdit(doc, await listen(doc), args.target as number | undefined)]
+      const all = [...checkEdit(doc, await listen(doc), args.target as number | undefined), ...await checkFootage(doc, helpers)]
+      const problems = [...lost(doc), ...all.filter(problem => !isAdvice(problem)).map(problem => problem.text)]
+      const advice = all.filter(isAdvice).map(problem => problem.text)
       checked = doc
-      return { text: problems.length ? `${problems.length} to look at:\n${problems.slice(0, 40).map(problem => `- ${problem.text}`).join('\n')}` : 'No mistakes found.' }
+      const list = (lines: string[]) => lines.slice(0, 40).map(line => `- ${line}`).join('\n')
+      return { text: [
+        problems.length ? `${problems.length} to look at:\n${list(problems)}` : 'No mistakes found.',
+        ...(advice.length ? [`Worth a thought, but often fine as it is:\n${list(advice)}`] : []),
+      ].join('\n') }
     }
     if (name === 'measure-colour') {
       if (!helpers.colour) throw Error('Colour cannot be measured here.')
@@ -182,10 +204,9 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       for (const id of (args.items as string[]).slice(0, 40)) {
         const item = itemOf(doc, id)
         if (!isClip(item)) throw Error(`${id} is not a video clip.`)
-        const { brightness, warmth, saturation } = await helpers.colour(doc, item)
-        lines.push(`${id} brightness ${Math.round(brightness)}, warmth ${Math.round(warmth)}, colour ${Math.round(saturation)}`)
+        lines.push(writeColour(id, await helpers.colour(doc, item)))
       }
-      return { text: `Brightness and colour go from 0 to 255; warmth is above 0 when warm and below when cool.\n${lines.join('\n')}` }
+      return { text: `Levels go from 0 to 255; warmth is above 0 when warm and below when cool.\n${lines.join('\n')}` }
     }
     if (name === 'overview') {
       const media = args.media === undefined ? undefined : mediaById(doc, args.media as string)
@@ -194,19 +215,22 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       const [from, to] = [range.start, Math.min(long, range.end)]
       if (to <= from) throw Error(`That is past the end; it is ${sec(long)} long.`)
       const count = media?.kind === 'image' ? 1 : (args.count as number) ?? 12
-      if (looks + count > MAX_LOOKS) throw Error(`Only ${MAX_LOOKS - looks} more pictures can be sent for this request.`)
+      if (looks + count > stills) throw Error(`Only ${stills - looks} more pictures can be sent for this request.`)
       const moments = Array.from({ length: count }, (_, at) => Math.min(long - 0.05, from + (to - from) * (at + 0.5) / count))
-      const sheet = await helpers.board!(doc, media?.id, moments)
+      const part = (to - from) / count
+      const heard = media?.kind === 'image' ? sounds : await listen(doc, media ? [media.id] : undefined)
+      const loud = moments.map(at => loudnessOver(doc, heard, { start: Math.max(0, at - part / 2), end: at + part / 2 }, 32, media?.id))
+      const sheet = await helpers.board!(doc, media?.id, moments, loud)
       if (!sheet.image) throw Error('No picture could be drawn there.')
       looks += sheet.times.length
       return { text: `${media ? `${media.id} in its own time` : 'The edit'} at ${sheet.times.map(sec).join(', ')}, left to right, top to bottom.`, images: [sheet.image] }
     }
     const times = (args.times as number[]).map(at => Math.min(at, Math.max(0, editDuration(doc) - 0.05)))
-    if (looks + times.length > MAX_LOOKS) throw Error(`Only ${MAX_LOOKS - looks} more pictures can be sent for this request.`)
+    if (looks + times.length > stills) throw Error(`Only ${stills - looks} more pictures can be sent for this request.`)
     const seen = await helpers.look!(doc, times)
     looks += seen.images.length
     if (!seen.images.length) throw Error('No picture could be drawn there.')
-    return { text: `The edit at ${seen.times.map(sec).join(', ')}, in that order.`, images: seen.images }
+    return { text: `The edit, in this order, with what shows from top to bottom:\n${seen.times.map(at => `${sec(at)}: ${showing(doc, at) || 'nothing'}`).join('\n')}`, images: seen.images }
   }
 
   // ------------------------------------------------------------------ changing
@@ -303,6 +327,14 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
     const action = actionById(name)!
     const { reason: _reason, items, ...rest } = args
     const context = { time, selection }
+    if (name === 'delete-range') {
+      await listen(doc)
+      const all = spokenWords(doc, trackId(doc, args.track))
+      const [start, end] = [args.start as number, args.end as number].map(edge => offWord(doc, all, edge))
+      const moved = start !== args.start || end !== args.end
+      // A cut inside one word cannot be moved off it without vanishing, so it is made as asked.
+      if (moved && end > start) return { doc: runAction(name, { doc, ...context }, { ...rest as Args, start, end }).doc, label: describeCall({ id: name, args: { ...rest as Args, start, end } }), note: `The cut was moved to ${start.toFixed(2)}-${end.toFixed(2)} so that no word is cut in half.` }
+    }
     if (Array.isArray(items)) {
       if (rest.item !== undefined || rest.scene !== undefined) throw Error('Give either “items” or one item, not both.')
       // All of them or none: a half-done step would be hard to follow and to take back.
@@ -329,7 +361,8 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       last = { key, doc }
       return answer
     }
-    if (name === 'remember') { helpers.remember(args.note as string); return { text: 'Noted.' } }
+    if (name === 'remember') { helpers.remember(args.note as string, args.where === 'all-videos'); return { text: 'Noted.' } }
+    if (name === 'forget') { helpers.forget?.(args.where === 'all-videos'); return { text: 'Forgotten.' } }
     if (planning) throw Error('Nothing may be changed yet. Answer with your plan; the person will say when to start.')
     if (taken) throw Error(TAKEN)
     if (name === 'step-back') {
@@ -387,7 +420,7 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
     if (!start) return []
     const key = (problem: { kind: string; text: string }) => problem.kind + problem.text.replace(/[\d.]+s/g, '')
     const before = new Set(checkEdit(start, await listen(start)).map(key))
-    return checkEdit(doc, await listen(doc)).filter(problem => !before.has(key(problem))).map(problem => problem.text)
+    return checkEdit(doc, await listen(doc)).filter(problem => !isAdvice(problem) && !before.has(key(problem))).map(problem => problem.text)
   }
 
   let queue: Promise<unknown> = Promise.resolve()
@@ -428,11 +461,15 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
 }
 export type Worker = ReturnType<typeof createWorker>
 
+/** Ids of what can be seen at a moment, the topmost first. */
+const showing = (doc: EditDocument, at: number) => [...doc.tracks].reverse().filter(track => !track.hidden)
+  .flatMap(track => doc.items.filter(item => item.track === track.id && item.kind !== 'audio' && at >= item.start && at < item.start + item.length)).map(item => `${item.id} ${item.kind}`).join(', ')
+
 /** Mistakes that were not there before a change, so they are noticed at once. */
 function newProblems(before: EditDocument, after: EditDocument): string {
   const count = (doc: EditDocument) => {
     const kinds = new Map<string, string[]>()
-    for (const problem of checkEdit(doc)) kinds.set(problem.kind, [...(kinds.get(problem.kind) ?? []), problem.text])
+    for (const problem of checkEdit(doc)) if (!isAdvice(problem)) kinds.set(problem.kind, [...(kinds.get(problem.kind) ?? []), problem.text])
     return kinds
   }
   const old = count(before)

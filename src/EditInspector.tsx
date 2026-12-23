@@ -226,6 +226,7 @@ export function EditInspector({
         </details>
       )}
       {tab === 'Look' && item.kind === 'clip' && choice('caption', 'Caption style', captions)}
+      {tab === 'Look' && item.kind === 'clip' && p.caption !== 'Off' && slider('captionSize', 'Captions %', 5)}
       {tab === 'Motion' && isVisual(item) && item.transition?.kind === 'swipe' && choice('direction', 'Swipe', ['Left', 'Right', 'Up', 'Down'])}
       {tab === 'Timing' && isTimed(item) && (
         <>

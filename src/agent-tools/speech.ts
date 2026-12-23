@@ -39,19 +39,21 @@ export function phrases(words: readonly Spoken[], pause = 0.5): Phrase[] {
 }
 
 export const MAX_READ = 1500
-/** The words as text. A number stands before the first word of a line and every fourth one after it. */
+/** The words as text. When there are more, the next part begins two lines back so no thought is split between two readings. A number stands before the first word of a line and every fourth one after it. */
 export function writeWords(words: readonly Spoken[], range: Range): { text: string; next?: number } {
   const lines: string[] = []
   let shown = 0
   let before = 0
+  const seen: Phrase[] = []
   for (const phrase of phrases(words)) {
     const gap = phrase.start - before
     before = phrase.end
     if (phrase.end <= range.start || phrase.start >= range.end) continue
-    if (shown >= MAX_READ) return { text: lines.join('\n'), next: phrase.start }
+    if (shown >= MAX_READ) return { text: lines.join('\n'), next: (seen.at(-2) ?? phrase).start }
     if (gap >= 1) lines.push(`   (${gap.toFixed(1)} s without words)`)
     lines.push(`${phrase.start.toFixed(1)}s ${phrase.words.map((word, at) => at % 4 === 0 ? `#${phrase.from + at} ${word.text.trim()}` : word.text.trim()).join(' ')}`)
     shown += phrase.words.length
+    seen.push(phrase)
   }
   return { text: lines.join('\n') }
 }

@@ -190,11 +190,12 @@ export async function runAsk({ base, lines, time, selection, pins, send, stage, 
 }
 
 /** Earlier turns in short, for an assistant that starts afresh. */
+/** The last answer is kept whole: it may be the plan that “go” is about. */
 export function askHistory(turns: readonly { request: string; reply: string; steps: readonly string[] }[]) {
   if (!turns.length) return ''
   const short = (text: string, max: number) => text.length > max ? `${text.slice(0, max)}…` : text
   return ['Earlier in this conversation (the timeline below shows what the person kept of it):',
-    ...turns.slice(-6).map(turn => `- Person: ${short(turn.request, 300)}\n  You: ${short(turn.reply, 300)}${turn.steps.length ? ` [${short(turn.steps.join('; '), 400)}]` : ''}`)].join('\n')
+    ...turns.slice(-6).map((turn, at, shown) => `- Person: ${short(turn.request, 300)}\n  You: ${short(turn.reply, at === shown.length - 1 ? 3000 : 300)}${turn.steps.length ? ` [${short(turn.steps.join('; '), 400)}]` : ''}`)].join('\n')
 }
 
 const QUIET = 0.08

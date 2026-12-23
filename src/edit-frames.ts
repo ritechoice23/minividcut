@@ -33,8 +33,10 @@ function drawGuide(context: CanvasRenderingContext2D, time: number) {
 /** Evenly chosen moments of the edit as JPEG data addresses. Whatever cannot be drawn is left out. */
 const TILE = 256
 const COLUMNS = 4
+/** Height of the strip that shows how loud the stretch around a still is. */
+const BARS = 22
 /** Many small stills on one sheet, each with its time, for finding a moment without looking at every picture. */
-export async function storyboard(doc: EditDocument, stopped: () => boolean, moments: readonly number[]): Promise<{ times: number[]; image?: string }> {
+export async function storyboard(doc: EditDocument, stopped: () => boolean, moments: readonly number[], loud: readonly (readonly number[])[] = []): Promise<{ times: number[]; image?: string }> {
   const { times, canvases } = await paintFrames(doc, stopped, moments, TILE, 25_000)
   if (!canvases.length) return { times }
   const { width, height } = canvases[0]
@@ -52,6 +54,12 @@ export async function storyboard(doc: EditDocument, stopped: () => boolean, mome
     context.fillStyle = '#fff'
     context.font = '13px Arial'
     context.fillText(`${times[at].toFixed(1)}s`, x + 5, y + 13)
+    const bars = loud[moments.indexOf(times[at])] ?? []
+    if (!bars.length) return
+    context.fillStyle = '#000b'
+    context.fillRect(x, y + height - BARS, width, BARS)
+    context.fillStyle = '#9fe'
+    bars.forEach((bar, part) => { const tall = Math.max(1, bar * (BARS - 2)); context.fillRect(x + part * width / bars.length, y + height - tall, Math.max(1, width / bars.length - 1), tall) })
   })
   return { times, image: sheet.toDataURL('image/jpeg', 0.72) }
 }

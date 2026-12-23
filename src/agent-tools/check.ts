@@ -1,17 +1,89 @@
 // Looks for mistakes in an edit the way a careful editor would before exporting. It works from
 // the edit itself, so it is the same check whoever or whatever made the change.
 
-import { editDuration, isClip, isText, isVisual, mediaById, trackCaptions, type EditDocument, type TextItem } from '../edit-doc.ts'
+import { editDuration, isClip, isText, isVisual, mediaById, trackCaptions, type ClipItem, type EditDocument, type TextItem } from '../edit-doc.ts'
 import { wordsIn } from '../tighten.ts'
 import type { Range } from '../clip'
 import { joinRanges, spokenWords } from './speech.ts'
+import type { Colour } from './picture.ts'
 import { quietParts, type Sounds } from './sound.ts'
 
-export type Problem = { kind: 'cut-word' | 'no-picture' | 'long-pause' | 'text-short' | 'text-wide' | 'text-overlap' | 'flash' | 'music-loud' | 'length' | 'tail'; at: number; text: string }
+export type Problem = { kind: 'cut-word' | 'no-picture' | 'long-pause' | 'text-short' | 'text-wide' | 'text-overlap' | 'flash' | 'music-loud' | 'length' | 'tail' | 'text-off' | 'jump-cut' | 'same-length' | 'dark' | 'still' | 'uneven' | 'faint'; at: number; text: string }
 
 const sec = (value: number) => `${(Math.round(value * 10) / 10).toFixed(1)}s`
 /** A pause longer than this stands out in finished speech. */
 const LONG_PAUSE = 1.5
+
+/** Things worth a thought that are often meant to be so. They never hold up a finished request. */
+const ADVICE = new Set<Problem['kind']>(['jump-cut', 'same-length', 'dark', 'still', 'uneven', 'faint'])
+export const isAdvice = (problem: Problem) => ADVICE.has(problem.kind)
+
+const endOf = (item: { start: number; length: number }) => item.start + item.length
+/** Cuts within one shot, framed the same on both sides, that nothing covers. */
+function bareCuts(doc: EditDocument): number[] {
+  const seen = doc.items.filter(isVisual).filter(item => !doc.tracks.find(track => track.id === item.track)?.hidden)
+  const level = (track: string) => doc.tracks.findIndex(entry => entry.id === track)
+  const framing = (clip: ClipItem) => [clip.props?.x ?? 0, clip.props?.y ?? 0, clip.props?.scale ?? 100].map(Math.round).join()
+  const clips = seen.filter(isClip)
+  return clips.flatMap(clip => {
+    const next = clips.find(other => other !== clip && other.track === clip.track && other.media === clip.media && Math.abs(other.start - endOf(clip)) < 0.02)
+    if (!next || next.transition || framing(clip) !== framing(next) || clip.props?.motion?.length || next.props?.motion?.length) return []
+    const jump = next.sourceStart - (clip.sourceStart + clip.length * (clip.props?.rate ?? 1))
+    // Further apart it is most likely another shot of the same file.
+    if (Math.abs(jump) < 0.1 || Math.abs(jump) > 60) return []
+    const covered = seen.some(item => 'media' in item && level(item.track) > level(clip.track) && item.start <= next.start + 0.02 && endOf(item) > next.start + 0.05)
+    return covered ? [] : [next.start]
+  }).sort((a, b) => a - b)
+}
+
+const EVEN = 6
+/** The longest run of shots that are all about the same length. */
+function evenShots(doc: EditDocument): { start: number; end: number; count: number; length: number } | undefined {
+  const main = doc.tracks.map(track => doc.items.filter(isClip).filter(clip => clip.track === track.id)).reduce((most, clips) => clips.length > most.length ? clips : most, [])
+  const shots = [...main].sort((a, b) => a.start - b.start)
+  let best: ClipItem[] = []
+  let run: ClipItem[] = []
+  for (const shot of shots) {
+    if (run.length && (Math.abs(shot.length - run[0].length) > run[0].length * 0.1 || shot.start - endOf(run.at(-1)!) > 0.1)) run = []
+    run = [...run, shot]
+    if (run.length > best.length) best = run
+  }
+  return best.length < EVEN ? undefined : { start: best[0].start, end: endOf(best.at(-1)!), count: best.length, length: best[0].length }
+}
+
+/** What only shows when the footage itself is measured: nothing to see, nothing moving, voices far apart in volume. */
+export async function checkFootage(doc: EditDocument, { colour, loudness, stopped }: {
+  colour?: (doc: EditDocument, clip: ClipItem) => Promise<Colour>
+  loudness?: (doc: EditDocument, media: string) => Promise<number | null>
+  stopped: () => boolean
+}): Promise<Problem[]> {
+  const found: Problem[] = []
+  const clips = doc.items.filter(isClip).filter(clip => clip.length >= 1 && !doc.tracks.find(track => track.id === clip.track)?.hidden && mediaById(doc, clip.media)?.kind === 'video')
+  if (colour) for (const clip of [...clips].sort((a, b) => b.length - a.length).slice(0, MEASURED)) {
+    if (stopped()) return found
+    // One file that cannot be read says nothing about the others.
+    const seen = await colour(doc, clip).catch(() => undefined)
+    if (seen?.white !== undefined && seen.white < 14) found.push({ kind: 'dark', at: clip.start, text: `${clip.id} at ${sec(clip.start)} is almost completely black.` })
+    else if (seen?.still && clip.length >= 5 && !clip.props?.freeze) found.push({ kind: 'still', at: clip.start, text: `Nothing moves in ${clip.id} for ${sec(clip.length)} from ${sec(clip.start)}. Fine for a slide or a screen, wrong if the camera froze.` })
+  }
+  if (loudness) {
+    const voices = [...new Set(doc.items.flatMap(item => (item.kind === 'clip' || item.kind === 'audio') && !item.props?.muted && !doc.tracks.find(track => track.id === item.track)?.muted && mediaById(doc, item.media)?.transcript.length ? [item.media] : []))]
+    const levels: { id: string; name: string; level: number }[] = []
+    for (const id of voices.slice(0, 12)) {
+      if (stopped()) return found
+      const level = await loudness(doc, id).catch(() => null)
+      const parts = doc.items.filter(item => 'media' in item && item.media === id && !item.props?.muted)
+      if (level !== null) levels.push({ id, name: mediaById(doc, id)!.name, level: level + parts.reduce((sum, item) => sum + (item.props?.gain ?? 0), 0) / parts.length })
+    }
+    levels.sort((a, b) => a.level - b.level)
+    const [low, high] = [levels[0], levels.at(-1)]
+    if (low && high && high.level - low.level >= 5) found.push({ kind: 'uneven', at: 0, text: `“${high.name}” is ${Math.round(high.level - low.level)} dB louder than “${low.name}”. match-volume evens that out.` })
+    if (high && high.level < -34) found.push({ kind: 'faint', at: 0, text: `The voice is very quiet, about ${Math.round(high.level)} LUFS. Raise it with the volume, or tell the person to level the sound when they export.` })
+  }
+  return found
+}
+/** Clips looked at for one check, the longest first. */
+const MEASURED = 20
 
 const middleOf = (item: TextItem) => 50 + (item.props?.y ?? 0) + (item.props?.title === 'Lower third' ? 30 : 0)
 const heightOf = (item: TextItem) => (item.props?.size ?? 56) / 480 * 100 * 1.2 * item.text.split('\n').length * (item.props?.scale ?? 100) / 100
@@ -51,6 +123,11 @@ export function checkEdit(doc: EditDocument, sounds: Sounds = new Map(), target?
     for (const item of pictures) if (item.length < 0.25) add('flash', item.start, `${item.id} is on screen for only ${item.length.toFixed(2)}s, at ${sec(item.start)}.`)
   }
 
+  const bare = bareCuts(doc)
+  if (bare.length) add('jump-cut', bare[0], `${bare.length} cut${bare.length === 1 ? '' : 's'} inside one shot with nothing over the join, so the picture jumps: ${bare.slice(0, 12).map(sec).join(', ')}${bare.length > 12 ? ' and more' : ''}. Common in talking videos; a cutaway or a slightly closer framing on one side hides the ones that stand out.`)
+  const even = evenShots(doc)
+  if (even) add('same-length', even.start, `The ${even.count} shots from ${sec(even.start)} to ${sec(even.end)} are all about ${sec(even.length)} long, which feels mechanical unless it follows a beat.`)
+
   const words = spokenWords(doc)
   if (words.length) {
     for (const part of quietParts(doc, sounds, LONG_PAUSE).parts) add('long-pause', part.start, `Nobody speaks from ${sec(part.start)} to ${sec(part.end)}.`)
@@ -59,6 +136,8 @@ export function checkEdit(doc: EditDocument, sounds: Sounds = new Map(), target?
   const texts = doc.items.filter(isText).filter(item => shown(item.track) && !item.props?.sticker)
   const captions: Range[] = doc.tracks.filter(track => !track.hidden).flatMap(track => trackCaptions(doc, track.id).filter(cue =>
     clips.some(clip => clip.track === track.id && clip.props?.caption !== 'Off' && cue.start >= clip.start - 0.01 && cue.start < clip.start + clip.length)))
+  // Bigger captions wrap, and grow upwards from where a single line sits.
+  const captionTop = 78 - Math.max(0, Math.max(100, ...clips.map(clip => clip.props?.captionSize ?? 100)) - 100) * 0.1
   for (const item of texts) {
     const letters = item.text.replace(/\s+/g, ' ').length
     const needed = 0.6 + letters / 18
@@ -68,7 +147,9 @@ export function checkEdit(doc: EditDocument, sounds: Sounds = new Map(), target?
     const room = 0.9 * (doc.format === 'portrait' ? 9 / 16 : 16 / 9)
     if (wide > room * 1.3) add('text-wide', item.start, `“${item.text.slice(0, 40)}” (${item.id}) is too wide for the frame. Use a smaller size or break the line.`)
     const [middle, half] = [middleOf(item), heightOf(item) / 2]
-    if (middle + half > 78 && middle - half < 91 && captions.some(cue => cue.start < item.start + item.length && cue.end > item.start)) add('text-overlap', item.start, `“${item.text.slice(0, 40)}” (${item.id}) sits on top of the captions.`)
+    const [across, wideHalf] = [50 + (item.props?.x ?? 0), Math.min(50, wide / (doc.format === 'portrait' ? 9 / 16 : 16 / 9) * 50)]
+    if (middle - half < -2 || middle + half > 102 || across - wideHalf * 0.7 < -8 || across + wideHalf * 0.7 > 108) add('text-off', item.start, `“${item.text.slice(0, 40)}” (${item.id}) runs over the edge of the frame. Move it inwards.`)
+    if (middle + half > captionTop && middle - half < 91 && captions.some(cue => cue.start < item.start + item.length && cue.end > item.start)) add('text-overlap', item.start, `“${item.text.slice(0, 40)}” (${item.id}) sits on top of the captions.`)
     for (const other of texts) {
       if (other.id <= item.id || other.start >= item.start + item.length || other.start + other.length <= item.start) continue
       if (Math.abs(middleOf(other) - middle) < (heightOf(other) / 2 + half) * 0.8 && Math.abs((other.props?.x ?? 0) - (item.props?.x ?? 0)) < 40) add('text-overlap', Math.max(item.start, other.start), `${item.id} and ${other.id} are texts on top of each other.`)

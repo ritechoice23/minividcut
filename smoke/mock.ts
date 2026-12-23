@@ -52,6 +52,11 @@ async function pretendEditor({ request, events }: any) {
   events.onmessage({ kind: 'thought', text: 'The clip opens with a false start, so I am looking for where the sentence begins again.' })
   await pause(800)
   await use('read-words', {})
+  if (request.turn.includes('second look at this edit')) return say('0:12 the title comes too late.')
+  if (request.turn.includes('did not make this edit watched it')) {
+    await use('add-text', { text: 'Sooner', at: 0, length: 2, reason: 'The second look asked for it' })
+    return say('The video is ready, and the title now comes sooner.')
+  }
   if (request.turn.includes('Do not change anything yet')) return say('My plan:\n1. Take out the long pauses.\n2. Add a short title.\nSay “go”, or tell me what to change.')
   if (request.turn.includes('save-video')) {
     for (const [at, name] of ['The one thing', 'An hour saved'].entries()) {

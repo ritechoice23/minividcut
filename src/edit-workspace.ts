@@ -38,7 +38,7 @@ export const inspectorTabs = (kind: Item['kind']): readonly InspectorTab[] => pa
 /** The properties each tab holds, so a tab can be reset without touching the others. */
 const tabProps: Record<InspectorTab, readonly (keyof Props)[]> = {
   Layout: ['scale', 'x', 'y', 'rotation', 'opacity', 'crop', 'blend', 'fit'],
-  Look: ['filter', 'intensity', 'warmth', 'contrast', 'saturation', 'brightness', 'caption'],
+  Look: ['filter', 'intensity', 'warmth', 'contrast', 'saturation', 'brightness', 'caption', 'captionSize'],
   Effects: ['mask', 'chroma', 'fx', 'fxOff'],
   Motion: ['animation', 'motion', 'easing', 'direction'],
   Audio: ['gain', 'fadeIn', 'fadeOut', 'muted', 'duck', 'duckLevel', 'enhance'],

@@ -90,6 +90,21 @@ export function quietParts(doc: EditDocument, sounds: Sounds, least: number): { 
   return { parts: without(overlapOf(parts, covered), words).filter(part => part.end - part.start >= least).sort((a, b) => a.start - b.start), unsure: [...unsure] }
 }
 
+/** Loudness over a stretch in `count` parts, 0 to 1: of the edit as it plays, or of one file in its own time. */
+export function loudnessOver(doc: EditDocument, sounds: Sounds, range: Range, count: number, media?: string): number[] {
+  const clips = heard(doc)
+  const loud = (id: string, time: number) => { const steps = sounds.get(id); return steps?.length ? (steps[Math.floor(time / STEP)] ?? 0) / 255 : 0 }
+  return Array.from({ length: count }, (_, part) => {
+    let most = 0
+    for (let probe = 0; probe < 4; probe++) {
+      const time = range.start + (range.end - range.start) * (part + (probe + 0.5) / 4) / count
+      if (media) most = Math.max(most, loud(media, time))
+      else for (const clip of clips) if (time >= clip.start && time < clip.start + clip.length) most = Math.max(most, loud(clip.media, timelineToSource(clip, time)))
+    }
+    return most
+  })
+}
+
 /** The moment within `search` where a cut is heard least, close to `wanted` when several are as good. */
 export function quietestMoment(doc: EditDocument, sounds: Sounds, track: string, wanted: number, search: Range): number {
   let best = wanted

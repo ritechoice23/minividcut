@@ -115,7 +115,7 @@ export function validate(base: Doc, draft: Doc, pins: Pin[]) {
         if ((pin === 'Titles' && i.kind === 'text') || (pin === 'Mix' && i.kind === 'audio') || pin === 'scene:' + i.id)
           return [i]
         if (isVisual(i) && pin === 'Color') return [[i.id, i.props?.filter, i.props?.intensity]]
-        if (i.kind === 'clip' && pin === 'Captions') return [[i.id, i.props?.caption]]
+        if (i.kind === 'clip' && pin === 'Captions') return [[i.id, i.props?.caption, i.props?.captionSize]]
         return []
       })
     if (JSON.stringify(part(base)) !== JSON.stringify(part(draft)))

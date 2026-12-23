@@ -32,6 +32,8 @@ export const ranges = {
   duckLevel: [-40, 0, -12],
   /** How much noise is taken out, in dB, when the sound is cleaned up. */
   noise: [3, 30, 10],
+  /** Size of the captions against how they are normally drawn, in percent. */
+  captionSize: [50, 200, 100],
   tracking: [-10, 50, 0],
   outline: [0, 30, 0],
   boxOpacity: [0, 100, 0],

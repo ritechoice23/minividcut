@@ -194,6 +194,22 @@ function keyedPicture(img: Picture, width: number, height: number, key: NonNulla
   }
   return { canvas }
 }
+/** Height of a caption line against the size of its letters. */
+const CAPTION_STEP = 1.25
+/** How big a caption is drawn and which line each word is on. `percent` is against one line shrunk to fit `room`. */
+export function captionLines(words: readonly number[], room: number, percent: number): { scale: number; rows: number[]; widths: number[] } {
+  const total = words.reduce((sum, width) => sum + width, 0)
+  // One very long word still has to fit.
+  const scale = Math.min(Math.min(1, room / total) * percent / 100, room / Math.max(...words, 1))
+  const widths = [0]
+  const rows = words.map(width => {
+    if (widths.at(-1)! > 0 && (widths.at(-1)! + width) * scale > room * 1.0001) widths.push(0)
+    widths[widths.length - 1] += width
+    return widths.length - 1
+  })
+  return { scale, rows, widths }
+}
+
 export function captionMap(doc: EditDocument) {
   return new Map(doc.tracks.map((t) => [t.id, trackCaptions(doc, t.id)]))
 }
@@ -368,22 +384,34 @@ export function paint(
     ctx.globalAlpha *= (entering ? 1 : captionLayer.progress) * (above?.item.transition?.kind === 'crossfade' ? 1 - above.progress : 1)
   }
   const words = cue.words.filter((word) => mode !== 'Word by word' || (time >= word.start && time < word.end))
+    // A line without a time for each word comes as one long word, which could not wrap.
+    .flatMap(word => word.text.trim().split(/\s+/).map(text => ({ ...word, text })))
   // Minimal is quieter than the rest: smaller, regular weight, a thin shadow and no highlight.
   const minimal = mode === 'Minimal'
   const size = h * (minimal ? 0.041 : 0.052)
   ctx.font = (minimal ? '400 ' : 'bold ') + size + 'px ' + (mode === 'Serif' ? 'Georgia' : 'Arial')
   ctx.textBaseline = 'middle'
-  const width = words.reduce((sum, word) => sum + ctx.measureText(word.text.trim() + ' ').width, 0)
   ctx.translate(w / 2, h * 0.84)
-  const scale = Math.min(1, (w * 0.92) / width)
-  ctx.scale(scale, scale)
-  let x = -width / 2
+  const wanted = (captionLayer ?? layers.at(-1))?.item.props?.captionSize ?? 100
+  // One line, shrunk until it fits, is the normal size. Anything bigger wraps instead of shrinking again.
+  const lines = captionLines(words.map(word => ctx.measureText(word.text.trim() + ' ').width), w * 0.92, wanted)
+  ctx.scale(lines.scale, lines.scale)
   if (mode === 'Soft box') {
     ctx.fillStyle = '#111c'
-    ctx.fillRect(x - size * 0.2, -size * 0.75, width + size * 0.4, size * 1.5)
+    const widest = Math.max(...lines.widths)
+    ctx.fillRect(-widest / 2 - size * 0.2, -size * (0.75 + (lines.widths.length - 1) * CAPTION_STEP), widest + size * 0.4, size * (1.5 + (lines.widths.length - 1) * CAPTION_STEP))
   }
-  for (const word of words) {
+  let x = 0
+  let y = 0
+  let row = -1
+  for (const [at, word] of words.entries()) {
     const str = word.text.trim() + ' '
+    if (lines.rows[at] !== row) {
+      row = lines.rows[at]
+      x = -lines.widths[row] / 2
+      // The last line stays where a single line sits, so more lines grow upwards.
+      y = -(lines.widths.length - 1 - row) * size * CAPTION_STEP
+    }
     ctx.shadowColor = minimal ? '#0009' : '#000'
     ctx.shadowBlur = minimal ? 3 : 7
     ctx.fillStyle =
@@ -392,7 +420,7 @@ export function paint(
         : mode === 'Highlight' && time >= word.start && time < word.end
           ? '#cefa72'
           : 'white'
-    ctx.fillText(str, x, 0)
+    ctx.fillText(str, x, y)
     x += ctx.measureText(str).width
   }
   ctx.restore()

@@ -1,7 +1,7 @@
 import { useCapture } from './capabilities'
 import { Phone } from './Phone'
 import type { Pairing } from './client'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -9,16 +9,13 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { Square } from 'lucide-react'
 import { ContextMenu, type MenuState } from '../ContextMenu'
 import { ProjectTitle } from '../ProjectTitle'
-import { latest, recorder } from './client'
+import { recorder } from './client'
 import { CropTool } from './CropTool'
 import { Inspector, type InspectorActions } from './Inspector'
-import {
-  arrange, capacity, defaultFraming, exclude, expand, include, isFull, promote, prune, reframe, reorder, rounded, swap,
-  type Arrangement, type Framing, type Preset,
-} from './layout'
+import { defaultFraming } from './layout'
 import { boostsWith, controlsWith, listedWith, savedLooksWith, savedSettings, unheardWith } from './device-settings'
 import { endsStream, reason, startPrompt } from './prompts'
-import { addedWindows, emptyScenes, screenIn, tileSpace, withArea, withoutSources, withPicture, withWindows, type Scenes } from './scenes'
+import { tileSpace } from './scenes'
 import { menuFor, type MenuContext } from './menus'
 import { Ask, type Question } from './parts'
 import { Sources, type SourceActions } from './Sources'
@@ -28,12 +25,13 @@ import { clockLabel, DEFAULTS, health, listening as listeningOn, nextLabel, woul
 import { useDevices } from './useDevices'
 import { useRecordPreferences } from './useRecordPreferences'
 import { useRecorderSession, useRecorderStartup } from './useRecorderSession'
+import { useScenes, useSceneSync } from './useScenes'
 import { Transport, type TransportActions } from './Transport'
 import { StudioVoice, type VoiceSource } from './StudioVoice'
 import { WindowsPicker } from './WindowsPicker'
 import { onFocus, windowsMode } from './windows-client'
 import { follow, isChosenWindow, MAX_PICTURES } from './windows'
-import { isPicture, isScreen, type Input, type Look, type Output, type Rect, type Session, type Source, type Tile } from './types'
+import { isPicture, isScreen, type Input, type Look, type Output, type Rect, type Session, type Source } from './types'
 import './recording.css'
 
 /** Whether chosen windows follow the keyboard. On unless turned off. */
@@ -52,12 +50,13 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const recording = useRecorderSession()
   const { session, setSession, error, setError, revision, accept, run, patchSource } = recording
   const { preferences, remember } = useRecordPreferences()
-  const [scenes, setScenes] = useState<Scenes>(emptyScenes)
-  const [selected, setSelected] = useState<string | null>(null)
   const [arranging, setArranging] = useState(false)
   const [question, setQuestion] = useState<Question | null>(null)
   const [drawer, setDrawer] = useState<'left' | 'right' | null>(null)
-  const [past, setPast] = useState<Arrangement[]>([])
+  const sources = session?.sources
+  const portrait = session?.output.portrait ?? preferences.portrait
+  const scenes = useScenes({ sources, portrait, preferences, remember, ask: setQuestion })
+  const { selected, setSelected, scene, tiles, shown, isScreenId, framingOf, cropped, commit, toggle, reframeSource } = scenes
   const [pairing, setPairing] = useState<Pairing | null>(null)
   const [pairingBusy, setPairingBusy] = useState(false)
   const pairingSource = session?.sources.find(source => source.kind === 'phone' && source.deviceId === pairing?.room)
@@ -98,7 +97,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const { inputs, outputs, screenSupported, scanning, refresh, listening } = useDevices({ watching: Boolean(session) && !hidden, preferences, setError })
   useRecorderStartup({
     recorder: recording, capture, preferences, refresh, closeRequest: () => closeRequest.current(),
-    adopt: (adopted, first) => { setScenes(adopted); setSelected(first) },
+    adopt: scenes.adopt,
   })
 
   // Cameras and microphones are released while another tab is open, unless a take is running.
@@ -130,18 +129,8 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
 
   useEffect(() => { if (ready) void recorder.monitorDelay(listening.delay).catch(() => {}) }, [ready, listening.delay])
 
-  const sources = session?.sources
-  const portrait = session?.output.portrait ?? preferences.portrait
-  const side = portrait ? 'portrait' : 'landscape'
-  const isScreenId = useCallback((id: string) => isScreen(sources?.find(source => source.id === id)?.kind ?? 'camera'), [sources])
-  // A source that was removed leaves both orientations at once.
-  const scene = useMemo(() => prune(scenes[side], id => Boolean(sources?.some(source => source.id === id))), [scenes, side, sources])
-  const tiles = useMemo(() => arrange(scene, portrait, isScreenId), [scene, portrait, isScreenId])
-  const shown = tiles.map(tile => tile.source)
   const pictures = sources?.filter(source => isPicture(source.kind)) ?? []
   const current = pictures.find(source => source.id === selected) ?? null
-  const framingOf = (id: string) => scene.framing[id] ?? defaultFraming(isScreenId(id))
-  const cropped = (id: string) => !isFull(framingOf(id).crop)
   const cropSource = pictures.find(source => source.id === cropping) ?? null
   const focus = cropSource?.id ?? null
   useEffect(() => {
@@ -170,24 +159,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     return () => window.removeEventListener('keydown', key)
   }, [hidden, cropping, capturing, mark])
 
-  /** What the recording last confirmed it is drawing. A hidden source stays "Hiding…" until it leaves this. */
-  const [applied, setApplied] = useState<string[] | null>(null)
-  const hiding = applied ? applied.filter(id => !shown.includes(id)) : []
-  const sendScene = useMemo(() => latest(async (next: Tile[]) => {
-    try {
-      accept(await recorder.scene(++revision.current, next))
-      // The recording now draws exactly these, so anything left out of them is gone from the picture.
-      setApplied(next.map(tile => tile.source))
-    } catch (problem) { setError(reason(problem)) }
-  }), [accept])
-  const tilesText = JSON.stringify(tiles)
-  useEffect(() => { if (ready) void sendScene(JSON.parse(tilesText) as Tile[]) }, [ready, sendScene, tilesText])
-
-  /** Applies one change to the layout and keeps the previous one for Undo. */
-  const commit = (next: Arrangement, remembered = true) => {
-    if (remembered) setPast(items => [...items.slice(-49), scene])
-    setScenes(all => ({ ...all, [side]: next }))
-  }
+  const hiding = useSceneSync({ ready, tiles, shown, accept, setError, revision })
 
   const addTo = (next: Session | null, before: Source[]) => {
     const added = next?.sources.find(source => !before.some(old => old.id === source.id))
@@ -200,10 +172,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     if (clean) void run(recorder.clean(added.id, true))
     if (cancel) void run(recorder.cancel(added.id, true))
     if (unheard) void run(recorder.hear(added.id, false))
-    if (!isPicture(added.kind)) return added
-    setPast([])
-    setScenes(all => withPicture(all, added.id, screenIn(next), preferences.presets))
-    setSelected(added.id)
+    if (isPicture(added.kind)) scenes.addPicture(next, added.id)
     return added
   }
   const before = sources ?? []
@@ -217,20 +186,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     const added = next?.sources.find(source => isScreen(source.kind) && !before.some(old => old.id === source.id))
     if (added) { setPendingArea(added.id); setCropping(added.id) }
   }
-  // A chosen window that was closed leaves the layout, which closes up, instead of a blank tile.
-  const closedWindows = (sources ?? []).filter(source => isChosenWindow(source) && source.status === 'lost').map(source => source.id).join(' ')
-  useEffect(() => {
-    if (!closedWindows) return
-    setScenes(all => withoutSources(all, closedWindows.split(' ')))
-  }, [closedWindows])
-  /** Puts windows added in Windows mode into both layouts, in the order they were ticked. */
-  const placeWindows = (next: Session, keys: string[]) => {
-    const ids = addedWindows(next, keys, before)
-    if (!ids.length) return
-    setPast([])
-    setScenes(all => withWindows(all, ids, screenIn(next)))
-    setSelected(ids[0])
-  }
+  const placeWindows = (next: Session, keys: string[]) => scenes.addWindows(next, keys, before)
   const shareWindows = async (keys: string[]) => {
     setChoosingBusy(true)
     try {
@@ -257,7 +213,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     if (next !== scene) commit(next, false)
   }
   const remove = (id: string) => {
-    setScenes(all => withoutSources(all, [id]))
+    scenes.drop(id)
     void run(recorder.remove(id))
   }
   const pairPhone = async (replace?: string) => {
@@ -275,12 +231,6 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   }
   const reconnect = (id: string) => before.some(s => s.id === id && s.kind === 'phone')
     ? void pairPhone(id) : void run(recorder.reconnect(id))
-  const toggle = (id: string) => {
-    if (shown.includes(id)) commit(exclude(scene, id))
-    else if (scene.order.includes(id) || tiles.length >= capacity(scene.preset)) commit(promote(scene, id))
-    else commit(include(scene, id, portrait, isScreenId))
-    setSelected(id)
-  }
 
   const setOutput = (change: Partial<Output>) => {
     if (!session) return
@@ -295,17 +245,6 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     } catch (problem) { setError(reason(problem)) }
   }
 
-  const choose = (preset: Preset) => {
-    const apply = () => {
-      commit({ ...scene, preset, manual: null })
-      if (preset !== 'solo') remember({ presets: { ...preferences.presets, [side]: preset } })
-    }
-    if (!scene.manual) { apply(); return }
-    setQuestion({
-      title: 'Replace your arrangement?', body: 'You placed these pictures by hand. A layout puts them back in its own places. Undo brings yours back.',
-      actions: [{ label: 'Keep mine', run: () => {} }, { label: 'Replace', primary: true, run: apply }],
-    })
-  }
 
   const canStart = !cropping && tiles.length > 0 && !(session?.encoderCheck && 'Err' in session.encoderCheck)
   const start = (continuing = false) => {
@@ -422,26 +361,16 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     },
     refresh: () => void refresh(), select: setSelected,
   }
-  const manual = (change: (tiles: Tile[]) => Tile[]) => commit({ ...scene, manual: change(tiles) })
-  /** A region belongs to the source, so both orientations get it. The rest is kept for each. */
-  const reframeSource = (id: string, change: Partial<Framing>) => {
-    commit(reframe(scene, id, change, isScreenId(id)), 'crop' in change)
-    const { crop } = change
-    const other = portrait ? 'landscape' : 'portrait'
-    if (crop && isScreenId(id)) setPast([])
-    if (crop) setScenes(all => ({ ...all, [other]: reframe(all[other], id, { crop, zoom: 1, panX: .5, panY: .5 }, isScreenId(id)) }))
-  }
   const cancelCrop = () => {
     if (pendingArea) { remove(pendingArea); setPendingArea(null) }
     setCropping(null)
   }
   const applyCrop = (id: string, crop: Rect) => {
     if (id === pendingArea) {
-      setScenes(all => withArea(all, id, isScreenId, crop))
+      scenes.addArea(id, crop)
       setPendingArea(null)
-      setSelected(id)
     } else reframeSource(id, { crop, zoom: 1, panX: .5, panY: .5, ...(isScreenId(id) ? { fit: true } : {}) })
-    if (isScreenId(id)) setPast([])
+    if (isScreenId(id)) scenes.forgetUndo()
     setCropping(null)
   }
   const auto = (id: string) => void (async () => {
@@ -449,21 +378,9 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     if (look) remember({ looks: { ...preferences.looks, [look.deviceId]: look.look } })
   })()
   const stageActions: StageActions = {
-    orient: tall => { setPast([]); setArranging(false); setOutput({ portrait: tall }) },
-    choose, swap: () => commit(swap(scene)), select: setSelected, hide: toggle,
-    place: (next, first) => commit({ ...scene, manual: next }, first),
-    // Placing the picture belongs to the source, and each orientation keeps its own.
-    pan: (id, panX, panY, first) => commit(reframe(scene, id, { panX, panY }, isScreenId(id)), first),
-    crop: id => { setDrawer(null); setSelected(id); setCropping(id) }, expand: id => { setSelected(id); manual(items => expand(items, id)) },
-    undo: () => {
-      const last = past.at(-1)
-      if (!last) return
-      setPast(items => items.slice(0, -1))
-      commit(last, false)
-    },
-    reset: () => commit({ ...scene, manual: null }),
-    raise: (id, forward) => manual(items => reorder(items, id, forward)),
-    round: (id, circle) => manual(items => items.map(tile => tile.source === id ? rounded(tile, circle, portrait) : tile)),
+    ...scenes.actions,
+    orient: tall => { scenes.forgetUndo(); setArranging(false); setOutput({ portrait: tall }) },
+    crop: id => { setDrawer(null); setSelected(id); setCropping(id) },
     addCamera: () => {
       const camera = inputs.find(input => input.kind === 'camera' && !before.some(source => source.deviceId === input.id))
       if (camera) void add(camera)
@@ -522,7 +439,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const context: MenuContext = {
     capture,
     studioVoice: transportActions.studioVoice,
-    session, inputs, tiles, order: scene.order, preset: scene.manual ? null : scene.preset, portrait, arranging, canUndo: past.length > 0,
+    session, inputs, tiles, order: scene.order, preset: scene.manual ? null : scene.preset, portrait, arranging, canUndo: scenes.canUndo,
     minimize: preferences.minimize, copied, canStart,
     phone: sourceActions.phone, add: sourceActions.add, addSystem: sourceActions.addSystem, addCamera: stageActions.addCamera, share: sourceActions.share, shareArea: sourceActions.shareArea, refresh: sourceActions.refresh,
     toggle, crop: stageActions.crop, expand: stageActions.expand, frame: reframeSource, round: stageActions.round, raise: stageActions.raise,
@@ -532,7 +449,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     reconnect, remove, mix: sourceActions.mix, clean: sourceActions.clean, cancel: sourceActions.cancel, boost: sourceActions.boost, level: sourceActions.level,
     alone: id => sounds.forEach(source => { if (source.muted !== (source.id !== id)) sourceActions.mix(source.id, source.gain, source.id !== id) }),
     muteAll: muted => sounds.forEach(source => { if (source.muted !== muted) sourceActions.mix(source.id, source.gain, muted) }),
-    master: sourceActions.master, monitor: sourceActions.monitor, hear: sourceActions.hear, canMonitor: Boolean(listening.output) && !wouldEcho(before, listening), choose, swap: stageActions.swap, orient: stageActions.orient,
+    master: sourceActions.master, monitor: sourceActions.monitor, hear: sourceActions.hear, canMonitor: Boolean(listening.output) && !wouldEcho(before, listening), choose: stageActions.choose, swap: stageActions.swap, orient: stageActions.orient,
     fullScreen: () => void frame.current?.requestFullscreen(), start: () => start(), stop, pause: transportActions.pause, mark, folder: transportActions.chooseFolder, reveal: transportActions.reveal,
     shield: inspectorActions.shield, setMinimize: inspectorActions.minimize, recommended: inspectorActions.recommended,
   }
@@ -573,7 +490,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
       <Sources session={pendingArea ? { ...session, sources: session.sources.filter(item => item.id !== pendingArea) } : session} inputs={inputs} outputs={outputs} listening={listening} shown={shown} hiding={hiding} selected={selected} cropped={cropped} screenSupported={screenSupported} scanning={scanning}
         naming={naming} setNaming={setNaming} actions={sourceActions} live={liveActions} />
       <Stage session={session} portrait={portrait} preset={scene.manual ? null : scene.preset} order={scene.order} tiles={tiles} selected={selected}
-        arranging={arranging} canUndo={past.length > 0} setArranging={setArranging} frame={frame} actions={stageActions}
+        arranging={arranging} canUndo={scenes.canUndo} setArranging={setArranging} frame={frame} actions={stageActions}
         cropper={cropSource && <CropTool key={cropSource.id} source={cropSource} crop={framingOf(cropSource.id).crop} space={space(cropSource.id)}
           onApply={crop => applyCrop(cropSource.id, crop)} onCancel={cancelCrop} />} />
       <Inspector session={session} source={current} inputs={inputs} visible={current ? shown.includes(current.id) : false}

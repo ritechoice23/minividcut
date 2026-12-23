@@ -1,4 +1,4 @@
-// // The Design panel: text, image and shape layers on the clip or on every clip.
+// The Design panel: text, image and shape layers on the clip or on every clip.
 import { reorderDesignLayer } from '../design-layers'
 import { DesignMenu, type DesignEntry, type ProjectLayerEntry } from '../DesignMenu'
 import { setSelectedDesignId } from './editor-shared'

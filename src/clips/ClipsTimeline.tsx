@@ -1,10 +1,10 @@
 // The Clips timeline: its toolbar, the ruler, the video, captions and music lanes, the clips
 // and marks on them, and the status bar under it.
 import { Film, Music2, Plus, Sparkles, Split } from 'lucide-react'
-import { Fragment, type CSSProperties } from 'react'
+import { Fragment, useMemo, type CSSProperties } from 'react'
 import type { ActivityJob } from '../ActivityPanel'
 import type { CaptionCue } from '../captions'
-import { clipDuration, clipSegments, keptDuration, keptParts, stamp, type Clip, type Range } from '../clip'
+import { clipDuration, clipSegments, keptDuration, keptParts, stamp, type Range } from '../clip'
 import { clipColor } from '../ClipRow'
 import { EDITOR_HINTS } from '../editor-guidance'
 import { MarkerFlags } from '../MarkerFlags'
@@ -32,11 +32,11 @@ import { useEditingCaptionJob, useReviewed } from './caption-store'
 import { useActiveMusic, useMusicPath } from './music-store'
 import { useFind } from './find-store'
 import { clipActions } from './action-registry'
+import { effectiveMusic } from '../music'
 
 export type ClipsTimelineProps = {
   activeJob: ActivityJob
   activityJobs: ActivityJob[]
-  deletedRanges: Range[]
   filmTiles: { time: number; index: number; left: number; }[]
   footerRedo: boolean
   footerUndo: boolean
@@ -44,7 +44,6 @@ export type ClipsTimelineProps = {
   labelRowCount: number
   labelRowOf: Map<number, number>
   linkPercent: number | undefined
-  musicMarks: { key: string; clip: Clip; start: number; end: number; first: boolean; own: boolean; name: string; }[]
   musicTrack: MusicTrack | undefined
   nextStep: "split" | "export" | "import" | "transcribe" | "tighten"
   overlaps: { start: number; end: number; }[]
@@ -58,8 +57,8 @@ export type ClipsTimelineProps = {
 
 export function ClipsTimeline(props: ClipsTimelineProps) {
   const {
-    activeJob, activityJobs, deletedRanges, filmTiles, footerRedo, footerUndo, frames, labelRowCount, labelRowOf,
-    linkPercent, musicMarks, musicTrack, nextStep, overlaps, overviewTiles, showHint, soundPeaks, status, timelineCues,
+    activeJob, activityJobs, filmTiles, footerRedo, footerUndo, frames, labelRowCount, labelRowOf,
+    linkPercent, musicTrack, nextStep, overlaps, overviewTiles, showHint, soundPeaks, status, timelineCues,
     timelinePeaks,
   } = props
   const {
@@ -103,6 +102,27 @@ export function ClipsTimeline(props: ClipsTimelineProps) {
   const linkProgress = useSession(state => state.linkProgress)
   const sourceHasNoAudio = useSession(state => state.sourceHasNoAudio)
   const duration = useSession(selectDuration)
+  const projectMusic = useClipDocument(state => state.projectMusic)
+  const deletedRanges = useMemo(() => {
+    const gaps: Range[] = []
+    let previous = 0
+    for (const kept of keptRanges) {
+      if (kept.start > previous + 0.000001) gaps.push({ start: previous, end: kept.start })
+      previous = Math.max(previous, kept.end)
+    }
+    if (previous < duration - 0.000001) gaps.push({ start: previous, end: duration })
+    return gaps
+  }, [keptRanges, duration])
+  // Music lane: one mark under every clip that has music, in the clip's
+  // colour, so it is clear which clip each track belongs to.
+  const musicMarks = clips.flatMap(clip => {
+    const music = effectiveMusic(projectMusic, clip.music)
+    if (!music) return []
+    return visiblePieces(clip, toView).map((segment, index) => ({
+      key: `${clip.id}-${index}`, clip, start: segment.start, end: segment.end, first: index === 0,
+      own: clip.music !== undefined, name: musicTrackName(music.track),
+    }))
+  })
   const hasSource = useSession(selectHasSource)
   const video = videoElement
   return (

@@ -1,4 +1,4 @@
-// // A folder of videos open in Clips: its video list, search across the folder, and opening one video.
+// A folder of videos open in Clips: its video list, search across the folder, and opening one video.
 import type { Dispatch, SetStateAction } from 'react'
 import { setAppTab } from '../app-store'
 import { MAX_CLIPS } from '../clip'

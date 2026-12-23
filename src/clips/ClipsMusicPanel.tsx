@@ -1,4 +1,4 @@
-// // The Music panel: the project's or the selected clip's music and its mix.
+// The Music panel: the project's or the selected clip's music and its mix.
 import { validRange } from '../clip'
 import type { Music } from '../music'
 import { MusicMenu, type ImportedTrack } from '../MusicMenu'

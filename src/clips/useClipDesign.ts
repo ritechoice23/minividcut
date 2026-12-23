@@ -158,8 +158,8 @@ export function useClipDesign(context: ClipDesignContext) {
     setSelectedDesignId(layer.id)
   }
   registerClipActions({
-    addDesign, changeDesign, copyTextDesign, importImageDesign, jumpToDesign, setSharedAddTarget, shareDesign,
-    updateDesign
+    addDesign, changeDesign, copyTextDesign, importImageDesign, jumpToDesign, recordDesignTyping,
+    setSharedAddTarget, shareDesign, updateDesign
   })
   return {
     setSharedAddTarget, recordDesignTyping, localDesign, activeDesign, designImages, selectedLayerId,

@@ -1,5 +1,5 @@
 // The tool rail down the left of Clips: Find Clips and the buttons that open each panel.
-import { Film, LoaderCircle, Sparkles } from 'lucide-react'
+import { AudioLines, Clapperboard, Crop, Film, Layers, LoaderCircle, Music2, Palette, Sparkles, Subtitles } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { Panel } from './editor-shared'
 import { selectHasSource, useSession } from './session-store'
@@ -8,14 +8,28 @@ import { selectBusy, useExportState } from './export-store'
 import { useCanOpenPanels } from './derived'
 import { useFind } from './find-store'
 import { clipActions } from './action-registry'
+import { useCaptionsRunning } from './caption-store'
+import { useSpeech } from './speech-store'
 
 export type ClipsRailProps = {
   multipleVideos: boolean
-  items: { id: Exclude<Panel, null>; label: string; icon: ReactNode; badge?: number; busy?: boolean; }[]
+  /** How many design layers show on the current clip or range, for the Design button's badge. */
+  designCount: number
 }
 
 export function ClipsRail(props: ClipsRailProps) {
-  const { multipleVideos, items } = props
+  const { multipleVideos, designCount } = props
+  const captionsRunning = useCaptionsRunning()
+  const listening = useSpeech(state => state.listening)
+  const items: { id: Exclude<Panel, null>; label: string; icon: ReactNode; badge?: number; busy?: boolean }[] = [
+    { id: 'captions', label: 'Captions', icon: <Subtitles size={19} />, busy: captionsRunning },
+    { id: 'transcript', label: 'Transcript', icon: <AudioLines size={19} />, busy: listening !== null },
+    { id: 'design', label: 'Design', icon: <Layers size={19} />, badge: designCount || undefined },
+    { id: 'music', label: 'Music', icon: <Music2 size={19} /> },
+    { id: 'bookends', label: 'Intro/Outro', icon: <Clapperboard size={19} /> },
+    { id: 'frame', label: 'Frame', icon: <Crop size={19} /> },
+    { id: 'color', label: 'Color', icon: <Palette size={19} /> },
+  ]
   const { togglePanel } = clipActions
   const momentRunning = useFind(state => state.momentRunning)
   const folderSearch = useFind(state => state.folderSearch)

@@ -1,4 +1,4 @@
-// // The Intro/Outro panel: the videos played before and after each clip.
+// The Intro/Outro panel: the videos played before and after each clip.
 import { BookendsMenu } from '../BookendsMenu'
 import { validRange } from '../clip'
 import { EXTENSIONS } from './editor-shared'

@@ -1,4 +1,4 @@
-// // The Transcript panel: the heard words, edited to cut the clip.
+// The Transcript panel: the heard words, edited to cut the clip.
 import type { CaptionCue } from '../captions'
 import type { Range } from '../clip'
 import { TranscriptEditor } from '../TranscriptEditor'

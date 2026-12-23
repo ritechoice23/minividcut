@@ -39,7 +39,7 @@ export type ClipActions =
   & From<typeof useClipTitles, 'confirmSpeechDownload' | 'confirmTitleDownload' | 'titleClip'
     | 'toggleAutoTitles'>
   & From<typeof useClipDesign, 'addDesign' | 'changeDesign' | 'copyTextDesign' | 'importImageDesign'
-    | 'jumpToDesign' | 'setSharedAddTarget' | 'shareDesign' | 'updateDesign'>
+    | 'jumpToDesign' | 'recordDesignTyping' | 'setSharedAddTarget' | 'shareDesign' | 'updateDesign'>
   & From<typeof useFindClips, 'addPickedMoments' | 'clearMoments' | 'previewMoment' | 'requestSearch'>
   & From<typeof useClipTranscript, 'applyTranscriptEdit' | 'listenToVideo' | 'listenToVideoStable'
     | 'previewTranscriptCut' | 'seekTimeline' | 'transcribeMedia'>

@@ -1,4 +1,4 @@
-// // The Find Clips panel in the Clips editor: the search, its results and Split by Time.
+// The Find Clips panel in the Clips editor: the search, its results and Split by Time.
 import type { Dispatch, SetStateAction } from 'react'
 import { setPreferences, useApp } from '../app-store'
 import { splitRange } from '../clip'

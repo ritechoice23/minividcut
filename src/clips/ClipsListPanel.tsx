@@ -1,4 +1,4 @@
-// // The clips list: every clip with its thumbnail, review, and the list's actions.
+// The clips list: every clip with its thumbnail, review, and the list's actions.
 import { validRange, type Clip } from '../clip'
 import type { ClipRowActions } from '../ClipRow'
 import { ClipsSheet } from './ClipsSheet'

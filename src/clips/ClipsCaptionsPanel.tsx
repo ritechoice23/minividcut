@@ -1,4 +1,4 @@
-// // The Captions panel: writing, editing and styling captions, and caption files.
+// The Captions panel: writing, editing and styling captions, and caption files.
 import { isTauri } from '@tauri-apps/api/core'
 import { CaptionsSheet } from './CaptionsSheet'
 import { selectHasSource, useSession } from './session-store'

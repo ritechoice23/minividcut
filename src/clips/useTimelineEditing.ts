@@ -3,21 +3,18 @@
 // the frame sits in the picture.
 import { Channel, invoke } from '@tauri-apps/api/core'
 import type { LucideIcon } from 'lucide-react'
-import type {
-  Dispatch, JSXElementConstructor, ReactElement, PointerEvent as ReactPointerEvent, RefObject, SetStateAction,
-} from 'react'
+import type { Dispatch, PointerEvent as ReactPointerEvent, RefObject, SetStateAction } from 'react'
 import { captionSlice, type CaptionCue, type CaptionStyle } from '../captions'
 import {
   clipSegments, deleteFromRanges, keptDuration, keptParts, MAX_CLIPS, MIN_RANGE, moveBoundary, resizeClipEdge, stamp,
   validRange, withSegments, type Clip, type Range,
 } from '../clip'
-import type { VideoInfo } from '../clip-draft'
 import type { DesignLayer } from '../design-layers'
 import { activeTime, playbackClock } from '../editor-store'
 import { frameTravel, panPosition, positionOnFace, type FramePosition, type Framing } from '../framing'
 import type { Moment } from '../moments'
 import type { Format } from '../preferences'
-import type { Sequence, SequenceController, useSequenceCompositor } from '../sequence-compositor'
+import type { useSequenceCompositor } from '../sequence-compositor'
 import { addMark, removeMark, stepMark, updateMark, type Mark } from '../shared/marks'
 import { cutTotal, findCuts, removeCuts, wordsIn } from '../tighten'
 import { panTimeline, timelineTime } from '../timeline'
@@ -26,6 +23,7 @@ import {
   message, setClips, setDraftCaptions, setDraftDesign, setFraming, setKeptRanges, setMarks, setPositions, setRange,
   setReviewIndex, setSections, setSelectedDesignId, setSelectedId,
 } from './editor-shared'
+import { nextId, selectDuration, sourceRequest, useSession, videoElement } from './session-store'
 
 export type TimelineEditingContext = {
   activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
@@ -39,18 +37,15 @@ export type TimelineEditingContext = {
   clipLocked: (id: number) => boolean
   clips: Clip[]
   compact: boolean
-  duration: number
   format: Format
   frameDrag: RefObject<{ x: number; y: number; travel: FramePosition; position: FramePosition; } | null>
   framing: Framing
   joined: Range[]
   keptRanges: Range[]
-  loading: boolean
   localDesign: DesignLayer[] | undefined
   marks: Mark[]
   markShown: (at: number) => boolean
   musicPlayer: RefObject<HTMLAudioElement | null>
-  nextId: RefObject<number>
   pct: (value: number) => number
   playheadOffset: RefObject<number>
   playingMoment: RefObject<Moment | null>
@@ -83,8 +78,6 @@ export type TimelineEditingContext = {
   setTimelineStart: Dispatch<SetStateAction<number>>
   setTimelineZoom: Dispatch<SetStateAction<number>>
   snapView: (wanted: number, skip: number | null, bypass: boolean) => number
-  source: VideoInfo | null
-  sourceRequest: RefObject<number>
   speakerJob: RefObject<{ id: string; ready: boolean; canceled: boolean; } | null>
   splitMode: "mark" | "add"
   stopSequence: () => void
@@ -97,22 +90,24 @@ export type TimelineEditingContext = {
   track: RefObject<HTMLDivElement | null>
   transcript: CaptionCue[]
   trimDrag: RefObject<{ range: Range; offset: number; } | null>
-  video: RefObject<HTMLVideoElement | null>
   visibleTime: { start: number; end: number; span: number; maxStart: number; }
 }
 
 export function useTimelineEditing(context: TimelineEditingContext) {
   const {
     activeCaptions, activeFormat, busy, canPosition, canTrim, captionJob, captionKey, clipEdgeDrag, clipLocked, clips,
-    compact, duration, format, frameDrag, framing, joined, keptRanges, loading, localDesign, marks, markShown,
-    musicPlayer, nextId, pct, playheadOffset, playingMoment, playUntil, position, previewAspect, range, recordEdit,
-    resetWheelZoom, revealTimelineTime, reviewIndex, seek, selectedClip, selectedId, selectedLocked,
-    sendSpeakerCancellation, sequence, setCaptionsOpen, setClipActions, setClipPreview, setDragRanges, setEditStatus,
-    setGrabbingTimeline, setMomentsOpen, setNotice, setPanning, setPlaying, setRenaming, setSpeakerProgress,
-    setTimelineStart, setTimelineZoom, snapView, source, sourceRequest, speakerJob, splitMode, stopSequence,
-    timelineDrag, timelineDuration, timelinePanned, timelineZoom, toSource, toView, track, transcript, trimDrag, video,
-    visibleTime,
+    compact, format, frameDrag, framing, joined, keptRanges, localDesign, marks, markShown, musicPlayer, pct,
+    playheadOffset, playingMoment, playUntil, position, previewAspect, range, recordEdit, resetWheelZoom,
+    revealTimelineTime, reviewIndex, seek, selectedClip, selectedId, selectedLocked, sendSpeakerCancellation, sequence,
+    setCaptionsOpen, setClipActions, setClipPreview, setDragRanges, setEditStatus, setGrabbingTimeline, setMomentsOpen,
+    setNotice, setPanning, setPlaying, setRenaming, setSpeakerProgress, setTimelineStart, setTimelineZoom, snapView,
+    speakerJob, splitMode, stopSequence, timelineDrag, timelineDuration, timelinePanned, timelineZoom, toSource,
+    toView, track, transcript, trimDrag, visibleTime,
   } = context
+  const source = useSession(state => state.source)
+  const loading = useSession(state => state.loading)
+  const duration = useSession(selectDuration)
+  const video = videoElement
   const editBoundary = (side: keyof Range, value: number, original = range) => {
     if (selectedLocked) return false
     const next = moveBoundary(original, side, value, duration)

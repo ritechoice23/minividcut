@@ -2,13 +2,12 @@
 import { Film, LoaderCircle, Sparkles } from 'lucide-react'
 import type { Dispatch, ReactNode, SetStateAction } from 'react'
 import type { Panel } from './editor-shared'
+import { selectHasSource, useSession } from './session-store'
 
 export type ClipsRailProps = {
   busy: boolean
   canOpenPanels: boolean
   folderSearch: { request: string; limit: number; total: number; } | null
-  hasSource: boolean
-  loading: boolean
   momentRunning: boolean
   momentsOpen: boolean
   multipleVideos: boolean
@@ -20,9 +19,11 @@ export type ClipsRailProps = {
 
 export function ClipsRail(props: ClipsRailProps) {
   const {
-    busy, canOpenPanels, folderSearch, hasSource, loading, momentRunning, momentsOpen, multipleVideos, panel, items,
-    setMomentsOpen, togglePanel,
+    busy, canOpenPanels, folderSearch, momentRunning, momentsOpen, multipleVideos, panel, items, setMomentsOpen,
+    togglePanel,
   } = props
+  const loading = useSession(state => state.loading)
+  const hasSource = useSession(selectHasSource)
   return (
     <nav className="rail" aria-label="Tools">
       {multipleVideos && <button id="rail-videos" className="rail-button" aria-pressed={!momentsOpen && panel === 'videos'}

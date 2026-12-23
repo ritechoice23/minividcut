@@ -1,19 +1,17 @@
 // Playing the Clips video: seeking, play and pause for the source, the joined preview and the
 // music mix, and stepping the playhead.
-import {
-  useCallback, type Dispatch, type JSXElementConstructor, type ReactElement, type RefObject, type SetStateAction,
-} from 'react'
+import { useCallback, type Dispatch, type RefObject, type SetStateAction } from 'react'
 import type { Bookends } from '../bookends'
 import type { CaptionTrack } from '../captions'
 import { validRange, type Clip, type Range } from '../clip'
-import type { VideoInfo } from '../clip-draft'
 import { activeTime, playbackClock } from '../editor-store'
 import type { FramePosition, Framing } from '../framing'
 import type { Moment } from '../moments'
 import type { Music } from '../music'
 import type { Format } from '../preferences'
-import type { Sequence, SequenceController, useSequenceCompositor } from '../sequence-compositor'
+import type { useSequenceCompositor } from '../sequence-compositor'
 import { message, type ExportBatch } from './editor-shared'
+import { selectDuration, useSession, videoElement } from './session-store'
 
 export type ClipPlaybackContext = {
   activeMusic: Music | null
@@ -21,12 +19,10 @@ export type ClipPlaybackContext = {
   clips: Clip[]
   closeClipPreview: () => void
   currentCaptions: CaptionTrack | undefined
-  duration: number
   exportBatch: ExportBatch | null
   format: Format
   framing: Framing
   ignoreTimeUpdateUntil: RefObject<number>
-  loading: boolean
   musicPath: string
   musicPlayer: RefObject<HTMLAudioElement | null>
   muted: boolean
@@ -43,20 +39,22 @@ export type ClipPlaybackContext = {
   sequenceKey: string
   setNotice: Dispatch<SetStateAction<string>>
   setPlaybackTime: (value: number) => void
-  source: VideoInfo | null
   stopSequence: () => void
   toSource: (time: number) => number
   toView: (time: number) => number
-  video: RefObject<HTMLVideoElement | null>
 }
 
 export function useClipPlayback(context: ClipPlaybackContext) {
   const {
-    activeMusic, bookends, clips, closeClipPreview, currentCaptions, duration, exportBatch, format, framing,
-    ignoreTimeUpdateUntil, loading, musicPath, musicPlayer, muted, playingMoment, playUntil, position, previewSegments,
-    range, reviewIndex, sections, selectedId, sequence, sequenceActive, sequenceKey, setNotice, setPlaybackTime, source,
-    stopSequence, toSource, toView, video,
+    activeMusic, bookends, clips, closeClipPreview, currentCaptions, exportBatch, format, framing,
+    ignoreTimeUpdateUntil, musicPath, musicPlayer, muted, playingMoment, playUntil, position, previewSegments, range,
+    reviewIndex, sections, selectedId, sequence, sequenceActive, sequenceKey, setNotice, setPlaybackTime, stopSequence,
+    toSource, toView,
   } = context
+  const source = useSession(state => state.source)
+  const loading = useSession(state => state.loading)
+  const duration = useSession(selectDuration)
+  const video = videoElement
   const seek = useCallback((position: number, keepSequence = true) => {
     if (!source) return
     const next = Math.min(duration, Math.max(0, position))

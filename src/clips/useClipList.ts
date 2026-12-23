@@ -3,8 +3,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { confirm } from '@tauri-apps/plugin-dialog'
 import {
-  useEffect, useEffectEvent, useMemo, useRef, type Dispatch, type JSXElementConstructor, type ReactElement,
-  type RefObject, type SetStateAction,
+  useEffect, useEffectEvent, useMemo, useRef, type Dispatch, type RefObject, type SetStateAction,
 } from 'react'
 import { effectiveBookends, type Bookends } from '../bookends'
 import type { CaptionCue, CaptionTrack } from '../captions'
@@ -19,10 +18,11 @@ import type { EditAsk } from '../EditsView'
 import type { FramePosition, Framing } from '../framing'
 import { effectiveMusic, type Music } from '../music'
 import type { Format } from '../preferences'
-import type { Sequence, SequenceController, useSequenceCompositor } from '../sequence-compositor'
+import type { useSequenceCompositor } from '../sequence-compositor'
 import type { CaptionJob } from './caption-job'
 import { clipDocument } from './document-store'
 import { message, setClips, setReviewClipId, setSelectedDesignId, setSelectedId, type Panel } from './editor-shared'
+import { nextId, selectDuration, sourceRequest, useSession, videoElement } from './session-store'
 
 export type ClipListContext = {
   activeMusic: Music | null
@@ -43,7 +43,6 @@ export type ClipListContext = {
   disabled: boolean
   draftFormat: Format
   draftFraming: Framing
-  duration: number
   exportLock: RefObject<boolean>
   format: Format
   framing: Framing
@@ -51,16 +50,13 @@ export type ClipListContext = {
   hasKeptEdit: boolean
   heardCues: CaptionCue[]
   keptRanges: Range[]
-  loading: boolean
   momentRunning: boolean
   musicPath: string
   musicPlayer: RefObject<HTMLAudioElement | null>
   muted: boolean
-  nextId: RefObject<number>
   playUntil: RefObject<number | null>
   position: FramePosition
   positions: Record<Format, FramePosition>
-  previewPath: string
   previewSegments: Range[]
   projectBookends: Bookends
   projectMusic: Music | null
@@ -86,26 +82,27 @@ export type ClipListContext = {
   setPanel: (next: Panel | ((current: Panel) => Panel)) => void
   setRenaming: Dispatch<SetStateAction<number | null>>
   sharedDesign: DesignLayer[]
-  source: VideoInfo | null
-  sourceRequest: RefObject<number>
   stopSequence: () => void
   tightenClips: (targets: Clip[]) => void
   titleClip: (clip: Clip) => Promise<void>
   updateClip: (clip: Clip) => void
-  video: RefObject<HTMLVideoElement | null>
 }
 
 export function useClipList(context: ClipListContext) {
   const {
     activeMusic, askEdits, bookends, busy, canMixPreview, captionClip, captionJob, captionsRunning, clipName,
     clipPreview, clipReviewOpen, clips, closeClipActions, closeToolbarMenu, currentCaptions, disabled, draftFormat,
-    draftFraming, duration, exportLock, format, framing, handoff, hasKeptEdit, heardCues, keptRanges, loading,
-    momentRunning, musicPath, musicPlayer, muted, nextId, playUntil, position, positions, previewPath, previewSegments,
-    projectBookends, projectMusic, range, recordEdit, renameClick, renameClip, resetRange, reviewClipId, selectClip,
-    selectedId, sequence, setCaptionsOpen, setClipActions, setClipPreview, setClipReviewOpen, setEditStatus,
-    setExportChecked, setExportOpen, setHandoff, setMomentsOpen, setNotice, setPanel, setRenaming, sharedDesign, source,
-    sourceRequest, stopSequence, tightenClips, titleClip, updateClip, video,
+    draftFraming, exportLock, format, framing, handoff, hasKeptEdit, heardCues, keptRanges, momentRunning, musicPath,
+    musicPlayer, muted, playUntil, position, positions, previewSegments, projectBookends, projectMusic, range,
+    recordEdit, renameClick, renameClip, resetRange, reviewClipId, selectClip, selectedId, sequence, setCaptionsOpen,
+    setClipActions, setClipPreview, setClipReviewOpen, setEditStatus, setExportChecked, setExportOpen, setHandoff,
+    setMomentsOpen, setNotice, setPanel, setRenaming, sharedDesign, stopSequence, tightenClips, titleClip, updateClip,
   } = context
+  const source = useSession(state => state.source)
+  const previewPath = useSession(state => state.previewPath)
+  const loading = useSession(state => state.loading)
+  const duration = useSession(selectDuration)
+  const video = videoElement
   const reorderClip = (from: number, to: number) => {
     if (from === to || from < 0 || to < 0 || from >= clips.length || to >= clips.length || busy) return
     recordEdit()

@@ -10,13 +10,11 @@ import {
 } from '../music'
 import type { ImportedTrack } from '../MusicMenu'
 import { message, setClips, setProjectBookends, setProjectMusic } from './editor-shared'
+import { importLock, sourceRequest, useSession, videoElement } from './session-store'
 
 export type ClipMusicContext = {
   exportLock: RefObject<boolean>
-  importLock: RefObject<boolean>
   muted: boolean
-  preview: "preparing" | "direct" | "proxy" | "unavailable"
-  previewPath: string
   previewRate: number
   previewVolume: number
   projectMusic: Music | null
@@ -25,15 +23,16 @@ export type ClipMusicContext = {
   recordRapidEdit: () => void
   selectedClip: Clip | undefined
   setNotice: Dispatch<SetStateAction<string>>
-  sourceRequest: RefObject<number>
-  video: RefObject<HTMLVideoElement | null>
 }
 
 export function useClipMusic(context: ClipMusicContext) {
   const {
-    exportLock, importLock, muted, preview, previewPath, previewRate, previewVolume, projectMusic, range, recordEdit,
-    recordRapidEdit, selectedClip, setNotice, sourceRequest, video,
+    exportLock, muted, previewRate, previewVolume, projectMusic, range, recordEdit, recordRapidEdit, selectedClip,
+    setNotice,
   } = context
+  const previewPath = useSession(state => state.previewPath)
+  const preview = useSession(state => state.preview)
+  const video = videoElement
   const [musicCacheRevision, setMusicCacheRevision] = useState(0)
   const [importedTracks, setImportedTracks] = useState<ImportedTrack[]>([])
   const musicPlayer = useRef<HTMLAudioElement>(null)

@@ -32,6 +32,7 @@ import { EXTENSIONS, message, setKeptRanges, setRange, type ExportBatch, type Li
 import type { ListenJob } from './listen'
 import type { MomentCache } from './moment-search'
 import type { SpeechQueue } from './speech-queue'
+import { fileDialog, importLock, nextId, setDragging, setLinkProgress, setLoading, setPreview, setPreviewPath, setProjectName, setSource, setSourceHasNoAudio, sourceRequest, useSession, videoElement } from './session-store'
 
 export type ClipsProjectContext = {
   activeProjectId: RefObject<string | null>
@@ -49,21 +50,15 @@ export type ClipsProjectContext = {
   draftFraming: Framing
   draftQuality: Quality
   exportLock: RefObject<boolean>
-  fileDialog: RefObject<boolean>
-  importLock: RefObject<boolean>
   importMusicRef: RefObject<(path: string, scope: "project" | "clip") => Promise<void>>
   keptRanges: Range[]
-  linkProgress: LinkProgress | null
   listenJob: RefObject<ListenJob | null>
-  loading: boolean
   marks: Mark[]
   momentCache: RefObject<MomentCache>
-  nextId: RefObject<number>
   panel: "frame" | "captions" | "design" | "music" | "bookends" | "color" | "videos" | "transcript"
   playingMoment: RefObject<Moment | null>
   positions: Record<Format, FramePosition>
   preferences: Preferences
-  preview: "preparing" | "direct" | "proxy" | "unavailable"
   projectBookends: Bookends
   projectMusic: Music | null
   range: Range
@@ -77,15 +72,12 @@ export type ClipsProjectContext = {
   setCaptionStatus: Dispatch<SetStateAction<{ key: string; text: string; } | null>>
   setClipActions: Dispatch<SetStateAction<number | null>>
   setClipReviewOpen: Dispatch<SetStateAction<boolean>>
-  setDragging: Dispatch<SetStateAction<boolean>>
   setEditStatus: Dispatch<SetStateAction<string>>
   setExportBatch: Dispatch<SetStateAction<ExportBatch | null>>
   setExportChecked: Dispatch<SetStateAction<Set<number> | null>>
   setExportOpen: Dispatch<SetStateAction<boolean>>
   setFolderTarget: Dispatch<SetStateAction<FolderTarget | null>>
   setFormat: Dispatch<SetStateAction<Format>>
-  setLinkProgress: Dispatch<SetStateAction<LinkProgress | null>>
-  setLoading: Dispatch<SetStateAction<boolean>>
   setMomentPicks: Dispatch<SetStateAction<Set<string>>>
   setMoments: Dispatch<SetStateAction<Moment[]>>
   setMomentsOpen: Dispatch<SetStateAction<boolean>>
@@ -94,10 +86,7 @@ export type ClipsProjectContext = {
   setPanel: (next: Panel | ((current: Panel) => Panel)) => void
   setPlaybackTime: (value: number) => void
   setPlaying: Dispatch<SetStateAction<boolean>>
-  setPreview: Dispatch<SetStateAction<"preparing" | "direct" | "proxy" | "unavailable">>
   setPreviewAspect: Dispatch<SetStateAction<number>>
-  setPreviewPath: Dispatch<SetStateAction<string>>
-  setProjectName: Dispatch<SetStateAction<string>>
   setQuality: Dispatch<SetStateAction<Quality>>
   setRecovery: Dispatch<SetStateAction<Draft | null>>
   setRenaming: Dispatch<SetStateAction<number | null>>
@@ -105,8 +94,6 @@ export type ClipsProjectContext = {
   setSettingsOpen: Dispatch<SetStateAction<boolean>>
   setSharedAddTarget: Dispatch<SetStateAction<string | null>>
   setShowGaps: Dispatch<SetStateAction<boolean | null>>
-  setSource: Dispatch<SetStateAction<VideoInfo | null>>
-  setSourceHasNoAudio: Dispatch<SetStateAction<boolean>>
   setTimelineStart: Dispatch<SetStateAction<number>>
   setTimelineZoom: Dispatch<SetStateAction<number>>
   setTitleError: Dispatch<SetStateAction<string>>
@@ -114,31 +101,31 @@ export type ClipsProjectContext = {
   setVisibleHint: Dispatch<SetStateAction<"import" | "transcribe" | "split" | "tighten" | "export" | null>>
   sharedCaptionStyle: RefObject<CaptionStyle | null>
   sharedDesign: DesignLayer[]
-  source: VideoInfo | null
-  sourceRequest: RefObject<number>
   speech: SpeechQueue
   stopMomentSearch: () => void
   timelinePanned: RefObject<boolean>
   titledClips: RefObject<Set<string>>
   transcriptRevision: number
-  video: RefObject<HTMLVideoElement | null>
 }
 
 export function useClipsProject(context: ClipsProjectContext) {
   const {
     activeProjectId, busy, cancelSpeakerSearch, captionEditAt, captionJob, clearClipPictures, clearFilmstrip, clips,
-    designTextEdit, draftCaptions, draftDesign, draftFormat, draftFraming, draftQuality, exportLock, fileDialog,
-    importLock, importMusicRef, keptRanges, linkProgress, listenJob, loading, marks, momentCache, nextId, panel,
-    playingMoment, positions, preferences, preview, projectBookends, projectMusic, range, recovery, refreshProjects,
-    reviewClipId, sections, selectedClipRef, setAppTab, setCaptionsOpen, setCaptionStatus, setClipActions,
-    setClipReviewOpen, setDragging, setEditStatus, setExportBatch, setExportChecked, setExportOpen, setFolderTarget,
-    setFormat, setLinkProgress, setLoading, setMomentPicks, setMoments, setMomentsOpen, setMomentStatus, setNotice,
-    setPanel, setPlaybackTime, setPlaying, setPreview, setPreviewAspect, setPreviewPath, setProjectName, setQuality,
-    setRecovery, setRenaming, setRequestedTitle, setSettingsOpen, setSharedAddTarget, setShowGaps, setSource,
-    setSourceHasNoAudio, setTimelineStart, setTimelineZoom, setTitleError, setTranscriptRevision, setVisibleHint,
-    sharedCaptionStyle, sharedDesign, source, sourceRequest, speech, stopMomentSearch, timelinePanned, titledClips,
-    transcriptRevision, video,
+    designTextEdit, draftCaptions, draftDesign, draftFormat, draftFraming, draftQuality, exportLock, importMusicRef,
+    keptRanges, listenJob, marks, momentCache, panel, playingMoment, positions, preferences, projectBookends,
+    projectMusic, range, recovery, refreshProjects, reviewClipId, sections, selectedClipRef, setAppTab,
+    setCaptionsOpen, setCaptionStatus, setClipActions, setClipReviewOpen, setEditStatus, setExportBatch,
+    setExportChecked, setExportOpen, setFolderTarget, setFormat, setMomentPicks, setMoments, setMomentsOpen,
+    setMomentStatus, setNotice, setPanel, setPlaybackTime, setPlaying, setPreviewAspect, setQuality, setRecovery,
+    setRenaming, setRequestedTitle, setSettingsOpen, setSharedAddTarget, setShowGaps, setTimelineStart,
+    setTimelineZoom, setTitleError, setTranscriptRevision, setVisibleHint, sharedCaptionStyle, sharedDesign, speech,
+    stopMomentSearch, timelinePanned, titledClips, transcriptRevision,
   } = context
+  const source = useSession(state => state.source)
+  const preview = useSession(state => state.preview)
+  const loading = useSession(state => state.loading)
+  const linkProgress = useSession(state => state.linkProgress)
+  const video = videoElement
   const [pendingLinkSource, setPendingLinkSource] = useState<{ path: string; first: string } | null>(null)
   const [swappingLinkSource, setSwappingLinkSource] = useState(false)
   const linkSource = useRef<{ first: string; current: string } | null>(null)

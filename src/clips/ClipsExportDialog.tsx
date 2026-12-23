@@ -4,18 +4,12 @@ import { invoke } from '@tauri-apps/api/core'
 import type { LucideIcon } from 'lucide-react'
 import type { Dispatch, SetStateAction } from 'react'
 import type { Clip } from '../clip'
-import type { VideoInfo } from '../clip-draft'
-import type { Duplicate, Footage, PlannedClip } from '../duplicates'
 import { ExportDialog, type ExportItem } from '../ExportDialog'
-import type { MetaAccount } from '../meta'
-import type { Destination, Format, Preferences, Privacy, Quality } from '../preferences'
-import type { ClipEdit, ClipPublishInfo, PublishBatch } from '../publish'
-import type { ScheduleSettings } from '../schedule'
+import type { Format, Preferences, Quality } from '../preferences'
 import type { Section } from '../Settings'
-import type { TikTokAccount } from '../tiktok'
-import type { PublishAccount, usePublisher } from '../usePublisher'
-import type { YouTubeChannel } from '../youtube'
+import type { usePublisher } from '../usePublisher'
 import { message } from './editor-shared'
+import { useSession } from './session-store'
 
 export type ClipsExportDialogProps = {
   activeFormat: { ratio: string; aspect: number; size: string; label: string; icon: LucideIcon; } | { ratio: string; aspect: number; size: string; label: string; icon: LucideIcon; }
@@ -42,7 +36,6 @@ export type ClipsExportDialogProps = {
   setQuality: Dispatch<SetStateAction<Quality>>
   setSettingsOpen: Dispatch<SetStateAction<boolean>>
   setSettingsSection: Dispatch<SetStateAction<Section | undefined>>
-  source: VideoInfo | null
   startExport: () => void
   summary: { saved: number; failed: number; active: number; bytes: number; percent: number; total: number; canceled: number; } | null
 }
@@ -52,8 +45,9 @@ export function ClipsExportDialog(props: ClipsExportDialogProps) {
     activeFormat, addCaptionsFor, busy, cancelClipExport, cancelExport, cancelingExport, checkedExports,
     chooseExportFolder, draftFormat, draftQuality, exportFolder, exportIsCurrent, exportItems, exportOpen, preferences,
     publisher, selectedClip, setExportChecked, setExportOpen, setFormat, setNotice, setQuality, setSettingsOpen,
-    setSettingsSection, source, startExport, summary,
+    setSettingsSection, startExport, summary,
   } = props
+  const source = useSession(state => state.source)
   return (
     <ExportDialog open={exportOpen} items={exportItems} checked={checkedExports} aspect={activeFormat.aspect}
       episodeUrl={source?.episodeUrl} episodeProjectId={source?.episodeProjectId}

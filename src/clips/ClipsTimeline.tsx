@@ -5,7 +5,6 @@ import { Fragment, type CSSProperties, type Dispatch, type PointerEvent, type Re
 import type { ActivityJob } from '../ActivityPanel'
 import type { CaptionCue } from '../captions'
 import { clipDuration, clipSegments, keptDuration, keptParts, stamp, type Clip, type Range } from '../clip'
-import type { VideoInfo } from '../clip-draft'
 import { clipColor } from '../ClipRow'
 import { EDITOR_HINTS } from '../editor-guidance'
 import { MarkerFlags } from '../MarkerFlags'
@@ -17,10 +16,11 @@ import { timelineTime } from '../timeline'
 import { visiblePieces } from '../timeline-axis'
 import { Waveform } from '../Waveform'
 import { WordsLane } from '../WordsLane'
-import { musicTrackName, type LinkProgress, type Panel } from './editor-shared'
+import { musicTrackName, type Panel } from './editor-shared'
 import { momentKey } from './FindPanel'
 import { AccessibleScrubber, TimelinePlayhead } from './playback'
 import { SectionReview, TimelineStatus, TimelineToolbar } from './TimelineParts'
+import { selectDuration, selectHasSource, useSession, videoElement } from './session-store'
 
 export type ClipsTimelineProps = {
   activeJob: ActivityJob
@@ -39,7 +39,6 @@ export type ClipsTimelineProps = {
   compact: boolean
   deletedRanges: Range[]
   disabled: boolean
-  duration: number
   editBoundary: (side: keyof Range, value: number, original?: Range) => boolean
   editingCaptionJob: boolean
   filmTiles: { time: number; index: number; left: number; }[]
@@ -49,13 +48,11 @@ export type ClipsTimelineProps = {
   frames: Record<string, string>
   grabbingTimeline: boolean
   hasKeptEdit: boolean
-  hasSource: boolean
   inView: (value: number) => boolean
   keptRanges: Range[]
   labelRowCount: number
   labelRowOf: Map<number, number>
   linkPercent: number | undefined
-  linkProgress: LinkProgress | null
   listening: number | null
   listenToVideoStable: () => undefined
   markOnScreen: (at: number) => boolean
@@ -103,8 +100,6 @@ export type ClipsTimelineProps = {
   showHint: boolean
   snapAt: number | null
   soundPeaks: number[]
-  source: VideoInfo | null
-  sourceHasNoAudio: boolean
   startClipEdgeDrag: (event: PointerEvent, clip: Clip, side: "start" | "end") => void
   startPlayheadDrag: (event: PointerEvent) => void
   startScrub: (event: PointerEvent, edge?: keyof Range) => void
@@ -128,7 +123,6 @@ export type ClipsTimelineProps = {
   trimDrag: RefObject<{ range: Range; offset: number; } | null>
   trimSection: () => void
   undoEdit: () => void
-  video: RefObject<HTMLVideoElement | null>
   viewRange: { start: number; end: number; }
   visibleTime: { start: number; end: number; span: number; maxStart: number; }
   zoomTimelineTo: (requested: number) => void
@@ -137,19 +131,24 @@ export type ClipsTimelineProps = {
 export function ClipsTimeline(props: ClipsTimelineProps) {
   const {
     activeJob, activeMusic, activityJobs, addClip, busy, cancelingExport, canCloseGaps, canSaveRange, canTrim,
-    clipEdgeDrag, clipName, clips, closeToolbarMenu, compact, deletedRanges, disabled, duration, editBoundary,
-    editingCaptionJob, filmTiles, finishTrackDrag, footerRedo, footerUndo, frames, grabbingTimeline, hasKeptEdit,
-    hasSource, inView, keptRanges, labelRowCount, labelRowOf, linkPercent, linkProgress, listening, listenToVideoStable,
-    markOnScreen, marks, moments, moveClipEdgeDrag, moveTrackDrag, musicMarks, musicPath, musicTrack, nextStep, notice,
-    overlaps, overviewTiles, pct, playheadOffset, preparingExportArtwork, previewMoment, range, redoEdit, removeMarkId,
-    renameMark, resetRange, resetTimeline, reviewed, reviewSection, scrollEcho, scrub, sections, seek, seekFromRuler,
-    seekTimeline, selectClip, selectedClip, selectedId, selectedLocked, setDragRanges, setGrabbingTimeline, setNotice,
-    setShowGaps, setTimelineStart, setTimelineZoom, setToolbarMenu, setVisibleHint, showHint, snapAt, soundPeaks,
-    source, sourceHasNoAudio, startClipEdgeDrag, startPlayheadDrag, startScrub, startTrackDrag, status, stopSequence,
-    summary, timelineBody, timelineCues, timelineDrag, timelineDuration, timelinePanned, timelinePeaks, timelineScroll,
-    timelineZoom, togglePanel, toolbarMenu, toView, track, trimDisabled, trimDrag, trimSection, undoEdit, video,
-    viewRange, visibleTime, zoomTimelineTo,
+    clipEdgeDrag, clipName, clips, closeToolbarMenu, compact, deletedRanges, disabled, editBoundary, editingCaptionJob,
+    filmTiles, finishTrackDrag, footerRedo, footerUndo, frames, grabbingTimeline, hasKeptEdit, inView, keptRanges,
+    labelRowCount, labelRowOf, linkPercent, listening, listenToVideoStable, markOnScreen, marks, moments,
+    moveClipEdgeDrag, moveTrackDrag, musicMarks, musicPath, musicTrack, nextStep, notice, overlaps, overviewTiles, pct,
+    playheadOffset, preparingExportArtwork, previewMoment, range, redoEdit, removeMarkId, renameMark, resetRange,
+    resetTimeline, reviewed, reviewSection, scrollEcho, scrub, sections, seek, seekFromRuler, seekTimeline, selectClip,
+    selectedClip, selectedId, selectedLocked, setDragRanges, setGrabbingTimeline, setNotice, setShowGaps,
+    setTimelineStart, setTimelineZoom, setToolbarMenu, setVisibleHint, showHint, snapAt, soundPeaks, startClipEdgeDrag,
+    startPlayheadDrag, startScrub, startTrackDrag, status, stopSequence, summary, timelineBody, timelineCues,
+    timelineDrag, timelineDuration, timelinePanned, timelinePeaks, timelineScroll, timelineZoom, togglePanel,
+    toolbarMenu, toView, track, trimDisabled, trimDrag, trimSection, undoEdit, viewRange, visibleTime, zoomTimelineTo,
   } = props
+  const source = useSession(state => state.source)
+  const linkProgress = useSession(state => state.linkProgress)
+  const sourceHasNoAudio = useSession(state => state.sourceHasNoAudio)
+  const duration = useSession(selectDuration)
+  const hasSource = useSession(selectHasSource)
+  const video = videoElement
   return (
     <section className="timeline" aria-label="Timeline">
       <TimelineToolbar loadingNote={source?.partial ? linkProgress ? `Ready to ${stamp(duration)} · still loading${linkPercent === undefined ? '' : ` (${linkPercent}%)`}` : `Footage available to ${stamp(duration)}` : null}

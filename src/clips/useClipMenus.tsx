@@ -5,21 +5,19 @@ import {
   Move, Music2, Pause, Pencil, Play, Plus, RotateCcw, ScissorsLineDashed, Search, Settings as SettingsIcon, Sparkles,
   Split, Subtitles, Trash2, ZoomIn, ZoomOut,
 } from 'lucide-react'
-import type {
-  Dispatch, JSXElementConstructor, ReactElement, MouseEvent as ReactMouseEvent, RefObject, SetStateAction,
-} from 'react'
+import type { Dispatch, MouseEvent as ReactMouseEvent, RefObject, SetStateAction } from 'react'
 import { clipSegments, MAX_CLIPS, stamp, validRange, type Clip, type Range } from '../clip'
-import type { Draft, VideoInfo } from '../clip-draft'
+import type { Draft } from '../clip-draft'
 import { clipRate, rateLabel } from '../clip-speed'
 import type { MenuItem, MenuState } from '../ContextMenu'
 import { CENTER, type FramePosition } from '../framing'
-import type { VoiceSource } from '../recording/StudioVoice'
-import type { Sequence, SequenceController, useSequenceCompositor } from '../sequence-compositor'
+import type { useSequenceCompositor } from '../sequence-compositor'
 import { markNear, type Mark } from '../shared/marks'
 import { MAX_TIMELINE_ZOOM } from '../timeline'
 import type { AppTab } from '../workspace'
 import type { CaptionJob } from './caption-job'
 import type { Panel } from './editor-shared'
+import { selectDuration, selectHasSource, setVoiceSource, useSession, videoElement } from './session-store'
 
 export type ClipMenusContext = {
   addClip: () => void
@@ -39,13 +37,10 @@ export type ClipMenusContext = {
   clips: Clip[]
   disabled: boolean
   duplicateClip: (clip: Clip) => void
-  duration: number
   editBoundary: (side: keyof Range, value: number, original?: Range) => boolean
   editingCaptionJob: boolean
   exportOnly: (clip: Clip) => void
   goHome: () => Promise<void>
-  hasSource: boolean
-  loading: boolean
   marks: Mark[]
   markShown: (at: number) => boolean
   musicPlayer: RefObject<HTMLAudioElement | null>
@@ -68,9 +63,6 @@ export type ClipMenusContext = {
   setPaletteOpen: Dispatch<SetStateAction<boolean>>
   setRenaming: Dispatch<SetStateAction<number | null>>
   setSettingsOpen: Dispatch<SetStateAction<boolean>>
-  setVoiceSource: Dispatch<SetStateAction<VoiceSource | null>>
-  source: VideoInfo | null
-  sourceHasNoAudio: boolean
   splitAtPlayhead: () => void
   TABS: AppTab[]
   timelineBody: RefObject<HTMLDivElement | null>
@@ -82,7 +74,6 @@ export type ClipMenusContext = {
   trimDisabled: boolean
   trimSection: () => void
   updateClip: (clip: Clip) => void
-  video: RefObject<HTMLVideoElement | null>
   visibleTime: { start: number; end: number; span: number; maxStart: number; }
   zoomTimelineTo: (requested: number) => void
 }
@@ -90,13 +81,19 @@ export type ClipMenusContext = {
 export function useClipMenus(context: ClipMenusContext) {
   const {
     addClip, addMarkAt, askInput, busy, canMixPreview, canPosition, canSaveRange, canTrim, captionClip, captionJob,
-    chooseVideo, ck, clipLocked, clipName, clips, disabled, duplicateClip, duration, editBoundary, editingCaptionJob,
-    exportOnly, goHome, hasSource, loading, marks, markShown, musicPlayer, openExport, openInEdits, playerPlaying,
-    previewClip, projectBusy, range, recordingNow, removeClip, removeMarkId, resetTimeline, seek, selectClip, sequence,
-    setContextMenu, setFramePosition, setMomentsOpen, setPaletteOpen, setRenaming, setSettingsOpen, setVoiceSource,
-    source, sourceHasNoAudio, splitAtPlayhead, TABS, timelineBody, timelineZoom, titleClip, togglePanel, togglePlay,
-    toSource, trimDisabled, trimSection, updateClip, video, visibleTime, zoomTimelineTo,
+    chooseVideo, ck, clipLocked, clipName, clips, disabled, duplicateClip, editBoundary, editingCaptionJob, exportOnly,
+    goHome, marks, markShown, musicPlayer, openExport, openInEdits, playerPlaying, previewClip, projectBusy, range,
+    recordingNow, removeClip, removeMarkId, resetTimeline, seek, selectClip, sequence, setContextMenu,
+    setFramePosition, setMomentsOpen, setPaletteOpen, setRenaming, setSettingsOpen, splitAtPlayhead, TABS,
+    timelineBody, timelineZoom, titleClip, togglePanel, togglePlay, toSource, trimDisabled, trimSection, updateClip,
+    visibleTime, zoomTimelineTo,
   } = context
+  const source = useSession(state => state.source)
+  const loading = useSession(state => state.loading)
+  const sourceHasNoAudio = useSession(state => state.sourceHasNoAudio)
+  const duration = useSession(selectDuration)
+  const hasSource = useSession(selectHasSource)
+  const video = videoElement
   const clipMenuItems = (clip: Clip): MenuItem[] => {
     const locked = clipLocked(clip.id)
     return [

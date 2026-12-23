@@ -7,30 +7,25 @@ import { effectiveBookends, type Bookends } from '../bookends'
 import { prepareCaptionOverlay, prepareDesignOverlay } from '../caption-export'
 import { captionSlice, clipsNeedingCaptions, type CaptionCue, type CaptionStyle, type CaptionTrack } from '../captions'
 import { clipSegments, keptDuration, type Clip, type Range } from '../clip'
-import type { VideoInfo } from '../clip-draft'
 import { prepareClipExport } from '../clip-export'
 import { clipRate, outputSeconds, scaleCaptions } from '../clip-speed'
 import { designLayersFor, designVisible, type DesignLayer } from '../design-layers'
-import { footageOf, type Duplicate, type Footage, type PlannedClip } from '../duplicates'
+import { footageOf } from '../duplicates'
 import { groupExportStates, type ExportProgress, type ExportState } from '../export-progress'
 import { exportChoice, resultIsCurrent } from '../export-selection'
 import type { ExportItem } from '../ExportDialog'
 import type { FramePosition, Framing } from '../framing'
-import type { MetaAccount } from '../meta'
 import type { Music } from '../music'
-import type { Destination, Format, Preferences, Privacy, Quality } from '../preferences'
-import { defaultPublishTitle, type ClipEdit, type ClipPublishInfo, type PublishBatch } from '../publish'
-import type { ScheduleSettings } from '../schedule'
-import type { TikTokAccount } from '../tiktok'
-import type { PublishAccount, usePublisher } from '../usePublisher'
-import type { YouTubeChannel } from '../youtube'
+import type { Format, Preferences, Quality } from '../preferences'
+import { defaultPublishTitle } from '../publish'
+import type { usePublisher } from '../usePublisher'
 import { message, setSelectedId, type ExportBatch, type Panel } from './editor-shared'
 import { planExportBatch, prepareExportClip, skippedNotice } from './export-batch'
 import type { PreparedClip } from './prepared-clip'
+import { fileDialog, importLock, selectBaseName, selectDuration, selectHasSource, useSession } from './session-store'
 
 export type ClipExportContext = {
   activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
-  baseName: string
   busy: boolean
   cancelRequested: RefObject<boolean>
   clipFrames: Record<number, string>
@@ -41,7 +36,6 @@ export type ClipExportContext = {
   draftFormat: Format
   draftFraming: Framing
   draftQuality: Quality
-  duration: number
   exportBatch: ExportBatch | null
   exportChecked: Set<number> | null
   exportClipIds: RefObject<number[]>
@@ -50,10 +44,7 @@ export type ClipExportContext = {
   exportOwners: RefObject<number[]>
   exportReady: RefObject<string | null>
   exportRequest: RefObject<number>
-  fileDialog: RefObject<boolean>
   hasKeptEdit: boolean
-  hasSource: boolean
-  importLock: RefObject<boolean>
   keptRanges: Range[]
   pendingFileCancels: RefObject<number[]>
   positions: Record<Format, FramePosition>
@@ -74,18 +65,20 @@ export type ClipExportContext = {
   setPanel: (next: Panel | ((current: Panel) => Panel)) => void
   setPreparingExportArtwork: Dispatch<SetStateAction<boolean>>
   sharedDesign: DesignLayer[]
-  source: VideoInfo | null
 }
 
 export function useClipExport(context: ClipExportContext) {
   const {
-    activeCaptions, baseName, busy, cancelRequested, clipFrames, clipName, clips, draftCaptions, draftDesign,
-    draftFormat, draftFraming, draftQuality, duration, exportBatch, exportChecked, exportClipIds, exportFolder,
-    exportLock, exportOwners, exportReady, exportRequest, fileDialog, hasKeptEdit, hasSource, importLock, keptRanges,
-    pendingFileCancels, positions, preferences, projectBookends, projectMusic, publisher, range, sections, selectedClip,
-    setCancelingExport, setEditStatus, setExportBatch, setExportChecked, setExportOpen, setMomentsOpen, setNotice,
-    setPanel, setPreparingExportArtwork, sharedDesign, source,
+    activeCaptions, busy, cancelRequested, clipFrames, clipName, clips, draftCaptions, draftDesign, draftFormat,
+    draftFraming, draftQuality, exportBatch, exportChecked, exportClipIds, exportFolder, exportLock, exportOwners,
+    exportReady, exportRequest, hasKeptEdit, keptRanges, pendingFileCancels, positions, preferences, projectBookends,
+    projectMusic, publisher, range, sections, selectedClip, setCancelingExport, setEditStatus, setExportBatch,
+    setExportChecked, setExportOpen, setMomentsOpen, setNotice, setPanel, setPreparingExportArtwork, sharedDesign,
   } = context
+  const source = useSession(state => state.source)
+  const duration = useSession(selectDuration)
+  const hasSource = useSession(selectHasSource)
+  const baseName = useSession(selectBaseName)
   const exportVideos = async (includeWhole: boolean, picked: Clip[]) => {
     if (!source || exportLock.current || importLock.current || fileDialog.current) return
     if (!clips.length && sections.length) return

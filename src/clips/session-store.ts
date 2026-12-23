@@ -1,0 +1,76 @@
+// The video open in Clips: what it is, how it is shown, and whether it is still loading.
+// The Clips hooks and components read it here instead of being handed it by App.
+import type { SetStateAction } from 'react'
+import { useStore } from 'zustand'
+import { createStore } from 'zustand/vanilla'
+import type { VideoInfo } from '../clip-draft'
+import type { VoiceSource } from '../recording/StudioVoice'
+import type { LinkProgress } from './editor-shared'
+
+export type PreviewMode = 'direct' | 'preparing' | 'proxy' | 'unavailable'
+
+export type SessionState = {
+  source: VideoInfo | null
+  /** The recording Studio Voice is cleaning up, when it is open. */
+  voiceSource: VoiceSource | null
+  /** What the player shows: the source itself or a preview copy of it. */
+  previewPath: string
+  preview: PreviewMode
+  loading: boolean
+  /** A video still downloading from a link. */
+  linkProgress: LinkProgress | null
+  /** A file is being dragged over the window. */
+  dragging: boolean
+  sourceHasNoAudio: boolean
+  projectName: string
+}
+
+export const emptySession = (): SessionState => ({
+  source: null, voiceSource: null, previewPath: '', preview: 'direct', loading: false, linkProgress: null,
+  dragging: false, sourceHasNoAudio: false, projectName: '',
+})
+
+export const session = createStore<SessionState>(emptySession)
+
+/** Reads the session in a component; it redraws only when the selected value changes. */
+export const useSession = <T,>(select: (state: SessionState) => T) => useStore(session, select)
+
+/** A setter shaped like React's, so `setLoading(value => ...)` keeps working. */
+function field<K extends keyof SessionState>(key: K) {
+  return (next: SetStateAction<SessionState[K]>) => session.setState(state => {
+    const value = typeof next === 'function' ? (next as (current: SessionState[K]) => SessionState[K])(state[key]) : next
+    return Object.is(value, state[key]) ? state : { [key]: value } as Partial<SessionState>
+  })
+}
+
+export const setSource = field('source')
+export const setVoiceSource = field('voiceSource')
+export const setPreviewPath = field('previewPath')
+export const setPreview = field('preview')
+export const setLoading = field('loading')
+export const setLinkProgress = field('linkProgress')
+export const setDragging = field('dragging')
+export const setSourceHasNoAudio = field('sourceHasNoAudio')
+export const setProjectName = field('projectName')
+
+export const selectDuration = (state: SessionState) => state.source?.duration ?? 0
+export const selectHasSource = (state: SessionState) => Boolean(state.source)
+/** The video's file name without its extension, used to name exports and titles. */
+export const selectBaseName = (state: SessionState) => state.source ? state.source.name.replace(/\.[^.]+$/, '') : ''
+/** How much of the timeline to draw: a video still downloading shows its full expected length. */
+export const selectSourceSpan = (state: SessionState) => {
+  const duration = selectDuration(state)
+  return state.source?.partial ? Math.max(duration, state.linkProgress?.duration ?? 0) : duration
+}
+
+// Read only by handlers, never drawn, so they stay outside React like refs.
+/** Counts opened videos; work started for an older one checks it and stops. */
+export const sourceRequest = { current: 0 }
+/** Set while a video or project is being opened. */
+export const importLock = { current: false }
+/** Set while a file dialog is open, so a second one does not open. */
+export const fileDialog = { current: false }
+/** The next clip id. */
+export const nextId = { current: 1 }
+/** The player in the Clips preview. */
+export const videoElement: { current: HTMLVideoElement | null } = { current: null }

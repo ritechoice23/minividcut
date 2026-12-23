@@ -3,12 +3,13 @@
 import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react'
 import type { Range } from '../clip'
 import { CLIP_ACTIONS, clipKeyOf } from '../clip-actions'
-import type { Draft, VideoInfo } from '../clip-draft'
+import type { Draft } from '../clip-draft'
 import { activeTime } from '../editor-store'
 import { isPlaybackShortcut, isTextEditing } from '../playback-shortcut'
 import type { Preferences } from '../preferences'
 import { actionForKey, needsFreeTyping } from '../shared/keys'
 import type { Panel } from './editor-shared'
+import { useSession } from './session-store'
 
 export type ClipShortcutsContext = {
   addClip: () => void
@@ -20,7 +21,6 @@ export type ClipShortcutsContext = {
   editBoundary: (side: keyof Range, value: number, original?: Range) => boolean
   exportLock: RefObject<boolean>
   exportOpen: boolean
-  loading: boolean
   paletteOpen: boolean
   preferences: Preferences
   redoEdit: () => void
@@ -33,7 +33,6 @@ export type ClipShortcutsContext = {
   setShortcuts: Dispatch<SetStateAction<boolean>>
   settingsOpen: boolean
   shortcuts: boolean
-  source: VideoInfo | null
   timelineZoom: number
   togglePlay: () => void
   undoEdit: () => void
@@ -43,10 +42,11 @@ export type ClipShortcutsContext = {
 export function useClipShortcuts(context: ClipShortcutsContext) {
   const {
     addClip, addMarkAt, askInput, captionsOpen, chooseVideo, closeCaptions, editBoundary, exportLock, exportOpen,
-    loading, paletteOpen, preferences, redoEdit, seekPlayback, setExportChecked, setExportOpen, setMomentsOpen,
-    setPaletteOpen, setPanel, setShortcuts, settingsOpen, shortcuts, source, timelineZoom, togglePlay, undoEdit,
-    zoomTimelineTo,
+    paletteOpen, preferences, redoEdit, seekPlayback, setExportChecked, setExportOpen, setMomentsOpen, setPaletteOpen,
+    setPanel, setShortcuts, settingsOpen, shortcuts, timelineZoom, togglePlay, undoEdit, zoomTimelineTo,
   } = context
+  const source = useSession(state => state.source)
+  const loading = useSession(state => state.loading)
   // What each key action in CLIP_ACTIONS does. The key handler has already checked the key, the tab and that a video is ready.
   const runClipAction = (id: string, event: KeyboardEvent) => {
     const target = event.target instanceof Element ? event.target : null

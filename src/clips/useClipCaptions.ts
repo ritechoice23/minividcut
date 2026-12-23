@@ -6,7 +6,6 @@ import { useCallback, useMemo, useRef, useState, type Dispatch, type RefObject, 
 import type { CaptionModel, CaptionProgress } from '../CaptionEditor'
 import { captionSlice, DEFAULT_CAPTION_STYLE, restyleCaptionedClip, type CaptionStyle, type CaptionTrack } from '../captions'
 import type { Clip, Range } from '../clip'
-import type { VideoInfo } from '../clip-draft'
 import { captionFileName, exportedCues, placeCues } from '../clip-subtitles'
 import type { Format } from '../preferences'
 import { parseSubtitles, toAss, toSrt, toVtt } from '../subtitles'
@@ -14,16 +13,15 @@ import { runCaptionJob as runCaptionJobFor, type CaptionAction, type CaptionJob,
 import type { CaptionTab } from './CaptionsSheet'
 import { message, setClips, setDraftCaptions } from './editor-shared'
 import type { SpeechQueue } from './speech-queue'
+import { importLock, selectDuration, sourceRequest, useSession } from './session-store'
 
 export type ClipCaptionsContext = {
   busy: boolean
   clips: Clip[]
   draftCaptions: Record<string, CaptionTrack | undefined>
   draftFormat: Format
-  duration: number
   exportLock: RefObject<boolean>
   hasKeptEdit: boolean
-  importLock: RefObject<boolean>
   keptRanges: Range[]
   range: Range
   recordEdit: (includeFrame?: boolean) => void
@@ -36,18 +34,18 @@ export type ClipCaptionsContext = {
   setCaptionsOpen: (open: boolean) => void
   setEditStatus: Dispatch<SetStateAction<string>>
   setRenaming: Dispatch<SetStateAction<number | null>>
-  source: VideoInfo | null
-  sourceRequest: RefObject<number>
   speech: SpeechQueue
   withSpeech: <T>(owner: string, work: () => Promise<T>) => Promise<T>
 }
 
 export function useClipCaptions(context: ClipCaptionsContext) {
   const {
-    busy, clips, draftCaptions, draftFormat, duration, exportLock, hasKeptEdit, importLock, keptRanges, range,
-    recordEdit, recordRapidEdit, reviewIndex, sections, selectClip, selectedClip, selectedId, setCaptionsOpen,
-    setEditStatus, setRenaming, source, sourceRequest, speech, withSpeech,
+    busy, clips, draftCaptions, draftFormat, exportLock, hasKeptEdit, keptRanges, range, recordEdit, recordRapidEdit,
+    reviewIndex, sections, selectClip, selectedClip, selectedId, setCaptionsOpen, setEditStatus, setRenaming, speech,
+    withSpeech,
   } = context
+  const source = useSession(state => state.source)
+  const duration = useSession(selectDuration)
   // The Captions panel has two tabs: the words themselves, and how they look.
   const [captionTab, setCaptionTab] = useState<CaptionTab>('captions')
   const [captionModel, setCaptionModel] = useState<CaptionModel | null>(null)

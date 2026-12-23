@@ -2,12 +2,12 @@
 // playback bar under it.
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { FolderOpen, LoaderCircle } from 'lucide-react'
-import type { Dispatch, JSXElementConstructor, PointerEvent, ReactElement, RefObject, SetStateAction } from 'react'
+import type { Dispatch, PointerEvent, RefObject, SetStateAction } from 'react'
 import { CaptionPreview } from '../CaptionPreview'
 import type { CaptionCue, CaptionStyle } from '../captions'
 import type { Clip } from '../clip'
 import { clipColorCss } from '../clip-color'
-import type { Draft, VideoInfo } from '../clip-draft'
+import type { Draft } from '../clip-draft'
 import type { DesignLayer } from '../design-layers'
 import type { DesignEntry } from '../DesignMenu'
 import { DesignPreview } from '../DesignPreview'
@@ -15,9 +15,10 @@ import { EditGuides } from '../EditGuides'
 import { playbackClock } from '../editor-store'
 import type { Framing } from '../framing'
 import type { Format } from '../preferences'
-import type { Sequence, SequenceController, useSequenceCompositor } from '../sequence-compositor'
-import { setSelectedDesignId, type LinkProgress } from './editor-shared'
+import type { useSequenceCompositor } from '../sequence-compositor'
+import { setSelectedDesignId } from './editor-shared'
 import { ImportPrompt, Transport } from './ViewerParts'
+import { selectDuration, selectHasSource, sourceRequest, useSession, videoElement } from './session-store'
 
 export type ClipsViewerProps = {
   activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
@@ -35,17 +36,12 @@ export type ClipsViewerProps = {
   designEntries: DesignEntry[]
   designImages: { images: Map<string, ImageBitmap>; missing: Set<string>; }
   disabled: boolean
-  dragging: boolean
-  duration: number
   editingCaptionJob: boolean
   endPan: () => void
   format: Format
   framing: Framing
   guide: "off" | "safe" | "social" | "thirds" | "center"
-  hasSource: boolean
   ignoreTimeUpdateUntil: RefObject<number>
-  linkProgress: LinkProgress | null
-  loading: boolean
   movePan: (event: PointerEvent<HTMLDivElement>) => void
   musicPath: string
   musicPlayer: RefObject<HTMLAudioElement | null>
@@ -56,8 +52,6 @@ export type ClipsViewerProps = {
   panning: boolean
   playerPlaying: boolean
   playUntil: RefObject<number | null>
-  preview: "preparing" | "direct" | "proxy" | "unavailable"
-  previewPath: string
   previewVolume: number
   previousClip: Clip
   resumeAfterSourceSwap: RefObject<boolean>
@@ -81,8 +75,6 @@ export type ClipsViewerProps = {
   setPreviewVolume: Dispatch<SetStateAction<number>>
   setVisibleHint: Dispatch<SetStateAction<"import" | "transcribe" | "split" | "tighten" | "export" | null>>
   showCaptionEditor: boolean
-  source: VideoInfo | null
-  sourceRequest: RefObject<number>
   startPan: (event: PointerEvent<HTMLDivElement>) => void
   stopSequence: () => void
   syncMusic: (force?: boolean) => void
@@ -90,20 +82,28 @@ export type ClipsViewerProps = {
   togglePlay: () => void
   toView: (time: number) => number
   useProxy: () => Promise<void>
-  video: RefObject<HTMLVideoElement | null>
 }
 
 export function ClipsViewer(props: ClipsViewerProps) {
   const {
-    activeCaptions, activeDesign, addDesignKey, busy, canMixPreview, canPosition, changeDesign, chooseVideo, clipFrames,
-    clipName, closeClipPreview, compact, designEntries, designImages, disabled, dragging, duration, editingCaptionJob,
-    endPan, format, framing, guide, hasSource, ignoreTimeUpdateUntil, linkProgress, loading, movePan, musicPath,
-    musicPlayer, muted, nextClip, objectPosition, panel, panning, playerPlaying, playUntil, preview, previewPath,
-    previewVolume, previousClip, resumeAfterSourceSwap, saveCaptionStyle, seek, seekPlayback, selectClip, selectedClip,
-    selectedLayerId, selectedLocked, sequence, sequenceActive, sequenceKey, setFormat, setMusicPlayer, setMuted,
-    setNotice, setPlaybackTime, setPlaying, setPreviewAspect, setPreviewVolume, setVisibleHint, showCaptionEditor,
-    source, sourceRequest, startPan, stopSequence, syncMusic, timelineDuration, togglePlay, toView, useProxy, video,
+    activeCaptions, activeDesign, addDesignKey, busy, canMixPreview, canPosition, changeDesign, chooseVideo,
+    clipFrames, clipName, closeClipPreview, compact, designEntries, designImages, disabled, editingCaptionJob, endPan,
+    format, framing, guide, ignoreTimeUpdateUntil, movePan, musicPath, musicPlayer, muted, nextClip, objectPosition,
+    panel, panning, playerPlaying, playUntil, previewVolume, previousClip, resumeAfterSourceSwap, saveCaptionStyle,
+    seek, seekPlayback, selectClip, selectedClip, selectedLayerId, selectedLocked, sequence, sequenceActive,
+    sequenceKey, setFormat, setMusicPlayer, setMuted, setNotice, setPlaybackTime, setPlaying, setPreviewAspect,
+    setPreviewVolume, setVisibleHint, showCaptionEditor, startPan, stopSequence, syncMusic, timelineDuration,
+    togglePlay, toView, useProxy,
   } = props
+  const source = useSession(state => state.source)
+  const previewPath = useSession(state => state.previewPath)
+  const preview = useSession(state => state.preview)
+  const loading = useSession(state => state.loading)
+  const linkProgress = useSession(state => state.linkProgress)
+  const dragging = useSession(state => state.dragging)
+  const duration = useSession(selectDuration)
+  const hasSource = useSession(selectHasSource)
+  const video = videoElement
   return (
     <section className="viewer" aria-label="Video preview">
       <div className={`stage ${format} ${dragging ? 'dragging' : ''}`}>

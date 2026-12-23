@@ -3,23 +3,22 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { confirm } from '@tauri-apps/plugin-dialog'
 import {
-  useCallback, useEffect, useMemo, useRef, type Dispatch, type JSXElementConstructor, type ReactElement, type RefObject,
-  type SetStateAction,
+  useCallback, useEffect, useMemo, useRef, type Dispatch, type RefObject, type SetStateAction,
 } from 'react'
 import type { CaptionModel, CaptionProgress } from '../CaptionEditor'
 import { captionsForKept, captionSlice, DEFAULT_CAPTION_STYLE, type CaptionCue, type CaptionTrack } from '../captions'
 import { clipSegments, keptParts, withSegments, type Clip, type Range } from '../clip'
-import type { VideoInfo } from '../clip-draft'
 import type { FolderTarget } from '../FolderProject'
 import type { FramePosition, Framing } from '../framing'
 import { missingTranscriptRanges } from '../moments'
 import type { Format, Preferences } from '../preferences'
-import type { Sequence, SequenceController, useSequenceCompositor } from '../sequence-compositor'
+import type { useSequenceCompositor } from '../sequence-compositor'
 import { findCuts } from '../tighten'
 import type { CaptionJob } from './caption-job'
 import { setClips, setKeptRanges, setRange, setReviewIndex } from './editor-shared'
 import { listenToVideo as listenToVideoFor, type ListenJob } from './listen'
 import type { MomentCache } from './moment-search'
+import { importLock, selectDuration, setSourceHasNoAudio, sourceRequest, useSession, videoElement } from './session-store'
 
 export type ClipTranscriptContext = {
   busy: boolean
@@ -32,23 +31,19 @@ export type ClipTranscriptContext = {
   compact: boolean
   currentCaptions: CaptionTrack | undefined
   disabled: boolean
-  duration: number
   exportLock: RefObject<boolean>
   folderTarget: FolderTarget | null
   format: Format
   framing: Framing
-  importLock: RefObject<boolean>
   joined: Range[]
   keptRanges: Range[]
   listenJob: RefObject<ListenJob | null>
-  loading: boolean
   momentCache: RefObject<MomentCache>
   musicPlayer: RefObject<HTMLAudioElement | null>
   muted: boolean
   panel: "frame" | "captions" | "design" | "music" | "bookends" | "color" | "videos" | "transcript"
   position: FramePosition
   preferences: Preferences
-  previewPath: string
   recordEdit: (includeFrame?: boolean) => void
   recordingNow: boolean
   refreshCaptionModel: () => Promise<CaptionModel>
@@ -60,29 +55,29 @@ export type ClipTranscriptContext = {
   setListening: Dispatch<SetStateAction<number | null>>
   setListeningCanceling: Dispatch<SetStateAction<boolean>>
   setNotice: Dispatch<SetStateAction<string>>
-  setSourceHasNoAudio: Dispatch<SetStateAction<boolean>>
   settingsOpen: boolean
   setTranscriptRevision: Dispatch<SetStateAction<number>>
-  source: VideoInfo | null
-  sourceHasNoAudio: boolean
-  sourceRequest: RefObject<number>
   stopSequence: () => void
   toSource: (time: number) => number
   transcript: CaptionCue[]
   transcriptRevision: number
-  video: RefObject<HTMLVideoElement | null>
   withSpeech: <T>(owner: string, work: () => Promise<T>) => Promise<T>
 }
 
 export function useClipTranscript(context: ClipTranscriptContext) {
   const {
     busy, cancelSpeech, canMixPreview, captionJob, captionsRunning, clips, closeClipPreview, compact, currentCaptions,
-    disabled, duration, exportLock, folderTarget, format, framing, importLock, joined, keptRanges, listenJob, loading,
-    momentCache, musicPlayer, muted, panel, position, preferences, previewPath, recordEdit, recordingNow,
-    refreshCaptionModel, seek, selectedClip, sequence, setClipPreview, setEditStatus, setListening,
-    setListeningCanceling, setNotice, setSourceHasNoAudio, settingsOpen, setTranscriptRevision, source,
-    sourceHasNoAudio, sourceRequest, stopSequence, toSource, transcript, transcriptRevision, video, withSpeech,
+    disabled, exportLock, folderTarget, format, framing, joined, keptRanges, listenJob, momentCache, musicPlayer,
+    muted, panel, position, preferences, recordEdit, recordingNow, refreshCaptionModel, seek, selectedClip, sequence,
+    setClipPreview, setEditStatus, setListening, setListeningCanceling, setNotice, settingsOpen, setTranscriptRevision,
+    stopSequence, toSource, transcript, transcriptRevision, withSpeech,
   } = context
+  const source = useSession(state => state.source)
+  const previewPath = useSession(state => state.previewPath)
+  const loading = useSession(state => state.loading)
+  const sourceHasNoAudio = useSession(state => state.sourceHasNoAudio)
+  const duration = useSession(selectDuration)
+  const video = videoElement
   const timelineCues = useMemo(() => compact
     ? captionsForKept({ cues: transcript, style: DEFAULT_CAPTION_STYLE }, joined)?.cues ?? []
     : transcript, [compact, transcript, joined])

@@ -5,12 +5,12 @@ import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetSta
 import type { CaptionModel } from '../CaptionEditor'
 import { DEFAULT_CAPTION_STYLE, type CaptionStyle, type CaptionTrack } from '../captions'
 import { MAX_CLIPS, type Clip, type Range } from '../clip'
-import type { VideoInfo } from '../clip-draft'
 import { momentStatusText, type Moment, type MomentSearchStatus } from '../moments'
 import type { AgentId, Preferences } from '../preferences'
 import { message, setClips, setRange, setReviewIndex, setSelectedId } from './editor-shared'
 import { momentKey, type FindTab } from './FindPanel'
 import { searchMoments as runMomentSearch, type MomentCache, type MomentJob } from './moment-search'
+import { importLock, nextId, sourceRequest, useSession, videoElement } from './session-store'
 
 export type FindClipsContext = {
   cancelSpeech: (owner: string) => void
@@ -20,9 +20,7 @@ export type FindClipsContext = {
   draftCaptions: Record<string, CaptionTrack | undefined>
   exportLock: RefObject<boolean>
   folderSearch: { request: string; limit: number; total: number; } | null
-  importLock: RefObject<boolean>
   momentsOpen: boolean
-  nextId: RefObject<number>
   playUntil: RefObject<number | null>
   preferences: Preferences
   recordEdit: (includeFrame?: boolean) => void
@@ -38,19 +36,18 @@ export type FindClipsContext = {
   setNotice: Dispatch<SetStateAction<string>>
   setTranscriptRevision: Dispatch<SetStateAction<number>>
   sharedCaptionStyle: RefObject<CaptionStyle | null>
-  source: VideoInfo | null
-  sourceRequest: RefObject<number>
-  video: RefObject<HTMLVideoElement | null>
   withSpeech: <T>(owner: string, work: () => Promise<T>) => Promise<T>
 }
 
 export function useFindClips(context: FindClipsContext) {
   const {
     cancelSpeech, clips, confirmSpeechDownload, confirmTitleDownload, draftCaptions, exportLock, folderSearch,
-    importLock, momentsOpen, nextId, playUntil, preferences, recordEdit, refreshCaptionModel, revealTimelineTime,
-    searchFolder, sections, seek, setAgentIssue, setEditStatus, setFolderSearch, setMomentsOpen, setNotice,
-    setTranscriptRevision, sharedCaptionStyle, source, sourceRequest, video, withSpeech,
+    momentsOpen, playUntil, preferences, recordEdit, refreshCaptionModel, revealTimelineTime, searchFolder, sections,
+    seek, setAgentIssue, setEditStatus, setFolderSearch, setMomentsOpen, setNotice, setTranscriptRevision,
+    sharedCaptionStyle, withSpeech,
   } = context
+  const source = useSession(state => state.source)
+  const video = videoElement
   const [momentPicks, setMomentPicks] = useState<Set<string>>(new Set())
   const [momentLength, setMomentLength] = useState(30)
   const [momentCount, setMomentCount] = useState(5)

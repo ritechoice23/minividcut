@@ -6,10 +6,10 @@ import { useEffect, type Dispatch, type RefObject, type SetStateAction } from 'r
 import { agentMessage, agentMeta } from '../agents'
 import type { CaptionModel } from '../CaptionEditor'
 import type { Clip } from '../clip'
-import type { VideoInfo } from '../clip-draft'
 import type { Preferences } from '../preferences'
 import { writeClipTitle } from './clip-titles'
 import { AUTO_TITLES_KEY, message, setClips, TITLE_DOWNLOAD_KEY } from './editor-shared'
+import { importLock, sourceRequest, useSession } from './session-store'
 
 export type ClipTitlesContext = {
   autoTitles: boolean
@@ -19,8 +19,6 @@ export type ClipTitlesContext = {
   clips: Clip[]
   describedClips: RefObject<Set<string>>
   exportOpen: boolean
-  importLock: RefObject<boolean>
-  loading: boolean
   momentRunning: boolean
   preferences: Preferences
   refreshCaptionModel: () => Promise<CaptionModel>
@@ -32,8 +30,6 @@ export type ClipTitlesContext = {
   settingsOpen: boolean
   setTitleError: Dispatch<SetStateAction<string>>
   setTitleProgress: Dispatch<SetStateAction<string>>
-  source: VideoInfo | null
-  sourceRequest: RefObject<number>
   titledClips: RefObject<Set<string>>
   titleError: string
   titleJob: RefObject<boolean>
@@ -43,11 +39,12 @@ export type ClipTitlesContext = {
 
 export function useClipTitles(context: ClipTitlesContext) {
   const {
-    autoTitles, busy, captionsRunning, clipLocked, clips, describedClips, exportOpen, importLock, loading,
-    momentRunning, preferences, refreshCaptionModel, renaming, requestedTitle, setAutoTitles, setNotice,
-    setRequestedTitle, settingsOpen, setTitleError, setTitleProgress, source, sourceRequest, titledClips, titleError,
-    titleJob, titleProgress, withSpeech,
+    autoTitles, busy, captionsRunning, clipLocked, clips, describedClips, exportOpen, momentRunning, preferences,
+    refreshCaptionModel, renaming, requestedTitle, setAutoTitles, setNotice, setRequestedTitle, settingsOpen,
+    setTitleError, setTitleProgress, titledClips, titleError, titleJob, titleProgress, withSpeech,
   } = context
+  const source = useSession(state => state.source)
+  const loading = useSession(state => state.loading)
   // The assistant chosen in Settings → AI also writes titles, so one choice covers all AI work.
   const titleAgent = preferences.aiProvider !== 'local' && preferences.aiConsent[preferences.aiProvider] ? preferences.aiProvider : null
 

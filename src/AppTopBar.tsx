@@ -4,8 +4,7 @@ import { ArrowDownToLine, Scissors, Search, Settings as SettingsIcon } from 'luc
 import type { Dispatch, ReactElement, RefObject, SetStateAction } from 'react'
 import { EDITOR_ACTIVITY_ID } from './ActivityPanel'
 import { stamp, type Clip } from './clip'
-import type { VideoInfo } from './clip-draft'
-import { message, type LinkProgress, type Panel } from './clips/editor-shared'
+import { message, type Panel } from './clips/editor-shared'
 import { WindowControls } from './clips/WindowControls'
 import { TIGHTEN_OUTCOME } from './editor-guidance'
 import type { FolderTarget } from './FolderProject'
@@ -13,26 +12,22 @@ import { ProjectTitle } from './ProjectTitle'
 import { UpdatePrompt } from './UpdatePrompt'
 import type { AppUpdate } from './useAppUpdate'
 import { TAB_LABELS, type AppTab } from './workspace'
+import { selectBaseName, selectDuration, selectHasSource, useSession } from './clips/session-store'
 
 export type AppTopBarProps = {
   activeProjectId: RefObject<string | null>
   appTab: AppTab
-  baseName: string
   busy: boolean
   canExport: boolean
   clips: Clip[]
-  duration: number
   folderTarget: FolderTarget | null
-  hasSource: boolean
   homeStats: string
   linkPercent: number | undefined
-  linkProgress: LinkProgress | null
   multipleVideos: boolean
   nextStep: "split" | "export" | "import" | "transcribe" | "tighten"
   onHome: boolean
   openExport: () => void
   projectBusy: boolean
-  projectName: string
   recordingNow: boolean
   renameProject: (id: string, name: string) => void
   renameSignal: number
@@ -47,7 +42,6 @@ export type AppTopBarProps = {
   setTitleHost: Dispatch<SetStateAction<HTMLElement | null>>
   setVisibleHint: Dispatch<SetStateAction<"split" | "export" | "import" | "transcribe" | "tighten" | null>>
   showHint: boolean
-  source: VideoInfo | null
   stepButton: { label: string; icon: ReactElement; run: () => void; disabled: boolean; } | null
   summary: { saved: number; failed: number; active: number; bytes: number; percent: number; total: number; canceled: number; } | null
   tabs: AppTab[]
@@ -57,12 +51,17 @@ export type AppTopBarProps = {
 
 export function AppTopBar(props: AppTopBarProps) {
   const {
-    activeProjectId, appTab, baseName, busy, canExport, clips, duration, folderTarget, hasSource, homeStats,
-    linkPercent, linkProgress, multipleVideos, nextStep, onHome, openExport, projectBusy, projectName, recordingNow,
-    renameProject, renameSignal, setActionHost, setAppTab, setCrumbHost, setMomentsOpen, setNotice, setPaletteOpen,
-    setSettingsOpen, settingsOpen, setTitleHost, setVisibleHint, showHint, source, stepButton, summary, tabs,
-    togglePanel, updates,
+    activeProjectId, appTab, busy, canExport, clips, folderTarget, homeStats, linkPercent, multipleVideos, nextStep,
+    onHome, openExport, projectBusy, recordingNow, renameProject, renameSignal, setActionHost, setAppTab, setCrumbHost,
+    setMomentsOpen, setNotice, setPaletteOpen, setSettingsOpen, settingsOpen, setTitleHost, setVisibleHint, showHint,
+    stepButton, summary, tabs, togglePanel, updates,
   } = props
+  const source = useSession(state => state.source)
+  const linkProgress = useSession(state => state.linkProgress)
+  const projectName = useSession(state => state.projectName)
+  const duration = useSession(selectDuration)
+  const hasSource = useSession(selectHasSource)
+  const baseName = useSession(selectBaseName)
   return (
     <header className={`topbar${!onHome ? ' framed' : ''}`}>
       <div className="brand" data-tauri-drag-region><span className="brand-mark"><Scissors size={17} /></span><b className="brand-name">MiniVidCut</b></div>

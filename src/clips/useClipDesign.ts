@@ -10,13 +10,13 @@ import type { DesignEntry, ProjectLayerEntry } from '../DesignMenu'
 import { useDesignImages } from '../DesignPreview'
 import { clipDocument } from './document-store'
 import { setClips, setDraftDesign, setReviewIndex, setSelectedDesignId, setSelectedId, setSharedDesign } from './editor-shared'
+import { importLock, sourceRequest, videoElement } from './session-store'
 
 export type ClipDesignContext = {
   captionKey: string
   clips: Clip[]
   draftDesign: DesignLayer[]
   exportLock: RefObject<boolean>
-  importLock: RefObject<boolean>
   musicSourceRevision: number
   recordEdit: (includeFrame?: boolean) => void
   selectClip: (clip: Clip) => void
@@ -25,15 +25,14 @@ export type ClipDesignContext = {
   selectedId: number | null
   setEditStatus: Dispatch<SetStateAction<string>>
   sharedDesign: DesignLayer[]
-  sourceRequest: RefObject<number>
-  video: RefObject<HTMLVideoElement | null>
 }
 
 export function useClipDesign(context: ClipDesignContext) {
   const {
-    captionKey, clips, draftDesign, exportLock, importLock, musicSourceRevision, recordEdit, selectClip, selectedClip,
-    selectedDesignId, selectedId, setEditStatus, sharedDesign, sourceRequest, video,
+    captionKey, clips, draftDesign, exportLock, musicSourceRevision, recordEdit, selectClip, selectedClip,
+    selectedDesignId, selectedId, setEditStatus, sharedDesign,
   } = context
+  const video = videoElement
   const [sharedAddTarget, setSharedAddTarget] = useState<string | null>(null)
   const designTextEdit = useRef<{ id: string; at: number } | null>(null)
   const recordDesignTyping = (id: string) => {

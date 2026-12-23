@@ -90,7 +90,11 @@ const answers: Record<string, (args: any) => unknown> = {
   audio_peaks: () => [],
   // One loudness byte every 20 ms: loud while a line is spoken, quiet between.
   sound_steps: () => Uint8Array.from({ length: source.duration * 50 }, (_, step) => { const at = step / 50 % 10; return at > 1 && at < 8 ? 200 : 2 }).buffer,
-  thumbnails: () => [],
+  // A picture per moment with its time on it, a little late like the real ones.
+  thumbnails: async (args: { times?: number[] }) => {
+    await new Promise(done => setTimeout(done, 150))
+    return (args?.times ?? []).map(time => `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="hsl(${Math.round(time * 6) % 360} 45% 38%)"/><text x="80" y="55" fill="#fff" font-size="28" text-anchor="middle" font-family="Arial">${time.toFixed(1)}</text></svg>`)}`)
+  },
   clip_thumbnails: () => [],
   local_imported_tracks: () => [],
   local_kaino_tracks: () => [],

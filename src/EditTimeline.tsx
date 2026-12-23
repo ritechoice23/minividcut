@@ -1,5 +1,4 @@
 import { memo, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
-import { invoke } from '@tauri-apps/api/core'
 import { Captions, Eye, EyeOff, Film, Layers, Lock, LockOpen, Music2, Plus, Type, Volume2, VolumeX, X } from 'lucide-react'
 import { SoundLane } from './SoundLane'
 import { WordsLane } from './WordsLane'
@@ -10,6 +9,8 @@ import {
   type EditDocument, type Item, type Lane, type Media, type Track,
 } from './edit-doc.ts'
 import { MAX_TIMELINE_ZOOM, panTimeline, snapTime, timelineWindow, zoomAround } from './timeline.ts'
+import { stripShots } from './edit-film.ts'
+import { useFilm } from './edits/useFilm.ts'
 import { markersOf, snapItem, snapPoints } from './edit-markers.ts'
 import { rulerLabel } from './timeline-axis.ts'
 
@@ -20,8 +21,6 @@ const TAIL = 6
 const MIN_SPAN = 10
 const DRAG_FROM = 4
 const SNAP_PIXELS = 7
-const TILE_WIDTH = 64
-const FRAME_CACHE = 300
 
 /** The length of the axis the timeline draws: the edit plus room to add more. */
 export const timelineTotal = (doc: EditDocument) => Math.max(MIN_SPAN, editDuration(doc) + TAIL)
@@ -84,7 +83,6 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
   const { doc, time, view, selected, peaks, transcribing, snap, onView, onSeek, onSelect, onMove, onDropMedia, onAddTrack, onRemoveTrack, onTranscribe } = props
   const body = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(800)
-  const [thumbs, setThumbs] = useState<Record<string, string>>({})
   const drag = useRef<Drag | null>(null)
   const trimCtx = useRef<TrimDrag | null>(null)
   const scrub = useRef(false)
@@ -138,59 +136,20 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
 
   const words = useMemo(() => Object.fromEntries(doc.tracks.map(track => [track.id, trackWords(doc, track.id)])), [doc])
 
-  // ------------------------------------------------------------ thumbnails
-  const tiles = useMemo(() => {
-    const wanted: { key: string; path: string; duration: number; time: number }[] = []
-    for (const item of doc.items) {
-      if (!isClip(item)) continue
-      const media = mediaById(doc, item.media)
-      if (!media) continue
-      const from = Math.max(item.start, win.start)
-      const to = Math.min(item.start + item.length, win.end)
-      if (to <= from) continue
-      const count = Math.max(1, Math.min(40, Math.round((to - from) / span * width / TILE_WIDTH)))
-      for (let index = 0; index < count; index++) {
-        const at = item.sourceStart + ((from - item.start) + (to - from) * (index + 0.5) / count)*(item.props?.rate??1)
-        const quantised = Math.min(Math.max(0, media.duration - 0.1), Math.round(at * 2) / 2)
-        wanted.push({ key: `${media.path}@${quantised}`, path: media.path, duration: media.duration, time: quantised })
-      }
-    }
-    return wanted
-  }, [doc, win.start, win.end, span, width])
-  const tileSignature = tiles.map(tile => tile.key).join('|')
-  const requested = useRef(new Set<string>())
-  useEffect(() => {
-    const missing = tiles.filter(tile => !(tile.key in thumbs) && !requested.current.has(tile.key))
-    if (!missing.length) return
-    const timer = window.setTimeout(() => {
-      const byPath = new Map<string, typeof missing>()
-      for (const tile of missing) byPath.set(tile.path, [...(byPath.get(tile.path) ?? []), tile])
-      for (const [path, group] of byPath) {
-        const unique = [...new Map(group.map(tile => [tile.key, tile])).values()]
-        unique.forEach(tile => requested.current.add(tile.key))
-        const batches=async()=>{
-          const frames:string[]=[]
-          for(let offset=0;offset<unique.length;offset+=12) {
-            const times=unique.slice(offset,offset+12).map(tile=>tile.time)
-            frames.push(...await invoke<string[]>('thumbnails',{path,duration:unique[0].duration,times}))
-          }
-          return frames
-        }
-        void batches()
-          .then(images => setThumbs(current => {
-            const next = { ...current }
-            unique.forEach((tile, index) => { next[tile.key] = images[index] ?? '' })
-            const keys = Object.keys(next)
-            for (const key of keys.slice(0, Math.max(0, keys.length - FRAME_CACHE))) { delete next[key]; requested.current.delete(key) }
-            return next
-          }))
-          .catch(() => unique.forEach(tile => requested.current.delete(tile.key)))
-      }
-    }, 160)
-    return () => window.clearTimeout(timer)
-    // The signature stands for the wanted tiles; the cache is read when it changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tileSignature])
+  // ------------------------------------------------------------ pictures
+  /** The visible part of each clip, with the moments its strip shows. */
+  const strips = useMemo(() => new Map(doc.items.flatMap(item => {
+    const media = isClip(item) ? mediaById(doc, item.media) : undefined
+    const from = Math.max(item.start, win.start), to = Math.min(item.start + item.length, win.end)
+    if (!isClip(item) || !media || to <= from) return []
+    const rate = item.props?.rate ?? 1
+    const whole = item.sourceStart + item.length * rate
+    const [first, last] = item.props?.freeze ? [item.sourceStart, item.sourceStart]
+      : item.props?.reverse ? [whole - (to - item.start) * rate, whole - (from - item.start) * rate]
+      : [item.sourceStart + (from - item.start) * rate, item.sourceStart + (to - item.start) * rate]
+    return [[item.id, stripShots({ path: media.path, duration: media.duration, from: first, to: last, width: (to - from) / span * width, reverse: item.props?.reverse })] as const]
+  })), [doc, win.start, win.end, span, width])
+  const picture = useFilm(useMemo(() => [...strips.values()], [strips]))
 
   // -------------------------------------------------------------- pointers
   const scrubTo = (event: ReactPointerEvent) => onSeek(timeAt(event.clientX))
@@ -318,7 +277,6 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     if (to <= from) return null
     const sourceStart = 'sourceStart' in item ? item.sourceStart + (from - item.start)*(item.props?.rate??1) : 0
     const slice = to - from
-    const count = Math.max(1, Math.min(40, Math.round(slice / span * width / TILE_WIDTH)))
     return <div key={`${item.id}:${lane}`} data-item-id={item.id} role="button" tabIndex={0}
       aria-label={`${isText(item) ? `Text ${item.text}` : overlayName(item) ? overlayName(item) : `${media?.name ?? 'Item'}, ${clock(item.start)} to ${clock(item.start + item.length)}`}${props.changed?.has(item.id) ? ', changed by the AI preview' : ''}`}
       aria-pressed={(selected === item.id||props.multi.includes(item.id))}
@@ -328,10 +286,9 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
       onPointerUp={event => endDrag(event, item)} onPointerCancel={() => { drag.current = null }}
       onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(item.id) } }}>
       {lane === 'video' && isClip(item) && media && <div className="et-film" aria-hidden="true">
-        {Array.from({ length: count }, (_, index) => {
-          const at = sourceStart + slice * (index + 0.5) / count*(item.props?.rate??1)
-          const key = `${media.path}@${Math.min(Math.max(0, media.duration - 0.1), Math.round(at * 2) / 2)}`
-          return <span key={index} style={{ width: `${100 / count}%` }}>{thumbs[key] && <img draggable={false} alt="" src={thumbs[key]} />}</span>
+        {(strips.get(item.id) ?? []).map((shot, index, all) => {
+          const seen = picture(shot, Math.max(1, slice / all.length * 2))
+          return <span key={index} style={{ width: `${100 / all.length}%` }}>{seen && <img draggable={false} alt="" src={seen} />}</span>
         })}
       </div>}
       {lane === 'video' && item.kind === 'image' && media && <div className="et-film" aria-hidden="true"><span style={{ width: '100%' }}><img draggable={false} alt="" src={mediaUrl(media.path)} /></span></div>}

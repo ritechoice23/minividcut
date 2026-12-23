@@ -27,9 +27,7 @@ export function usePhonePairing({ session, hidden, accept, run, setError, onStar
     async function runCancel(room: string) {
       try { await recorder.cancelPairing(room) } catch (problem) { setError(reason(problem)) }
     }
-    // setError is a state setter, which never changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pairing, source, hidden])
+  }, [pairing, source, hidden, setError])
 
   /** Pairs a new phone, or pairs the phone that is `replace` again. */
   const pair = async (replace?: string) => {

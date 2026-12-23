@@ -20,9 +20,7 @@ export function useCropping({ hidden, ready, pictures, run, setArranging }: {
       setCropping(null)
       if (pendingArea) { void run(recorder.remove(pendingArea)); setPendingArea(null) }
     }
-    // setArranging is a state setter, which never changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hidden, run, pendingArea])
+  }, [hidden, run, pendingArea, setArranging])
 
   const cropSource = pictures.find(source => source.id === cropping) ?? null
   const focus = cropSource?.id ?? null

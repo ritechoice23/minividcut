@@ -32,9 +32,7 @@ export function useDevices({ watching, preferences, setError }: {
       } catch (problem) { if (!quiet) setError(reason(problem)) } finally { scan.current = null; setScanning(false) }
     })()
     return scan.current
-    // setError is a state setter, which never changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [setError])
   const refresh = useCallback(() => look(false), [look])
 
   useEffect(() => {

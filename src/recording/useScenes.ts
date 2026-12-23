@@ -137,9 +137,7 @@ export function useSceneSync({ ready, tiles, shown, accept, setError, revision }
       // The recording now draws exactly these, so anything left out of them is gone from the picture.
       setApplied(next.map(tile => tile.source))
     } catch (problem) { setError(reason(problem)) }
-    // setError and the revision ref never change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [accept])
+  }), [accept, setError, revision])
   const tilesText = JSON.stringify(tiles)
   useEffect(() => { if (ready) void sendScene(JSON.parse(tilesText) as Tile[]) }, [ready, sendScene, tilesText])
   return hiding

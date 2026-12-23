@@ -6,11 +6,11 @@ import { CLIP_ACTIONS, clipKeyOf } from '../clip-actions'
 import type { Draft } from '../clip-draft'
 import { activeTime } from '../editor-store'
 import { isPlaybackShortcut, isTextEditing } from '../playback-shortcut'
-import type { Preferences } from '../preferences'
 import { actionForKey, needsFreeTyping } from '../shared/keys'
 import { useSession } from './session-store'
 import { selectCaptionsOpen, setMomentsOpen, setPaletteOpen, setPanel, setShortcuts, useUi } from './ui-store'
 import { exportLock, setExportChecked, setExportOpen, useExportState } from './export-store'
+import { useApp } from '../app-store'
 
 export type ClipShortcutsContext = {
   addClip: () => void
@@ -19,10 +19,8 @@ export type ClipShortcutsContext = {
   chooseVideo: (draft?: Draft) => Promise<void>
   closeCaptions: () => void
   editBoundary: (side: keyof Range, value: number, original?: Range) => boolean
-  preferences: Preferences
   redoEdit: () => void
   seekPlayback: (offset: number) => void
-  settingsOpen: boolean
   togglePlay: () => void
   undoEdit: () => void
   zoomTimelineTo: (requested: number) => void
@@ -30,9 +28,11 @@ export type ClipShortcutsContext = {
 
 export function useClipShortcuts(context: ClipShortcutsContext) {
   const {
-    addClip, addMarkAt, askInput, chooseVideo, closeCaptions, editBoundary, preferences, redoEdit, seekPlayback,
-    settingsOpen, togglePlay, undoEdit, zoomTimelineTo,
+    addClip, addMarkAt, askInput, chooseVideo, closeCaptions, editBoundary, redoEdit, seekPlayback, togglePlay,
+    undoEdit, zoomTimelineTo,
   } = context
+  const preferences = useApp(state => state.preferences)
+  const settingsOpen = useApp(state => state.settingsOpen)
   const exportOpen = useExportState(state => state.exportOpen)
   const paletteOpen = useUi(state => state.paletteOpen)
   const shortcuts = useUi(state => state.shortcuts)

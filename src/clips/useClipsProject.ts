@@ -13,13 +13,11 @@ import { shotsToClips } from '../folder-shots'
 import type { FolderTarget } from '../FolderProject'
 import type { LibraryVideo } from '../library'
 import type { Moment, MomentSearchStatus } from '../moments'
-import type { Format, Preferences, Quality } from '../preferences'
 import {
   cleanProjectName, isProjectId, newProjectId, readProjects, removeProject, uniqueName, upsertProject, writeProjects,
 } from '../projects'
 import { episodeLink } from '../publish'
 import { extendReadyFootage } from '../timeline'
-import type { AppTab } from '../workspace'
 import type { CaptionJob } from './caption-job'
 import { clipDocument, mapHistory, openDocument, openedDocument, useClipDocument } from './document-store'
 import { DRAFT_KEY, draftProject, saveProjectFile, touchProject } from './drafts'
@@ -29,6 +27,7 @@ import { fileDialog, importLock, nextId, setDragging, setLinkProgress, setLoadin
 import { setCaptionsOpen, setClipActions, setClipReviewOpen, setEditStatus, setMomentsOpen, setNotice, setPanel, setPlaying, setRenaming, setShowGaps, setTimelineStart, setTimelineZoom, setVisibleHint, useUi } from './ui-store'
 import { exportLock, selectBusy, setExportBatch, setExportChecked, setExportOpen, useExportState } from './export-store'
 import { listenJob, momentCache, setRequestedTitle, setTitleError, setTranscriptRevision, titledClips, useSpeech } from './speech-store'
+import { setAppTab, setFormat, setQuality, setSettingsOpen, useApp } from '../app-store'
 
 export type ClipsProjectContext = {
   activeProjectId: RefObject<string | null>
@@ -38,26 +37,19 @@ export type ClipsProjectContext = {
   clearClipPictures: () => void
   clearFilmstrip: () => void
   designTextEdit: RefObject<{ id: string; at: number; } | null>
-  draftFormat: Format
-  draftQuality: Quality
   importMusicRef: RefObject<(path: string, scope: "project" | "clip") => Promise<void>>
   playingMoment: RefObject<Moment | null>
-  preferences: Preferences
   recovery: Draft | null
   refreshProjects: () => void
   selectedClipRef: RefObject<Clip | undefined>
-  setAppTab: Dispatch<SetStateAction<AppTab>>
   setCaptionStatus: Dispatch<SetStateAction<{ key: string; text: string; } | null>>
   setFolderTarget: Dispatch<SetStateAction<FolderTarget | null>>
-  setFormat: Dispatch<SetStateAction<Format>>
   setMomentPicks: Dispatch<SetStateAction<Set<string>>>
   setMoments: Dispatch<SetStateAction<Moment[]>>
   setMomentStatus: Dispatch<SetStateAction<MomentSearchStatus>>
   setPlaybackTime: (value: number) => void
   setPreviewAspect: Dispatch<SetStateAction<number>>
-  setQuality: Dispatch<SetStateAction<Quality>>
   setRecovery: Dispatch<SetStateAction<Draft | null>>
-  setSettingsOpen: Dispatch<SetStateAction<boolean>>
   setSharedAddTarget: Dispatch<SetStateAction<string | null>>
   sharedCaptionStyle: RefObject<CaptionStyle | null>
   speech: SpeechQueue
@@ -68,11 +60,13 @@ export type ClipsProjectContext = {
 export function useClipsProject(context: ClipsProjectContext) {
   const {
     activeProjectId, cancelSpeakerSearch, captionEditAt, captionJob, clearClipPictures, clearFilmstrip, designTextEdit,
-    draftFormat, draftQuality, importMusicRef, playingMoment, preferences, recovery, refreshProjects, selectedClipRef,
-    setAppTab, setCaptionStatus, setFolderTarget, setFormat, setMomentPicks, setMoments, setMomentStatus,
-    setPlaybackTime, setPreviewAspect, setQuality, setRecovery, setSettingsOpen, setSharedAddTarget,
+    importMusicRef, playingMoment, recovery, refreshProjects, selectedClipRef, setCaptionStatus, setFolderTarget,
+    setMomentPicks, setMoments, setMomentStatus, setPlaybackTime, setPreviewAspect, setRecovery, setSharedAddTarget,
     sharedCaptionStyle, speech, stopMomentSearch, timelinePanned,
   } = context
+  const preferences = useApp(state => state.preferences)
+  const draftFormat = useApp(state => state.draftFormat)
+  const draftQuality = useApp(state => state.draftQuality)
   const range = useClipDocument(state => state.range)
   const clips = useClipDocument(state => state.clips)
   const reviewClipId = useClipDocument(state => state.reviewClipId)

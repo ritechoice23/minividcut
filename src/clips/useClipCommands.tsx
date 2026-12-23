@@ -28,13 +28,13 @@ import { setMuted, setNotice, setPanel, setRenaming, setShortcuts, setSplitMode,
 import { selectBusy, useExportState } from './export-store'
 import { useSpeech } from './speech-store'
 import { selectCanRedo, selectCanUndo, selectSelectedClip, useClipDocument } from './document-store'
+import { setFormat, setSettingsOpen, useApp } from '../app-store'
 
 export type ClipCommandsContext = {
   addClip: () => void
   addDesign: (kind: "text" | "shape") => string | undefined
   addMarkAt: (at: number) => void
   applyCaptionStyle: (style: CaptionStyle) => boolean
-  appTab: AppTab
   askEdits: (ask: EditAsk, show?: boolean) => void
   cancelExport: () => void
   canOpenPanels: boolean
@@ -65,18 +65,15 @@ export type ClipCommandsContext = {
   openInEdits: (clip: Clip) => Promise<void>
   playerPlaying: boolean
   projectBusy: boolean
-  recordingNow: boolean
   redoEdit: () => void
   removeClip: (clip: Clip) => void
   resetRange: () => void
   resetTimeline: () => void
   reviewSection: (parts: Range[], index: number) => void
   selectedLocked: boolean
-  setFormat: Dispatch<SetStateAction<Format>>
   setFramePosition: (next: FramePosition) => void
   setRecordRename: Dispatch<SetStateAction<number>>
   setRenameSignal: Dispatch<SetStateAction<number>>
-  setSettingsOpen: Dispatch<SetStateAction<boolean>>
   showRecord: () => void
   showSplit: (tab?: "find" | "time") => void
   splitAtPlayhead: () => void
@@ -100,15 +97,17 @@ export type ClipCommandsContext = {
 
 export function useClipCommands(context: ClipCommandsContext) {
   const {
-    addClip, addDesign, addMarkAt, applyCaptionStyle, appTab, askEdits, cancelExport, canOpenPanels, canPosition,
-    canSaveRange, canTrim, captionsRunning, captionStyle, centerOnSpeaker, chooseExportFolder, chooseVideo, ck,
-    clearAllMarks, clearMoments, disabled, duplicateClip, editBoundary, exportOnly, findingSpeaker, format, framing,
-    goHome, listenToVideo, momentRunning, moments, noVideo, openExport, openInEdits, playerPlaying, projectBusy,
-    recordingNow, redoEdit, removeClip, resetRange, resetTimeline, reviewSection, selectedLocked, setFormat,
-    setFramePosition, setRecordRename, setRenameSignal, setSettingsOpen, showRecord, showSplit, splitAtPlayhead,
-    splitDetail, splitParts, stepMarkFrom, summary, TABS, tightenClips, titleClip, toggleAutoTitles, togglePanel,
-    togglePlay, trimDisabled, trimSection, undoEdit, updateClip, updates, zoomTimelineTo,
+    addClip, addDesign, addMarkAt, applyCaptionStyle, askEdits, cancelExport, canOpenPanels, canPosition, canSaveRange,
+    canTrim, captionsRunning, captionStyle, centerOnSpeaker, chooseExportFolder, chooseVideo, ck, clearAllMarks,
+    clearMoments, disabled, duplicateClip, editBoundary, exportOnly, findingSpeaker, format, framing, goHome,
+    listenToVideo, momentRunning, moments, noVideo, openExport, openInEdits, playerPlaying, projectBusy, redoEdit,
+    removeClip, resetRange, resetTimeline, reviewSection, selectedLocked, setFramePosition, setRecordRename,
+    setRenameSignal, showRecord, showSplit, splitAtPlayhead, splitDetail, splitParts, stepMarkFrom, summary, TABS,
+    tightenClips, titleClip, toggleAutoTitles, togglePanel, togglePlay, trimDisabled, trimSection, undoEdit,
+    updateClip, updates, zoomTimelineTo,
   } = context
+  const appTab = useApp(state => state.appTab)
+  const recordingNow = useApp(state => state.recordingNow)
   const range = useClipDocument(state => state.range)
   const clips = useClipDocument(state => state.clips)
   const sections = useClipDocument(state => state.sections)

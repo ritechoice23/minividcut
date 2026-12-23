@@ -5,7 +5,7 @@ import {
   Move, Music2, Pause, Pencil, Play, Plus, RotateCcw, ScissorsLineDashed, Search, Settings as SettingsIcon, Sparkles,
   Split, Subtitles, Trash2, ZoomIn, ZoomOut,
 } from 'lucide-react'
-import type { Dispatch, MouseEvent as ReactMouseEvent, RefObject, SetStateAction } from 'react'
+import type { MouseEvent as ReactMouseEvent, RefObject } from 'react'
 import { clipSegments, MAX_CLIPS, stamp, validRange, type Clip, type Range } from '../clip'
 import type { Draft } from '../clip-draft'
 import { clipRate, rateLabel } from '../clip-speed'
@@ -21,6 +21,7 @@ import { selectDuration, selectHasSource, setVoiceSource, useSession, videoEleme
 import { setContextMenu, setMomentsOpen, setPaletteOpen, setRenaming, useUi } from './ui-store'
 import { selectBusy, useClipLocked, useExportState } from './export-store'
 import { useClipDocument } from './document-store'
+import { setSettingsOpen, useApp } from '../app-store'
 
 export type ClipMenusContext = {
   addClip: () => void
@@ -48,7 +49,6 @@ export type ClipMenusContext = {
   playerPlaying: boolean
   previewClip: (clip: Clip, remaining?: number[]) => void
   projectBusy: boolean
-  recordingNow: boolean
   removeClip: (clip: Clip) => void
   removeMarkId: (id: string) => void
   resetTimeline: () => void
@@ -56,7 +56,6 @@ export type ClipMenusContext = {
   selectClip: (clip: Clip) => void
   sequence: ReturnType<typeof useSequenceCompositor>
   setFramePosition: (next: FramePosition) => void
-  setSettingsOpen: Dispatch<SetStateAction<boolean>>
   splitAtPlayhead: () => void
   TABS: AppTab[]
   timelineBody: RefObject<HTMLDivElement | null>
@@ -75,11 +74,11 @@ export function useClipMenus(context: ClipMenusContext) {
   const {
     addClip, addMarkAt, askInput, canMixPreview, canPosition, canSaveRange, canTrim, captionClip, captionJob,
     chooseVideo, ck, clipName, disabled, duplicateClip, editBoundary, editingCaptionJob, exportOnly, goHome, markShown,
-    musicPlayer, openExport, openInEdits, playerPlaying, previewClip, projectBusy, recordingNow, removeClip,
-    removeMarkId, resetTimeline, seek, selectClip, sequence, setFramePosition, setSettingsOpen, splitAtPlayhead, TABS,
-    timelineBody, titleClip, togglePanel, togglePlay, toSource, trimDisabled, trimSection, updateClip, visibleTime,
-    zoomTimelineTo,
+    musicPlayer, openExport, openInEdits, playerPlaying, previewClip, projectBusy, removeClip, removeMarkId,
+    resetTimeline, seek, selectClip, sequence, setFramePosition, splitAtPlayhead, TABS, timelineBody, titleClip,
+    togglePanel, togglePlay, toSource, trimDisabled, trimSection, updateClip, visibleTime, zoomTimelineTo,
   } = context
+  const recordingNow = useApp(state => state.recordingNow)
   const range = useClipDocument(state => state.range)
   const clips = useClipDocument(state => state.clips)
   const marks = useClipDocument(state => state.marks)

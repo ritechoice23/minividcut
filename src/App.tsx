@@ -17,10 +17,9 @@ import type { FramePosition } from './framing'
 import { summarizeExport } from './export-progress'
 import { ContextMenu } from './ContextMenu'
 import { Settings } from './Settings'
-import type { Section } from './Settings'
 import { useAppUpdate } from './useAppUpdate'
-import { readEditorGuidance, readPreferences, RECENT_COMMAND_LIMIT, writeEditorGuidance, writePreferences } from './preferences'
-import type { AgentId, Format, Preferences, Quality } from './preferences'
+import { readEditorGuidance, RECENT_COMMAND_LIMIT, writeEditorGuidance } from './preferences'
+import type { AgentId } from './preferences'
 import { editorStep, splitOutcome } from './editor-guidance'
 import { progressLabel } from './CaptionEditor'
 import { DesignMenu } from './DesignMenu'
@@ -44,7 +43,7 @@ import type { EditMeta } from './edit-doc'
 import { RecordView } from './recording/RecordView'
 import { StudioVoice } from './recording/StudioVoice'
 import { momentClips } from './recording/studio'
-import { canRecord, workspaceTabs, type AppTab } from './workspace'
+import { canRecord, workspaceTabs } from './workspace'
 
 import { useCapture } from './recording/capabilities'
 import { newProjectId, readProjects } from './projects'
@@ -75,6 +74,7 @@ import { createSpeechQueue } from './clips/speech-queue'
 import { useClipPictures, useFilmstrip, useSoundPeaks } from './clips/useTimelinePictures'
 import { useTimelineWheel } from './clips/useTimelineWheel'
 import { recordStep, redoStep, undoStep, useClipDocument } from './clips/document-store'
+import { setAppTab, setFormat, setPreferences, setRecordingNow, setSettingsOpen, setSettingsSection, useApp } from './app-store'
 import { exportLock, setExportFolder, useExportState } from './clips/export-store'
 import { fileDialog, importLock, nextId, setVoiceSource, sourceRequest, useSession, videoElement } from './clips/session-store'
 import { momentCache, setAutoTitles, setSpeakerProgress, setTitleError, speakerJob, titledClips, useSpeech } from './clips/speech-store'
@@ -105,12 +105,12 @@ export function App() {
   const TABS = workspaceTabs(capture)
   const recordable = canRecord(capture)
   const updates = useAppUpdate()
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const settingsOpen = useApp(state => state.settingsOpen)
   // Clips cuts short videos out of long ones; Edits is the multi-track editor. Both stay mounted so neither loses its place.
-  const [appTab, setAppTab] = useState<AppTab>('projects')
+  const appTab = useApp(state => state.appTab)
   // Record starts on its first visit, then keeps running behind the other tabs.
   const [recordOpened, setRecordOpened] = useState(false)
-  const [recordingNow, setRecordingNow] = useState(false)
+  const recordingNow = useApp(state => state.recordingNow)
   const [recordRename, setRecordRename] = useState(0)
   useEffect(() => { if (appTab === 'record') setRecordOpened(true) }, [appTab])
   const showRecord = useCallback(() => { setAppTab('record'); setSettingsOpen(false) }, [])
@@ -128,7 +128,7 @@ export function App() {
   /** Where the Edits view hangs the edit's name, in the middle of the bar, and its Export, after the gear. */
   const [crumbHost, setCrumbHost] = useState<HTMLElement | null>(null)
   const [actionHost, setActionHost] = useState<HTMLElement | null>(null)
-  const [settingsSection, setSettingsSection] = useState<Section | undefined>()
+  const settingsSection = useApp(state => state.settingsSection)
   /** The assistant whose sign-in stopped working during the last search. */
   const [agentIssue, setAgentIssue] = useState<AgentId | null>(null)
   const openAiSettings = () => { setSettingsSection('ai'); setSettingsOpen(true) }
@@ -196,7 +196,7 @@ export function App() {
   const previewVolume = useUi(state => state.previewVolume)
   const projectMusic = useClipDocument(state => state.projectMusic)
   const projectBookends = useClipDocument(state => state.projectBookends)
-  const [preferences, setPreferencesState] = useState(() => readPreferences(localStorage))
+  const preferences = useApp(state => state.preferences)
   const SHORTCUTS = useShortcuts(preferences.clipKeys)
   /** The keys an action answers to now, for menus and the palette. */
   const ck = (id: string) => clipKeyLabel(id, preferences.clipKeys) || undefined
@@ -208,12 +208,8 @@ export function App() {
     ...current,
     recentCommandIds: [id, ...current.recentCommandIds.filter(recent => recent !== id)].slice(0, RECENT_COMMAND_LIMIT),
   }))
-  const setPreferences = useCallback((next: Preferences) => {
-    setPreferencesState(next)
-    writePreferences(localStorage, next)
-  }, [])
-  const [draftFormat, setFormat] = useState<Format>(preferences.defaultFormat)
-  const [draftQuality, setQuality] = useState<Quality>(preferences.defaultQuality)
+  const draftFormat = useApp(state => state.draftFormat)
+  const draftQuality = useApp(state => state.draftQuality)
   const draftFraming = useClipDocument(state => state.framing)
   const positions = useClipDocument(state => state.positions)
   const [previewAspect, setPreviewAspect] = useState(0)
@@ -488,7 +484,7 @@ export function App() {
     openCaptions, closeCaptions, saveCaptions, saveCaptionStyle, applyCaptionStyle, runCaptionJob, generateCaptions,
     cancelCaptions, captionClip, editingCaptionJob, captionLabel, importCaptionFile, saveCaptionFile,
   } = useClipCaptions({
-    draftFormat, hasKeptEdit, recordEdit, recordRapidEdit,
+    hasKeptEdit, recordEdit, recordRapidEdit,
     selectClip: (...args: Parameters<typeof selectClip>) => selectClip(...args), speech, withSpeech,
   })
   const {
@@ -508,7 +504,7 @@ export function App() {
     cancelSpeech,
     confirmSpeechDownload: (...args: Parameters<typeof confirmSpeechDownload>) => confirmSpeechDownload(...args),
     confirmTitleDownload: (...args: Parameters<typeof confirmTitleDownload>) => confirmTitleDownload(...args),
-    folderSearch, playUntil, preferences, recordEdit, refreshCaptionModel, revealTimelineTime, searchFolder,
+    folderSearch, playUntil, recordEdit, refreshCaptionModel, revealTimelineTime, searchFolder,
     seek: (...args: Parameters<typeof seek>) => seek(...args), setAgentIssue, setFolderSearch, sharedCaptionStyle,
     withSpeech,
   })
@@ -572,10 +568,9 @@ export function App() {
   } = useClipsProject({
     activeProjectId, cancelSpeakerSearch, captionEditAt, captionJob,
     clearClipPictures: (...args: Parameters<typeof clearClipPictures>) => clearClipPictures(...args), clearFilmstrip,
-    designTextEdit, draftFormat, draftQuality, importMusicRef, playingMoment, preferences, recovery, refreshProjects,
-    selectedClipRef, setAppTab, setCaptionStatus, setFolderTarget, setFormat, setMomentPicks, setMoments,
-    setMomentStatus, setPlaybackTime, setPreviewAspect, setQuality, setRecovery, setSettingsOpen, setSharedAddTarget,
-    sharedCaptionStyle, speech, stopMomentSearch, timelinePanned,
+    designTextEdit, importMusicRef, playingMoment, recovery, refreshProjects, selectedClipRef, setCaptionStatus,
+    setFolderTarget, setMomentPicks, setMoments, setMomentStatus, setPlaybackTime, setPreviewAspect, setRecovery,
+    setSharedAddTarget, sharedCaptionStyle, speech, stopMomentSearch, timelinePanned,
   })
 
   // The whole video and the current range are exported too, so they need a picture as well.
@@ -621,7 +616,7 @@ export function App() {
 
   const {
     confirmTitleDownload, confirmSpeechDownload, toggleAutoTitles, titleClip,
-  } = useClipTitles({ captionsRunning, momentRunning, preferences, refreshCaptionModel, settingsOpen, withSpeech })
+  } = useClipTitles({ captionsRunning, momentRunning, refreshCaptionModel, withSpeech })
   const setClipSpeed = (rate: number) => {
     if (!selectedClip || selectedLocked || exportLock.current || importLock.current || previewRate === rate) return
     recordEdit()
@@ -695,8 +690,8 @@ export function App() {
   }, [])
 
   useClipShortcuts({
-    addClip, addMarkAt, askInput, chooseVideo, closeCaptions, editBoundary, preferences, redoEdit, seekPlayback,
-    settingsOpen, togglePlay, undoEdit, zoomTimelineTo,
+    addClip, addMarkAt, askInput, chooseVideo, closeCaptions, editBoundary, redoEdit, seekPlayback, togglePlay,
+    undoEdit, zoomTimelineTo,
   })
 
   const batchCount = clips.length || (hasSource && !sections.length ? 1 : 0)
@@ -745,8 +740,8 @@ export function App() {
     applyTranscriptEdit, listenToVideo, cancelListening, listenToVideoStable, transcribeMedia,
   } = useClipTranscript({
     cancelSpeech, canMixPreview, captionJob, captionsRunning, closeClipPreview, compact, currentCaptions, disabled,
-    folderTarget, format, framing, joined, musicPlayer, position, preferences, recordEdit, recordingNow,
-    refreshCaptionModel, seek, sequence, setClipPreview, settingsOpen, stopSequence, toSource, transcript, withSpeech,
+    folderTarget, format, framing, joined, musicPlayer, position, recordEdit, refreshCaptionModel, seek, sequence,
+    setClipPreview, stopSequence, toSource, transcript, withSpeech,
   })
 
   // Leaving Clips stops its video, so it never plays on in the background.
@@ -768,9 +763,7 @@ export function App() {
   const clipName = (clip: Clip) => clip.title || `Clip ${String(clipNumber(clip)).padStart(2, '0')}`
   const {
     cancelClipExport, cancelExport, exportItems, checkedExports, exportIsCurrent, openExport, startExport,
-  } = useClipExport({
-    activeCaptions, clipFrames, clipName, draftFormat, draftQuality, hasKeptEdit, preferences, publisher,
-  })
+  } = useClipExport({ activeCaptions, clipFrames, clipName, hasKeptEdit, publisher })
 
   const totalClipSeconds = clips.reduce((sum, clip) => sum + clipSegments(clip).reduce((part, segment) => part + segment.end - segment.start, 0), 0)
   const captionStyle = activeCaptions?.style
@@ -845,9 +838,9 @@ export function App() {
     exportKept, openInEdits, cancelHandoff, exportOnly, duplicateClip, removeClip, addCaptionsFor, rowActions,
   } = useClipList({
     activeMusic, askEdits, bookends, canMixPreview, captionClip, captionJob, captionsRunning, clipName, clipPreview,
-    currentCaptions, disabled, draftFormat, format, framing, hasKeptEdit, heardCues, momentRunning, musicPath,
-    musicPlayer, playUntil, position, previewSegments, recordEdit, renameClick, renameClip, resetRange, selectClip,
-    sequence, setClipPreview, stopSequence, tightenClips, titleClip, updateClip,
+    currentCaptions, disabled, format, framing, hasKeptEdit, heardCues, momentRunning, musicPath, musicPlayer,
+    playUntil, position, previewSegments, recordEdit, renameClick, renameClip, resetRange, selectClip, sequence,
+    setClipPreview, stopSequence, tightenClips, titleClip, updateClip,
   })
 
   const {
@@ -855,10 +848,9 @@ export function App() {
   } = useClipMenus({
     addClip, addMarkAt, askInput, canMixPreview, canPosition, canSaveRange, canTrim, captionClip, captionJob,
     chooseVideo, ck, clipName, disabled, duplicateClip, editBoundary, editingCaptionJob, exportOnly, goHome, markShown,
-    musicPlayer, openExport, openInEdits, playerPlaying, previewClip, projectBusy, recordingNow, removeClip,
-    removeMarkId, resetTimeline, seek, selectClip, sequence, setFramePosition, setSettingsOpen, splitAtPlayhead, TABS,
-    timelineBody, titleClip, togglePanel, togglePlay, toSource, trimDisabled, trimSection, updateClip, visibleTime,
-    zoomTimelineTo,
+    musicPlayer, openExport, openInEdits, playerPlaying, previewClip, projectBusy, removeClip, removeMarkId,
+    resetTimeline, seek, selectClip, sequence, setFramePosition, splitAtPlayhead, TABS, timelineBody, titleClip,
+    togglePanel, togglePlay, toSource, trimDisabled, trimSection, updateClip, visibleTime, zoomTimelineTo,
   })
 
   const RAIL: { id: Exclude<Panel, null>; label: string; icon: ReactNode; badge?: number; busy?: boolean }[] = [
@@ -907,14 +899,14 @@ export function App() {
   const {
     commands,
   } = useClipCommands({
-    addClip, addDesign, addMarkAt, applyCaptionStyle, appTab, askEdits, cancelExport, canOpenPanels, canPosition,
-    canSaveRange, canTrim, captionsRunning, captionStyle, centerOnSpeaker, chooseExportFolder, chooseVideo, ck,
-    clearAllMarks, clearMoments, disabled, duplicateClip, editBoundary, exportOnly, findingSpeaker, format, framing,
-    goHome, listenToVideo, momentRunning, moments, noVideo, openExport, openInEdits, playerPlaying, projectBusy,
-    recordingNow, redoEdit, removeClip, resetRange, resetTimeline, reviewSection, selectedLocked, setFormat,
-    setFramePosition, setRecordRename, setRenameSignal, setSettingsOpen, showRecord, showSplit, splitAtPlayhead,
-    splitDetail, splitParts, stepMarkFrom, summary, TABS, tightenClips, titleClip, toggleAutoTitles, togglePanel,
-    togglePlay, trimDisabled, trimSection, undoEdit, updateClip, updates, zoomTimelineTo,
+    addClip, addDesign, addMarkAt, applyCaptionStyle, askEdits, cancelExport, canOpenPanels, canPosition, canSaveRange,
+    canTrim, captionsRunning, captionStyle, centerOnSpeaker, chooseExportFolder, chooseVideo, ck, clearAllMarks,
+    clearMoments, disabled, duplicateClip, editBoundary, exportOnly, findingSpeaker, format, framing, goHome,
+    listenToVideo, momentRunning, moments, noVideo, openExport, openInEdits, playerPlaying, projectBusy, redoEdit,
+    removeClip, resetRange, resetTimeline, reviewSection, selectedLocked, setFramePosition, setRecordRename,
+    setRenameSignal, showRecord, showSplit, splitAtPlayhead, splitDetail, splitParts, stepMarkFrom, summary, TABS,
+    tightenClips, titleClip, toggleAutoTitles, togglePanel, togglePlay, trimDisabled, trimSection, undoEdit,
+    updateClip, updates, zoomTimelineTo,
   })
 
   // Home includes Settings opened from Home: the bar stays plain until a workspace is open.
@@ -929,13 +921,11 @@ export function App() {
     <div className="app" onContextMenu={openContextMenu}>
       {voiceSource && <StudioVoice source={voiceSource} close={() => setVoiceSource(null)} />}
       <AppTopBar
-        activeProjectId={activeProjectId} appTab={appTab} canExport={canExport} folderTarget={folderTarget}
-        homeStats={homeStats} linkPercent={linkPercent} multipleVideos={multipleVideos} nextStep={nextStep}
-        onHome={onHome} openExport={openExport} projectBusy={projectBusy} recordingNow={recordingNow}
-        renameProject={renameProject} renameSignal={renameSignal} setActionHost={setActionHost} setAppTab={setAppTab}
-        setCrumbHost={setCrumbHost} setSettingsOpen={setSettingsOpen} settingsOpen={settingsOpen}
-        setTitleHost={setTitleHost} showHint={showHint} stepButton={stepButton} summary={summary} tabs={TABS}
-        togglePanel={togglePanel} updates={updates}
+        activeProjectId={activeProjectId} canExport={canExport} folderTarget={folderTarget} homeStats={homeStats}
+        linkPercent={linkPercent} multipleVideos={multipleVideos} nextStep={nextStep} onHome={onHome}
+        openExport={openExport} projectBusy={projectBusy} renameProject={renameProject} renameSignal={renameSignal}
+        setActionHost={setActionHost} setCrumbHost={setCrumbHost} setTitleHost={setTitleHost} showHint={showHint}
+        stepButton={stepButton} summary={summary} tabs={TABS} togglePanel={togglePanel} updates={updates}
       />
       <Settings open={settingsOpen} onClose={() => { setSettingsOpen(false); setSettingsSection(undefined) }} section={settingsSection} update={updates}
         preferences={preferences} onPreferences={setPreferences} projectName={source ? projectName || baseName : ''} projectMeta={source ? `${stamp(duration)} · ${clips.length} ${clips.length === 1 ? 'clip' : 'clips'}` : ''}
@@ -1042,10 +1032,10 @@ export function App() {
           playUntil={playUntil} previousClip={previousClip} resumeAfterSourceSwap={resumeAfterSourceSwap}
           saveCaptionStyle={saveCaptionStyle} seek={seek} seekPlayback={seekPlayback} selectClip={selectClip}
           selectedLayerId={selectedLayerId} selectedLocked={selectedLocked} sequence={sequence}
-          sequenceActive={sequenceActive} sequenceKey={sequenceKey} setFormat={setFormat}
-          setMusicPlayer={setMusicPlayer} setPlaybackTime={setPlaybackTime} setPreviewAspect={setPreviewAspect}
-          showCaptionEditor={showCaptionEditor} startPan={startPan} stopSequence={stopSequence} syncMusic={syncMusic}
-          timelineDuration={timelineDuration} togglePlay={togglePlay} toView={toView} useProxy={useProxy}
+          sequenceActive={sequenceActive} sequenceKey={sequenceKey} setMusicPlayer={setMusicPlayer}
+          setPlaybackTime={setPlaybackTime} setPreviewAspect={setPreviewAspect} showCaptionEditor={showCaptionEditor}
+          startPan={startPan} stopSequence={stopSequence} syncMusic={syncMusic} timelineDuration={timelineDuration}
+          togglePlay={togglePlay} toView={toView} useProxy={useProxy}
         />
 
         {hasSource && folderTarget && <div ref={setFolderDock} className="sheet right folder-dock"
@@ -1153,10 +1143,8 @@ export function App() {
       <ClipsExportDialog
         activeFormat={activeFormat} addCaptionsFor={addCaptionsFor} cancelClipExport={cancelClipExport}
         cancelExport={cancelExport} checkedExports={checkedExports} chooseExportFolder={chooseExportFolder}
-        draftFormat={draftFormat} draftQuality={draftQuality} exportIsCurrent={exportIsCurrent}
-        exportItems={exportItems} preferences={preferences} publisher={publisher} setFormat={setFormat}
-        setQuality={setQuality} setSettingsOpen={setSettingsOpen} setSettingsSection={setSettingsSection}
-        startExport={startExport} summary={summary}
+        exportIsCurrent={exportIsCurrent} exportItems={exportItems} publisher={publisher} startExport={startExport}
+        summary={summary}
       />
       <ShortcutsDialog open={shortcuts} onClose={() => setShortcuts(false)} shortcuts={SHORTCUTS} />
     </div>

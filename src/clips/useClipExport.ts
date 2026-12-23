@@ -13,7 +13,6 @@ import { footageOf } from '../duplicates'
 import { groupExportStates, type ExportProgress, type ExportState } from '../export-progress'
 import { exportChoice, resultIsCurrent } from '../export-selection'
 import type { ExportItem } from '../ExportDialog'
-import type { Format, Preferences, Quality } from '../preferences'
 import { defaultPublishTitle } from '../publish'
 import type { usePublisher } from '../usePublisher'
 import { message, setSelectedId } from './editor-shared'
@@ -23,22 +22,21 @@ import { fileDialog, importLock, selectBaseName, selectDuration, selectHasSource
 import { setEditStatus, setMomentsOpen, setNotice, setPanel } from './ui-store'
 import { cancelRequested, exportClipIds, exportLock, exportOwners, exportReady, exportRequest, pendingFileCancels, selectBusy, setCancelingExport, setExportBatch, setExportChecked, setExportOpen, setPreparingExportArtwork, useExportState } from './export-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
+import { useApp } from '../app-store'
 
 export type ClipExportContext = {
   activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
   clipFrames: Record<number, string>
   clipName: (clip: Clip) => string
-  draftFormat: Format
-  draftQuality: Quality
   hasKeptEdit: boolean
-  preferences: Preferences
   publisher: ReturnType<typeof usePublisher>
 }
 
 export function useClipExport(context: ClipExportContext) {
-  const {
-    activeCaptions, clipFrames, clipName, draftFormat, draftQuality, hasKeptEdit, preferences, publisher,
-  } = context
+  const { activeCaptions, clipFrames, clipName, hasKeptEdit, publisher } = context
+  const preferences = useApp(state => state.preferences)
+  const draftFormat = useApp(state => state.draftFormat)
+  const draftQuality = useApp(state => state.draftQuality)
   const range = useClipDocument(state => state.range)
   const clips = useClipDocument(state => state.clips)
   const projectMusic = useClipDocument(state => state.projectMusic)

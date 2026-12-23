@@ -6,7 +6,6 @@ import { useEffect } from 'react'
 import { agentMessage, agentMeta } from '../agents'
 import type { CaptionModel } from '../CaptionEditor'
 import type { Clip } from '../clip'
-import type { Preferences } from '../preferences'
 import { writeClipTitle } from './clip-titles'
 import { AUTO_TITLES_KEY, message, setClips, TITLE_DOWNLOAD_KEY } from './editor-shared'
 import { importLock, sourceRequest, useSession } from './session-store'
@@ -14,18 +13,19 @@ import { setNotice, useUi } from './ui-store'
 import { selectBusy, useClipLocked, useExportState } from './export-store'
 import { describedClips, setAutoTitles, setRequestedTitle, setTitleError, setTitleProgress, titledClips, titleJob, useSpeech } from './speech-store'
 import { useClipDocument } from './document-store'
+import { useApp } from '../app-store'
 
 export type ClipTitlesContext = {
   captionsRunning: boolean
   momentRunning: boolean
-  preferences: Preferences
   refreshCaptionModel: () => Promise<CaptionModel>
-  settingsOpen: boolean
   withSpeech: <T>(owner: string, work: () => Promise<T>) => Promise<T>
 }
 
 export function useClipTitles(context: ClipTitlesContext) {
-  const { captionsRunning, momentRunning, preferences, refreshCaptionModel, settingsOpen, withSpeech } = context
+  const { captionsRunning, momentRunning, refreshCaptionModel, withSpeech } = context
+  const preferences = useApp(state => state.preferences)
+  const settingsOpen = useApp(state => state.settingsOpen)
   const clips = useClipDocument(state => state.clips)
   const autoTitles = useSpeech(state => state.autoTitles)
   const titleProgress = useSpeech(state => state.titleProgress)

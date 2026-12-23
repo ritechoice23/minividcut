@@ -11,7 +11,7 @@ import { clipSegments, keptParts, withSegments, type Range } from '../clip'
 import type { FolderTarget } from '../FolderProject'
 import type { FramePosition, Framing } from '../framing'
 import { missingTranscriptRanges } from '../moments'
-import type { Format, Preferences } from '../preferences'
+import type { Format } from '../preferences'
 import type { useSequenceCompositor } from '../sequence-compositor'
 import { findCuts } from '../tighten'
 import type { CaptionJob } from './caption-job'
@@ -22,6 +22,7 @@ import { setEditStatus, setNotice, useUi } from './ui-store'
 import { exportLock, selectBusy, useExportState } from './export-store'
 import { listenJob, momentCache, setListening, setListeningCanceling, setTranscriptRevision, useSpeech } from './speech-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
+import { useApp } from '../app-store'
 
 export type ClipTranscriptContext = {
   cancelSpeech: (owner: string) => void
@@ -38,14 +39,11 @@ export type ClipTranscriptContext = {
   joined: Range[]
   musicPlayer: RefObject<HTMLAudioElement | null>
   position: FramePosition
-  preferences: Preferences
   recordEdit: (includeFrame?: boolean) => void
-  recordingNow: boolean
   refreshCaptionModel: () => Promise<CaptionModel>
   seek: (position: number, keepSequence?: boolean) => void
   sequence: ReturnType<typeof useSequenceCompositor>
   setClipPreview: Dispatch<SetStateAction<{ id: number; remaining: number[]; } | null>>
-  settingsOpen: boolean
   stopSequence: () => void
   toSource: (time: number) => number
   transcript: CaptionCue[]
@@ -55,9 +53,12 @@ export type ClipTranscriptContext = {
 export function useClipTranscript(context: ClipTranscriptContext) {
   const {
     cancelSpeech, canMixPreview, captionJob, captionsRunning, closeClipPreview, compact, currentCaptions, disabled,
-    folderTarget, format, framing, joined, musicPlayer, position, preferences, recordEdit, recordingNow,
-    refreshCaptionModel, seek, sequence, setClipPreview, settingsOpen, stopSequence, toSource, transcript, withSpeech,
+    folderTarget, format, framing, joined, musicPlayer, position, recordEdit, refreshCaptionModel, seek, sequence,
+    setClipPreview, stopSequence, toSource, transcript, withSpeech,
   } = context
+  const preferences = useApp(state => state.preferences)
+  const settingsOpen = useApp(state => state.settingsOpen)
+  const recordingNow = useApp(state => state.recordingNow)
   const clips = useClipDocument(state => state.clips)
   const keptRanges = useClipDocument(state => state.keptRanges)
   const selectedClip = useClipDocument(selectSelectedClip)

@@ -7,7 +7,6 @@ import type { CaptionModel, CaptionProgress } from '../CaptionEditor'
 import { captionSlice, DEFAULT_CAPTION_STYLE, restyleCaptionedClip, type CaptionStyle, type CaptionTrack } from '../captions'
 import type { Clip } from '../clip'
 import { captionFileName, exportedCues, placeCues } from '../clip-subtitles'
-import type { Format } from '../preferences'
 import { parseSubtitles, toAss, toSrt, toVtt } from '../subtitles'
 import { runCaptionJob as runCaptionJobFor, type CaptionAction, type CaptionJob, type CaptionTarget } from './caption-job'
 import type { CaptionTab } from './CaptionsSheet'
@@ -17,9 +16,9 @@ import { importLock, selectDuration, sourceRequest, useSession } from './session
 import { setCaptionsOpen, setEditStatus, setRenaming } from './ui-store'
 import { exportLock, selectBusy, useExportState } from './export-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
+import { useApp } from '../app-store'
 
 export type ClipCaptionsContext = {
-  draftFormat: Format
   hasKeptEdit: boolean
   recordEdit: (includeFrame?: boolean) => void
   recordRapidEdit: () => void
@@ -29,7 +28,8 @@ export type ClipCaptionsContext = {
 }
 
 export function useClipCaptions(context: ClipCaptionsContext) {
-  const { draftFormat, hasKeptEdit, recordEdit, recordRapidEdit, selectClip, speech, withSpeech } = context
+  const { hasKeptEdit, recordEdit, recordRapidEdit, selectClip, speech, withSpeech } = context
+  const draftFormat = useApp(state => state.draftFormat)
   const range = useClipDocument(state => state.range)
   const clips = useClipDocument(state => state.clips)
   const selectedId = useClipDocument(state => state.selectedId)

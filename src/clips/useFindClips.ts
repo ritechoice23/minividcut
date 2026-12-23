@@ -6,7 +6,7 @@ import type { CaptionModel } from '../CaptionEditor'
 import { DEFAULT_CAPTION_STYLE, type CaptionStyle } from '../captions'
 import { MAX_CLIPS } from '../clip'
 import { momentStatusText, type Moment, type MomentSearchStatus } from '../moments'
-import type { AgentId, Preferences } from '../preferences'
+import type { AgentId } from '../preferences'
 import { message, setClips, setRange, setReviewIndex, setSelectedId } from './editor-shared'
 import { momentKey, type FindTab } from './FindPanel'
 import { searchMoments as runMomentSearch, type MomentJob } from './moment-search'
@@ -15,6 +15,7 @@ import { momentCache, setTranscriptRevision } from './speech-store'
 import { setEditStatus, setMomentsOpen, setNotice, useUi } from './ui-store'
 import { exportLock } from './export-store'
 import { useClipDocument } from './document-store'
+import { useApp } from '../app-store'
 
 export type FindClipsContext = {
   cancelSpeech: (owner: string) => void
@@ -22,7 +23,6 @@ export type FindClipsContext = {
   confirmTitleDownload: (automatic: boolean, hasTranscript?: boolean, searching?: boolean) => Promise<boolean>
   folderSearch: { request: string; limit: number; total: number; } | null
   playUntil: RefObject<number | null>
-  preferences: Preferences
   recordEdit: (includeFrame?: boolean) => void
   refreshCaptionModel: () => Promise<CaptionModel>
   revealTimelineTime: (point: number) => void
@@ -36,10 +36,11 @@ export type FindClipsContext = {
 
 export function useFindClips(context: FindClipsContext) {
   const {
-    cancelSpeech, confirmSpeechDownload, confirmTitleDownload, folderSearch, playUntil, preferences, recordEdit,
+    cancelSpeech, confirmSpeechDownload, confirmTitleDownload, folderSearch, playUntil, recordEdit,
     refreshCaptionModel, revealTimelineTime, searchFolder, seek, setAgentIssue, setFolderSearch, sharedCaptionStyle,
     withSpeech,
   } = context
+  const preferences = useApp(state => state.preferences)
   const clips = useClipDocument(state => state.clips)
   const sections = useClipDocument(state => state.sections)
   const draftCaptions = useClipDocument(state => state.draftCaptions)

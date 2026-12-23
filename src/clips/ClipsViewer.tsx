@@ -22,6 +22,7 @@ import { selectDuration, selectHasSource, sourceRequest, useSession, videoElemen
 import { setMuted, setNotice, setPlaying, setPreviewVolume, setVisibleHint, useUi } from './ui-store'
 import { selectBusy, useExportState } from './export-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
+import { setFormat } from '../app-store'
 
 export type ClipsViewerProps = {
   activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
@@ -61,7 +62,6 @@ export type ClipsViewerProps = {
   sequence: ReturnType<typeof useSequenceCompositor>
   sequenceActive: boolean
   sequenceKey: string
-  setFormat: Dispatch<SetStateAction<Format>>
   setMusicPlayer: (audio: HTMLAudioElement | null) => void
   setPlaybackTime: (value: number) => void
   setPreviewAspect: Dispatch<SetStateAction<number>>
@@ -81,9 +81,8 @@ export function ClipsViewer(props: ClipsViewerProps) {
     clipName, closeClipPreview, compact, designEntries, designImages, disabled, editingCaptionJob, endPan, format,
     framing, ignoreTimeUpdateUntil, movePan, musicPath, musicPlayer, nextClip, objectPosition, playerPlaying,
     playUntil, previousClip, resumeAfterSourceSwap, saveCaptionStyle, seek, seekPlayback, selectClip, selectedLayerId,
-    selectedLocked, sequence, sequenceActive, sequenceKey, setFormat, setMusicPlayer, setPlaybackTime,
-    setPreviewAspect, showCaptionEditor, startPan, stopSequence, syncMusic, timelineDuration, togglePlay, toView,
-    useProxy,
+    selectedLocked, sequence, sequenceActive, sequenceKey, setMusicPlayer, setPlaybackTime, setPreviewAspect,
+    showCaptionEditor, startPan, stopSequence, syncMusic, timelineDuration, togglePlay, toView, useProxy,
   } = props
   const selectedClip = useClipDocument(selectSelectedClip)
   const busy = useExportState(selectBusy)

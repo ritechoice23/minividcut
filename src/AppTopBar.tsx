@@ -16,10 +16,10 @@ import { selectBaseName, selectDuration, selectHasSource, useSession } from './c
 import { setMomentsOpen, setNotice, setPaletteOpen, setVisibleHint } from './clips/ui-store'
 import { selectBusy, useExportState } from './clips/export-store'
 import { useClipDocument } from './clips/document-store'
+import { setAppTab, setSettingsOpen, useApp } from './app-store'
 
 export type AppTopBarProps = {
   activeProjectId: RefObject<string | null>
-  appTab: AppTab
   canExport: boolean
   folderTarget: FolderTarget | null
   homeStats: string
@@ -29,14 +29,10 @@ export type AppTopBarProps = {
   onHome: boolean
   openExport: () => void
   projectBusy: boolean
-  recordingNow: boolean
   renameProject: (id: string, name: string) => void
   renameSignal: number
   setActionHost: Dispatch<SetStateAction<HTMLElement | null>>
-  setAppTab: Dispatch<SetStateAction<AppTab>>
   setCrumbHost: Dispatch<SetStateAction<HTMLElement | null>>
-  setSettingsOpen: Dispatch<SetStateAction<boolean>>
-  settingsOpen: boolean
   setTitleHost: Dispatch<SetStateAction<HTMLElement | null>>
   showHint: boolean
   stepButton: { label: string; icon: ReactElement; run: () => void; disabled: boolean; } | null
@@ -48,10 +44,13 @@ export type AppTopBarProps = {
 
 export function AppTopBar(props: AppTopBarProps) {
   const {
-    activeProjectId, appTab, canExport, folderTarget, homeStats, linkPercent, multipleVideos, nextStep, onHome,
-    openExport, projectBusy, recordingNow, renameProject, renameSignal, setActionHost, setAppTab, setCrumbHost,
-    setSettingsOpen, settingsOpen, setTitleHost, showHint, stepButton, summary, tabs, togglePanel, updates,
+    activeProjectId, canExport, folderTarget, homeStats, linkPercent, multipleVideos, nextStep, onHome, openExport,
+    projectBusy, renameProject, renameSignal, setActionHost, setCrumbHost, setTitleHost, showHint, stepButton, summary,
+    tabs, togglePanel, updates,
   } = props
+  const appTab = useApp(state => state.appTab)
+  const settingsOpen = useApp(state => state.settingsOpen)
+  const recordingNow = useApp(state => state.recordingNow)
   const clips = useClipDocument(state => state.clips)
   const busy = useExportState(selectBusy)
   const source = useSession(state => state.source)

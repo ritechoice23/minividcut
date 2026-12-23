@@ -25,6 +25,7 @@ import { message, setClips, setReviewClipId, setSelectedDesignId, setSelectedId 
 import { nextId, selectDuration, sourceRequest, useSession, videoElement } from './session-store'
 import { closeClipActions, closeToolbarMenu, setCaptionsOpen, setClipActions, setClipReviewOpen, setEditStatus, setMomentsOpen, setNotice, setPanel, setRenaming, useUi } from './ui-store'
 import { exportLock, selectBusy, setExportChecked, setExportOpen, setHandoff, useExportState } from './export-store'
+import { useApp } from '../app-store'
 
 export type ClipListContext = {
   activeMusic: Music | null
@@ -38,7 +39,6 @@ export type ClipListContext = {
   clipPreview: { id: number; remaining: number[]; } | null
   currentCaptions: CaptionTrack | undefined
   disabled: boolean
-  draftFormat: Format
   format: Format
   framing: Framing
   hasKeptEdit: boolean
@@ -65,10 +65,11 @@ export type ClipListContext = {
 export function useClipList(context: ClipListContext) {
   const {
     activeMusic, askEdits, bookends, canMixPreview, captionClip, captionJob, captionsRunning, clipName, clipPreview,
-    currentCaptions, disabled, draftFormat, format, framing, hasKeptEdit, heardCues, momentRunning, musicPath,
-    musicPlayer, playUntil, position, previewSegments, recordEdit, renameClick, renameClip, resetRange, selectClip,
-    sequence, setClipPreview, stopSequence, tightenClips, titleClip, updateClip,
+    currentCaptions, disabled, format, framing, hasKeptEdit, heardCues, momentRunning, musicPath, musicPlayer,
+    playUntil, position, previewSegments, recordEdit, renameClick, renameClip, resetRange, selectClip, sequence,
+    setClipPreview, stopSequence, tightenClips, titleClip, updateClip,
   } = context
+  const draftFormat = useApp(state => state.draftFormat)
   const range = useClipDocument(state => state.range)
   const clips = useClipDocument(state => state.clips)
   const reviewClipId = useClipDocument(state => state.reviewClipId)

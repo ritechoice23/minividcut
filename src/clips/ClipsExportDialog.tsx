@@ -2,16 +2,14 @@
 // they come out, where they are saved and which accounts they are posted to.
 import { invoke } from '@tauri-apps/api/core'
 import type { LucideIcon } from 'lucide-react'
-import type { Dispatch, SetStateAction } from 'react'
 import { ExportDialog, type ExportItem } from '../ExportDialog'
-import type { Format, Preferences, Quality } from '../preferences'
-import type { Section } from '../Settings'
 import type { usePublisher } from '../usePublisher'
 import { message } from './editor-shared'
 import { useSession } from './session-store'
 import { setNotice } from './ui-store'
 import { selectBusy, setExportChecked, setExportOpen, useExportState } from './export-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
+import { setFormat, setQuality, setSettingsOpen, setSettingsSection, useApp } from '../app-store'
 
 export type ClipsExportDialogProps = {
   activeFormat: { ratio: string; aspect: number; size: string; label: string; icon: LucideIcon; } | { ratio: string; aspect: number; size: string; label: string; icon: LucideIcon; }
@@ -20,26 +18,21 @@ export type ClipsExportDialogProps = {
   cancelExport: () => void
   checkedExports: Set<number>
   chooseExportFolder: () => Promise<void>
-  draftFormat: Format
-  draftQuality: Quality
   exportIsCurrent: boolean
   exportItems: ExportItem[]
-  preferences: Preferences
   publisher: ReturnType<typeof usePublisher>
-  setFormat: Dispatch<SetStateAction<Format>>
-  setQuality: Dispatch<SetStateAction<Quality>>
-  setSettingsOpen: Dispatch<SetStateAction<boolean>>
-  setSettingsSection: Dispatch<SetStateAction<Section | undefined>>
   startExport: () => void
   summary: { saved: number; failed: number; active: number; bytes: number; percent: number; total: number; canceled: number; } | null
 }
 
 export function ClipsExportDialog(props: ClipsExportDialogProps) {
   const {
-    activeFormat, addCaptionsFor, cancelClipExport, cancelExport, checkedExports, chooseExportFolder, draftFormat,
-    draftQuality, exportIsCurrent, exportItems, preferences, publisher, setFormat, setQuality, setSettingsOpen,
-    setSettingsSection, startExport, summary,
+    activeFormat, addCaptionsFor, cancelClipExport, cancelExport, checkedExports, chooseExportFolder, exportIsCurrent,
+    exportItems, publisher, startExport, summary,
   } = props
+  const preferences = useApp(state => state.preferences)
+  const draftFormat = useApp(state => state.draftFormat)
+  const draftQuality = useApp(state => state.draftQuality)
   const selectedClip = useClipDocument(selectSelectedClip)
   const exportOpen = useExportState(state => state.exportOpen)
   const exportFolder = useExportState(state => state.exportFolder)

@@ -7,7 +7,7 @@ import {
 } from 'react'
 import type { CaptionModel, CaptionProgress } from '../CaptionEditor'
 import { captionsForKept, captionSlice, DEFAULT_CAPTION_STYLE, type CaptionCue, type CaptionTrack } from '../captions'
-import { clipSegments, keptParts, withSegments, type Clip, type Range } from '../clip'
+import { clipSegments, keptParts, withSegments, type Range } from '../clip'
 import type { FolderTarget } from '../FolderProject'
 import type { FramePosition, Framing } from '../framing'
 import { missingTranscriptRanges } from '../moments'
@@ -21,13 +21,13 @@ import { importLock, selectDuration, setSourceHasNoAudio, sourceRequest, useSess
 import { setEditStatus, setNotice, useUi } from './ui-store'
 import { exportLock, selectBusy, useExportState } from './export-store'
 import { listenJob, momentCache, setListening, setListeningCanceling, setTranscriptRevision, useSpeech } from './speech-store'
+import { selectSelectedClip, useClipDocument } from './document-store'
 
 export type ClipTranscriptContext = {
   cancelSpeech: (owner: string) => void
   canMixPreview: boolean
   captionJob: RefObject<CaptionJob | null>
   captionsRunning: boolean
-  clips: Clip[]
   closeClipPreview: () => void
   compact: boolean
   currentCaptions: CaptionTrack | undefined
@@ -36,7 +36,6 @@ export type ClipTranscriptContext = {
   format: Format
   framing: Framing
   joined: Range[]
-  keptRanges: Range[]
   musicPlayer: RefObject<HTMLAudioElement | null>
   position: FramePosition
   preferences: Preferences
@@ -44,7 +43,6 @@ export type ClipTranscriptContext = {
   recordingNow: boolean
   refreshCaptionModel: () => Promise<CaptionModel>
   seek: (position: number, keepSequence?: boolean) => void
-  selectedClip: Clip | undefined
   sequence: ReturnType<typeof useSequenceCompositor>
   setClipPreview: Dispatch<SetStateAction<{ id: number; remaining: number[]; } | null>>
   settingsOpen: boolean
@@ -56,11 +54,13 @@ export type ClipTranscriptContext = {
 
 export function useClipTranscript(context: ClipTranscriptContext) {
   const {
-    cancelSpeech, canMixPreview, captionJob, captionsRunning, clips, closeClipPreview, compact, currentCaptions,
-    disabled, folderTarget, format, framing, joined, keptRanges, musicPlayer, position, preferences, recordEdit,
-    recordingNow, refreshCaptionModel, seek, selectedClip, sequence, setClipPreview, settingsOpen, stopSequence,
-    toSource, transcript, withSpeech,
+    cancelSpeech, canMixPreview, captionJob, captionsRunning, closeClipPreview, compact, currentCaptions, disabled,
+    folderTarget, format, framing, joined, musicPlayer, position, preferences, recordEdit, recordingNow,
+    refreshCaptionModel, seek, sequence, setClipPreview, settingsOpen, stopSequence, toSource, transcript, withSpeech,
   } = context
+  const clips = useClipDocument(state => state.clips)
+  const keptRanges = useClipDocument(state => state.keptRanges)
+  const selectedClip = useClipDocument(selectSelectedClip)
   const transcriptRevision = useSpeech(state => state.transcriptRevision)
   const busy = useExportState(selectBusy)
   const panel = useUi(state => state.panel)

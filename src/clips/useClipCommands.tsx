@@ -27,6 +27,7 @@ import { message, setFraming, setReviewIndex, setSections, type Panel } from './
 import { setMuted, setNotice, setPanel, setRenaming, setShortcuts, setSplitMode, useUi } from './ui-store'
 import { selectBusy, useExportState } from './export-store'
 import { useSpeech } from './speech-store'
+import { selectCanRedo, selectCanUndo, selectSelectedClip, useClipDocument } from './document-store'
 
 export type ClipCommandsContext = {
   addClip: () => void
@@ -38,10 +39,8 @@ export type ClipCommandsContext = {
   cancelExport: () => void
   canOpenPanels: boolean
   canPosition: boolean
-  canRedo: boolean
   canSaveRange: boolean
   canTrim: boolean
-  canUndo: boolean
   captionsRunning: boolean
   captionStyle: CaptionStyle | undefined
   centerOnSpeaker: () => Promise<void>
@@ -50,7 +49,6 @@ export type ClipCommandsContext = {
   ck: (id: string) => string | undefined
   clearAllMarks: () => void
   clearMoments: () => void
-  clips: Clip[]
   disabled: boolean
   duplicateClip: (clip: Clip) => void
   editBoundary: (side: keyof Range, value: number, original?: Range) => boolean
@@ -60,7 +58,6 @@ export type ClipCommandsContext = {
   framing: Framing
   goHome: () => Promise<void>
   listenToVideo: (auto?: boolean) => Promise<void>
-  marks: Mark[]
   momentRunning: boolean
   moments: Moment[]
   noVideo: boolean
@@ -68,16 +65,12 @@ export type ClipCommandsContext = {
   openInEdits: (clip: Clip) => Promise<void>
   playerPlaying: boolean
   projectBusy: boolean
-  range: Range
   recordingNow: boolean
   redoEdit: () => void
   removeClip: (clip: Clip) => void
   resetRange: () => void
   resetTimeline: () => void
-  reviewIndex: number | null
   reviewSection: (parts: Range[], index: number) => void
-  sections: Range[]
-  selectedClip: Clip | undefined
   selectedLocked: boolean
   setFormat: Dispatch<SetStateAction<Format>>
   setFramePosition: (next: FramePosition) => void
@@ -108,15 +101,22 @@ export type ClipCommandsContext = {
 export function useClipCommands(context: ClipCommandsContext) {
   const {
     addClip, addDesign, addMarkAt, applyCaptionStyle, appTab, askEdits, cancelExport, canOpenPanels, canPosition,
-    canRedo, canSaveRange, canTrim, canUndo, captionsRunning, captionStyle, centerOnSpeaker, chooseExportFolder,
-    chooseVideo, ck, clearAllMarks, clearMoments, clips, disabled, duplicateClip, editBoundary, exportOnly,
-    findingSpeaker, format, framing, goHome, listenToVideo, marks, momentRunning, moments, noVideo, openExport,
-    openInEdits, playerPlaying, projectBusy, range, recordingNow, redoEdit, removeClip, resetRange, resetTimeline,
-    reviewIndex, reviewSection, sections, selectedClip, selectedLocked, setFormat, setFramePosition, setRecordRename,
-    setRenameSignal, setSettingsOpen, showRecord, showSplit, splitAtPlayhead, splitDetail, splitParts, stepMarkFrom,
-    summary, TABS, tightenClips, titleClip, toggleAutoTitles, togglePanel, togglePlay, trimDisabled, trimSection,
-    undoEdit, updateClip, updates, zoomTimelineTo,
+    canSaveRange, canTrim, captionsRunning, captionStyle, centerOnSpeaker, chooseExportFolder, chooseVideo, ck,
+    clearAllMarks, clearMoments, disabled, duplicateClip, editBoundary, exportOnly, findingSpeaker, format, framing,
+    goHome, listenToVideo, momentRunning, moments, noVideo, openExport, openInEdits, playerPlaying, projectBusy,
+    recordingNow, redoEdit, removeClip, resetRange, resetTimeline, reviewSection, selectedLocked, setFormat,
+    setFramePosition, setRecordRename, setRenameSignal, setSettingsOpen, showRecord, showSplit, splitAtPlayhead,
+    splitDetail, splitParts, stepMarkFrom, summary, TABS, tightenClips, titleClip, toggleAutoTitles, togglePanel,
+    togglePlay, trimDisabled, trimSection, undoEdit, updateClip, updates, zoomTimelineTo,
   } = context
+  const range = useClipDocument(state => state.range)
+  const clips = useClipDocument(state => state.clips)
+  const sections = useClipDocument(state => state.sections)
+  const reviewIndex = useClipDocument(state => state.reviewIndex)
+  const marks = useClipDocument(state => state.marks)
+  const selectedClip = useClipDocument(selectSelectedClip)
+  const canUndo = useClipDocument(selectCanUndo)
+  const canRedo = useClipDocument(selectCanRedo)
   const listening = useSpeech(state => state.listening)
   const autoTitles = useSpeech(state => state.autoTitles)
   const titleProgress = useSpeech(state => state.titleProgress)

@@ -3,8 +3,8 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react'
 import type { CaptionModel } from '../CaptionEditor'
-import { DEFAULT_CAPTION_STYLE, type CaptionStyle, type CaptionTrack } from '../captions'
-import { MAX_CLIPS, type Clip, type Range } from '../clip'
+import { DEFAULT_CAPTION_STYLE, type CaptionStyle } from '../captions'
+import { MAX_CLIPS } from '../clip'
 import { momentStatusText, type Moment, type MomentSearchStatus } from '../moments'
 import type { AgentId, Preferences } from '../preferences'
 import { message, setClips, setRange, setReviewIndex, setSelectedId } from './editor-shared'
@@ -14,13 +14,12 @@ import { importLock, nextId, sourceRequest, useSession, videoElement } from './s
 import { momentCache, setTranscriptRevision } from './speech-store'
 import { setEditStatus, setMomentsOpen, setNotice, useUi } from './ui-store'
 import { exportLock } from './export-store'
+import { useClipDocument } from './document-store'
 
 export type FindClipsContext = {
   cancelSpeech: (owner: string) => void
-  clips: Clip[]
   confirmSpeechDownload: (hasTranscript: boolean) => Promise<boolean>
   confirmTitleDownload: (automatic: boolean, hasTranscript?: boolean, searching?: boolean) => Promise<boolean>
-  draftCaptions: Record<string, CaptionTrack | undefined>
   folderSearch: { request: string; limit: number; total: number; } | null
   playUntil: RefObject<number | null>
   preferences: Preferences
@@ -28,7 +27,6 @@ export type FindClipsContext = {
   refreshCaptionModel: () => Promise<CaptionModel>
   revealTimelineTime: (point: number) => void
   searchFolder: boolean
-  sections: Range[]
   seek: (position: number, keepSequence?: boolean) => void
   setAgentIssue: Dispatch<SetStateAction<AgentId | null>>
   setFolderSearch: Dispatch<SetStateAction<{ request: string; limit: number; total: number; } | null>>
@@ -38,10 +36,13 @@ export type FindClipsContext = {
 
 export function useFindClips(context: FindClipsContext) {
   const {
-    cancelSpeech, clips, confirmSpeechDownload, confirmTitleDownload, draftCaptions, folderSearch, playUntil,
-    preferences, recordEdit, refreshCaptionModel, revealTimelineTime, searchFolder, sections, seek, setAgentIssue,
-    setFolderSearch, sharedCaptionStyle, withSpeech,
+    cancelSpeech, confirmSpeechDownload, confirmTitleDownload, folderSearch, playUntil, preferences, recordEdit,
+    refreshCaptionModel, revealTimelineTime, searchFolder, seek, setAgentIssue, setFolderSearch, sharedCaptionStyle,
+    withSpeech,
   } = context
+  const clips = useClipDocument(state => state.clips)
+  const sections = useClipDocument(state => state.sections)
+  const draftCaptions = useClipDocument(state => state.draftCaptions)
   const momentsOpen = useUi(state => state.momentsOpen)
   const source = useSession(state => state.source)
   const video = videoElement

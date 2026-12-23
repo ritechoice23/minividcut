@@ -4,29 +4,24 @@ import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { confirm, open, save } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react'
-import type { Bookends } from '../bookends'
-import type { CaptionCue, CaptionStyle, CaptionTrack } from '../captions'
+import type { CaptionCue, CaptionStyle } from '../captions'
 import { MAX_CLIPS, validRange, type Clip, type Range } from '../clip'
 import { parseDraft, type Draft, type VideoInfo } from '../clip-draft'
 import type { EditSnapshot } from '../clip-history'
-import type { DesignLayer } from '../design-layers'
 import { playbackClock } from '../editor-store'
 import { shotsToClips } from '../folder-shots'
 import type { FolderTarget } from '../FolderProject'
-import type { FramePosition, Framing } from '../framing'
 import type { LibraryVideo } from '../library'
 import type { Moment, MomentSearchStatus } from '../moments'
-import type { Music } from '../music'
 import type { Format, Preferences, Quality } from '../preferences'
 import {
   cleanProjectName, isProjectId, newProjectId, readProjects, removeProject, uniqueName, upsertProject, writeProjects,
 } from '../projects'
 import { episodeLink } from '../publish'
-import type { Mark } from '../shared/marks'
 import { extendReadyFootage } from '../timeline'
 import type { AppTab } from '../workspace'
 import type { CaptionJob } from './caption-job'
-import { clipDocument, mapHistory, openDocument, openedDocument } from './document-store'
+import { clipDocument, mapHistory, openDocument, openedDocument, useClipDocument } from './document-store'
 import { DRAFT_KEY, draftProject, saveProjectFile, touchProject } from './drafts'
 import { EXTENSIONS, message, setKeptRanges, setRange, type LinkProgress } from './editor-shared'
 import type { SpeechQueue } from './speech-queue'
@@ -42,26 +37,14 @@ export type ClipsProjectContext = {
   captionJob: RefObject<CaptionJob | null>
   clearClipPictures: () => void
   clearFilmstrip: () => void
-  clips: Clip[]
   designTextEdit: RefObject<{ id: string; at: number; } | null>
-  draftCaptions: Record<string, CaptionTrack | undefined>
-  draftDesign: DesignLayer[]
   draftFormat: Format
-  draftFraming: Framing
   draftQuality: Quality
   importMusicRef: RefObject<(path: string, scope: "project" | "clip") => Promise<void>>
-  keptRanges: Range[]
-  marks: Mark[]
   playingMoment: RefObject<Moment | null>
-  positions: Record<Format, FramePosition>
   preferences: Preferences
-  projectBookends: Bookends
-  projectMusic: Music | null
-  range: Range
   recovery: Draft | null
   refreshProjects: () => void
-  reviewClipId: number | null
-  sections: Range[]
   selectedClipRef: RefObject<Clip | undefined>
   setAppTab: Dispatch<SetStateAction<AppTab>>
   setCaptionStatus: Dispatch<SetStateAction<{ key: string; text: string; } | null>>
@@ -77,7 +60,6 @@ export type ClipsProjectContext = {
   setSettingsOpen: Dispatch<SetStateAction<boolean>>
   setSharedAddTarget: Dispatch<SetStateAction<string | null>>
   sharedCaptionStyle: RefObject<CaptionStyle | null>
-  sharedDesign: DesignLayer[]
   speech: SpeechQueue
   stopMomentSearch: () => void
   timelinePanned: RefObject<boolean>
@@ -85,13 +67,25 @@ export type ClipsProjectContext = {
 
 export function useClipsProject(context: ClipsProjectContext) {
   const {
-    activeProjectId, cancelSpeakerSearch, captionEditAt, captionJob, clearClipPictures, clearFilmstrip, clips,
-    designTextEdit, draftCaptions, draftDesign, draftFormat, draftFraming, draftQuality, importMusicRef, keptRanges,
-    marks, playingMoment, positions, preferences, projectBookends, projectMusic, range, recovery, refreshProjects,
-    reviewClipId, sections, selectedClipRef, setAppTab, setCaptionStatus, setFolderTarget, setFormat, setMomentPicks,
-    setMoments, setMomentStatus, setPlaybackTime, setPreviewAspect, setQuality, setRecovery, setSettingsOpen,
-    setSharedAddTarget, sharedCaptionStyle, sharedDesign, speech, stopMomentSearch, timelinePanned,
+    activeProjectId, cancelSpeakerSearch, captionEditAt, captionJob, clearClipPictures, clearFilmstrip, designTextEdit,
+    draftFormat, draftQuality, importMusicRef, playingMoment, preferences, recovery, refreshProjects, selectedClipRef,
+    setAppTab, setCaptionStatus, setFolderTarget, setFormat, setMomentPicks, setMoments, setMomentStatus,
+    setPlaybackTime, setPreviewAspect, setQuality, setRecovery, setSettingsOpen, setSharedAddTarget,
+    sharedCaptionStyle, speech, stopMomentSearch, timelinePanned,
   } = context
+  const range = useClipDocument(state => state.range)
+  const clips = useClipDocument(state => state.clips)
+  const reviewClipId = useClipDocument(state => state.reviewClipId)
+  const projectMusic = useClipDocument(state => state.projectMusic)
+  const projectBookends = useClipDocument(state => state.projectBookends)
+  const draftFraming = useClipDocument(state => state.framing)
+  const positions = useClipDocument(state => state.positions)
+  const sections = useClipDocument(state => state.sections)
+  const keptRanges = useClipDocument(state => state.keptRanges)
+  const draftCaptions = useClipDocument(state => state.draftCaptions)
+  const draftDesign = useClipDocument(state => state.draftDesign)
+  const sharedDesign = useClipDocument(state => state.sharedDesign)
+  const marks = useClipDocument(state => state.marks)
   const transcriptRevision = useSpeech(state => state.transcriptRevision)
   const busy = useExportState(selectBusy)
   const panel = useUi(state => state.panel)

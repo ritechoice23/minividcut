@@ -3,7 +3,7 @@
 import { useCallback, type RefObject } from 'react'
 import type { Bookends } from '../bookends'
 import type { CaptionTrack } from '../captions'
-import { validRange, type Clip, type Range } from '../clip'
+import { validRange, type Range } from '../clip'
 import { activeTime, playbackClock } from '../editor-store'
 import type { FramePosition, Framing } from '../framing'
 import type { Moment } from '../moments'
@@ -14,11 +14,11 @@ import { message } from './editor-shared'
 import { selectDuration, useSession, videoElement } from './session-store'
 import { setNotice, useUi } from './ui-store'
 import { useExportState } from './export-store'
+import { useClipDocument } from './document-store'
 
 export type ClipPlaybackContext = {
   activeMusic: Music | null
   bookends: Bookends
-  clips: Clip[]
   closeClipPreview: () => void
   currentCaptions: CaptionTrack | undefined
   format: Format
@@ -30,10 +30,6 @@ export type ClipPlaybackContext = {
   playUntil: RefObject<number | null>
   position: FramePosition
   previewSegments: Range[]
-  range: Range
-  reviewIndex: number | null
-  sections: Range[]
-  selectedId: number | null
   sequence: ReturnType<typeof useSequenceCompositor>
   sequenceActive: boolean
   sequenceKey: string
@@ -45,10 +41,15 @@ export type ClipPlaybackContext = {
 
 export function useClipPlayback(context: ClipPlaybackContext) {
   const {
-    activeMusic, bookends, clips, closeClipPreview, currentCaptions, format, framing, ignoreTimeUpdateUntil, musicPath,
-    musicPlayer, playingMoment, playUntil, position, previewSegments, range, reviewIndex, sections, selectedId,
-    sequence, sequenceActive, sequenceKey, setPlaybackTime, stopSequence, toSource, toView,
+    activeMusic, bookends, closeClipPreview, currentCaptions, format, framing, ignoreTimeUpdateUntil, musicPath,
+    musicPlayer, playingMoment, playUntil, position, previewSegments, sequence, sequenceActive, sequenceKey,
+    setPlaybackTime, stopSequence, toSource, toView,
   } = context
+  const range = useClipDocument(state => state.range)
+  const clips = useClipDocument(state => state.clips)
+  const selectedId = useClipDocument(state => state.selectedId)
+  const sections = useClipDocument(state => state.sections)
+  const reviewIndex = useClipDocument(state => state.reviewIndex)
   const exportBatch = useExportState(state => state.exportBatch)
   const muted = useUi(state => state.muted)
   const source = useSession(state => state.source)

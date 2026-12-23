@@ -3,7 +3,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Bookend, Bookends } from '../bookends'
-import type { Clip, Range } from '../clip'
 import {
   DEFAULT_MUSIC_VOLUME, effectiveMusic, kainoKey, mixStorageKey, musicGain, musicPosition, musicTrackKey,
   type KainoCollection, type Music,
@@ -13,18 +12,19 @@ import { message, setClips, setProjectBookends, setProjectMusic } from './editor
 import { importLock, sourceRequest, useSession, videoElement } from './session-store'
 import { setNotice, useUi } from './ui-store'
 import { exportLock } from './export-store'
+import { selectSelectedClip, useClipDocument } from './document-store'
 
 export type ClipMusicContext = {
   previewRate: number
-  projectMusic: Music | null
-  range: Range
   recordEdit: (includeFrame?: boolean) => void
   recordRapidEdit: () => void
-  selectedClip: Clip | undefined
 }
 
 export function useClipMusic(context: ClipMusicContext) {
-  const { previewRate, projectMusic, range, recordEdit, recordRapidEdit, selectedClip } = context
+  const { previewRate, recordEdit, recordRapidEdit } = context
+  const range = useClipDocument(state => state.range)
+  const projectMusic = useClipDocument(state => state.projectMusic)
+  const selectedClip = useClipDocument(selectSelectedClip)
   const muted = useUi(state => state.muted)
   const previewVolume = useUi(state => state.previewVolume)
   const previewPath = useSession(state => state.previewPath)

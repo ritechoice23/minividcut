@@ -67,6 +67,11 @@ export const clipDocument = createStore<ClipDocumentState>(() => ({ ...emptyDocu
 /** Reads the project in a component; the component redraws only when the selected value changes. */
 export const useClipDocument = <T,>(select: (state: ClipDocumentState) => T) => useStore(clipDocument, select)
 
+/** The selected clip, or undefined when none is selected. */
+export const selectSelectedClip = (state: ClipDocumentState) => state.clips.find(clip => clip.id === state.selectedId)
+export const selectCanUndo = (state: ClipDocumentState) => state.past.length > 0
+export const selectCanRedo = (state: ClipDocumentState) => state.future.length > 0
+
 /** A setter shaped like React's, so `setClips(items => ...)` keeps working. */
 function field<K extends keyof ClipDocument>(key: K) {
   return (next: SetStateAction<ClipDocument[K]>) => clipDocument.setState(state => {

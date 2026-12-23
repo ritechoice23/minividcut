@@ -10,7 +10,6 @@ import { EDITOR_HINTS } from '../editor-guidance'
 import { MarkerFlags } from '../MarkerFlags'
 import type { Moment } from '../moments'
 import type { Music, MusicTrack } from '../music'
-import type { Mark } from '../shared/marks'
 import { SoundLane } from '../SoundLane'
 import { timelineTime } from '../timeline'
 import { visiblePieces } from '../timeline-axis'
@@ -24,6 +23,7 @@ import { selectDuration, selectHasSource, useSession, videoElement } from './ses
 import { closeToolbarMenu, setDragRanges, setGrabbingTimeline, setNotice, setShowGaps, setTimelineStart, setTimelineZoom, setToolbarMenu, setVisibleHint, useUi } from './ui-store'
 import { selectBusy, useExportState } from './export-store'
 import { useSpeech } from './speech-store'
+import { selectSelectedClip, useClipDocument } from './document-store'
 
 export type ClipsTimelineProps = {
   activeJob: ActivityJob
@@ -35,7 +35,6 @@ export type ClipsTimelineProps = {
   canTrim: boolean
   clipEdgeDrag: RefObject<{ clip: Clip; side: "start" | "end"; axisPointer: number; value: number; recorded: boolean; } | null>
   clipName: (clip: Clip) => string
-  clips: Clip[]
   compact: boolean
   deletedRanges: Range[]
   disabled: boolean
@@ -48,13 +47,11 @@ export type ClipsTimelineProps = {
   frames: Record<string, string>
   hasKeptEdit: boolean
   inView: (value: number) => boolean
-  keptRanges: Range[]
   labelRowCount: number
   labelRowOf: Map<number, number>
   linkPercent: number | undefined
   listenToVideoStable: () => undefined
   markOnScreen: (at: number) => boolean
-  marks: Mark[]
   moments: Moment[]
   moveClipEdgeDrag: (event: PointerEvent) => void
   moveTrackDrag: (event: PointerEvent<HTMLDivElement>) => void
@@ -67,7 +64,6 @@ export type ClipsTimelineProps = {
   pct: (value: number) => number
   playheadOffset: RefObject<number>
   previewMoment: (moment: Moment) => void
-  range: Range
   redoEdit: () => void
   removeMarkId: (id: string) => void
   renameMark: (id: string, label: string) => void
@@ -77,13 +73,10 @@ export type ClipsTimelineProps = {
   reviewSection: (parts: Range[], index: number) => void
   scrollEcho: RefObject<number | null>
   scrub: (event: PointerEvent, edge?: keyof Range, offset?: number) => void
-  sections: Range[]
   seek: (position: number, keepSequence?: boolean) => void
   seekFromRuler: (event: PointerEvent<HTMLDivElement>) => void
   seekTimeline: (time: number) => void
   selectClip: (clip: Clip) => void
-  selectedClip: Clip | undefined
-  selectedId: number | null
   selectedLocked: boolean
   showHint: boolean
   soundPeaks: number[]
@@ -115,17 +108,23 @@ export type ClipsTimelineProps = {
 
 export function ClipsTimeline(props: ClipsTimelineProps) {
   const {
-    activeJob, activeMusic, activityJobs, addClip, canCloseGaps, canSaveRange, canTrim, clipEdgeDrag, clipName, clips,
+    activeJob, activeMusic, activityJobs, addClip, canCloseGaps, canSaveRange, canTrim, clipEdgeDrag, clipName,
     compact, deletedRanges, disabled, editBoundary, editingCaptionJob, filmTiles, finishTrackDrag, footerRedo,
-    footerUndo, frames, hasKeptEdit, inView, keptRanges, labelRowCount, labelRowOf, linkPercent, listenToVideoStable,
-    markOnScreen, marks, moments, moveClipEdgeDrag, moveTrackDrag, musicMarks, musicPath, musicTrack, nextStep,
-    overlaps, overviewTiles, pct, playheadOffset, previewMoment, range, redoEdit, removeMarkId, renameMark, resetRange,
-    resetTimeline, reviewed, reviewSection, scrollEcho, scrub, sections, seek, seekFromRuler, seekTimeline, selectClip,
-    selectedClip, selectedId, selectedLocked, showHint, soundPeaks, startClipEdgeDrag, startPlayheadDrag, startScrub,
-    startTrackDrag, status, stopSequence, summary, timelineBody, timelineCues, timelineDrag, timelineDuration,
-    timelinePanned, timelinePeaks, timelineScroll, togglePanel, toView, track, trimDisabled, trimDrag, trimSection,
-    undoEdit, viewRange, visibleTime, zoomTimelineTo,
+    footerUndo, frames, hasKeptEdit, inView, labelRowCount, labelRowOf, linkPercent, listenToVideoStable, markOnScreen,
+    moments, moveClipEdgeDrag, moveTrackDrag, musicMarks, musicPath, musicTrack, nextStep, overlaps, overviewTiles,
+    pct, playheadOffset, previewMoment, redoEdit, removeMarkId, renameMark, resetRange, resetTimeline, reviewed,
+    reviewSection, scrollEcho, scrub, seek, seekFromRuler, seekTimeline, selectClip, selectedLocked, showHint,
+    soundPeaks, startClipEdgeDrag, startPlayheadDrag, startScrub, startTrackDrag, status, stopSequence, summary,
+    timelineBody, timelineCues, timelineDrag, timelineDuration, timelinePanned, timelinePeaks, timelineScroll,
+    togglePanel, toView, track, trimDisabled, trimDrag, trimSection, undoEdit, viewRange, visibleTime, zoomTimelineTo,
   } = props
+  const range = useClipDocument(state => state.range)
+  const clips = useClipDocument(state => state.clips)
+  const selectedId = useClipDocument(state => state.selectedId)
+  const sections = useClipDocument(state => state.sections)
+  const keptRanges = useClipDocument(state => state.keptRanges)
+  const marks = useClipDocument(state => state.marks)
+  const selectedClip = useClipDocument(selectSelectedClip)
   const listening = useSpeech(state => state.listening)
   const cancelingExport = useExportState(state => state.cancelingExport)
   const preparingExportArtwork = useExportState(state => state.preparingExportArtwork)

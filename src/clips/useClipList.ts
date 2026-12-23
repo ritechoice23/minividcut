@@ -12,7 +12,7 @@ import type { VideoInfo } from '../clip-draft'
 import { keptClipIds, reviewPosition, type ClipReviewStatus } from '../clip-review'
 import { clipRate, rateLabel } from '../clip-speed'
 import type { ClipRowActions } from '../ClipRow'
-import { designLayersFor, type DesignLayer } from '../design-layers'
+import { designLayersFor } from '../design-layers'
 import { editFromShort, prepareHandoff, resolveExtras, withClipColor, type HandoffFile } from '../edit-handoff'
 import type { EditAsk } from '../EditsView'
 import type { FramePosition, Framing } from '../framing'
@@ -20,7 +20,7 @@ import { effectiveMusic, type Music } from '../music'
 import type { Format } from '../preferences'
 import type { useSequenceCompositor } from '../sequence-compositor'
 import type { CaptionJob } from './caption-job'
-import { clipDocument } from './document-store'
+import { clipDocument, useClipDocument } from './document-store'
 import { message, setClips, setReviewClipId, setSelectedDesignId, setSelectedId } from './editor-shared'
 import { nextId, selectDuration, sourceRequest, useSession, videoElement } from './session-store'
 import { closeClipActions, closeToolbarMenu, setCaptionsOpen, setClipActions, setClipReviewOpen, setEditStatus, setMomentsOpen, setNotice, setPanel, setRenaming, useUi } from './ui-store'
@@ -36,36 +36,26 @@ export type ClipListContext = {
   captionsRunning: boolean
   clipName: (clip: Clip) => string
   clipPreview: { id: number; remaining: number[]; } | null
-  clips: Clip[]
   currentCaptions: CaptionTrack | undefined
   disabled: boolean
   draftFormat: Format
-  draftFraming: Framing
   format: Format
   framing: Framing
   hasKeptEdit: boolean
   heardCues: CaptionCue[]
-  keptRanges: Range[]
   momentRunning: boolean
   musicPath: string
   musicPlayer: RefObject<HTMLAudioElement | null>
   playUntil: RefObject<number | null>
   position: FramePosition
-  positions: Record<Format, FramePosition>
   previewSegments: Range[]
-  projectBookends: Bookends
-  projectMusic: Music | null
-  range: Range
   recordEdit: (includeFrame?: boolean) => void
   renameClick: RefObject<number | null>
   renameClip: (id: number, title: string) => void
   resetRange: () => void
-  reviewClipId: number | null
   selectClip: (clip: Clip) => void
-  selectedId: number | null
   sequence: ReturnType<typeof useSequenceCompositor>
   setClipPreview: Dispatch<SetStateAction<{ id: number; remaining: number[]; } | null>>
-  sharedDesign: DesignLayer[]
   stopSequence: () => void
   tightenClips: (targets: Clip[]) => void
   titleClip: (clip: Clip) => Promise<void>
@@ -75,11 +65,20 @@ export type ClipListContext = {
 export function useClipList(context: ClipListContext) {
   const {
     activeMusic, askEdits, bookends, canMixPreview, captionClip, captionJob, captionsRunning, clipName, clipPreview,
-    clips, currentCaptions, disabled, draftFormat, draftFraming, format, framing, hasKeptEdit, heardCues, keptRanges,
-    momentRunning, musicPath, musicPlayer, playUntil, position, positions, previewSegments, projectBookends,
-    projectMusic, range, recordEdit, renameClick, renameClip, resetRange, reviewClipId, selectClip, selectedId,
-    sequence, setClipPreview, sharedDesign, stopSequence, tightenClips, titleClip, updateClip,
+    currentCaptions, disabled, draftFormat, format, framing, hasKeptEdit, heardCues, momentRunning, musicPath,
+    musicPlayer, playUntil, position, previewSegments, recordEdit, renameClick, renameClip, resetRange, selectClip,
+    sequence, setClipPreview, stopSequence, tightenClips, titleClip, updateClip,
   } = context
+  const range = useClipDocument(state => state.range)
+  const clips = useClipDocument(state => state.clips)
+  const reviewClipId = useClipDocument(state => state.reviewClipId)
+  const selectedId = useClipDocument(state => state.selectedId)
+  const projectMusic = useClipDocument(state => state.projectMusic)
+  const projectBookends = useClipDocument(state => state.projectBookends)
+  const draftFraming = useClipDocument(state => state.framing)
+  const positions = useClipDocument(state => state.positions)
+  const keptRanges = useClipDocument(state => state.keptRanges)
+  const sharedDesign = useClipDocument(state => state.sharedDesign)
   const handoff = useExportState(state => state.handoff)
   const busy = useExportState(selectBusy)
   const clipReviewOpen = useUi(state => state.clipReviewOpen)

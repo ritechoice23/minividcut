@@ -15,7 +15,7 @@ import { frameTravel, panPosition, positionOnFace, type FramePosition, type Fram
 import type { Moment } from '../moments'
 import type { Format } from '../preferences'
 import type { useSequenceCompositor } from '../sequence-compositor'
-import { addMark, removeMark, stepMark, updateMark, type Mark } from '../shared/marks'
+import { addMark, removeMark, stepMark, updateMark } from '../shared/marks'
 import { cutTotal, findCuts, removeCuts, wordsIn } from '../tighten'
 import { panTimeline, timelineTime } from '../timeline'
 import type { CaptionJob } from './caption-job'
@@ -27,6 +27,7 @@ import { nextId, selectDuration, sourceRequest, useSession, videoElement } from 
 import { setCaptionsOpen, setClipActions, setDragRanges, setEditStatus, setGrabbingTimeline, setMomentsOpen, setNotice, setPanning, setPlaying, setRenaming, setTimelineStart, setTimelineZoom, useUi } from './ui-store'
 import { selectBusy, useClipLocked, useExportState } from './export-store'
 import { setSpeakerProgress, speakerJob } from './speech-store'
+import { selectSelectedClip, useClipDocument } from './document-store'
 
 export type TimelineEditingContext = {
   activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
@@ -36,15 +37,12 @@ export type TimelineEditingContext = {
   captionJob: RefObject<CaptionJob | null>
   captionKey: string
   clipEdgeDrag: RefObject<{ clip: Clip; side: "start" | "end"; axisPointer: number; value: number; recorded: boolean; } | null>
-  clips: Clip[]
   compact: boolean
   format: Format
   frameDrag: RefObject<{ x: number; y: number; travel: FramePosition; position: FramePosition; } | null>
   framing: Framing
   joined: Range[]
-  keptRanges: Range[]
   localDesign: DesignLayer[] | undefined
-  marks: Mark[]
   markShown: (at: number) => boolean
   musicPlayer: RefObject<HTMLAudioElement | null>
   pct: (value: number) => number
@@ -53,14 +51,10 @@ export type TimelineEditingContext = {
   playUntil: RefObject<number | null>
   position: FramePosition
   previewAspect: number
-  range: Range
   recordEdit: (includeFrame?: boolean) => void
   resetWheelZoom: () => void
   revealTimelineTime: (point: number) => void
-  reviewIndex: number | null
   seek: (position: number, keepSequence?: boolean) => void
-  selectedClip: Clip | undefined
-  selectedId: number | null
   selectedLocked: boolean
   sendSpeakerCancellation: (jobId: string) => void
   sequence: ReturnType<typeof useSequenceCompositor>
@@ -80,13 +74,19 @@ export type TimelineEditingContext = {
 
 export function useTimelineEditing(context: TimelineEditingContext) {
   const {
-    activeCaptions, activeFormat, canPosition, canTrim, captionJob, captionKey, clipEdgeDrag, clips, compact, format,
-    frameDrag, framing, joined, keptRanges, localDesign, marks, markShown, musicPlayer, pct, playheadOffset,
-    playingMoment, playUntil, position, previewAspect, range, recordEdit, resetWheelZoom, revealTimelineTime,
-    reviewIndex, seek, selectedClip, selectedId, selectedLocked, sendSpeakerCancellation, sequence, setClipPreview,
-    snapView, stopSequence, timelineDrag, timelineDuration, timelinePanned, toSource, toView, track, transcript,
-    trimDrag, visibleTime,
+    activeCaptions, activeFormat, canPosition, canTrim, captionJob, captionKey, clipEdgeDrag, compact, format,
+    frameDrag, framing, joined, localDesign, markShown, musicPlayer, pct, playheadOffset, playingMoment, playUntil,
+    position, previewAspect, recordEdit, resetWheelZoom, revealTimelineTime, seek, selectedLocked,
+    sendSpeakerCancellation, sequence, setClipPreview, snapView, stopSequence, timelineDrag, timelineDuration,
+    timelinePanned, toSource, toView, track, transcript, trimDrag, visibleTime,
   } = context
+  const range = useClipDocument(state => state.range)
+  const clips = useClipDocument(state => state.clips)
+  const selectedId = useClipDocument(state => state.selectedId)
+  const keptRanges = useClipDocument(state => state.keptRanges)
+  const reviewIndex = useClipDocument(state => state.reviewIndex)
+  const marks = useClipDocument(state => state.marks)
+  const selectedClip = useClipDocument(selectSelectedClip)
   const busy = useExportState(selectBusy)
   const clipLocked = useClipLocked()
   const splitMode = useUi(state => state.splitMode)

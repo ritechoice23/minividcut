@@ -2,19 +2,17 @@
 // export window offers and has checked.
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
-import { effectiveBookends, type Bookends } from '../bookends'
+import { effectiveBookends } from '../bookends'
 import { prepareCaptionOverlay, prepareDesignOverlay } from '../caption-export'
-import { captionSlice, clipsNeedingCaptions, type CaptionCue, type CaptionStyle, type CaptionTrack } from '../captions'
+import { captionSlice, clipsNeedingCaptions, type CaptionCue, type CaptionStyle } from '../captions'
 import { clipSegments, keptDuration, type Clip, type Range } from '../clip'
 import { prepareClipExport } from '../clip-export'
 import { clipRate, outputSeconds, scaleCaptions } from '../clip-speed'
-import { designLayersFor, designVisible, type DesignLayer } from '../design-layers'
+import { designLayersFor, designVisible } from '../design-layers'
 import { footageOf } from '../duplicates'
 import { groupExportStates, type ExportProgress, type ExportState } from '../export-progress'
 import { exportChoice, resultIsCurrent } from '../export-selection'
 import type { ExportItem } from '../ExportDialog'
-import type { FramePosition, Framing } from '../framing'
-import type { Music } from '../music'
 import type { Format, Preferences, Quality } from '../preferences'
 import { defaultPublishTitle } from '../publish'
 import type { usePublisher } from '../usePublisher'
@@ -24,36 +22,35 @@ import type { PreparedClip } from './prepared-clip'
 import { fileDialog, importLock, selectBaseName, selectDuration, selectHasSource, useSession } from './session-store'
 import { setEditStatus, setMomentsOpen, setNotice, setPanel } from './ui-store'
 import { cancelRequested, exportClipIds, exportLock, exportOwners, exportReady, exportRequest, pendingFileCancels, selectBusy, setCancelingExport, setExportBatch, setExportChecked, setExportOpen, setPreparingExportArtwork, useExportState } from './export-store'
+import { selectSelectedClip, useClipDocument } from './document-store'
 
 export type ClipExportContext = {
   activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
   clipFrames: Record<number, string>
   clipName: (clip: Clip) => string
-  clips: Clip[]
-  draftCaptions: Record<string, CaptionTrack | undefined>
-  draftDesign: DesignLayer[]
   draftFormat: Format
-  draftFraming: Framing
   draftQuality: Quality
   hasKeptEdit: boolean
-  keptRanges: Range[]
-  positions: Record<Format, FramePosition>
   preferences: Preferences
-  projectBookends: Bookends
-  projectMusic: Music | null
   publisher: ReturnType<typeof usePublisher>
-  range: Range
-  sections: Range[]
-  selectedClip: Clip | undefined
-  sharedDesign: DesignLayer[]
 }
 
 export function useClipExport(context: ClipExportContext) {
   const {
-    activeCaptions, clipFrames, clipName, clips, draftCaptions, draftDesign, draftFormat, draftFraming, draftQuality,
-    hasKeptEdit, keptRanges, positions, preferences, projectBookends, projectMusic, publisher, range, sections,
-    selectedClip, sharedDesign,
+    activeCaptions, clipFrames, clipName, draftFormat, draftQuality, hasKeptEdit, preferences, publisher,
   } = context
+  const range = useClipDocument(state => state.range)
+  const clips = useClipDocument(state => state.clips)
+  const projectMusic = useClipDocument(state => state.projectMusic)
+  const projectBookends = useClipDocument(state => state.projectBookends)
+  const draftFraming = useClipDocument(state => state.framing)
+  const positions = useClipDocument(state => state.positions)
+  const sections = useClipDocument(state => state.sections)
+  const keptRanges = useClipDocument(state => state.keptRanges)
+  const draftCaptions = useClipDocument(state => state.draftCaptions)
+  const draftDesign = useClipDocument(state => state.draftDesign)
+  const sharedDesign = useClipDocument(state => state.sharedDesign)
+  const selectedClip = useClipDocument(selectSelectedClip)
   const exportChecked = useExportState(state => state.exportChecked)
   const exportFolder = useExportState(state => state.exportFolder)
   const exportBatch = useExportState(state => state.exportBatch)

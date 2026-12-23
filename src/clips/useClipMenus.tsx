@@ -12,7 +12,7 @@ import { clipRate, rateLabel } from '../clip-speed'
 import type { MenuItem } from '../ContextMenu'
 import { CENTER, type FramePosition } from '../framing'
 import type { useSequenceCompositor } from '../sequence-compositor'
-import { markNear, type Mark } from '../shared/marks'
+import { markNear } from '../shared/marks'
 import { MAX_TIMELINE_ZOOM } from '../timeline'
 import type { AppTab } from '../workspace'
 import type { CaptionJob } from './caption-job'
@@ -20,6 +20,7 @@ import type { Panel } from './editor-shared'
 import { selectDuration, selectHasSource, setVoiceSource, useSession, videoElement } from './session-store'
 import { setContextMenu, setMomentsOpen, setPaletteOpen, setRenaming, useUi } from './ui-store'
 import { selectBusy, useClipLocked, useExportState } from './export-store'
+import { useClipDocument } from './document-store'
 
 export type ClipMenusContext = {
   addClip: () => void
@@ -34,14 +35,12 @@ export type ClipMenusContext = {
   chooseVideo: (draft?: Draft) => Promise<void>
   ck: (id: string) => string | undefined
   clipName: (clip: Clip) => string
-  clips: Clip[]
   disabled: boolean
   duplicateClip: (clip: Clip) => void
   editBoundary: (side: keyof Range, value: number, original?: Range) => boolean
   editingCaptionJob: boolean
   exportOnly: (clip: Clip) => void
   goHome: () => Promise<void>
-  marks: Mark[]
   markShown: (at: number) => boolean
   musicPlayer: RefObject<HTMLAudioElement | null>
   openExport: () => void
@@ -49,7 +48,6 @@ export type ClipMenusContext = {
   playerPlaying: boolean
   previewClip: (clip: Clip, remaining?: number[]) => void
   projectBusy: boolean
-  range: Range
   recordingNow: boolean
   removeClip: (clip: Clip) => void
   removeMarkId: (id: string) => void
@@ -76,12 +74,15 @@ export type ClipMenusContext = {
 export function useClipMenus(context: ClipMenusContext) {
   const {
     addClip, addMarkAt, askInput, canMixPreview, canPosition, canSaveRange, canTrim, captionClip, captionJob,
-    chooseVideo, ck, clipName, clips, disabled, duplicateClip, editBoundary, editingCaptionJob, exportOnly, goHome,
-    marks, markShown, musicPlayer, openExport, openInEdits, playerPlaying, previewClip, projectBusy, range,
-    recordingNow, removeClip, removeMarkId, resetTimeline, seek, selectClip, sequence, setFramePosition,
-    setSettingsOpen, splitAtPlayhead, TABS, timelineBody, titleClip, togglePanel, togglePlay, toSource, trimDisabled,
-    trimSection, updateClip, visibleTime, zoomTimelineTo,
+    chooseVideo, ck, clipName, disabled, duplicateClip, editBoundary, editingCaptionJob, exportOnly, goHome, markShown,
+    musicPlayer, openExport, openInEdits, playerPlaying, previewClip, projectBusy, recordingNow, removeClip,
+    removeMarkId, resetTimeline, seek, selectClip, sequence, setFramePosition, setSettingsOpen, splitAtPlayhead, TABS,
+    timelineBody, titleClip, togglePanel, togglePlay, toSource, trimDisabled, trimSection, updateClip, visibleTime,
+    zoomTimelineTo,
   } = context
+  const range = useClipDocument(state => state.range)
+  const clips = useClipDocument(state => state.clips)
+  const marks = useClipDocument(state => state.marks)
   const busy = useExportState(selectBusy)
   const clipLocked = useClipLocked()
   const timelineZoom = useUi(state => state.timelineZoom)

@@ -3,7 +3,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { LucideIcon } from 'lucide-react'
 import type { Dispatch, SetStateAction } from 'react'
-import type { Clip } from '../clip'
 import { ExportDialog, type ExportItem } from '../ExportDialog'
 import type { Format, Preferences, Quality } from '../preferences'
 import type { Section } from '../Settings'
@@ -12,6 +11,7 @@ import { message } from './editor-shared'
 import { useSession } from './session-store'
 import { setNotice } from './ui-store'
 import { selectBusy, setExportChecked, setExportOpen, useExportState } from './export-store'
+import { selectSelectedClip, useClipDocument } from './document-store'
 
 export type ClipsExportDialogProps = {
   activeFormat: { ratio: string; aspect: number; size: string; label: string; icon: LucideIcon; } | { ratio: string; aspect: number; size: string; label: string; icon: LucideIcon; }
@@ -26,7 +26,6 @@ export type ClipsExportDialogProps = {
   exportItems: ExportItem[]
   preferences: Preferences
   publisher: ReturnType<typeof usePublisher>
-  selectedClip: Clip | undefined
   setFormat: Dispatch<SetStateAction<Format>>
   setQuality: Dispatch<SetStateAction<Quality>>
   setSettingsOpen: Dispatch<SetStateAction<boolean>>
@@ -38,9 +37,10 @@ export type ClipsExportDialogProps = {
 export function ClipsExportDialog(props: ClipsExportDialogProps) {
   const {
     activeFormat, addCaptionsFor, cancelClipExport, cancelExport, checkedExports, chooseExportFolder, draftFormat,
-    draftQuality, exportIsCurrent, exportItems, preferences, publisher, selectedClip, setFormat, setQuality,
-    setSettingsOpen, setSettingsSection, startExport, summary,
+    draftQuality, exportIsCurrent, exportItems, preferences, publisher, setFormat, setQuality, setSettingsOpen,
+    setSettingsSection, startExport, summary,
   } = props
+  const selectedClip = useClipDocument(selectSelectedClip)
   const exportOpen = useExportState(state => state.exportOpen)
   const exportFolder = useExportState(state => state.exportFolder)
   const cancelingExport = useExportState(state => state.cancelingExport)

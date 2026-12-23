@@ -8,7 +8,7 @@ import {
 } from '../design-layers'
 import type { DesignEntry, ProjectLayerEntry } from '../DesignMenu'
 import { useDesignImages } from '../DesignPreview'
-import { clipDocument } from './document-store'
+import { clipDocument, selectSelectedClip, useClipDocument } from './document-store'
 import { setClips, setDraftDesign, setReviewIndex, setSelectedDesignId, setSelectedId, setSharedDesign } from './editor-shared'
 import { importLock, sourceRequest, videoElement } from './session-store'
 import { setEditStatus } from './ui-store'
@@ -16,22 +16,19 @@ import { exportLock } from './export-store'
 
 export type ClipDesignContext = {
   captionKey: string
-  clips: Clip[]
-  draftDesign: DesignLayer[]
   musicSourceRevision: number
   recordEdit: (includeFrame?: boolean) => void
   selectClip: (clip: Clip) => void
-  selectedClip: Clip | undefined
-  selectedDesignId: string | null
-  selectedId: number | null
-  sharedDesign: DesignLayer[]
 }
 
 export function useClipDesign(context: ClipDesignContext) {
-  const {
-    captionKey, clips, draftDesign, musicSourceRevision, recordEdit, selectClip, selectedClip, selectedDesignId,
-    selectedId, sharedDesign,
-  } = context
+  const { captionKey, musicSourceRevision, recordEdit, selectClip } = context
+  const clips = useClipDocument(state => state.clips)
+  const selectedId = useClipDocument(state => state.selectedId)
+  const draftDesign = useClipDocument(state => state.draftDesign)
+  const sharedDesign = useClipDocument(state => state.sharedDesign)
+  const selectedDesignId = useClipDocument(state => state.selectedDesignId)
+  const selectedClip = useClipDocument(selectSelectedClip)
   const video = videoElement
   const [sharedAddTarget, setSharedAddTarget] = useState<string | null>(null)
   const designTextEdit = useRef<{ id: string; at: number } | null>(null)

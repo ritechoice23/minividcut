@@ -13,10 +13,10 @@ import { importLock, sourceRequest, useSession } from './session-store'
 import { setNotice, useUi } from './ui-store'
 import { selectBusy, useClipLocked, useExportState } from './export-store'
 import { describedClips, setAutoTitles, setRequestedTitle, setTitleError, setTitleProgress, titledClips, titleJob, useSpeech } from './speech-store'
+import { useClipDocument } from './document-store'
 
 export type ClipTitlesContext = {
   captionsRunning: boolean
-  clips: Clip[]
   momentRunning: boolean
   preferences: Preferences
   refreshCaptionModel: () => Promise<CaptionModel>
@@ -25,7 +25,8 @@ export type ClipTitlesContext = {
 }
 
 export function useClipTitles(context: ClipTitlesContext) {
-  const { captionsRunning, clips, momentRunning, preferences, refreshCaptionModel, settingsOpen, withSpeech } = context
+  const { captionsRunning, momentRunning, preferences, refreshCaptionModel, settingsOpen, withSpeech } = context
+  const clips = useClipDocument(state => state.clips)
   const autoTitles = useSpeech(state => state.autoTitles)
   const titleProgress = useSpeech(state => state.titleProgress)
   const titleError = useSpeech(state => state.titleError)

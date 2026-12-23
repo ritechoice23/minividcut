@@ -3,7 +3,7 @@
 import { ArrowDownToLine, Scissors, Search, Settings as SettingsIcon } from 'lucide-react'
 import type { Dispatch, ReactElement, RefObject, SetStateAction } from 'react'
 import { EDITOR_ACTIVITY_ID } from './ActivityPanel'
-import { stamp, type Clip } from './clip'
+import { stamp } from './clip'
 import { message, type Panel } from './clips/editor-shared'
 import { WindowControls } from './clips/WindowControls'
 import { TIGHTEN_OUTCOME } from './editor-guidance'
@@ -15,12 +15,12 @@ import { TAB_LABELS, type AppTab } from './workspace'
 import { selectBaseName, selectDuration, selectHasSource, useSession } from './clips/session-store'
 import { setMomentsOpen, setNotice, setPaletteOpen, setVisibleHint } from './clips/ui-store'
 import { selectBusy, useExportState } from './clips/export-store'
+import { useClipDocument } from './clips/document-store'
 
 export type AppTopBarProps = {
   activeProjectId: RefObject<string | null>
   appTab: AppTab
   canExport: boolean
-  clips: Clip[]
   folderTarget: FolderTarget | null
   homeStats: string
   linkPercent: number | undefined
@@ -48,10 +48,11 @@ export type AppTopBarProps = {
 
 export function AppTopBar(props: AppTopBarProps) {
   const {
-    activeProjectId, appTab, canExport, clips, folderTarget, homeStats, linkPercent, multipleVideos, nextStep, onHome,
+    activeProjectId, appTab, canExport, folderTarget, homeStats, linkPercent, multipleVideos, nextStep, onHome,
     openExport, projectBusy, recordingNow, renameProject, renameSignal, setActionHost, setAppTab, setCrumbHost,
     setSettingsOpen, settingsOpen, setTitleHost, showHint, stepButton, summary, tabs, togglePanel, updates,
   } = props
+  const clips = useClipDocument(state => state.clips)
   const busy = useExportState(selectBusy)
   const source = useSession(state => state.source)
   const linkProgress = useSession(state => state.linkProgress)

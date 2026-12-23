@@ -5,7 +5,7 @@ import { confirm, open, save } from '@tauri-apps/plugin-dialog'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import type { CaptionModel, CaptionProgress } from '../CaptionEditor'
 import { captionSlice, DEFAULT_CAPTION_STYLE, restyleCaptionedClip, type CaptionStyle, type CaptionTrack } from '../captions'
-import type { Clip, Range } from '../clip'
+import type { Clip } from '../clip'
 import { captionFileName, exportedCues, placeCues } from '../clip-subtitles'
 import type { Format } from '../preferences'
 import { parseSubtitles, toAss, toSrt, toVtt } from '../subtitles'
@@ -16,30 +16,28 @@ import type { SpeechQueue } from './speech-queue'
 import { importLock, selectDuration, sourceRequest, useSession } from './session-store'
 import { setCaptionsOpen, setEditStatus, setRenaming } from './ui-store'
 import { exportLock, selectBusy, useExportState } from './export-store'
+import { selectSelectedClip, useClipDocument } from './document-store'
 
 export type ClipCaptionsContext = {
-  clips: Clip[]
-  draftCaptions: Record<string, CaptionTrack | undefined>
   draftFormat: Format
   hasKeptEdit: boolean
-  keptRanges: Range[]
-  range: Range
   recordEdit: (includeFrame?: boolean) => void
   recordRapidEdit: () => void
-  reviewIndex: number | null
-  sections: Range[]
   selectClip: (clip: Clip) => void
-  selectedClip: Clip | undefined
-  selectedId: number | null
   speech: SpeechQueue
   withSpeech: <T>(owner: string, work: () => Promise<T>) => Promise<T>
 }
 
 export function useClipCaptions(context: ClipCaptionsContext) {
-  const {
-    clips, draftCaptions, draftFormat, hasKeptEdit, keptRanges, range, recordEdit, recordRapidEdit, reviewIndex,
-    sections, selectClip, selectedClip, selectedId, speech, withSpeech,
-  } = context
+  const { draftFormat, hasKeptEdit, recordEdit, recordRapidEdit, selectClip, speech, withSpeech } = context
+  const range = useClipDocument(state => state.range)
+  const clips = useClipDocument(state => state.clips)
+  const selectedId = useClipDocument(state => state.selectedId)
+  const sections = useClipDocument(state => state.sections)
+  const keptRanges = useClipDocument(state => state.keptRanges)
+  const reviewIndex = useClipDocument(state => state.reviewIndex)
+  const draftCaptions = useClipDocument(state => state.draftCaptions)
+  const selectedClip = useClipDocument(selectSelectedClip)
   const busy = useExportState(selectBusy)
   const source = useSession(state => state.source)
   const duration = useSession(selectDuration)

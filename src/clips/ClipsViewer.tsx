@@ -21,6 +21,7 @@ import { ImportPrompt, Transport } from './ViewerParts'
 import { selectDuration, selectHasSource, sourceRequest, useSession, videoElement } from './session-store'
 import { setMuted, setNotice, setPlaying, setPreviewVolume, setVisibleHint, useUi } from './ui-store'
 import { selectBusy, useExportState } from './export-store'
+import { selectSelectedClip, useClipDocument } from './document-store'
 
 export type ClipsViewerProps = {
   activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
@@ -55,7 +56,6 @@ export type ClipsViewerProps = {
   seek: (position: number, keepSequence?: boolean) => void
   seekPlayback: (offset: number) => void
   selectClip: (clip: Clip) => void
-  selectedClip: Clip | undefined
   selectedLayerId: string | null
   selectedLocked: boolean
   sequence: ReturnType<typeof useSequenceCompositor>
@@ -80,11 +80,12 @@ export function ClipsViewer(props: ClipsViewerProps) {
     activeCaptions, activeDesign, addDesignKey, canMixPreview, canPosition, changeDesign, chooseVideo, clipFrames,
     clipName, closeClipPreview, compact, designEntries, designImages, disabled, editingCaptionJob, endPan, format,
     framing, ignoreTimeUpdateUntil, movePan, musicPath, musicPlayer, nextClip, objectPosition, playerPlaying,
-    playUntil, previousClip, resumeAfterSourceSwap, saveCaptionStyle, seek, seekPlayback, selectClip, selectedClip,
-    selectedLayerId, selectedLocked, sequence, sequenceActive, sequenceKey, setFormat, setMusicPlayer, setPlaybackTime,
+    playUntil, previousClip, resumeAfterSourceSwap, saveCaptionStyle, seek, seekPlayback, selectClip, selectedLayerId,
+    selectedLocked, sequence, sequenceActive, sequenceKey, setFormat, setMusicPlayer, setPlaybackTime,
     setPreviewAspect, showCaptionEditor, startPan, stopSequence, syncMusic, timelineDuration, togglePlay, toView,
     useProxy,
   } = props
+  const selectedClip = useClipDocument(selectSelectedClip)
   const busy = useExportState(selectBusy)
   const panel = useUi(state => state.panel)
   const guide = useUi(state => state.guide)

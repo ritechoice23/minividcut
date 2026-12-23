@@ -1710,7 +1710,7 @@ export function App() {
 
   const seekPlayback = (offset: number) => {
     const player = sequence.player.current
-    if (player && player.readyState > 0) {
+    if (sequence.path && player.readyState > 0) { // its player always exists and says it's ready, so check the preview shows
       player.seek(player.currentTime + offset)
     } else if (!sequence.preparing) seek(toSource(toView(playbackClock.get()) + offset))
   }

@@ -57,6 +57,8 @@ export type Change = Base & (
   | { kind: 'transition'; at: number; transition: TransitionKind }
   | { kind: 'fix'; line: Range; text: string }
   | { kind: 'actions'; calls: ActionCall[]; time: number }
+  /** One step of an assistant that works with tools. Each builds on the one before, so it holds the whole edit after it. */
+  | { kind: 'step'; doc: EditDocument }
 )
 
 export const changeSeconds = (change: Change) =>
@@ -106,6 +108,7 @@ export function applyChanges(doc: EditDocument, changes: readonly Change[], onSk
     return applyChanges(applyChanges(doc, changes.filter(change => !change.later), onSkip), changes.flatMap(change => change.later ? [{ ...change, later: false }] : []), onSkip)
   }
   let next = doc
+  for (const change of changes) if (change.kind === 'step') next = change.doc
   for (const change of changes) {
     if (change.kind === 'fix') next = fixCue(next, change.media, change.line, change.text)
   }

@@ -1847,7 +1847,7 @@ button.ask kbd { color: var(--mute); }
 .edit-job-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; color: var(--ink); font-size: var(--type-sm); font-weight: 600; overflow: hidden; }
 .edit-job-title svg { flex: none; color: var(--lime); }
 .edit-job-state { color: var(--dim); font-size: var(--type-xs); white-space: nowrap; }
-.edit-job-reply, .edit-job-error { margin: 0; font-size: var(--type-sm); line-height: 1.45; color: var(--mute); overflow-wrap: anywhere; }
+.edit-job-reply, .edit-job-error { margin: 0; white-space: pre-line; font-size: var(--type-sm); line-height: 1.45; color: var(--mute); overflow-wrap: anywhere; }
 .edit-job-error { color: var(--warn); }
 .edit-job-thought { margin: 0; padding-left: 9px; border-left: 2px solid var(--edge); color: var(--dim); font-size: var(--type-sm); line-height: 1.45; overflow-wrap: anywhere; }
 .dictation { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--mute); font-size: var(--type-sm); line-height: 1.4; }

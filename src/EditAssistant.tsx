@@ -7,7 +7,10 @@ import {
   targetMedia, tightenChanges, type AssistContext, type EditFocus, type EditPlan,
 } from './edit-ai.ts'
 import { askHistory, runAsk, settleChanges, soundNote, type AskProgress } from './edit-ask.ts'
-import { askEditor, askOnce, cancelAgent, endEditor, type AgentLine } from './edit-agent'
+import { askEditor, askOnce, cancelAgent, endEditor, withoutTools, type AgentLine } from './edit-agent'
+import { workOn, type Stage } from './agent-tools/work'
+import { cutOffRun, forgetRun } from './agent-tools/keep.ts'
+import { asksToFinish, FINISH_REQUEST, saysGo } from './agent-tools/prompt.ts'
 import { useDictation } from './useDictation'
 import { sampleFrames } from './edit-frames'
 import { AgentChoice } from './AgentChoice'
@@ -41,10 +44,12 @@ const TOOL_ICON: Record<string, ReactElement> = {
   music: <Music2 size={16} aria-hidden="true" />,
   palette: <Palette size={16} aria-hidden="true" />,
   images: <Images size={16} aria-hidden="true" />,
+  finish: <Sparkles size={16} aria-hidden="true" />,
 }
 
-/** Everything "/" brings up: the quick tools, then the two that need more than a draft. */
+/** Everything "/" brings up: the whole job, the quick tools, then the two that need more than a draft. */
 const SLASH_TOOLS = [
+  { name: 'Finish this video', icon: 'finish', hint: 'A plan first, then cuts, captions and checks until it is ready to export' },
   ...tools,
   { name: 'Find B-roll', icon: 'images', hint: 'Match footage to the transcript' },
   { name: 'Translate captions', icon: 'captions', hint: 'Then type a language' },
@@ -56,8 +61,10 @@ export type AssistSelection = { media: string; range: Range; text: string }
 type Payload =
   | {kind:'translate';agent:AgentId;media:string;cues:CaptionCue[];language:string}
   | { kind: 'cleanup' | 'hook'; agent: AgentId; media: string; cues: CaptionCue[] }
-  | { kind: 'ask'; agent: AgentId; request: string; context: AssistContext; near?: { media: string; time: number }; time: number; selection: string[] }
+  | { kind: 'ask'; agent: AgentId; request: string; context: AssistContext; near?: { media: string; time: number }; time: number; selection: string[]; stage?: Stage }
 type Result = JobResult & { translation?: { media: string; language: string; cues: CaptionCue[] } }
+/** First passes already asked for, so opening the panel again does not ask twice. */
+const passed = new WeakSet<object>()
 type Entry = { id: number; who: 'me' | 'ai'; text: string } | { id: number; job: number }
 
 const clock = (seconds: number) => {
@@ -66,7 +73,7 @@ const clock = (seconds: number) => {
 }
 
 export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, time, selection, focusSignal, preferences, onPreferences, onOpenAiSettings, peaks, onClearSelection }: {
-  director:{view:Director;panel?:ReactElement;ask:(text:string)=>boolean;chat:(started:boolean)=>ReactElement;scope:ReactElement}
+  director:{view:Director;pass?:{text:string}|null;panel?:ReactElement;ask:(text:string)=>boolean;chat:(started:boolean)=>ReactElement;scope:ReactElement}
   seed:string
   onPreview:(draft:EditDocument,label:string)=>void
   onStyle:(recipe:Recipe)=>void
@@ -129,6 +136,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
   const converse = async (job: Job<Result, Payload>, payload: Extract<Payload, { kind: 'ask' }>, line: AgentLine): Promise<Result> => {
     const { doc: base, view: { pins }, peaks: loud } = latest.current
     if (job.edit !== base.id) throw Error('The edit was closed before this could start.')
+    const label = job.label
     let from = base
     let placed = false
     /** A transcript can finish or a clip can move during a long think. Until something is shown, the edit as it is now is what counts. */
@@ -143,6 +151,23 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
       bases.current.set(job.id, from)
       return true
     }
+    if (payload.agent === 'claude' && !toolless.current) {
+      try {
+        const result = await workOn({
+          line, request: payload.request, stage: payload.stage, words: payload.context.selection?.text, time: payload.time, selection: payload.selection, pins,
+          locks: pins.map(pin => pinName(base, pin)), pictures: latest.current.preferences.aiFrames[payload.agent], turns: turns.current, current, label: job.label,
+          show: stage, progress: state => setProgress(all => ({ ...all, [job.id]: state })),
+        })
+        if (line.stopped()) throw Error(AGENT_CANCELED)
+        // Until something was done, the plan is still what is being talked about.
+        planned.current = payload.stage === 'plan' || (payload.stage === 'about-plan' && !result.changes.length)
+        turns.current.push({ request: payload.request, reply: result.reply, steps: result.changes.map(change => change.label) })
+        return result
+      } catch (error) {
+        if (!withoutTools(error)) throw error
+        toolless.current = true
+      }
+    }
     const { lines, note } = assistLines(base, payload.near)
     const intro = assistIntro(lines, id => base.media.find(media => media.id === id)?.name ?? id)
     const seen = latest.current.preferences.aiFrames[payload.agent]
@@ -152,7 +177,6 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
       locks: pins.map(pin => pinName(doc, pin)), sound: soundNote(doc, loud),
     })
     const history = askHistory(turns.current)
-    const label = job.label
     const before = await look(base)
     const result = await runAsk({
       base: current, lines, time: payload.time, selection: payload.selection, pins, stage,
@@ -178,6 +202,10 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     turns.current.push({ request: payload.request, reply: result.reply, steps: result.changes.map(change => change.label) })
     return { ...result, note: [note, result.note].filter(Boolean).join(' ') || undefined }
   }
+  /** Set when the assistant could not reach the editor's tools, so it answers in one go from then on. */
+  const toolless = useRef(false)
+  /** A plan was just shown, and “go” starts it. */
+  const planned = useRef(false)
   /** The conversation so far, for an assistant that starts afresh. */
   const turns = useRef<{ request: string; reply: string; steps: string[] }[]>([])
 
@@ -236,6 +264,9 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     for(const job of queue.current?.list??[])if(job.payload&&job.payload.agent!==agentId)queue.current?.stop(job.id)
     return endEditor
   },[agentId])
+  // A request that was cut off when the app closed is offered once, not put back unasked.
+  const [cutOff, setCutOff] = useState(() => cutOffRun(localStorage, doc))
+  useEffect(() => { if (cutOff) say('ai', `The app closed while I was working on “${cutOff.label}”. Type “continue” to see the ${cutOff.steps} step${cutOff.steps === 1 ? '' : 's'} I had done.`) }, [])
   useEffect(() => { if(feed.length)chatEnd.current?.scrollIntoView({ block: 'end' }) }, [feed, jobs, progress])
   useEffect(() => { if(focusSignal){if(seed)setText(seed);input.current?.focus()} }, [focusSignal])
 
@@ -291,6 +322,14 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
   const send = () => {
     const request = text.trim().slice(0, MAX_REQUEST)
     if (!request) return
+    if (cutOff && /^continue[.! ]*$/i.test(request)) {
+      setText('')
+      setCutOff(null)
+      forgetRun(localStorage)
+      if (doc.updatedAt === cutOff.draft.updatedAt) onPreview(cutOff.draft, cutOff.label)
+      else say('ai', 'The edit has changed since then, so I left it as it is. Ask again and I will work from what is there now.')
+      return
+    }
     const language = translateLanguage(request)
     if (language !== null) {
       if (!language) { say('ai', 'Type a language after /translate, for example /translate French.'); return }
@@ -299,6 +338,9 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
       translate(language)
       return
     }
+    // Going ahead with a plan is for the assistant that made it.
+    if (planned.current && agentId === 'claude') { setText(''); ask(request, saysGo(request) ? 'finish' : 'about-plan'); return }
+    if (asksToFinish(request)) { setText(''); ask(FINISH_REQUEST, 'plan'); return }
     if(director.ask(request)){setText('');return}
     const exactStyle=recipes.find(r=>request.toLowerCase()===r.name.toLowerCase())
     if(exactStyle){onStyle(exactStyle);setText('');return}
@@ -306,8 +348,11 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     if(isTightenRequest(request)){setText('');tighten();return}
     const tool=tools.find(t=>request.toLowerCase()===t.name.toLowerCase())
     if(tool){quick(tool.name);setText('');return}
-    say('me', request)
     setText('')
+    ask(request)
+  }
+  const ask = (request: string, stage?: Stage) => {
+    say('me', request)
     if (!doc.items.length) { say('ai', 'Add something to the timeline first. ' + capabilityHint); return }
     if (!needAgent()) return
     const words = targetMedia(doc, { time, selectedItem: selected ?? undefined, media: selection?.media })
@@ -321,8 +366,11 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     }
     const clip = media && doc.items.find(entry => entry.kind === 'clip' && entry.media === media.id && time >= entry.start && time < entry.start + entry.length)
     if (media && clip && clip.kind === 'clip') context.playhead = clip.sourceStart + (time - clip.start)*(clip.props?.rate??1)
-    track(queue.current!.add(doc.id, request.length > 60 ? `${request.slice(0, 57)}…` : request,
-      { kind: 'ask', agent: agentId!, request, context, near: media && { media: media.id, time: context.selection?.start ?? context.playhead ?? 0 }, time, selection: selected ? [selected] : [] }))
+    // “go” says nothing about what was done once it is in the history.
+    const label = stage === 'plan' || stage === 'finish' ? 'Finish this video' : request.length > 60 ? `${request.slice(0, 57)}…` : request
+    track(queue.current!.add(doc.id, label,
+      { kind: 'ask', agent: agentId!, request, context, near: media && { media: media.id, time: context.selection?.start ?? context.playhead ?? 0 }, time, selection: selected ? [selected] : [], stage }))
+    planned.current = false
   }
 
   /** Ticking or unticking a change rebuilds the preview from what the job started with. */
@@ -330,12 +378,18 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     const base = bases.current.get(job.id)
     if (!base || !job.result) return
     const next = new Set(picks[job.id] ?? [])
-    if (next.has(id)) next.delete(id); else next.add(id)
+    const changes = job.result.changes
+    const at = changes.findIndex(change => change.id === id)
+    const on = !next.has(id)
+    if (on) next.add(id); else next.delete(id)
+    // Steps build on each other: without one, those after it go too, and with one, those before it come back.
+    if (changes[at]?.kind === 'step') changes.forEach((change, place) => { if (on && place < at) next.add(change.id); else if (!on && place > at) next.delete(change.id) })
     const { draft } = settleChanges(base, job.result.changes.filter(change => next.has(change.id)), view.pins)
     if (view.stage(job.id, base, draft, job.label, 'pick')) setPicks(current => ({ ...current, [job.id]: next }))
   }
   /** Puts changes that never reached the timeline on it, as it is now. */
   const placeMissed = (job: Job<Result, Payload>) => {
+    if (job.result!.changes.some(change => change.kind === 'step')) { say('ai', 'The edit has moved on. Ask again and I will work from what is there now.'); return }
     // Some may be on the timeline already, unless the person discarded them: doing a cut twice would remove too much.
     const there = doc === bases.current.get(job.id) ? [] : missed.get(job.id) ?? []
     const { draft, kept } = settleChanges(doc, job.result!.changes.filter(change => !there.includes(change.label)), view.pins)
@@ -354,6 +408,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     point(0)
     if (name === 'Translate captions') { setText('/translate '); input.current?.focus(); return }
     setText('')
+    if (name === 'Finish this video') { ask(FINISH_REQUEST, 'plan'); return }
     if (name === 'Find B-roll') {
       const next = bRoll(doc)
       if (next === doc) say('ai', 'No unused footage matched the transcript.')
@@ -374,6 +429,13 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey) { pickTool(menu[active].name); return true }
     return false
   }
+  // The first pass of a new edit, from what the person said about it before it opened.
+  useEffect(() => {
+    const pass = director.pass
+    if (!pass || passed.has(pass)) return
+    passed.add(pass)
+    if (agentId) ask(pass.text); else director.ask(pass.text)
+  }, [director.pass])
   const { button: microphone, notice: dictation } = useDictation(words => {
     setText(now => `${now.trimEnd()}${now.trim() ? ' ' : ''}${words}`.slice(0, MAX_REQUEST))
     input.current?.focus()

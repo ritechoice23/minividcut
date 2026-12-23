@@ -1,0 +1,124 @@
+// What the assistant can do in the editor, described the way it needs it: one tool per editor
+// action, built from the same list the buttons and shortcuts use, plus tools that work by words,
+// by sound and on several items at once.
+
+import { ACTIONS, type Param } from '../edit-actions.ts'
+
+type Schema = { type: string; description?: string; enum?: readonly string[]; minimum?: number; maximum?: number; items?: Schema; properties?: Record<string, Schema>; required?: string[]; additionalProperties?: false; minItems?: number; maxItems?: number }
+export type ToolDef = { name: string; description: string; inputSchema: Schema }
+
+/** No edit is longer than this, so no time may be either. */
+const MAX_TIME = 86_400
+const time = (description: string): Schema => ({ type: 'number', description, minimum: 0, maximum: MAX_TIME })
+const text = (description: string): Schema => ({ type: 'string', description })
+const count = (description: string): Schema => ({ type: 'integer', description, minimum: 0, maximum: 1_000_000 })
+const ids = (description: string): Schema => ({ type: 'array', items: { type: 'string' }, description, minItems: 1, maxItems: 300 })
+const object = (properties: Record<string, Schema>, required: string[] = []): Schema => ({ type: 'object', properties, required, additionalProperties: false })
+const REASON = text('Why, in a few plain words the person will read')
+const change = (properties: Record<string, Schema>, required: string[] = []) => object({ ...properties, reason: REASON }, [...required, 'reason'])
+const tool = (name: string, description: string, inputSchema: Schema): ToolDef => ({ name, description, inputSchema })
+
+const span: Record<string, Schema> = {
+  from: count('Number of the first word'), to: count('Number of the last word'),
+  first: text('The first word itself, as a check'), last: text('The last word itself, as a check'),
+}
+const SPAN = ['from', 'to', 'first', 'last']
+
+/** Tools that only look. They never change the edit. */
+export const READ_TOOLS: readonly ToolDef[] = [
+  tool('read-edit', 'The timeline as it is now: tracks, items with ids, media, markers. Give a range to see part of a long one.', object({ from: time('From this second'), to: time('To this second') })),
+  tool('read-item', 'Every setting of some items, including position, keyframes, masks and effect strengths.', object({ items: ids('Item ids') }, ['items'])),
+  tool('read-words', 'What is said in the edit as it plays now, with numbered words and longer gaps. Numbers change after a cut, so read again before cutting again.', object({ from: time('From this second'), to: time('To this second'), track: text('Track number, when not the one with most speech') })),
+  tool('read-footage', 'What is said in one file, in its own time, whether or not it is on the timeline.', object({ media: text('Media id such as m2'), from: time('From this second of the file'), to: time('To this second of the file') }, ['media'])),
+  tool('read-sound', 'Measured quiet stretches of the edit, and which files are too noisy to tell.', object({ least: { type: 'number', description: 'Shortest stretch to list, in seconds; 0.6 when left out', minimum: 0.2, maximum: 30 } })),
+  tool('find-retakes', 'Sentences that were started or said again shortly after, with word numbers. Judge each one: some repeats are meant.', object({})),
+  tool('find-beats', 'The beats of a music item, in seconds on the timeline.', object({ item: text('Id of the music item') }, ['item'])),
+  tool('check-edit', 'Looks for mistakes: words cut in half, gaps in the picture, long pauses, text that is too short, too wide or on top of captions, music over speech.', object({ target: time('Length asked for in seconds, if any') })),
+]
+
+export const LOOK_TOOL = tool('look-at', 'Small pictures of the finished edit at up to 8 moments, with text, captions and colour as exported. Lines mark every tenth of the frame.', object({ times: { type: 'array', items: time('Second on the timeline'), description: 'Moments to look at', minItems: 1, maxItems: 8 } }, ['times']))
+
+/** Tools that do more than one editor action does. */
+const EDIT_TOOLS: readonly ToolDef[] = [
+  tool('cut-words', 'Takes words out by number and closes the gaps, on every track together. Pauses are trimmed and edges are put where the sound is quietest. Give all cuts of one kind in one call.',
+    change({ cuts: { type: 'array', items: object(span, SPAN), description: 'Stretches of words to take out', minItems: 1, maxItems: 100 } }, ['cuts'])),
+  tool('cut-fillers', 'Takes out um, uh and similar sounds everywhere, or in a range.', change({ from: time('From this second'), to: time('To this second') })),
+  tool('cut-quiet', 'Shortens stretches where nobody speaks, by measured sound. It leaves words, noises and music alone.', change({
+    longer: { type: 'number', description: 'Only stretches longer than this many seconds; 0.7 when left out', minimum: 0.25, maximum: 30 },
+    keep: { type: 'number', description: 'How much of each to leave; 0.25 when left out', minimum: 0, maximum: 5 },
+    from: time('From this second'), to: time('To this second'),
+  })),
+  tool('open-with', 'Plays some words once more at the very start as a hook. The original stays where it is.', change(span, SPAN)),
+  tool('fix-words', 'Corrects how words are written in the captions. The sound does not change.', change({ ...span, text: text('The right wording') }, [...SPAN, 'text'])),
+  tool('add-footage', 'Puts part of a file over the timeline on a free track above, muted unless told otherwise. For cutaways and overlays.', change({
+    media: text('Media id such as m2'), at: time('Second on the timeline'), from: time('Start within the file; 0 when left out'),
+    length: { type: 'number', description: 'Seconds to show', minimum: 0.2, maximum: MAX_TIME }, sound: { type: 'boolean', description: 'Keep its sound' },
+  }, ['media', 'at', 'length'])),
+  tool('match-cutaways', 'Finds unused footage and pictures whose name or words fit what is said, and lays them over it.', change({})),
+  tool('copy-look', 'Copies settings from one item to others.', change({
+    from: text('Id of the item to copy'), items: ids('Ids of the items to change'),
+    what: { type: 'string', enum: ['colour', 'framing', 'lettering'], description: 'colour: filter and adjustments. framing: position, size, crop. lettering: font, size, style and place of a text' },
+  }, ['from', 'items', 'what'])),
+  tool('arrange', 'Shows two pictures that play at the same time together, sized to fit.', change({
+    layout: { type: 'string', enum: ['side-by-side', 'stacked', 'corner'], description: 'corner puts the second one small over the first' },
+    first: text('Item id: left, top or full size'), second: text('Item id: right, bottom or small'),
+    corner: { type: 'string', enum: ['top-left', 'top-right', 'bottom-left', 'bottom-right'], description: 'Which corner; top-right when left out' },
+  }, ['layout', 'first', 'second'])),
+  tool('line-up', 'Moves a clip so that its sound matches another clip of the same moment, such as a second camera. Its own sound is muted unless told otherwise.', change({
+    item: text('Id of the clip to move'), with: text('Id of the clip that stays'), sound: { type: 'boolean', description: 'Keep the sound of the moved clip' },
+  }, ['item', 'with'])),
+  tool('switch-camera', 'Shows the picture of one track during a stretch, by taking away the muted pictures on the tracks above it.', change({ track: text('Track number to show'), from: time('From this second'), to: time('To this second') }, ['track', 'from', 'to'])),
+  tool('step-back', 'Takes back your last change, when it went too far. It never touches what the person did.', object({})),
+  tool('remember', 'Keeps one short note about what the person likes for this video, for next time.', object({ note: text('One sentence') }, ['note'])),
+]
+
+const LEFT_OUT = new Set(['link'])
+const paramSchema = (param: Param): Schema => ({
+  type: param.type === 'number' ? 'number' : param.type === 'flag' ? 'boolean' : 'string', description: param.hint,
+  ...(param.choices ? { enum: param.choices } : {}), ...(param.min !== undefined ? { minimum: param.min } : {}),
+  ...(param.max !== undefined ? { maximum: param.max } : param.name === 'at' || param.name === 'start' || param.name === 'end' ? { maximum: MAX_TIME } : {}),
+})
+
+/** Actions on an item also take a list, so one look over thirty clips is one step. */
+export const takesMany = (params: readonly Param[]) => params.some(param => param.name === 'item')
+
+const actionTools = (): ToolDef[] => ACTIONS.filter(action => !LEFT_OUT.has(action.id)).map(action => tool(action.id, action.description, change({
+  ...Object.fromEntries(action.params.map(param => [param.name, paramSchema(param)])),
+  ...(takesMany(action.params) ? { items: ids('Several item ids, to do the same to each') } : {}),
+}, action.params.filter(param => !param.optional).map(param => param.name))))
+
+export function toolList(pictures: boolean): ToolDef[] {
+  const own = [...READ_TOOLS, ...(pictures ? [LOOK_TOOL] : []), ...EDIT_TOOLS]
+  const names = new Set(own.map(entry => entry.name))
+  return [...own, ...actionTools().filter(entry => !names.has(entry.name))]
+}
+
+/** Checks arguments against what a tool takes. Nothing is dropped, rounded or guessed. */
+export function readArgs(schema: Schema, value: unknown, name = 'arguments'): unknown {
+  const wrong = (why: string): never => { throw Error(`“${name}” ${why}.`) }
+  if (schema.type === 'object') {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return wrong('must be an object')
+    const given = value as Record<string, unknown>
+    const known = schema.properties ?? {}
+    for (const key of Object.keys(given)) if (!Object.hasOwn(known, key)) throw Error(`There is no argument “${key}”. It takes ${Object.keys(known).join(', ') || 'none'}.`)
+    for (const key of schema.required ?? []) if (given[key] === undefined || given[key] === '') throw Error(`“${key}” is missing.`)
+    return Object.fromEntries(Object.entries(given).filter(([, entry]) => entry !== undefined && entry !== null).map(([key, entry]) => [key, readArgs(known[key], entry, key)]))
+  }
+  if (schema.type === 'array') {
+    if (!Array.isArray(value)) return wrong('must be a list')
+    if (value.length < (schema.minItems ?? 0) || value.length > (schema.maxItems ?? Infinity)) return wrong(`takes ${schema.minItems ?? 0} to ${schema.maxItems} entries`)
+    return value.map((entry, at) => readArgs(schema.items!, entry, `${name} ${at + 1}`))
+  }
+  if (schema.type === 'boolean') return typeof value === 'boolean' ? value : value === 'true' ? true : value === 'false' ? false : wrong('must be true or false')
+  if (schema.type === 'number' || schema.type === 'integer') {
+    const number = typeof value === 'string' && value.trim() ? Number(value) : value
+    if (typeof number !== 'number' || !Number.isFinite(number) || (schema.type === 'integer' && !Number.isInteger(number))) return wrong(`must be a ${schema.type === 'integer' ? 'whole ' : ''}number`)
+    if (number < (schema.minimum ?? -Infinity) || number > (schema.maximum ?? Infinity)) return wrong(`must be ${schema.minimum ?? 'any'} to ${schema.maximum ?? 'any'}`)
+    return number
+  }
+  const said = typeof value === 'number' ? String(value) : value
+  if (typeof said !== 'string') return wrong('must be text')
+  if (said.length > 2000) return wrong('is too long')
+  if (!schema.enum) return said
+  return schema.enum.find(choice => choice.toLowerCase() === said.toLowerCase()) ?? wrong(`must be one of ${schema.enum.join(', ')}`)
+}

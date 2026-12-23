@@ -1,0 +1,367 @@
+// Carries out the assistant's tool calls on a draft, one at a time. Every change is checked,
+// shown at once and answered with what really changed. The saved edit is never touched.
+
+import { actionById, describeCall, runAction, targetTrack, timelineSummary, type Args } from '../edit-actions.ts'
+import { detectBeats } from '../edit-analysis.ts'
+import { validate, type Pin } from '../edit-director.ts'
+import { editDuration, isClip, mediaById, prependHook, type EditDocument } from '../edit-doc.ts'
+import { bRoll } from '../edit-sequence.ts'
+import { isFiller } from '../tighten.ts'
+import type { Range } from '../clip'
+import { checkEdit } from './check.ts'
+import { LOOK_TOOL, READ_TOOLS, readArgs, toolList } from './catalog.ts'
+import { addFootage, arrange, copyLook, itemOf, lineUp, switchCamera } from './moves.ts'
+import { receipt } from './receipt.ts'
+import { levelsOf, quietestMoment, quietParts, soundOffset, STEP, type Sounds } from './sound.ts'
+import { cutAround, findRetakes, joinSpans, removeRanges, sameWords, sourceOf, spanOf, spokenWords, writeWords, type Reading, type Spoken, type WordSpan } from './speech.ts'
+
+export type Step = { id: string; label: string; detail: string; doc: EditDocument }
+export type Answer = { text: string; images?: string[]; error?: boolean }
+export type Helpers = {
+  /** Loudness of a media every 20 ms, or nothing when it cannot be measured. */
+  sound: (media: string) => Promise<Uint8Array | undefined>
+  /** Pictures of the draft; left out when the person does not allow them. */
+  look?: (doc: EditDocument, times: number[]) => Promise<{ times: number[]; images: string[] }>
+  /** Shows the draft. False means the person has taken over the preview. */
+  show: (draft: EditDocument) => boolean
+  stopped: () => boolean
+  remember: (note: string) => void
+}
+
+export const MAX_TOOL_CALLS = 200
+const WARN_AT = 170
+/** Pictures sent for one request, at most. */
+export const MAX_LOOKS = 24
+const TAKEN = 'The person is working on this preview now, so nothing more can be changed. Stop here and say briefly what you did.'
+const READS = new Set([...READ_TOOLS, LOOK_TOOL].map(tool => tool.name))
+const sec = (value: number) => `${(Math.round(value * 10) / 10).toFixed(1)}s`
+
+export function createWorker({ base, time, selection, pins, helpers, planning = false, known }: {
+  /** The edit to start from. Until the first change this is read afresh, since a transcript may still finish. */
+  base: () => EditDocument
+  time: number
+  selection: readonly string[]
+  pins: readonly Pin[]
+  helpers: Helpers
+  /** Only look and answer with a plan; every change is refused. */
+  planning?: boolean
+  /** The words as last read in the request before, which still hold while nothing has moved. */
+  known?: Reading
+}) {
+  const tools = new Map(toolList(!!helpers.look).map(tool => [tool.name, tool]))
+  let start: EditDocument | undefined
+  let steps: Step[] = []
+  let made = 0
+  let calls = 0
+  let looks = 0
+  let taken = false
+  let reading = known
+  let checked: EditDocument | undefined
+  let last = { key: '', doc: undefined as EditDocument | undefined }
+  let failure = { key: '', times: 0 }
+  const sounds = new Map<string, Uint8Array>()
+  const now = () => steps.at(-1)?.doc ?? start ?? base()
+
+  /** Measures whatever footage of the edit has not been measured yet. */
+  async function listen(doc: EditDocument, only?: readonly string[]): Promise<Sounds> {
+    const wanted = new Set(only ?? doc.items.filter(isClip).filter(clip => !clip.props?.muted).map(clip => clip.media))
+    for (const media of wanted) {
+      if (sounds.has(media)) continue
+      const steps = await helpers.sound(media)
+      if (steps) sounds.set(media, steps)
+    }
+    return sounds
+  }
+
+  const words = (): Spoken[] => {
+    if (!reading) throw Error('Use read-words first, then name words by their number.')
+    const doc = now()
+    const same = spokenWords(doc, reading.words[0]?.track)
+    if (!sameWords(reading.words, same)) throw Error('The words have moved since you read them. Use read-words again; the numbers are new.')
+    return reading.words
+  }
+
+  /** Puts the edges of a cut where they are heard least, and says when no quiet spot was near. */
+  function place(doc: EditDocument, all: readonly Spoken[], from: number, to: number): { range: Range; loud: boolean } {
+    const planned = cutAround(all, from, to, editDuration(doc))
+    const track = all[from].track
+    const range = {
+      start: quietestMoment(doc, sounds, track, planned.cut.start, planned.from),
+      end: quietestMoment(doc, sounds, track, planned.cut.end, planned.to),
+    }
+    const loudAt = (at: number, word?: Spoken) => {
+      const source = word && sourceOf(doc, { ...word, start: at - 0.01, end: at + 0.01 })
+      const heard = source && sounds.get(source.media)
+      return !!heard?.length && heard[Math.floor(source!.start / STEP)] > levelsOf(heard).speech * 0.6
+    }
+    return { range, loud: loudAt(range.start, all[from]) || loudAt(range.end, all[to]) }
+  }
+
+  function trackId(doc: EditDocument, given: unknown) {
+    return given === undefined ? undefined : targetTrack(doc, { track: given as string })!.id
+  }
+
+  // ------------------------------------------------------------------- looking
+
+  async function read(name: string, args: Record<string, unknown>): Promise<Answer> {
+    const doc = now()
+    const range = { start: (args.from as number) ?? 0, end: (args.to as number) ?? Infinity }
+    if (name === 'read-edit') {
+      const part = range.start > 0 || range.end < Infinity
+      const seen = part ? { ...doc, items: doc.items.filter(item => item.start < range.end && item.start + item.length > range.start) } : doc
+      const text = timelineSummary({ doc: seen, time, selection })
+      const lines = text.split('\n')
+      const cut = lines.length > 260 ? `${lines.slice(0, 260).join('\n')}\n(${lines.length - 260} more lines. Read it in parts with from and to.)` : text
+      return { text: part ? `Only items between ${sec(range.start)} and ${sec(Math.min(range.end, editDuration(doc)))}; the whole edit is ${sec(editDuration(doc))} long. Scene numbers are for this part only, so use ids.\n${cut}` : cut }
+    }
+    if (name === 'read-item') return { text: (args.items as string[]).slice(0, 40).map(id => JSON.stringify(itemOf(doc, id))).join('\n') }
+    if (name === 'read-words') {
+      const all = spokenWords(doc, trackId(doc, args.track))
+      if (!all.length) return { text: 'No words are known for what is on the timeline. Either nobody speaks or it has not been transcribed yet.' }
+      reading = { number: (reading?.number ?? 0) + 1, words: all }
+      const { text, next } = writeWords(all, range)
+      return { text: `${all.length} words, #0 to #${all.length - 1}. Edit is ${sec(editDuration(doc))} long.\n${text || '(no words in that range)'}${next === undefined ? '' : `\n(More from ${sec(next)}.)`}` }
+    }
+    if (name === 'read-footage') {
+      const media = mediaById(doc, args.media as string)
+      if (!media) throw Error(`There is no media ${args.media}.`)
+      const cues = media.transcript.filter(cue => cue.end > range.start && cue.start < range.end)
+      const lines = cues.slice(0, 400).map(cue => `${cue.start.toFixed(1)}-${cue.end.toFixed(1)} ${cue.text.replace(/\s+/g, ' ').trim()}`)
+      return { text: `${media.id} "${media.name}", ${media.kind}, ${sec(media.duration)}.\n${lines.join('\n') || '(no words known)'}${cues.length > 400 ? `\n(More from ${cues[400].start.toFixed(1)}s.)` : ''}` }
+    }
+    if (name === 'read-sound') {
+      const { parts, unsure } = quietParts(doc, await listen(doc), (args.least as number) ?? 0.6)
+      const noisy = unsure.length ? `\nCannot tell for ${unsure.join(', ')}: it has no sound, could not be measured, or something plays under the voice.` : ''
+      return { text: `${parts.length} quiet stretches, ${sec(parts.reduce((sum, part) => sum + part.end - part.start, 0))} in all.\n${parts.slice(0, 120).map(part => `${part.start.toFixed(2)}-${part.end.toFixed(2)}`).join(', ')}${noisy}` }
+    }
+    if (name === 'find-retakes') {
+      const all = spokenWords(doc)
+      reading = { number: (reading?.number ?? 0) + 1, words: all }
+      const say = (line: { from: number; to: number; words: Spoken[] }) => `#${line.from}-#${line.to} “${line.words.map(word => word.text.trim()).join(' ')}”`
+      const found = findRetakes(all)
+      return { text: found.length ? found.slice(0, 60).map(({ earlier, later }) => `Earlier ${say(earlier)}\n  said again ${say(later)}`).join('\n') : 'No repeated sentences found. Restarts in other words are not found this way, so still read the words.' }
+    }
+    if (name === 'find-beats') {
+      const item = itemOf(doc, args.item as string)
+      if (item.kind !== 'audio') throw Error(`${item.id} is not a sound.`)
+      const heard = (await listen(doc, [item.media])).get(item.media)
+      const beats = heard ? detectBeats([...heard], heard.length * STEP) : []
+      const rate = item.props?.rate ?? 1
+      const here = beats.map(beat => item.start + (beat - item.sourceStart) / rate).filter(beat => beat >= item.start && beat <= item.start + item.length)
+      return { text: here.length ? here.slice(0, 400).map(beat => beat.toFixed(2)).join(', ') : 'No steady beat found.' }
+    }
+    if (name === 'check-edit') {
+      const problems = checkEdit(doc, await listen(doc), args.target as number | undefined)
+      checked = doc
+      return { text: problems.length ? `${problems.length} to look at:\n${problems.slice(0, 40).map(problem => `- ${problem.text}`).join('\n')}` : 'No mistakes found.' }
+    }
+    const times = (args.times as number[]).map(at => Math.min(at, Math.max(0, editDuration(doc) - 0.05)))
+    if (looks + times.length > MAX_LOOKS) throw Error(`Only ${MAX_LOOKS - looks} more pictures can be sent for this request.`)
+    const seen = await helpers.look!(doc, times)
+    looks += seen.images.length
+    if (!seen.images.length) throw Error('No picture could be drawn there.')
+    return { text: `The edit at ${seen.times.map(sec).join(', ')}, in that order.`, images: seen.images }
+  }
+
+  // ------------------------------------------------------------------ changing
+
+  /** The next draft, what to call the step, and anything worth saying about it. */
+  async function edit(name: string, args: Record<string, unknown>): Promise<{ doc: EditDocument; label: string; note?: string }> {
+    const doc = now()
+    const total = editDuration(doc)
+    const range = { start: (args.from as number) ?? 0, end: Math.min(total, (args.to as number) ?? Infinity) }
+    if (name === 'cut-words') {
+      const all = words()
+      const spans = joinSpans((args.cuts as WordSpan[]).map(span => spanOf(all, span)))
+      await listen(doc)
+      const cuts = spans.map(([from, to]) => place(doc, all, from, to))
+      const loud = cuts.filter(cut => cut.loud).length
+      const gone = spans.map(([from, to]) => all.slice(from, to + 1).map(word => word.text.trim()).join(' '))
+      const next = removeRanges(doc, cuts.map(cut => cut.range))
+      return {
+        doc: next, label: gone.length === 1 ? `Cut “${gone[0].length > 40 ? `${gone[0].slice(0, 40)}…` : gone[0]}”` : `Cut ${gone.length} stretches of speech`,
+        note: `Taken out: ${gone.slice(0, 20).map(text => `“${text.length > 160 ? `${text.slice(0, 80)} … ${text.slice(-60)}` : text}”`).join('; ')}.${loud ? `\n${loud} of the edges had no quiet moment near, so a neighbouring word may be clipped. Read the words there again.` : ''}`,
+      }
+    }
+    if (name === 'cut-fillers') {
+      const all = spokenWords(doc)
+      if (!all.length) throw Error('No words are known here, so fillers cannot be found.')
+      const found = all.flatMap((word, at) => isFiller(word.text) && word.start >= range.start && word.end <= range.end ? [at] : [])
+      if (!found.length) throw Error('There are no filler sounds there.')
+      await listen(doc)
+      return { doc: removeRanges(doc, joinSpans(found.map(at => [at, at])).map(([from, to]) => place(doc, all, from, to).range)), label: `Cut ${found.length} filler sound${found.length === 1 ? '' : 's'}` }
+    }
+    if (name === 'cut-quiet') {
+      const longer = (args.longer as number) ?? 0.7
+      const keep = (args.keep as number) ?? 0.25
+      if (keep >= longer) throw Error('“keep” must be less than “longer”.')
+      const { parts, unsure } = quietParts(doc, await listen(doc), longer)
+      const cuts = parts.flatMap(part => {
+        const open = part.start <= 0.02 ? 0 : keep / 2
+        const close = part.end >= total - 0.02 ? 0 : keep / 2
+        const cut = { start: Math.max(range.start, part.start + (part.end >= total - 0.02 ? keep : open)), end: Math.min(range.end, part.end - (part.start <= 0.02 ? keep / 2 : close)) }
+        return cut.end - cut.start >= 0.15 ? [cut] : []
+      })
+      const noisy = unsure.length ? `Could not tell for ${unsure.join(', ')}, so nothing was cut because of silence there.` : ''
+      if (!cuts.length) throw Error(`There are no quiet stretches longer than ${longer}s there. ${noisy}`.trim())
+      const removed = cuts.reduce((sum, cut) => sum + cut.end - cut.start, 0)
+      return { doc: removeRanges(doc, cuts), label: `Shorten ${cuts.length} pause${cuts.length === 1 ? '' : 's'}, ${sec(removed)} in all`, note: noisy }
+    }
+    if (name === 'open-with') {
+      const all = words()
+      const [from, to] = spanOf(all, args as unknown as WordSpan)
+      await listen(doc)
+      const [first, final] = [sourceOf(doc, all[from]), sourceOf(doc, all[to])]
+      if (!first || !final || first.media !== final.media || final.end <= first.start || final.end - first.start > (all[to].end - all[from].start) * 4 + 1) throw Error('Those words do not come from one stretch of footage. Choose a shorter line.')
+      const media = mediaById(doc, first.media)!
+      const next = prependHook(doc, first.media, { start: Math.max(0, first.start - 0.05), end: Math.min(media.duration, final.end + 0.12) })
+      return { doc: next, label: `Open with “${all.slice(from, to + 1).map(word => word.text.trim()).join(' ').slice(0, 50)}”` }
+    }
+    if (name === 'fix-words') {
+      const all = words()
+      const [from, to] = spanOf(all, args as unknown as WordSpan)
+      return { doc: rewrite(doc, all, from, to, args.text as string), label: `Correct “${all.slice(from, to + 1).map(word => word.text.trim()).join(' ').slice(0, 40)}” to “${(args.text as string).slice(0, 40)}”` }
+    }
+    if (name === 'add-footage') {
+      const media = mediaById(doc, args.media as string)
+      return { doc: addFootage(doc, { media: args.media as string, at: args.at as number, from: (args.from as number) ?? 0, length: args.length as number, sound: args.sound === true }), label: `Show ${media?.name ?? args.media} at ${sec(args.at as number)}` }
+    }
+    if (name === 'match-cutaways') return { doc: bRoll(doc), label: 'Add matching cutaways' }
+    if (name === 'copy-look') return { doc: copyLook(doc, args.from as string, args.items as string[], args.what as string), label: `Copy the ${args.what} to ${(args.items as string[]).length} item${(args.items as string[]).length === 1 ? '' : 's'}` }
+    if (name === 'arrange') return { doc: arrange(doc, args as { layout: string; first: string; second: string; corner?: string }), label: args.layout === 'corner' ? 'Put one picture in the corner' : `Show two pictures ${args.layout === 'stacked' ? 'stacked' : 'side by side'}` }
+    if (name === 'line-up') {
+      const [moved, stays] = [itemOf(doc, args.item as string), itemOf(doc, args.with as string)]
+      if (!isClip(moved) || !isClip(stays)) throw Error('Both must be video clips.')
+      const heard = await listen(doc, [moved.media, stays.media])
+      const [main, other] = [heard.get(stays.media), heard.get(moved.media)]
+      const offset = main?.length && other?.length ? soundOffset(main, other) : null
+      if (offset === null) throw Error('Their sound does not clearly match, so nothing was moved.')
+      return { doc: lineUp(doc, moved, stays, offset, args.sound === true), label: 'Line up two recordings by sound' }
+    }
+    if (name === 'switch-camera') return { doc: switchCamera(doc, trackId(doc, args.track)!, range), label: `Show track ${args.track} from ${sec(range.start)} to ${sec(range.end)}` }
+
+    const action = actionById(name)!
+    const { reason: _reason, items, ...rest } = args
+    const context = { time, selection }
+    if (Array.isArray(items)) {
+      if (rest.item !== undefined || rest.scene !== undefined) throw Error('Give either “items” or one item, not both.')
+      // All of them or none: a half-done step would be hard to follow and to take back.
+      const next = (items as string[]).reduce((from, item) => {
+        try { return runAction(name, { doc: from, ...context }, { ...rest as Args, item }).doc } catch (error) { throw Error(`${item}: ${error instanceof Error ? error.message : 'not possible'} None of them were changed.`) }
+      }, doc)
+      return { doc: next, label: `${describeCall({ id: name, args: rest as Args })} (${items.length} items)` }
+    }
+    return { doc: runAction(action.id, { doc, ...context }, rest as Args).doc, label: describeCall({ id: name, args: rest as Args }) }
+  }
+
+  // --------------------------------------------------------------------- calls
+
+  async function carry(name: string, given: unknown): Promise<Answer> {
+    const tool = tools.get(name)
+    if (!tool) throw Error(`There is no tool called ${name}.`)
+    const args = readArgs(tool.inputSchema, given ?? {}) as Record<string, unknown>
+    if (READS.has(name)) {
+      const key = name + JSON.stringify(args)
+      const doc = now()
+      // Asked twice in a row about the same edit, it needs to be told so, not sent it all again.
+      if (last.key === key && last.doc === doc) return { text: 'Nothing has changed since you asked this just now; the last answer still holds.' }
+      const answer = await read(name, args)
+      last = { key, doc }
+      return answer
+    }
+    if (name === 'remember') { helpers.remember(args.note as string); return { text: 'Noted.' } }
+    if (planning) throw Error('Nothing may be changed yet. Answer with your plan; the person will say when to start.')
+    if (taken) throw Error(TAKEN)
+    if (name === 'step-back') {
+      const undone = steps.at(-1)
+      if (!undone) throw Error('You have not changed anything yet.')
+      const before = now()
+      const after = steps.at(-2)?.doc ?? start!
+      if (!helpers.show(after)) { taken = true; throw Error(TAKEN) }
+      steps = steps.slice(0, -1)
+      return { text: `Took back “${undone.label}”.\n${receipt(before, after)}` }
+    }
+    const from = now()
+    const { doc, label, note } = await edit(name, args)
+    if (helpers.stopped()) throw Error('This request was stopped.')
+    if (now() !== from) throw Error('The edit changed while this was being worked out. Read it again and retry.')
+    if (doc === from || !validate(from, doc, [])) throw Error('That changed nothing.')
+    validate(start ?? from, doc, [...pins])
+    if (!helpers.show(doc)) { taken = true; throw Error(TAKEN) }
+    start ??= from
+    steps = [...steps, { id: `step-${++made}`, label, detail: args.reason as string, doc }]
+    const worse = newProblems(from, doc)
+    return { text: [`Done: ${label}.`, note, receipt(from, doc), worse].filter(Boolean).join('\n') }
+  }
+
+  let queue: Promise<unknown> = Promise.resolve()
+  return {
+    tools: [...tools.values()],
+    /** Runs one call after those before it. It always answers and never throws. */
+    run(name: string, args: unknown): Promise<Answer> {
+      const result = queue.then(async (): Promise<Answer> => {
+        if (helpers.stopped()) return { text: 'This request was stopped.', error: true }
+        if (++calls > MAX_TOOL_CALLS) return { text: 'That is as many steps as one request may take. Stop now, and say what is done and what is left; the person can ask you to go on.', error: true }
+        const key = name + JSON.stringify(args)
+        try {
+          const answer = await carry(name, args)
+          failure = { key: '', times: 0 }
+          return calls >= WARN_AT ? { ...answer, text: `${answer.text}\n(${MAX_TOOL_CALLS - calls} steps left for this request. Finish the most important work first.)` } : answer
+        } catch (error) {
+          failure = { key, times: failure.key === key ? failure.times + 1 : 1 }
+          const why = error instanceof Error ? error.message : typeof error === 'string' ? error : 'That did not work.'
+          return { text: `Not done. ${why}${failure.times >= 3 ? ' This has failed the same way three times: do something else.' : ''}`, error: true }
+        }
+      })
+      queue = result
+      return result
+    },
+    /** What the edit still needs, unless the assistant has just been told. */
+    async unchecked(): Promise<string[]> {
+      const doc = now()
+      if (!steps.length || taken || checked === doc) return []
+      const before = new Set(checkEdit(start!, await listen(start!)).map(problem => problem.kind + problem.text.replace(/[\d.]+s/g, '')))
+      checked = doc
+      return checkEdit(doc, await listen(doc)).filter(problem => !before.has(problem.kind + problem.text.replace(/[\d.]+s/g, ''))).map(problem => problem.text)
+    },
+    get reading() { return reading },
+    get start() { return start },
+    get steps() { return steps },
+    get taken() { return taken },
+  }
+}
+export type Worker = ReturnType<typeof createWorker>
+
+/** Mistakes that were not there before a change, so they are noticed at once. */
+function newProblems(before: EditDocument, after: EditDocument): string {
+  const count = (doc: EditDocument) => {
+    const kinds = new Map<string, string[]>()
+    for (const problem of checkEdit(doc)) kinds.set(problem.kind, [...(kinds.get(problem.kind) ?? []), problem.text])
+    return kinds
+  }
+  const old = count(before)
+  const worse = [...count(after)].flatMap(([kind, list]) => list.length > (old.get(kind)?.length ?? 0) ? list.slice(-(list.length - (old.get(kind)?.length ?? 0))) : [])
+  return worse.length ? `Watch out: ${worse.slice(0, 6).join(' ')}` : ''
+}
+
+/** New wording for some words of one line, over the same time. */
+function rewrite(doc: EditDocument, all: readonly Spoken[], from: number, to: number, text: string): EditDocument {
+  const fresh = text.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean)
+  const [first, final] = [sourceOf(doc, all[from]), sourceOf(doc, all[to])]
+  const media = first && mediaById(doc, first.media)
+  if (!media || !final || final.media !== first!.media || !fresh.length) throw Error('Those words cannot be rewritten together.')
+  if (media.language) throw Error('These captions are a translation. Change the original wording first.')
+  const middle = (word: { start: number; end: number }) => (word.start + word.end) / 2
+  const holds = (cue: { start: number; end: number }, at: number) => at >= cue.start - 0.01 && at <= cue.end + 0.01
+  const index = media.transcript.findIndex(cue => cue.words?.some(word => Math.abs(middle(word) - middle(first!)) < 0.02))
+  const cue = media.transcript[index]
+  if (!cue?.words || !holds(cue, middle(final))) throw Error('Those words are not in one caption line. Correct each line on its own.')
+  const a = cue.words.findIndex(word => Math.abs(middle(word) - middle(first!)) < 0.02)
+  const b = cue.words.findIndex(word => Math.abs(middle(word) - middle(final)) < 0.02)
+  if (a < 0 || b < a) throw Error('Those words cannot be rewritten together.')
+  const [start, end] = [cue.words[a].start, cue.words[b].end]
+  const step = (end - start) / fresh.length
+  const words = [...cue.words.slice(0, a), ...fresh.map((word, at) => ({ text: word, start: start + step * at, end: start + step * (at + 1) })), ...cue.words.slice(b + 1)]
+  const fixed = { ...cue, words, text: words.map(word => word.text.trim()).join(' ') }
+  return { ...doc, updatedAt: Date.now(), media: doc.media.map(entry => entry === media ? { ...entry, transcript: entry.transcript.map((line, at) => at === index ? fixed : line) } : entry) }
+}

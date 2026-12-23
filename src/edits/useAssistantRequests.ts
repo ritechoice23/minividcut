@@ -31,6 +31,7 @@ export function useAssistantRequests({ doc, docRef, run, review, adding, transcr
     director.finish()
   }
   const [firstPass,setFirstPass]=useState<{id:string;text:string}|null>(null)
+  const [firstRequest,pass]=useState<{text:string}|null>(null)
   const requestEdit=(text:string)=>{
     setLibrary(undefined)
     const command=text.toLowerCase().trim().replace(/[.!?]+$/, '')
@@ -52,7 +53,8 @@ export function useAssistantRequests({ doc, docRef, run, review, adding, transcr
     if(doc&&doc.id!==firstPass.id){setFirstPass(null);return}
     if(!doc||adding||run||review||Object.keys(transcribing).length||!doc.items.some(isClip))return
     setFirstPass(null)
-    requestEdit(firstPass.text)
+    setLibrary(undefined)
+    pass({text:firstPass.text})
   })
-  return { keep, requestEdit, setFirstPass }
+  return { keep, requestEdit, setFirstPass, firstRequest }
 }

@@ -8,6 +8,8 @@ import type { EditDocument } from './edit-doc.ts'
 import { validate, type Pin } from './edit-director.ts'
 
 export type AgentEvent = { kind: 'thinking' } | { kind: 'thought'; text: string } | { kind: 'restart' } | { kind: 'text'; text: string }
+  /** It uses one of the editor's tools and waits for the answer. */
+  | { kind: 'tool'; call: number; name: string; args: unknown }
 
 /** What can be read so far from an answer that is still being written. */
 export function readPartial(raw: string): { reply: string; ops: unknown[] } {

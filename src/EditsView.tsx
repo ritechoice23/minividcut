@@ -294,7 +294,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const { highlight, changeNotes } = usePreviewChanges(review, before, run, selected)
   const frameBand=run?.frame&&!run.before?{at:run.frame.at,until:run.frame.until}:null
   const timelinePeaks=useMemo(()=>doc?Object.fromEntries(doc.media.map(m=>[m.id,peaks[doc.id+':'+m.path]])):{},[doc,peaks])
-  const { keep, requestEdit, setFirstPass } = useAssistantRequests({ doc, docRef, run, review, adding, transcribing, scope, director, commit, undo, redo, setLibrary })
+  const { keep, requestEdit, setFirstPass, firstRequest } = useAssistantRequests({ doc, docRef, run, review, adding, transcribing, scope, director, commit, undo, redo, setLibrary })
   const panelDoc=run?.draft??doc
   const panelBlocked=!!(run?.stream||run?.before||((run||director.pins.length)&&(library==='Audio'||library==='Media'))||(!run&&director.pins.length&&library!=='Styles'))
   const bin=panelDoc?<EditLibrary panel={shelf??'Media'} onRelink={media=>void relink(media)} commit={next=>{applyEdit(next,'Captions')}} key={panelDoc.id+String(hidden)} onTake={(path,credit)=>void placeTake(path,credit)} onStyle={able.assistant.on?recipe=>{setLibrary(undefined);director.style(recipe,scope)}:previewStyle} pick={pickAsset} doc={panelDoc} selectedItem={findItem(panelDoc,selected)??(shelf!=='Captions'?topVisualAt(panelDoc,time):undefined)} fromClips={fromClipsInfo} transcribing={transcribing} adding={adding}
@@ -330,7 +330,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             panel:library?<>{panelBlocked&&<button className="button small outline" onClick={()=>setLibrary(undefined)}>Back to AI to resolve the preview or locks</button>}
             {run&&!panelBlocked&&<button className="button small outline" onClick={()=>setLibrary(undefined)}>{director.error||'Editing preview · Back to AI'}</button>}
             <div className="cut-panel" inert={panelBlocked}>{bin}</div></>:undefined,
-            ask:requestEdit,
+            ask:requestEdit,pass:firstRequest,
             chat:started=><Conversation started={started} d={director} doc={doc} scope={scope} keep={keep} add={()=>void addFiles()}/>,
             scope:<Scope d={director} doc={screen??doc} scope={scope} select={select}/>
           }} seed={seed} key={doc.id} onPreview={showDraft} onStyle={previewStyle} doc={run?.draft??doc} selected={selected} time={time} selection={aiSelection} peaks={timelinePeaks} focusSignal={askSignal}

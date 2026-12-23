@@ -5,6 +5,8 @@ import {
   mediaById,
   trackCaptions,
   visualsAt,
+  type AudioItem,
+  type ClipItem,
   type EditDocument,
   type Item,
 } from './edit-doc.ts'
@@ -98,7 +100,16 @@ export function duckAmount(regions: number[][], t: number): number {
   }
   return Math.max(0, Math.min(1, amount))
 }
+/** Long enough that a cut in the middle of a sound does not click, too short to be heard as a fade. */
+export const JOIN_FADE = 0.008
+/** Whether the sound of an item runs on into the next one, as it does after a plain split. */
+function runsOn(a: ClipItem | AudioItem, b: ClipItem | AudioItem) {
+  const rate = a.props?.rate ?? 1
+  return a.media === b.media && a.track === b.track && rate === (b.props?.rate ?? 1) && !a.props?.reverse && !b.props?.reverse
+    && Math.abs(a.start + a.length - b.start) < 0.002 && Math.abs(a.sourceStart + a.length * rate - b.sourceStart) < 0.002
+}
 export function compileMix(doc: EditDocument) {
+  const timed = doc.items.filter(isTimed)
   const speech = doc.tracks.flatMap((t) => (t.muted ? [] : trackCaptions(doc, t.id)))
   return doc.items
     .filter(isTimed)
@@ -109,6 +120,9 @@ export function compileMix(doc: EditDocument) {
       const p = i.props ?? {}
       const loop = i.kind === 'audio' && i.loop
       const offset = loop ? i.sourceStart % source.duration : i.sourceStart
+      const near = timed.filter((other) => other !== i && other.media === i.media)
+      const cutIn = i.sourceStart > 0.01 && !loop && !near.some((other) => runsOn(other, i))
+      const cutOut = !loop && !p.reverse && i.sourceStart + i.length * (p.rate ?? 1) < source.duration - 0.01 && !near.some((other) => runsOn(i, other))
       const repeats = loop ? Math.ceil((offset + i.length * (p.rate ?? 1)) / source.duration) - 1 : 0
       return {
         id: i.id,
@@ -120,8 +134,8 @@ export function compileMix(doc: EditDocument) {
         rate: p.rate ?? 1,
         ...(p.reverse ? { reverse: true } : {}),
         gain: p.gain === -60 ? 0 : 10 ** ((p.gain ?? 0) / 20),
-        fadeIn: p.fadeIn ?? 0,
-        fadeOut: p.fadeOut ?? 0,
+        fadeIn: p.fadeIn || (cutIn ? JOIN_FADE : 0),
+        fadeOut: p.fadeOut || (cutOut ? JOIN_FADE : 0),
         enhance: !!p.enhance,
         duck: p.duck
           ? mergeDuck(

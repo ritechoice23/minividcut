@@ -33,20 +33,31 @@ const unhandled = new Set<string>()
 const smoke = { calls, unhandled, accept: false, exportDelay: 0, speechDelay: 0, run: runSmoke }
 Object.assign(window, { isTauri: true, smoke })
 
-/** A pretend assistant that writes its answer piece by piece, as the real one does. */
+/** Answers to the pretend assistant's tool calls, as the editor gives them. */
+const waiting = new Map<number, (answer: any) => void>()
+let lastCall = 0
+/** A pretend assistant that works with the editor's tools, as the real one does: a plan first when asked for one, then steps. */
 async function pretendEditor({ request, events }: any) {
-  const answer = JSON.stringify({ reply: 'I gave it a black and white look, a title and cleaner sound.', ops: [
-    { op: 'action', id: 'set-filter', args: [{ name: 'name', value: 'Noir' }], reason: 'Matches the mood' },
-    { op: 'action', id: 'add-text', args: [{ name: 'text', value: 'Hello' }, { name: 'at', value: '1' }], reason: 'Opens the video' },
-    { op: 'action', id: 'set-enhance', args: [{ name: 'on', value: 'true' }], reason: 'Less room noise' },
-  ] })
   const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+  const use = async (name: string, args: unknown) => {
+    const call = ++lastCall
+    const answered = new Promise(resolve => waiting.set(call, resolve))
+    events.onmessage({ kind: 'tool', call, name, args })
+    await answered
+    await pause(400)
+  }
+  const say = (text: string) => { events.onmessage({ kind: 'restart' }); events.onmessage({ kind: 'text', text }); return text }
   events.onmessage({ kind: 'thinking' })
-  await pause(1500)
-  for (const text of ['The clip opens with a false start, so I am looking for where the sentence begins again.', '\n\n', 'The pauses are long. I will shorten them and give the opening a title.']) { events.onmessage({ kind: 'thought', text }); await pause(1500) }
-  events.onmessage({ kind: 'restart' })
-  for (let at = 0; at < answer.length; at += 12) { events.onmessage({ kind: 'text', text: answer.slice(at, at + 12) }); await pause(60) }
-  return request ? answer : ''
+  await pause(800)
+  events.onmessage({ kind: 'thought', text: 'The clip opens with a false start, so I am looking for where the sentence begins again.' })
+  await pause(800)
+  await use('read-words', {})
+  if (request.turn.includes('Do not change anything yet')) return say('My plan:\n1. Take out the long pauses.\n2. Add a short title.\nSay “go”, or tell me what to change.')
+  await use('cut-quiet', { reason: 'Nobody speaks there' })
+  await use('set-filter', { name: 'Noir', item: 'i1', reason: 'Matches the mood' })
+  await use('add-text', { text: 'Hello', at: 1, length: 2, reason: 'Opens the video' })
+  await use('check-edit', {})
+  return say('I shortened the pauses and gave it a black and white look and a title.')
 }
 
 let speech = false
@@ -65,6 +76,8 @@ const answers: Record<string, (args: any) => unknown> = {
   project_load: ({ id }) => saved.get(id) ?? null,
   edit_ids: () => ['smoke-edit'],
   audio_peaks: () => [],
+  // One loudness byte every 20 ms: loud while a line is spoken, quiet between.
+  sound_steps: () => Uint8Array.from({ length: source.duration * 50 }, (_, step) => { const at = step / 50 % 10; return at > 1 && at < 8 ? 200 : 2 }).buffer,
   thumbnails: () => [],
   clip_thumbnails: () => [],
   local_imported_tracks: () => [],
@@ -74,6 +87,7 @@ const answers: Record<string, (args: any) => unknown> = {
   transcript_cache_bytes: () => 0,
   local_models: () => [],
   run_edit_agent: pretendEditor,
+  answer_edit_tool: ({ call, answer }) => { waiting.get(call)?.(answer); waiting.delete(call); return null },
   detect_agents: () => [{ id: 'claude', installed: true, version: '1.0.0' }],
   agent_signin_state: () => 'in',
   caption_model: () => ({ installed: speech, bytes: 739_508_576 }),

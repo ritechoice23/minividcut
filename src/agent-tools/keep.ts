@@ -1,0 +1,54 @@
+// What is kept between requests: short notes about what the person likes for a video, and the
+// work of a request that is still going on, in case the app closes in the middle of it.
+
+import type { EditDocument, Media } from '../edit-doc.ts'
+import type { Step } from './worker.ts'
+
+type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+const NOTES = 'minividcut.edit-notes.v1'
+const RUN = 'minividcut.edit-run.v1'
+const MAX_NOTES = 8
+const MAX_EDITS = 60
+
+const read = (store: Store, key: string): Record<string, unknown> => {
+  try {
+    const value: unknown = JSON.parse(store.getItem(key) ?? '{}')
+    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+  } catch { return {} }
+}
+const write = (store: Store, key: string, value: unknown) => { try { store.setItem(key, JSON.stringify(value)) } catch { /* full: the work itself goes on */ } }
+
+export const notesFor = (store: Store, edit: string): string[] => {
+  const list = read(store, NOTES)[edit]
+  return Array.isArray(list) ? list.filter((note): note is string => typeof note === 'string').slice(-MAX_NOTES) : []
+}
+export function addNote(store: Store, edit: string, note: string) {
+  const said = note.replace(/\s+/g, ' ').trim().slice(0, 200)
+  if (!said) return
+  const { [edit]: _old, ...others } = read(store, NOTES)
+  const mine = [...notesFor(store, edit).filter(entry => entry !== said), said].slice(-MAX_NOTES)
+  write(store, NOTES, Object.fromEntries([...Object.entries(others).slice(-(MAX_EDITS - 1)), [edit, mine]]))
+}
+
+type Saved = { edit: string; stamp: number; label: string; steps: number } & Pick<EditDocument, 'items' | 'tracks' | 'format' | 'markers' | 'name'> & { words: Pick<Media, 'id' | 'transcript'>[] }
+/** Keeps the latest draft of a running request. The footage itself is not copied. */
+export function saveRun(store: Store, start: EditDocument, label: string, steps: readonly Step[]) {
+  const draft = steps.at(-1)?.doc
+  if (!draft) { store.removeItem(RUN); return }
+  const { items, tracks, format, markers, name } = draft
+  const words = draft.media.filter((media, at) => media !== start.media[at]).map(({ id, transcript }) => ({ id, transcript }))
+  write(store, RUN, { edit: start.id, stamp: start.updatedAt, label, steps: steps.length, items, tracks, format, markers, name, words } satisfies Saved)
+}
+export const forgetRun = (store: Store) => store.removeItem(RUN)
+
+/** The draft of a request that was cut off, when the edit is still as it was when that began. */
+export function cutOffRun(store: Store, doc: EditDocument): { draft: EditDocument; label: string; steps: number } | null {
+  const run = read(store, RUN) as Partial<Saved>
+  if (run.edit !== doc.id || run.stamp !== doc.updatedAt || !Array.isArray(run.items) || !Array.isArray(run.tracks) || !run.steps) return null
+  const words = new Map((run.words ?? []).map(entry => [entry.id, entry.transcript]))
+  return {
+    label: String(run.label), steps: run.steps,
+    draft: { ...doc, items: run.items, tracks: run.tracks, format: run.format ?? doc.format, name: run.name ?? doc.name, ...(run.markers ? { markers: run.markers } : {}),
+      media: doc.media.map(media => words.has(media.id) ? { ...media, transcript: words.get(media.id)! } : media) },
+  }
+}

@@ -1,6 +1,7 @@
 // Values the Clips screen works out from its stores: whether editing is possible, the shape the
 // picture is shown in, and how clips are named. Pure rules first, then the hooks that read them.
 import { useMemo } from 'react'
+import type { CaptionCue } from '../captions.ts'
 import { useApp } from '../app-store.ts'
 import { useEditor } from '../editor-store.ts'
 import { splitOutcome } from '../editor-guidance.ts'
@@ -12,9 +13,9 @@ import type { Format } from '../preferences.ts'
 import { clipDocument, useClipDocument } from './document-store.ts'
 import type { ExportBatch } from './editor-shared.tsx'
 import { selectBusy, useExportState } from './export-store.ts'
-import { useSpeech } from './speech-store.ts'
+import { momentCache, useSpeech } from './speech-store.ts'
 import { captionJob, useCaptionsRunning } from './caption-store.ts'
-import { selectDuration, selectSourceSpan, session, useSession } from './session-store.ts'
+import { selectDuration, selectHasSource, selectSourceSpan, session, sourceRequest, useSession } from './session-store.ts'
 import { ui, useUi } from './ui-store.ts'
 
 const EDGE = 0.000001
@@ -211,4 +212,50 @@ export function useProjectBusy() {
   const loading = useSession(state => state.loading)
   const linking = useSession(state => Boolean(state.linkProgress))
   return busy || loading || linking
+}
+
+/** Export can start: a video is open and there is a clip, a kept edit, or nothing marked to review. */
+export function useCanExport() {
+  const hasSource = useSession(selectHasSource)
+  const loading = useSession(state => state.loading)
+  const hasClips = useClipDocument(state => state.clips.length > 0)
+  const hasSections = useClipDocument(state => state.sections.length > 0)
+  const hasKeptEdit = useHasKeptEdit()
+  return hasSource && !loading && (hasClips || !hasSections || hasKeptEdit)
+}
+
+/** Every word the speech engine heard in the open video, in order. */
+export function useHeardCues() {
+  const transcriptRevision = useSpeech(state => state.transcriptRevision)
+  const source = useSession(state => state.source)
+  return useMemo(() => {
+    void transcriptRevision
+    void source
+    if (momentCache.current.revision !== sourceRequest.current) return []
+    const heard = new Map<string, CaptionCue>()
+    for (const batch of momentCache.current.batches) {
+      for (const cue of batch.cues) if (cue.text.trim()) heard.set(`${cue.start}:${cue.end}`, cue)
+    }
+    return [...heard.values()].sort((a, b) => a.start - b.start)
+  }, [transcriptRevision, source])
+}
+
+/** Every word heard in the open video, with captions the user edited in place of the heard words. */
+export function useHeardTranscript() {
+  const heardCues = useHeardCues()
+  const clips = useClipDocument(state => state.clips)
+  const draftCaptions = useClipDocument(state => state.draftCaptions)
+  return useMemo(() => {
+    const edited = new Map<string, CaptionCue>()
+    const add = (items?: CaptionCue[]) => items?.forEach(cue => {
+      if (cue.text.trim()) edited.set(`${cue.start}:${cue.end}`, cue)
+    })
+    Object.values(draftCaptions).forEach(track => add(track?.cues))
+    clips.forEach(clip => add(clip.captions?.cues))
+    if (!edited.size) return heardCues
+    // Edited captions win over the same words heard by the engine.
+    const merged = heardCues.filter(cue => !edited.has(`${cue.start}:${cue.end}`))
+    merged.push(...edited.values())
+    return merged.sort((a, b) => a.start - b.start)
+  }, [clips, draftCaptions, heardCues])
 }

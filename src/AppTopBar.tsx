@@ -1,7 +1,7 @@
 // The window's top bar: the app tabs, the open project's title, search, settings, the next
 // step button and the window controls.
 import { ArrowDownToLine, Scissors, Search, Settings as SettingsIcon } from 'lucide-react'
-import type { Dispatch, ReactElement, SetStateAction } from 'react'
+import type { Dispatch, SetStateAction } from 'react'
 import { EDITOR_ACTIVITY_ID } from './ActivityPanel'
 import { stamp } from './clip'
 import { message } from './clips/editor-shared'
@@ -13,20 +13,20 @@ import { UpdatePrompt } from './UpdatePrompt'
 import type { AppUpdate } from './useAppUpdate'
 import { TAB_LABELS, type AppTab } from './workspace'
 import { activeProjectId, selectBaseName, selectDuration, selectHasSource, useSession } from './clips/session-store'
-import { setMomentsOpen, setNotice, setPaletteOpen, setVisibleHint } from './clips/ui-store'
+import { setMomentsOpen, setNotice, setPaletteOpen, setVisibleHint, useUi } from './clips/ui-store'
 import { selectBusy, useExportState } from './clips/export-store'
 import { useClipDocument } from './clips/document-store'
 import { setAppTab, setSettingsOpen, useApp } from './app-store'
 import { useExportSummary } from './clips/derived'
 import { clipActions } from './clips/action-registry'
+import { useCanExport } from './clips/derived'
+import { useShowHint, useStepButton } from './clips/useClipGuidance'
 
 export type AppTopBarProps = {
-  canExport: boolean
   folderTarget: FolderTarget | null
   homeStats: string
   linkPercent: number | undefined
   multipleVideos: boolean
-  nextStep: "split" | "export" | "import" | "transcribe" | "tighten"
   onHome: boolean
   projectBusy: boolean
   renameProject: (id: string, name: string) => void
@@ -34,17 +34,19 @@ export type AppTopBarProps = {
   setActionHost: Dispatch<SetStateAction<HTMLElement | null>>
   setCrumbHost: Dispatch<SetStateAction<HTMLElement | null>>
   setTitleHost: Dispatch<SetStateAction<HTMLElement | null>>
-  showHint: boolean
-  stepButton: { label: string; icon: ReactElement; run: () => void; disabled: boolean; } | null
   tabs: AppTab[]
   updates: AppUpdate
 }
 
 export function AppTopBar(props: AppTopBarProps) {
   const {
-    canExport, folderTarget, homeStats, linkPercent, multipleVideos, nextStep, onHome, projectBusy, renameProject,
-    renameSignal, setActionHost, setCrumbHost, setTitleHost, showHint, stepButton, tabs, updates,
+    folderTarget, homeStats, linkPercent, multipleVideos, onHome, projectBusy, renameProject,
+    renameSignal, setActionHost, setCrumbHost, setTitleHost, tabs, updates,
   } = props
+  const canExport = useCanExport()
+  const nextStep = useUi(state => state.nextStep)
+  const showHint = useShowHint(folderTarget)
+  const stepButton = useStepButton(folderTarget)
   const { openExport, togglePanel } = clipActions
   const summary = useExportSummary()
   const appTab = useApp(state => state.appTab)

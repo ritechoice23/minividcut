@@ -25,12 +25,17 @@ import {
 } from './clips/editor-shared'
 import { useClipDocument } from './clips/document-store'
 import { setAppTab, setPreferences, setRecordingNow, setSettingsOpen, setSettingsSection, useApp } from './app-store'
-import { selectBusy, useExportState } from './clips/export-store'
+import { clearExportFolder, selectBusy, useExportState } from './clips/export-store'
 import { activeProjectId, selectBaseName, selectDuration, selectHasSource, selectLinkPercent, useSession } from './clips/session-store'
 import { setAutoTitles, useSpeech } from './clips/speech-store'
 import { setVisibleHint } from './clips/ui-store'
 import { AppTopBar } from './AppTopBar'
-import { useClipsScreen } from './clips/useClipsScreen'
+import { ClipsScreen } from './clips/ClipsScreen'
+import { clipActions } from './clips/action-registry'
+import { refreshCaptionModel } from './clips/caption-store'
+import { useHeardTranscript, useProjectBusy } from './clips/derived'
+import { useFolder } from './clips/folder-store'
+import { cancelSpeech } from './clips/speech-queue'
 
 export function App() {
   const capture = useCapture()
@@ -113,23 +118,20 @@ export function App() {
   const exportFolder = useExportState(state => state.exportFolder)
   const busy = useExportState(selectBusy)
   const {
-    multipleVideos, cancelSpeech, refreshCaptionModel, loadVideo, importVideoLink, chooseVideo, projectBusy,
-    openProject, renameProject, duplicateProject, deleteProject, chooseExportFolder, clearExportFolder,
-    toggleAutoTitles, transcript, transcribeMedia, openContextMenu, canExport, nextStep,
-    showHint, stepButton, voiceStudio, folderView, emptyClips, handoffDialog, workspace, clipsDialogs,
-  } = useClipsScreen({
-    agentIssue, askEdits, folderTarget, openAiSettings, recovery, refreshProjects, setAgentIssue, setFolders,
-    setFolderTarget, setRecordRename, setRecovery, setRenameSignal, showRecord, TABS, updates,
-  })
+    chooseExportFolder, chooseVideo, deleteProject, duplicateProject, importVideoLink, loadVideo, openContextMenu,
+    openProject, renameProject, toggleAutoTitles, transcribeMedia,
+  } = clipActions
+  const projectBusy = useProjectBusy()
+  const transcript = useHeardTranscript()
+  const multipleVideos = useFolder(state => Boolean(folderTarget) && state.folderCount > 1)
 
   return (
     <div className="app" onContextMenu={openContextMenu}>
-      {voiceStudio}
       <AppTopBar
-        canExport={canExport} folderTarget={folderTarget} homeStats={homeStats} linkPercent={linkPercent}
-        multipleVideos={multipleVideos} nextStep={nextStep} onHome={onHome} projectBusy={projectBusy}
+        folderTarget={folderTarget} homeStats={homeStats} linkPercent={linkPercent}
+        multipleVideos={multipleVideos} onHome={onHome} projectBusy={projectBusy}
         renameProject={renameProject} renameSignal={renameSignal} setActionHost={setActionHost}
-        setCrumbHost={setCrumbHost} setTitleHost={setTitleHost} showHint={showHint} stepButton={stepButton} tabs={TABS}
+        setCrumbHost={setCrumbHost} setTitleHost={setTitleHost} tabs={TABS}
         updates={updates}
       />
       <Settings open={settingsOpen} onClose={() => { setSettingsOpen(false); setSettingsSection(undefined) }} section={settingsSection} update={updates}
@@ -144,7 +146,6 @@ export function App() {
           }
           void refreshCaptionModel().catch(() => {})
         }} />
-      {folderView}
       {appTab === 'projects' && !settingsOpen && <ProjectsHome projects={projects} folders={folders} edits={edits} busy={projectBusy} recording={recordable}
         onNewFolder={() => { setFolderTarget({ kind: 'new' }); setAppTab('clips') }} onOpenFolder={id => { setFolderTarget({ kind: 'open', id }); setAppTab('clips') }}
         status={loading ? 'Opening video…' : linkProgress ? 'Preparing video… Editing opens as soon as footage is ready.' : ''}
@@ -153,16 +154,15 @@ export function App() {
         onDeleteEdit={id => void deleteEdit(id)}
         onOpen={id => { if (id === activeProjectId.current && hasSource) setAppTab('clips'); else void openProject(id) }} onRename={renameProject}
         onDuplicate={id => void duplicateProject(id)} onDelete={id => void deleteProject(id)} />}
-      {emptyClips}
       {recordOpened && <RecordView hidden={settingsOpen || appTab !== 'record'} titleHost={titleHost} exporting={busy} renameSignal={recordRename}
         onActive={setRecordingNow} onShow={showRecord} onOpenInClips={(path, marks, length) => void loadVideo(path, undefined, false, undefined, marks.length ? { projectId: newProjectId(), clips: momentClips(marks, length) } : undefined).then(opened => { if (opened) setAppTab('clips') })} />}
-      {handoffDialog}
       <EditsView hidden={settingsOpen || appTab !== 'edits'} titleHost={titleHost} crumbHost={crumbHost} actionHost={actionHost} fromClips={source ? { path: source.path, name: source.name, duration: source.duration, width: source.width, height: source.height, previewPath, transcript } : null}
         preferences={preferences} request={editRequest} onList={setEdits} onPreferences={setPreferences} onOpenAiSettings={openAiSettings}
         onTranscribe={transcribeMedia} onCancelTranscribe={() => cancelSpeech('edits')} onOpenProjects={() => setAppTab('projects')} />
-      {workspace}
+      <ClipsScreen
+        agentIssue={agentIssue} askEdits={askEdits} folderTarget={folderTarget} openAiSettings={openAiSettings} recovery={recovery} refreshProjects={refreshProjects} setAgentIssue={setAgentIssue} setFolders={setFolders} setFolderTarget={setFolderTarget} setRecordRename={setRecordRename} setRecovery={setRecovery} setRenameSignal={setRenameSignal} showRecord={showRecord} TABS={TABS} updates={updates}
+      />
 
-      {clipsDialogs}
     </div>
   )
 }

@@ -1,12 +1,12 @@
-// The Clips screen: everything that cuts a long video into clips, wired together. App calls it
-// once and places the parts it returns (the workspace, its dialogs, the folder view) in the window.
+// The Clips screen: everything that cuts a long video into clips, wired together. App renders it
+// once; it stays mounted on every tab so its background jobs (captions, listening, Find Clips) keep running.
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { AudioLines, Clapperboard, Crop, Layers, Music2, Palette, Scissors, Subtitles } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { setAppTab, setPreferences, useApp } from '../app-store'
 import { effectiveBookends } from '../bookends'
-import { clipsNeedingCaptions, type CaptionCue } from '../captions'
+import { clipsNeedingCaptions } from '../captions'
 import { clipSegments, keptParts, segmentAt, type Range } from '../clip'
 import { clipKeyLabel } from '../clip-actions'
 import { clipColorCss, withColor, type ClipColor } from '../clip-color'
@@ -40,8 +40,7 @@ import { exportLock, setExportFolder, useExportState } from './export-store'
 import { sequenceHandle, stopSequence } from './playback-actions'
 import { fileDialog, importLock, selectLinkPercent, setVoiceSource, sourceRequest, useSession, videoElement } from './session-store'
 import { ShortcutsDialog } from './ShortcutsDialog'
-import { cancelSpeech } from './speech-queue'
-import { momentCache, setSpeakerProgress, speakerJob, useSpeech } from './speech-store'
+import { setSpeakerProgress, speakerJob, useSpeech } from './speech-store'
 import { selectClip } from './timeline-actions'
 import { closeContextMenu, setClipPreview, setMomentsOpen, setNotice, setPaletteOpen, setPanel, setShortcuts, setTimelineStart, setTimelineZoom, setVisibleHint, timelineBody, timelinePanned, useUi } from './ui-store'
 import { useClipCaptions } from './useClipCaptions'
@@ -76,9 +75,10 @@ import { ClipsTranscriptPanel } from './ClipsTranscriptPanel'
 import { ClipsCaptionsPanel } from './ClipsCaptionsPanel'
 import { ClipsListPanel } from './ClipsListPanel'
 import { ClipsFolderView } from './ClipsFolderView'
-import { useClipGuidance } from './useClipGuidance'
+import { useClipGuidance, useShowHint } from './useClipGuidance'
+import { useHeardTranscript } from './derived'
 
-export type ClipsScreenContext = {
+export type ClipsScreenProps = {
   agentIssue: AgentId | null
   askEdits: (ask: EditAsk, show?: boolean) => void
   folderTarget: FolderTarget | null
@@ -96,11 +96,11 @@ export type ClipsScreenContext = {
   updates: AppUpdate
 }
 
-export function useClipsScreen(context: ClipsScreenContext) {
+export function ClipsScreen(props: ClipsScreenProps) {
   const {
     agentIssue, askEdits, folderTarget, openAiSettings, recovery, refreshProjects, setAgentIssue, setFolders,
     setFolderTarget, setRecordRename, setRecovery, setRenameSignal, showRecord, TABS, updates,
-  } = context
+  } = props
   registerClipActions({ askEdits, showRecord })
   const appTab = useApp(state => state.appTab)
   const settingsOpen = useApp(state => state.settingsOpen)
@@ -174,7 +174,6 @@ export function useClipsScreen(context: ClipsScreenContext) {
   // The clips list lives in its own column on the right.
   const panel = useUi(state => state.panel)
   const contextMenu = useUi(state => state.contextMenu)
-  const transcriptRevision = useSpeech(state => state.transcriptRevision)
   const listening = useSpeech(state => state.listening)
   const listeningCanceling = useSpeech(state => state.listeningCanceling)
   const clipActions = useUi(state => state.clipActions)
@@ -186,7 +185,6 @@ export function useClipsScreen(context: ClipsScreenContext) {
   }, [folderCount, loading, setPanel])
 
   const captionsOpen = panel === 'captions'
-  const draftCaptions = useClipDocument(state => state.draftCaptions)
   // Picture guides on the preview (safe area, short-video app zones, thirds, centre). A view setting, never saved in a project.
   const video = videoElement
   const handoff = useExportState(state => state.handoff)
@@ -224,7 +222,7 @@ export function useClipsScreen(context: ClipsScreenContext) {
   const hasKeptEdit = useHasKeptEdit()
   const {
     captionModel, captionProgress,
-    captionJob, reviewed, activeCaptions, captionsRunning, refreshCaptionModel,
+    captionJob, reviewed, activeCaptions, captionsRunning,
     openCaptions, runCaptionJob,
     cancelCaptions, captionLabel,
   } = useClipCaptions({})
@@ -291,9 +289,9 @@ export function useClipsScreen(context: ClipsScreenContext) {
   }, [sequence.path, activeMusic?.volume, activeMusic?.start, activeMusic?.fade, musicPath])
 
   const {
-    cancelingLink, setCancelingLink, savingLinkedVideo, loadVideo,
-    importVideoLink, chooseVideo, projectBusy, openProject,
-    renameProject, duplicateProject, deleteProject, useProxy,
+    cancelingLink, setCancelingLink, savingLinkedVideo,
+    chooseVideo, projectBusy,
+    useProxy,
   } = useClipsProject({
     cancelSpeakerSearch,
     clearClipPictures: (...args: Parameters<typeof clearClipPictures>) => clearClipPictures(...args), clearFilmstrip,
@@ -329,16 +327,12 @@ export function useClipsScreen(context: ClipsScreenContext) {
   }, [exportFolder])
   registerClipActions({ chooseExportFolder })
 
-  const clearExportFolder = useCallback(() => {
-    setExportFolder('')
-    localStorage.removeItem(EXPORT_FOLDER_KEY)
-  }, [])
 
   const {
   } = useClipPlayback({ bookends, previewSegments, sequenceActive, sequenceKey })
 
   const {
-    confirmTitleDownload, confirmSpeechDownload, toggleAutoTitles,
+    confirmTitleDownload, confirmSpeechDownload,
   } = useClipTitles({})
   const setClipSpeed = (rate: number) => {
     if (!selectedClip || selectedLocked || exportLock.current || importLock.current || previewRate === rate) return
@@ -361,29 +355,7 @@ export function useClipsScreen(context: ClipsScreenContext) {
   // it only changes when more of the video has been heard. Keep it sorted once so
   // editing a clip (which changes `clips` on every pointer move while dragging an
   // edge) only has to fold the small, user-edited part into it.
-  const heardCues = useMemo(() => {
-    void transcriptRevision
-    void source
-    if (momentCache.current.revision !== sourceRequest.current) return []
-    const heard = new Map<string, CaptionCue>()
-    for (const batch of momentCache.current.batches) {
-      for (const cue of batch.cues) if (cue.text.trim()) heard.set(`${cue.start}:${cue.end}`, cue)
-    }
-    return [...heard.values()].sort((a, b) => a.start - b.start)
-  }, [transcriptRevision, source])
-  const transcript = useMemo(() => {
-    const edited = new Map<string, CaptionCue>()
-    const add = (items?: CaptionCue[]) => items?.forEach(cue => {
-      if (cue.text.trim()) edited.set(`${cue.start}:${cue.end}`, cue)
-    })
-    Object.values(draftCaptions).forEach(track => add(track?.cues))
-    clips.forEach(clip => add(clip.captions?.cues))
-    if (!edited.size) return heardCues
-    // Edited captions win over the same words heard by the engine.
-    const merged = heardCues.filter(cue => !edited.has(`${cue.start}:${cue.end}`))
-    merged.push(...edited.values())
-    return merged.sort((a, b) => a.start - b.start)
-  }, [clips, draftCaptions, heardCues])
+  const transcript = useHeardTranscript()
 
   const {
     renameClip,
@@ -443,7 +415,7 @@ export function useClipsScreen(context: ClipsScreenContext) {
 
   const {
     timelineCues, canTighten, transcriptSegments, transcriptLocked, unheard,
-    cancelListening, transcribeMedia,
+    cancelListening,
   } = useClipTranscript({ folderTarget, transcript })
 
   // Leaving Clips stops its video, so it never plays on in the background.
@@ -462,7 +434,7 @@ export function useClipsScreen(context: ClipsScreenContext) {
   const previousClip = selectedClip ? ordered[neighborAt - 1] : neighborAt < 0 ? ordered[ordered.length - 1] : ordered[neighborAt - 1]
   const nextClip = selectedClip ? ordered[neighborAt + 1] : neighborAt < 0 ? undefined : ordered[neighborAt]
   const {
-    cancelExport, exportItems, checkedExports, exportIsCurrent, openExport,
+    cancelExport, exportItems, checkedExports, exportIsCurrent,
   } = useClipExport({ clipFrames, publisher })
 
   const totalClipSeconds = clips.reduce((sum, clip) => sum + clipSegments(clip).reduce((part, segment) => part + segment.end - segment.start, 0), 0)
@@ -504,10 +476,9 @@ export function useClipsScreen(context: ClipsScreenContext) {
   const {
     clearClipsDisabled, clipReviewIndex, keptIds,
     cancelHandoff, rowActions,
-  } = useClipList({ bookends, clipPreview, heardCues, previewSegments, renameClip })
+  } = useClipList({ bookends, clipPreview, previewSegments, renameClip })
 
   const {
-    openContextMenu,
   } = useClipMenus({ projectBusy, TABS })
 
   const RAIL: { id: Exclude<Panel, null>; label: string; icon: ReactNode; badge?: number; busy?: boolean }[] = [
@@ -520,9 +491,8 @@ export function useClipsScreen(context: ClipsScreenContext) {
     { id: 'color', label: 'Color', icon: <Palette size={19} /> },
   ]
 
-  const { guidance, rememberCommand, canExport, nextStep, showHint, stepButton } = useClipGuidance({
-    canTighten, folderTarget, publisher, transcript,
-  })
+  const { guidance, rememberCommand, nextStep } = useClipGuidance({ canTighten, publisher, transcript })
+  const showHint = useShowHint(folderTarget)
   const {
     commands,
   } = useClipCommands({ captionStyle, setRecordRename, setRenameSignal, TABS, updates })
@@ -624,10 +594,14 @@ export function useClipsScreen(context: ClipsScreenContext) {
     <ShortcutsDialog open={shortcuts} onClose={() => setShortcuts(false)} shortcuts={SHORTCUTS} />
     </>
   )
-  return {
-    multipleVideos, cancelSpeech, refreshCaptionModel, loadVideo, importVideoLink, chooseVideo, projectBusy,
-    openProject, renameProject, duplicateProject, deleteProject, chooseExportFolder, clearExportFolder,
-    toggleAutoTitles, transcript, togglePanel, transcribeMedia, openExport, openContextMenu, canExport, nextStep,
-    showHint, stepButton, voiceStudio, folderView, emptyClips, handoffDialog, workspace, clipsDialogs,
-  }
+  return (
+    <>
+      {voiceStudio}
+      {folderView}
+      {emptyClips}
+      {handoffDialog}
+      {workspace}
+      {clipsDialogs}
+    </>
+  )
 }

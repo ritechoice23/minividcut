@@ -20,7 +20,7 @@ import { closeClipActions, closeToolbarMenu, renameClick, setCaptionsOpen, setCl
 import { exportLock, selectBusy, setExportChecked, setExportOpen, setHandoff, useExportState } from './export-store'
 import { useApp } from '../app-store'
 import { recordEdit } from './edit-actions'
-import { useClipName, useDisabled, useHasKeptEdit, useOutputFormat, useOutputFraming, useOutputPosition } from './derived'
+import { useClipName, useDisabled, useHasKeptEdit, useHeardCues, useOutputFormat, useOutputFraming, useOutputPosition } from './derived'
 import { sequenceNow, stopSequence } from './playback-actions'
 import { selectClip } from './timeline-actions'
 import { captionJob, useCaptionsRunning, useCurrentCaptions } from './caption-store'
@@ -32,13 +32,13 @@ import { registerClipActions } from './action-registry'
 export type ClipListContext = {
   bookends: Bookends
   clipPreview: { id: number; remaining: number[]; } | null
-  heardCues: CaptionCue[]
   previewSegments: Range[]
   renameClip: (id: number, title: string) => void
 }
 
 export function useClipList(context: ClipListContext) {
-  const { bookends, clipPreview, heardCues, previewSegments, renameClip } = context
+  const { bookends, clipPreview, previewSegments, renameClip } = context
+  const heardCues = useHeardCues()
   const { askEdits, captionClip, resetRange, tightenClips, titleClip, updateClip } = clipActions
   const momentRunning = useFind(state => state.momentRunning)
   const activeMusic = useActiveMusic()

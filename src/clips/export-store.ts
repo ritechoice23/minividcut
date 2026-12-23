@@ -47,6 +47,12 @@ function field<K extends keyof ExportStoreState>(key: K) {
 export const setExportOpen = field('exportOpen')
 export const setExportChecked = field('exportChecked')
 export const setExportFolder = field('exportFolder')
+
+/** Forgets the chosen export folder, so exports ask where to save again. */
+export function clearExportFolder() {
+  setExportFolder('')
+  try { localStorage.removeItem(EXPORT_FOLDER_KEY) } catch { /* storage is unavailable */ }
+}
 export const setExportBatch = field('exportBatch')
 export const setCancelingExport = field('cancelingExport')
 export const setPreparingExportArtwork = field('preparingExportArtwork')

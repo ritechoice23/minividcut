@@ -33,6 +33,8 @@ export type UiState = {
   /** Picture guides on the preview. A view setting, kept between sessions but never in a project. */
   guide: Guide
   visibleHint: EditorStep | null
+  /** The step the editor suggests next, shown on the top bar's step button. */
+  nextStep: EditorStep
   timelineZoom: number
   timelineStart: number
   grabbingTimeline: boolean
@@ -55,7 +57,7 @@ function savedGuide(): Guide {
 export const initialUi = (): UiState => ({
   notice: '', editStatus: '', panel: 'captions', momentsOpen: false, paletteOpen: false, shortcuts: false,
   contextMenu: null, toolbarMenu: null, clipActions: null, renaming: null, clipReviewOpen: false, splitMode: 'mark',
-  guide: savedGuide(), visibleHint: null, timelineZoom: 1, timelineStart: 0, grabbingTimeline: false, panning: false,
+  guide: savedGuide(), visibleHint: null, nextStep: 'import', timelineZoom: 1, timelineStart: 0, grabbingTimeline: false, panning: false,
   showGaps: null, clipPreview: null, dragRanges: null, snapAt: null, playing: false, muted: false, previewVolume: 100,
 })
 
@@ -85,6 +87,7 @@ export const setRenaming = field('renaming')
 export const setClipReviewOpen = field('clipReviewOpen')
 export const setSplitMode = field('splitMode')
 export const setVisibleHint = field('visibleHint')
+export const setNextStep = field('nextStep')
 export const setTimelineZoom = field('timelineZoom')
 export const setTimelineStart = field('timelineStart')
 export const setGrabbingTimeline = field('grabbingTimeline')

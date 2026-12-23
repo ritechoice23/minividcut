@@ -21,7 +21,7 @@ export type ClipsTranscriptPanelProps = {
 
 export function ClipsTranscriptPanel(props: ClipsTranscriptPanelProps) {
   const { listening, musicSourceRevision, transcript, transcriptLocked, transcriptSegments, unheard } = props
-  const { applyTranscriptEdit, listenToVideoStable, previewTranscriptCut } = clipActions
+  const { applyTranscriptEdit, replaceTranscriptWords, listenToVideoStable, previewTranscriptCut } = clipActions
   const sourceHasNoAudio = useSession(state => state.sourceHasNoAudio)
   const selectedClip = useClipDocument(selectSelectedClip)
   const panel = useUi(state => state.panel)
@@ -31,7 +31,7 @@ export function ClipsTranscriptPanel(props: ClipsTranscriptPanelProps) {
     panel === 'transcript' && <TranscriptEditor key={`${musicSourceRevision}:${selectedClip?.id ?? 'video'}`}
       cues={transcript} segments={transcriptSegments} clipName={selectedClip ? clipName(selectedClip) : undefined}
       disabled={transcriptLocked} noAudio={sourceHasNoAudio} canListen={unheard} canPreview={canMixPreview} listening={listening}
-      onListen={listenToVideoStable} onPreview={previewTranscriptCut} onApply={applyTranscriptEdit}
+      onListen={listenToVideoStable} onPreview={previewTranscriptCut} onApply={applyTranscriptEdit} onReplace={replaceTranscriptWords}
       onClose={() => { setPanel(null); closeClipPreview(); closePanel('transcript') }} />
   )
 }

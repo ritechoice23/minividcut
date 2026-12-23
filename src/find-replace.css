@@ -1,0 +1,16 @@
+.find-replace { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 12px; }
+.find-replace small { color: var(--ui-soft); font-size: 11.5px; }
+.find-field { flex: 0 1 220px; display: flex; align-items: center; gap: 1px; min-width: 150px; height: 28px; padding-right: 3px; border: 1px solid var(--ui-edge); border-radius: 7px; background: var(--ui-field); }
+.find-field:focus-within, .find-with input:focus { border-color: var(--ui-focus); outline: none; }
+.find-replace .find-field input { flex: 1; min-width: 0; width: auto; height: 100%; padding: 0 0 0 9px; border: 0; outline: none; background: none; color: var(--ink); font: inherit; }
+.find-replace .find-field button { flex: none; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--dim); cursor: pointer; }
+.find-replace .find-field button:hover { color: var(--ink); background: var(--ui-hover); }
+.find-replace .find-field button[aria-pressed='true'] { color: var(--lime); background: #cefa721f; }
+.find-steps { display: flex; }
+.find-steps .icon-button { width: 24px; height: 26px; }
+.find-with { flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.find-replace .find-with input { flex: 1 1 130px; width: 150px; min-width: 0; height: 28px; padding: 0 9px; border: 1px solid var(--ui-edge); border-radius: 7px; background: var(--ui-field); color: var(--ink); font: inherit; }
+.find-with button { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border: 1px solid var(--ui-edge); border-radius: 7px; background: var(--ui-raise); color: var(--ink); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.find-with button:hover:not(:disabled) { background: var(--ui-hover); }
+.find-with button.all:not(:disabled) { border-color: #92af52; color: var(--lime); }
+.find-with button:disabled { opacity: .45; cursor: default; }

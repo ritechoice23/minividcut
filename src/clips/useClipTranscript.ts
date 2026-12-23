@@ -7,9 +7,10 @@ import type { CaptionProgress } from '../CaptionEditor'
 import { captionsForKept, captionSlice, DEFAULT_CAPTION_STYLE, type CaptionCue } from '../captions'
 import { clipSegments, keptParts, withSegments, type Range } from '../clip'
 import type { FolderTarget } from '../FolderProject'
+import { replaceInCues, type FindOptions } from '../replace-words'
 import { missingTranscriptRanges } from '../moments'
 import { findCuts } from '../tighten'
-import { setClips, setKeptRanges, setRange, setReviewIndex } from './editor-shared'
+import { setClips, setDraftCaptions, setKeptRanges, setRange, setReviewIndex } from './editor-shared'
 import { listenToVideo as listenToVideoFor } from './listen'
 import { importLock, selectDuration, setSourceHasNoAudio, sourceRequest, useSession, videoElement } from './session-store'
 import { setClipPreview, setEditStatus, setNotice, useUi } from './ui-store'
@@ -102,6 +103,26 @@ export function useClipTranscript(context: ClipTranscriptContext) {
     setEditStatus('Transcript edit applied. Undo brings back the removed footage.')
   }
 
+  /** Corrects words in everything that shows them: what was heard, and the captions of every clip. */
+  const replaceTranscriptWords = (find: string, text: string, options: FindOptions, at?: number) => {
+    if (transcriptLocked || exportLock.current || importLock.current || captionJob.current) return 0
+    const count = replaceInCues(transcript, find, text, { ...options, at }).count
+    if (!count) return 0
+    recordEdit()
+    const write = <T extends { cues: CaptionCue[] }>(track: T): T => {
+      const done = replaceInCues(track.cues, find, text, { ...options, at })
+      return done.count ? { ...track, cues: done.cues } : track
+    }
+    setClips(items => items.map(clip => clip.captions ? { ...clip, captions: write(clip.captions) } : clip))
+    setDraftCaptions(tracks => Object.fromEntries(Object.entries(tracks).map(([key, track]) => [key, track && write(track)])))
+    if (momentCache.current.revision === sourceRequest.current) {
+      momentCache.current = { ...momentCache.current, batches: momentCache.current.batches.map(write), matches: new Map() }
+      setTranscriptRevision(revision => revision + 1)
+    }
+    setEditStatus(text ? `Replaced “${find.trim()}” with “${text}” in ${count} place${count === 1 ? '' : 's'}.` : `Took “${find.trim()}” out of the captions in ${count} place${count === 1 ? '' : 's'}.`)
+    return count
+  }
+
   // Listen to the parts of the video without a transcript so the Words lane
   // can show what is said everywhere. Reuses the clip search transcript cache.
   // `auto` is the background run that starts when a video opens: it never shows a download
@@ -152,10 +173,10 @@ export function useClipTranscript(context: ClipTranscriptContext) {
     void listenToVideoRef.current(true)
   })
   registerClipActions({
-    applyTranscriptEdit, listenToVideo, listenToVideoStable, previewTranscriptCut, seekTimeline, transcribeMedia
+    applyTranscriptEdit, listenToVideo, listenToVideoStable, previewTranscriptCut, replaceTranscriptWords, seekTimeline, transcribeMedia
   })
   return {
     timelineCues, seekTimeline, canTighten, transcriptSegments, transcriptLocked, unheard, previewTranscriptCut,
-    applyTranscriptEdit, listenToVideo, cancelListening, listenToVideoStable, transcribeMedia,
+    applyTranscriptEdit, replaceTranscriptWords, listenToVideo, cancelListening, listenToVideoStable, transcribeMedia,
   }
 }

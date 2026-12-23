@@ -4,6 +4,7 @@
 // context and returns the next document (or throws a message that says how to fix the request).
 // Times are in seconds.
 
+import { replaceWords } from './edit-words.ts'
 import { actionForKey as sharedActionForKey, type KeyMap } from './shared/keys.ts'
 import {
   addText, addTrack, deleteItem, EFFECTS, editDuration, findItem, isClip, isLayer, isShape, isText, isVisual, laneOf, LAYER_EFFECTS, mediaById, SHAPES, moveItem, placeMedia, removeTrack,
@@ -540,6 +541,16 @@ export const ACTIONS: readonly ActionDef[] = [
     run: (ctx, args) => {
       const found = typeof args.id === 'string' && args.id ? markersOf(ctx.doc).find(marker => marker.id === args.id) : markerNear(ctx.doc, num(args, 'at', ctx.time), 0.5)
       return found ? removeMarker(ctx.doc, found.id) : fail('There is no marker there.')
+    },
+  },
+  {
+    id: 'replace-words', label: 'Find and replace words', group: 'Text', keywords: 'find search correct spelling misheard name rename transcript caption text',
+    description: 'Write a word or phrase differently everywhere it is said, in the captions and the transcript. The sound and the timing stay.',
+    params: [{ name: 'find', type: 'text', hint: 'The words as they are written now' }, { name: 'text', type: 'text', hint: 'The words to put there, exactly as they should look' },
+      { name: 'whole', type: 'flag', hint: 'Only whole words; on when left out', optional: true }, { name: 'case', type: 'flag', hint: 'Tell capital letters from small ones', optional: true }],
+    run: (ctx, args) => {
+      const { doc, count } = replaceWords(ctx.doc, str(args, 'find'), str(args, 'text'), { whole: flag(args, 'whole', true), matchCase: flag(args, 'case', false) })
+      return count ? doc : fail(`“${args.find}” is not in the captions.`)
     },
   },
   {

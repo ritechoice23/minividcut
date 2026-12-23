@@ -53,15 +53,6 @@ export function isWholeCaption(word: CaptionWord) {
   return /\S\s+\S/.test(word.text.trim())
 }
 
-/** Where `query` is found among `words`, as indexes in order. Blank searches find nothing. */
-export function findMatches(words: readonly CaptionWord[], query: string): number[] {
-  const needle = query.trim().toLowerCase()
-  if (!needle) return []
-  const found: number[] = []
-  words.forEach((word, index) => { if (word.text.toLowerCase().includes(needle)) found.push(index) })
-  return found
-}
-
 /** The stretch a selection of words would remove, or null when nothing is selected. */
 export function selectionSpan(words: readonly CaptionWord[], from: number, to: number): Range | null {
   const first = words[Math.min(from, to)]

@@ -1101,6 +1101,8 @@ input[type="date"].publish-select, input[type="time"].publish-select { color-sch
 .transcript-words { display: flex; flex-wrap: wrap; align-content: start; gap: 2px 3px; user-select: none; }
 .transcript-words button { border: 0; border-radius: 4px; padding: 3px 4px; background: transparent; color: var(--ink); text-align: left; font-size: var(--type-base); overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
 .transcript-words button:hover { background: var(--edge); }
+.transcript-words button.found { background: #ffd54f2e; }
+.transcript-words button.here { background: #ffd54f; color: #201a08; }
 .transcript-words button[aria-pressed="true"] { color: var(--lime-ink); background: var(--lime); }
 .transcript-pages { display: flex; justify-content: space-between; align-items: center; color: var(--mute); }
 .transcript-actions { display: grid; gap: 6px; }

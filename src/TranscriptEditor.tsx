@@ -4,6 +4,8 @@ import { AudioLines, ChevronLeft, ChevronRight, Play, Scissors, X } from 'lucide
 import type { CaptionCue } from './captions'
 import { stamp } from './clip'
 import type { Range } from './clip'
+import { FindReplace, type Finder } from './FindReplace'
+import { findWords, type FindOptions } from './replace-words'
 import { planTranscriptEdit, selectionRange, transcriptWords } from './transcript-edit'
 
 const PAGE_SIZE = 160
@@ -13,10 +15,12 @@ type Props = {
   cues: readonly CaptionCue[]; segments: Range[]; clipName?: string; listening: number | null
   disabled: boolean; canPreview: boolean; canListen: boolean; noAudio: boolean
   onClose: () => void; onListen: () => void; onPreview: (segments: Range[]) => void; onApply: (segments: Range[]) => void
+  /** Writes words differently everywhere they are said, or only at one moment, and answers how many places changed. */
+  onReplace: (find: string, text: string, options: FindOptions, at?: number) => number
 }
 
 export function TranscriptEditor({ cues, segments, clipName, listening, disabled, canPreview, canListen, noAudio,
-  onClose, onListen, onPreview, onApply }: Props) {
+  onClose, onListen, onPreview, onApply, onReplace }: Props) {
   const words = useMemo(() => transcriptWords(cues, segments), [cues, segments])
   const [pageIndex, setPage] = useState(0)
   const [focusIndex, setFocusIndex] = useState(0)
@@ -41,6 +45,18 @@ export function TranscriptEditor({ cues, segments, clipName, listening, disabled
   const end = Math.min(words.length, start + PAGE_SIZE)
   const focused = focusIndex >= start && focusIndex < end ? focusIndex : start
   const select = (anchor: number, focus: number) => setSelection({ anchor, focus, words })
+  const [finder, setFinder] = useState<Finder>({ find: '', options: { whole: false } })
+  const [hit, setHit] = useState(-1)
+  const matches = useMemo(() => findWords(words, finder.find, finder.options), [words, finder])
+  const here = hit < 0 ? undefined : matches[Math.min(hit, matches.length - 1)]
+  const found = useMemo(() => new Set(matches.flatMap(({ from, to }) => Array.from({ length: to - from + 1 }, (_, step) => from + step))), [matches])
+  const goTo = (step: number) => {
+    if (!matches.length) return
+    const next = hit < 0 ? 0 : (hit + step + matches.length) % matches.length
+    setHit(next)
+    setPage(Math.floor(matches[next].from / PAGE_SIZE))
+    requestAnimationFrame(() => list.current?.querySelector(`button[data-word="${matches[next].from}"]`)?.scrollIntoView({ block: 'nearest' }))
+  }
   const apply = (remaining: Range[]) => { onApply(remaining); setSelection(null) }
 
   return <section className="sheet right transcript-sheet" id="transcript-panel" aria-labelledby="transcript-title"
@@ -55,6 +71,9 @@ export function TranscriptEditor({ cues, segments, clipName, listening, disabled
           <p className="sheet-note">{noAudio ? 'This video has no audio to transcribe.' : canListen ? 'Transcribe the video to select words.' : 'No speech was found in this footage.'}</p>}
       {!noAudio && canListen && listening === null && <button type="button" className="button outline small transcript-listen" disabled={locked} onClick={onListen}>
         <AudioLines size={13} /> {words.length ? 'Transcribe remaining audio' : 'Transcribe video'}</button>}
+      {words.length > 0 && listening === null && <FindReplace finder={finder} onFinder={next => { setFinder(next); setHit(-1) }} found={matches.length}
+        current={here ? matches.indexOf(here) : -1} onStep={goTo} disabled={locked}
+        onReplace={(text, all) => onReplace(finder.find, text, finder.options, all || !here ? undefined : (words[here.from].start + words[here.from].end) / 2)} />}
       {words.length > 0 && <div className="transcript-words" ref={list} role="group" aria-label="Transcript words"
         onPointerUp={event => {
           const anchor = pointerAnchor.current
@@ -66,6 +85,7 @@ export function TranscriptEditor({ cues, segments, clipName, listening, disabled
           const index = start + offset
           const pressed = active !== null && index >= Math.min(active.anchor, active.focus) && index <= Math.max(active.anchor, active.focus)
           return <button key={`${word.start}:${word.end}`} type="button" data-word={index} tabIndex={index === focused ? 0 : -1}
+            className={found.has(index) ? here && index >= here.from && index <= here.to ? 'found here' : 'found' : undefined}
             disabled={locked} aria-pressed={pressed} title={stamp(word.start, true)}
             onFocus={() => setFocusIndex(index)} onPointerDown={event => {
               pointerAnchor.current = event.button === 0 && event.pointerType === 'mouse' ? index : null

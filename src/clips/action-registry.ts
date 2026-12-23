@@ -42,7 +42,7 @@ export type ClipActions =
     | 'jumpToDesign' | 'recordDesignTyping' | 'setSharedAddTarget' | 'shareDesign' | 'updateDesign'>
   & From<typeof useFindClips, 'addPickedMoments' | 'clearMoments' | 'previewMoment' | 'requestSearch'>
   & From<typeof useClipTranscript, 'applyTranscriptEdit' | 'listenToVideo' | 'listenToVideoStable'
-    | 'previewTranscriptCut' | 'seekTimeline' | 'transcribeMedia'>
+    | 'previewTranscriptCut' | 'replaceTranscriptWords' | 'seekTimeline' | 'transcribeMedia'>
   & From<typeof useClipMusic, 'changeBookend' | 'changeMusic' | 'changeMusicMix' | 'importMusic'
     | 'refreshKainoTrack' | 'removeImportedMusic' | 'syncMusic'>
   & From<typeof useClipMenus, 'openContextMenu'>

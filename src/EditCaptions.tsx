@@ -6,9 +6,12 @@ import {open,save} from '@tauri-apps/plugin-dialog'
 import {parseSubtitles,toAss,toSrt} from './subtitles'
 import {withTranslation} from './edit-translation'
 import {type CaptionCue} from './captions'
+import {FindReplace,type Finder} from './FindReplace'
+import {findWords} from './replace-words'
+import {replaceWords} from './edit-words'
 
 export function EditCaptions({doc,media,commit}:{doc:EditDocument;media:Media;commit:(next:EditDocument)=>void}){
- const [query,search]=useState('')
+ const [finder,seek]=useState<Finder>({find:'',options:{whole:false}})
  const [note,say]=useState('')
  const [open_,unfold]=useState(!media.transcript.length)
  const language=media.language??''
@@ -51,8 +54,9 @@ export function EditCaptions({doc,media,commit}:{doc:EditDocument;media:Media;co
   </div>
   <Choice label="Caption language" value={language} options={[{value:'',label:'Original'},...(media.translations??[]).map(t=>({value:t.language,label:t.language}))]}
     onChange={value=>commit({...doc,media:doc.media.map(m=>m.id===media.id?{...m,language:value}:m)})} />
-  <input type="search" aria-label="Search captions" placeholder="Find captions" value={query} onChange={e=>search(e.target.value)}/>
-  {lines.map((cue,j)=>cue.text.toLowerCase().includes(query.toLowerCase())&&<label key={language+j+cue.text}>
+  <FindReplace finder={finder} onFinder={seek} found={findWords(lines.flatMap(cue=>cue.words?.length?cue.words:cue.text.split(/\s+/).map(text=>({text}))),finder.find,finder.options).length}
+    onReplace={text=>{const done=replaceWords(doc,finder.find,text,{...finder.options,media:media.id});if(done.count)commit(done.doc);return done.count}} />
+  {lines.map((cue,j)=>(!finder.find.trim()||findWords([{text:cue.text}],finder.find,finder.options).length>0)&&<label key={language+j+cue.text}>
     {cue.start.toFixed(2)} – {cue.end.toFixed(2)} s
     <textarea defaultValue={cue.text} maxLength={200} onBlur={e=>change(j,cue,e.target.value)}/>
   </label>)}

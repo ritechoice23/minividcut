@@ -2,7 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { BookmarkPlus, History, Lock, Play, Sparkles, X } from 'lucide-react'
 import { mediaUrl } from './edit-url'
 import { editDuration, isVisual, mediaById, trackWords, type EditDocument as Doc, type Item } from './edit-doc'
-import { findMatches } from './tighten'
+import { findWords } from './replace-words'
+import { replaceWords } from './edit-words'
+import { sourceOf } from './agent-tools/speech'
+import { FindReplace, type Finder } from './FindReplace'
 import { filters } from './edit-properties'
 import { recipes, type Recipe } from './edit-styles'
 import { ReferenceStyle } from './EditAnalysis'
@@ -188,7 +191,10 @@ export function Strip({
   picked,
   onPickWord,
   only,
+  onReplace,
 }: {
+  /** Writes a corrected edit; nothing when the words cannot be changed now. */
+  onReplace?: (next: Doc) => void
   /** Show just the transcript, as the pane of its own. */
   only?: boolean
   history: readonly Doc[]
@@ -239,20 +245,30 @@ export function Strip({
     store([{ ...r, name: name.trim(), category: 'Saved' }, ...saved.filter((a) => a !== editing)])
   }
   const words = useMemo(
-    () => (tab === 'Transcript' ? doc.tracks.flatMap((t) => trackWords(doc, t.id)).sort((a, b) => a.start - b.start) : []),
+    () => (tab === 'Transcript' ? doc.tracks.flatMap((t) => trackWords(doc, t.id).map((word) => ({ ...word, track: t.id }))).sort((a, b) => a.start - b.start) : []),
     [doc, tab],
   )
   const current = shots.find((i) => p.time >= i.start && p.time < i.start + i.length)
-  const [find, setFind] = useState('')
+  const [finder, setFinder] = useState<Finder>({ find: '', options: { whole: false } })
   const [hit, setHit] = useState(-1)
-  const matches = only ? findMatches(words, find) : []
+  const matches = useMemo(() => (only ? findWords(words, finder.find, finder.options) : []), [only, words, finder])
+  const at = hit < matches.length ? hit : matches.length - 1
   const goTo = (step: number) => {
     if (!matches.length) return
-    const next = hit < 0 ? 0 : (hit + step + matches.length) % matches.length
+    const next = at < 0 || hit < 0 ? 0 : (at + step + matches.length) % matches.length
     setHit(next)
-    const word = words[matches[next]]
-    onPickWord?.(word.start, false)
+    const word = words[matches[next].from]
     p.seek(word.start)
+    document.querySelector(`[data-said="${matches[next].from}"]`)?.scrollIntoView({ block: 'nearest' })
+  }
+  const found = useMemo(() => new Set(matches.flatMap(({ from, to }) => Array.from({ length: to - from + 1 }, (_, step) => from + step))), [matches])
+  const replace = (text: string, all: boolean) => {
+    if (!onReplace) return 0
+    const place = !all && matches[at] ? sourceOf(doc, words[matches[at].from]) : undefined
+    if (!all && !place) return 0
+    const done = replaceWords(doc, finder.find, text, { ...finder.options, ...(place ? { only: { media: place.media, at: (place.start + place.end) / 2 } } : {}) })
+    if (done.count) onReplace(done.doc)
+    return done.count
   }
   const library = tab === 'My presets' ? saved : recipes
   return (
@@ -272,10 +288,8 @@ export function Strip({
         {tab === 'Styles' && <button onClick={() => expand(!expanded)}>{expanded ? 'Collapse' : 'Browse all'}</button>}
       </div>}
       {only && words.length > 0 && <div className="cut-find">
-        <input type="search" aria-label="Find words" placeholder="Find words" value={find}
-          onChange={(e) => { setFind(e.target.value); setHit(-1) }}
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); goTo(e.shiftKey ? -1 : 1) } }} />
-        <small role="status">{find.trim() ? (matches.length ? `${Math.max(hit, 0) + 1} of ${matches.length}` : 'No matches') : 'Click a word, Shift-click to stretch, Delete to cut'}</small>
+        <FindReplace finder={finder} onFinder={(next) => { setFinder(next); setHit(-1) }} found={matches.length} current={hit < 0 ? -1 : at} onStep={goTo}
+          onReplace={replace} disabled={!onReplace || !!run} hint="Click a word, Shift-click to stretch, Delete to cut" />
       </div>}
       <div className="cut-items">
         {tab === 'Scenes' &&
@@ -308,7 +322,8 @@ export function Strip({
               ? words.map((w, i) => (
                   <button
                     key={i}
-                    className={picked && w.start >= picked.start - 1e-6 && w.end <= picked.end + 1e-6 ? 'picked' : undefined}
+                    data-said={i}
+                    className={`${picked && w.start >= picked.start - 1e-6 && w.end <= picked.end + 1e-6 ? 'picked' : ''}${found.has(i) ? ' found' : ''}${hit >= 0 && matches[at] && i >= matches[at].from && i <= matches[at].to ? ' here' : ''}`.trim() || undefined}
                     aria-pressed={p.time >= w.start && p.time < w.end}
                     onClick={(e) => {
                       onPickWord?.(w.start, e.shiftKey)

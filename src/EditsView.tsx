@@ -7,11 +7,11 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { X } from 'lucide-react'
 import { EditAssistant } from './EditAssistant'
 import { EditLibrary, type WordSelection } from './EditLibrary'
-import { routeEdit, describeChange } from './edit-director'
+import { routeEdit } from './edit-director'
 import { EditTimeline, timelineTotal, type TimelineView } from './EditTimeline'
 import { ContextMenu, type MenuState } from './ContextMenu'
 import {
-  editDuration, findItem, isClip, isVisual,
+  editDuration, findItem, isVisual,
   newEdit, removeMedia,
   setEditName, setFormat, topVisualAt,
   trackHasWords, trackWords,
@@ -33,6 +33,8 @@ import { useEditExport } from './edits/useEditExport.ts'
 import { useTimelineActions } from './edits/useTimelineActions'
 import { proposalActions } from './edits/proposals.ts'
 import { assetPicker } from './edits/pick-asset.ts'
+import { usePreviewChanges } from './edits/usePreviewChanges.ts'
+import { useAssistantRequests } from './edits/useAssistantRequests.ts'
 import { useEditMedia, useMediaPeaks, useMissingMedia } from './edits/useEditMedia.ts'
 import { EditInspectorPane } from './edits/EditInspectorPane'
 import { EditToolbar, ShortcutsHelp } from './edits/EditToolbar'
@@ -40,8 +42,8 @@ import { EditCrumbs, EditSaveState, ExportButton } from './edits/EditTitleBar'
 import { EditViewer } from './edits/EditViewer'
 import { StyleReview, type Proposal } from './edits/StyleReview'
 import { EditEmpty, NewEditDialog } from './edits/EditStart'
-import { fileName, MEDIA_TYPES, message, preciseClock } from './edits/edits-format.ts'
-import { assistSelection, changedItemIds, nextMulti, pickedRangeOf, pickWordAt, zoomViewBy } from './edits/edit-selection.ts'
+import { fileName, MEDIA_TYPES, message } from './edits/edits-format.ts'
+import { assistSelection, nextMulti, pickedRangeOf, pickWordAt, zoomViewBy } from './edits/edit-selection.ts'
 
 /** A video open in Clips that Edits can bring in, with the words already heard there. */
 export type FromClips = { path: string; name: string; duration: number; width: number; height: number; previewPath: string; transcript: CaptionCue[] }
@@ -53,7 +55,7 @@ export type FromClips = { path: string; name: string; duration: number; width: n
 export type EditAsk = { kind: 'new' } | { kind: 'open'; id: string } | { kind: 'delete'; id: string } | { kind: 'clip'; draft: EditDocument }
 export type EditRequest = EditAsk & { token: number }
 
- export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips, preferences, request, onList, onPreferences, onOpenAiSettings, onTranscribe, onCancelTranscribe, onOpenProjects }: {
+export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips, preferences, request, onList, onPreferences, onOpenAiSettings, onTranscribe, onCancelTranscribe, onOpenProjects }: {
   hidden: boolean
   /** Where the top bar shows the title of the open edit. */
   titleHost: HTMLElement | null
@@ -249,7 +251,6 @@ export type EditRequest = EditAsk & { token: number }
     targetDoc, applyEdit, time, item, top, picked, words, selected, multi, chosenIds, setSelected, setMulti, setWordSelection, setNotice, hint, seek, history, endRun, select, reveal, targetTrack, setMenu })
   const { previewStyle, showDraft, applyProposalHere, applyProposal } = proposalActions({ doc, docRef, runRef, proposal, setProposal, setBefore, savingCopy, review, director, able, peaks, list, pause, seek, compare, commit, saveNew, open_, setNotice })
 
-
   // The axis follows the document the timeline draws (the preview draft while one is open).
   const axis = screenDoc ? timelineTotal(screenDoc) : 10
   const zoomBy = (factor: number) => setView(current => zoomViewBy(current, factor, axis, time))
@@ -290,52 +291,10 @@ export type EditRequest = EditAsk & { token: number }
   const scope=activeSelection&&isVisual(activeSelection)?activeSelection.id:undefined
   const pickAsset=assetPicker({ run, doc, selected, time, wordTrack, scope, able, director, applyEdit, act, place, previewStyle, select, reveal, targetTrack, seek, hint, setLibrary, setNotice })
   useEffect(()=>{if(!run&&!review)setNotice(msg=>msg.startsWith('Keep or discard the preview')||msg.startsWith('Resolve this preview')?'':msg)},[!!run,!!review])
-  /** What the current preview changed, for timeline highlighting (Phase 3). Empty when nothing is being previewed. */
-  const highlight=useMemo(()=>{
-    if(review&&!before) return changedItemIds(review.base,review.draft)
-    if(run&&!run.before) return changedItemIds(run.base,run.draft)
-    return new Set<string>()
-  },[review,before,run?.base,run?.draft,run?.before])
-  /** Before/after for the selected item while a preview changed it: read-only, applies nothing. */
-  const changeNotes=useMemo(()=>{
-    if(!selected||!highlight.has(selected))return []
-    const base=review&&!before?review.base:run&&!run.before?run.base:null
-    const draft=review&&!before?review.draft:run&&!run.before?run.draft:null
-    return base&&draft?describeChange(base,draft,selected):[]
-  },[selected,highlight,review,before,run?.base,run?.draft,run?.before])
+  const { highlight, changeNotes } = usePreviewChanges(review, before, run, selected)
   const frameBand=run?.frame&&!run.before?{at:run.frame.at,until:run.frame.until}:null
   const timelinePeaks=useMemo(()=>doc?Object.fromEntries(doc.media.map(m=>[m.id,peaks[doc.id+':'+m.path]])):{},[doc,peaks])
-  const keep=()=>{
-    if(!run||run.stream||run.before||docRef.current!==run.base)return
-    commit(run.draft)
-    if(docRef.current!==run.draft){director.report('No changes were kept. Check locks or discard the preview.');return}
-    director.add('✓ Kept '+run.label+' · '+preciseClock(editDuration(run.draft)))
-    director.finish()
-  }
-  const [firstPass,setFirstPass]=useState<{id:string;text:string}|null>(null)
-  const requestEdit=(text:string)=>{
-    setLibrary(undefined)
-    const command=text.toLowerCase().trim().replace(/[.!?]+$/, '')
-    if(run&&/^(apply|keep)( it| this| this edit| edit| changes| this cut)?$/.test(command)){
-      if(run.stream||run.before)director.report('Finish the preview and return to the edited view before keeping it.')
-      else keep()
-      return true
-    }
-    if(!run&&(command==='undo'||command==='redo')){
-      if(command==='undo')undo()
-      else redo()
-      return true
-    }
-    return director.ask(text,scope)
-  }
-  useEffect(()=>{
-    if(!firstPass)return
-    // The brief belongs to the edit it was made for; if another edit is open now, drop it.
-    if(doc&&doc.id!==firstPass.id){setFirstPass(null);return}
-    if(!doc||adding||run||review||Object.keys(transcribing).length||!doc.items.some(isClip))return
-    setFirstPass(null)
-    requestEdit(firstPass.text)
-  })
+  const { keep, requestEdit, setFirstPass } = useAssistantRequests({ doc, docRef, run, review, adding, transcribing, scope, director, commit, undo, redo, setLibrary })
   const panelDoc=run?.draft??doc
   const panelBlocked=!!(run?.stream||run?.before||((run||director.pins.length)&&(library==='Audio'||library==='Media'))||(!run&&director.pins.length&&library!=='Styles'))
   const bin=panelDoc?<EditLibrary panel={shelf??'Media'} onRelink={media=>void relink(media)} commit={next=>{applyEdit(next,'Captions')}} key={panelDoc.id+String(hidden)} onTake={(path,credit)=>void placeTake(path,credit)} onStyle={able.assistant.on?recipe=>{setLibrary(undefined);director.style(recipe,scope)}:previewStyle} pick={pickAsset} doc={panelDoc} selectedItem={findItem(panelDoc,selected)??(shelf!=='Captions'?topVisualAt(panelDoc,time):undefined)} fromClips={fromClipsInfo} transcribing={transcribing} adding={adding}

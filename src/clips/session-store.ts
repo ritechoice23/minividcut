@@ -57,6 +57,11 @@ export const selectDuration = (state: SessionState) => state.source?.duration ??
 export const selectHasSource = (state: SessionState) => Boolean(state.source)
 /** The video's file name without its extension, used to name exports and titles. */
 export const selectBaseName = (state: SessionState) => state.source ? state.source.name.replace(/\.[^.]+$/, '') : ''
+/** How much of a linked video has downloaded, as a whole percent short of 100, while its size is known. */
+export const selectLinkPercent = (state: SessionState) => {
+  const progress = state.linkProgress
+  return progress?.total ? Math.min(99, Math.floor(progress.received / progress.total * 100)) : undefined
+}
 /** How much of the timeline to draw: a video still downloading shows its full expected length. */
 export const selectSourceSpan = (state: SessionState) => {
   const duration = selectDuration(state)

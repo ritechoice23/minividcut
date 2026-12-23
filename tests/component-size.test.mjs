@@ -5,7 +5,8 @@ import test from 'node:test'
 // These components are being split up. A limit only ever goes down: move new code into its own
 // module, and lower the number when a file shrinks.
 const LIMITS = {
-  'src/App.tsx': 1034,
+  'src/App.tsx': 169,
+  'src/clips/useClipsScreen.tsx': 944,
   'src/EditsView.tsx': 370,
   'src/recording/RecordView.tsx': 278,
 }

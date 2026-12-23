@@ -2,7 +2,7 @@ import { useEditSpeech } from './useEditSpeech'
 import { attachSpeech, lookOf, placeTitle, setLook, type InspectorTab } from './edit-workspace'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { invoke, isTauri } from '@tauri-apps/api/core'
+import { isTauri } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { CopyPlus, Scissors, Trash2, X } from 'lucide-react'
 import { EditAssistant } from './EditAssistant'
@@ -21,27 +21,24 @@ import {
 import { closeRun } from './edit-history.ts'
 import { editCapabilities } from './edit-capabilities.ts'
 import {exportSrt} from './EditAnalysis'
-import {ACTIONS,actionForKey,keyOf,runAction,type Args} from './edit-actions'
-import {creditsText} from './edit-credits'
+import {ACTIONS,runAction,type Args} from './edit-actions'
 import {GUIDES,type Guide} from './edit-guides'
 import {briefPrompt,type Brief} from './edit-brief'
-import {setEditHost} from './edit-bridge'
 import {EditRail,type Shelf,type PickAsset} from './EditShelf'
 import {recipes,styleDraft,styleGroups,draftCopy,type Recipe,type Group} from './edit-styles'
 import {alignCuts,detectBeats} from './edit-analysis'
 import {position,type Props} from './edit-properties'
 import {shiftItems,resizeItem,duplicateItems,selectionIds} from './edit-precision'
 import { setProps } from './edit-render'
-import { exportEdit } from './edit-export'
-import { type ExportStage } from './export-state'
 import { useDirector } from './useDirector'
 import { Conversation, Scope, Strip } from './EditDirector'
-import { isTextEditing } from './playback-shortcut.ts'
 import { nameFromVideo, uniqueName } from './projects.ts'
 import { selectionRange } from './transcript-edit.ts'
 import type { CaptionCue } from './captions'
 import type { Preferences } from './preferences'
 import { useEditSession } from './edits/useEditSession.ts'
+import { useEditKeys } from './edits/useEditKeys.ts'
+import { useEditExport } from './edits/useEditExport.ts'
 import { useEditMedia, useMediaPeaks, useMissingMedia } from './edits/useEditMedia.ts'
 import { EditInspectorPane } from './edits/EditInspectorPane'
 import { EditToolbar, ShortcutsHelp } from './edits/EditToolbar'
@@ -50,7 +47,7 @@ import { EditViewer } from './edits/EditViewer'
 import { StyleReview, type Proposal } from './edits/StyleReview'
 import { EditEmpty, NewEditDialog } from './edits/EditStart'
 import { fileName, MEDIA_TYPES, message, preciseClock } from './edits/edits-format.ts'
-import { assistSelection, changedItemIds, nextMulti, pickedRangeOf, pickWordAt, ZOOM_STEP, zoomViewBy } from './edits/edit-selection.ts'
+import { assistSelection, changedItemIds, nextMulti, pickedRangeOf, pickWordAt, zoomViewBy } from './edits/edit-selection.ts'
 
 /** A video open in Clips that Edits can bring in, with the words already heard there. */
 export type FromClips = { path: string; name: string; duration: number; width: number; height: number; previewPath: string; transcript: CaptionCue[] }
@@ -110,31 +107,10 @@ export type EditRequest = EditAsk & { token: number }
   const [guide,setGuide]=useState<Guide>(()=>{try{const saved=localStorage.getItem('edits-guide');return (GUIDES as readonly string[]).includes(saved??'')?saved as Guide:'off'}catch{return 'off'}})
   const guides=(next:Guide)=>{setGuide(next);try{localStorage.setItem('edits-guide',next)}catch{/* a preference only */}}
   const [original,compare]=useState(false)
-  const [exporting,setExporting]=useState<ExportStage|null>(null)
   const able = useMemo(() => editCapabilities(preferences, { desktop: isTauri() }), [preferences])
   const [library,setLibrary]=useState<Shelf>()
   /** The panel open beside the player: the chat when the assistant is on, otherwise the library. */
   const shelf=library??(able.assistant.on?undefined:'Media')
-  const controller=useRef<AbortController|null>(null)
-  const render=async()=>{
-    if(controller.current){if(exporting?.stage!=='canceling'){controller.current.abort();setExporting({stage:'canceling'})}return}
-    if(!doc)return
-    if(!able.renderer.on){setNotice(able.renderer.why);return}
-    pause()
-    const job=new AbortController()
-    controller.current=job
-    setExporting({stage:'rendering',percent:0})
-    try{
-      const path=await exportEdit(doc,job.signal,stage=>{if(!job.signal.aborted)setExporting(stage)},{height:preferences.editResolution,fps:preferences.editFps,...(preferences.editLoudness?{loudness:preferences.editLoudness}:{})})
-      if(path){
-        const credits=creditsText(doc)
-        let saved=false
-        if(credits){try{await invoke('write_credits',{video:path,text:credits});saved=true}catch{/* the export itself is done */}}
-        setNotice('Exported to '+path+(saved?'. Credits for the sounds used are saved beside it.':credits?'. Some sounds in this edit need a credit; use Copy credits in the Audio shelf.':''))
-      }
-    }catch(error){setNotice(job.signal.aborted?'Export cancelled.':message(error))}
-    finally{controller.current=null;setExporting(null)}
-  }
 
   const [proposal,setProposal]=useState<Proposal|null>(null)
   const [before,setBefore]=useState(false)
@@ -153,6 +129,7 @@ export type EditRequest = EditAsk & { token: number }
   useEffect(()=>{setLibrary(undefined)},[doc?.id,review,!!run])
   useEffect(()=>{if(proposal&&proposal.base!==doc)setProposal(null)},[doc,proposal])
   const { time, playing, seek, pause } = playback
+  const { exporting, render } = useEditExport({ doc, able, preferences, pause, setNotice })
 
   const { transcribing, queueImports, transcribe, cancelTranscribe } = useEditSpeech({
     doc, automatic: preferences.autoTranscribe && isTauri(), defer: !!run || !!review || adding,
@@ -525,53 +502,9 @@ export type EditRequest = EditAsk & { token: number }
     }
     return act(id, given)
   }
-  const live = useRef({ runAsked, keymap, context: () => ({ doc: targetDoc() ?? ({ items: [], tracks: [], media: [] } as unknown as EditDocument), time, selection: chosenIds.length ? chosenIds : selected ? [selected] : [] }) })
-  live.current = { runAsked, keymap, context: () => ({ doc: targetDoc() ?? ({ items: [], tracks: [], media: [] } as unknown as EditDocument), time, selection: chosenIds.length ? chosenIds : selected ? [selected] : [] }) }
-  const hasDoc = !!doc
-  useEffect(() => {
-    if (hidden || !hasDoc) return
-    setEditHost({ context: () => live.current.context(), run: (id, args) => live.current.runAsked(id, args), get keymap() { return live.current.keymap } })
-    return () => setEditHost(null)
-  }, [hidden, hasDoc])
-  const keys = useRef({ undo, redo, remove, act, keymap, toggle: playback.toggle, seek, time, zoomBy, fit: () => setView({ start: 0, zoom: 1 }) })
-  keys.current = { undo, redo, remove, act, keymap, toggle: playback.toggle, seek, time, zoomBy, fit: () => setView({ start: 0, zoom: 1 }) }
-  useEffect(() => {
-    if (hidden||review) return
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target instanceof Element ? event.target : null
-      if (isTextEditing(target)||target?.closest("input,select")) return
-      const state = keys.current
-      const key = event.key.toLowerCase()
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === 'z' || key === 'y')) {
-        event.preventDefault()
-        if(run)return
-        if (key === 'y' || event.shiftKey) state.redo(); else state.undo()
-        return
-      }
-      if ((event.ctrlKey || event.metaKey) && !event.altKey) {
-        if (key === '+' || key === '=') { event.preventDefault(); state.zoomBy(ZOOM_STEP); return }
-        if (key === '-' || key === '_') { event.preventDefault(); state.zoomBy(1 / ZOOM_STEP); return }
-        if (key === '0') { event.preventDefault(); state.fit(); return }
-      }
-      const bound = actionForKey(keyOf(event), state.keymap)
-      if (bound && !(bound.id === 'delete' && picked) && !target?.closest(key.length === 1 && !event.ctrlKey && !event.metaKey ? 'button, select' : 'select')) {
-        event.preventDefault()
-        if (bound.id === 'delete') state.remove(); else state.act(bound.id)
-        return
-      }
-      if (event.ctrlKey || event.metaKey || event.altKey) return
-      if (key === 'delete' || key === 'backspace') { event.preventDefault(); state.remove() }
-      else if (key === '?' && !target?.closest('select')) { event.preventDefault(); setHelp(open => !open) }
-      else if (event.key === ' ' && !target?.closest('button, select, a, [role="tab"]')) { event.preventDefault(); if (!event.repeat) state.toggle() }
-      else if (key === 'arrowleft' || key === 'arrowright') {
-        if (target?.closest('input, select')) return
-        event.preventDefault()
-        state.seek(state.time + (key === 'arrowleft' ? -1 : 1) * (event.shiftKey ? 5 : 1))
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [hidden,review,!!run,!!picked])
+  useEditKeys({ hidden, hasDoc: !!doc, review, run: !!run, picked: !!picked, keymap, runAsked,
+    context: () => ({ doc: targetDoc() ?? ({ items: [], tracks: [], media: [] } as unknown as EditDocument), time, selection: chosenIds.length ? chosenIds : selected ? [selected] : [] }),
+    undo, redo, remove, act, toggle: playback.toggle, seek, time, zoomBy, fit: () => setView({ start: 0, zoom: 1 }), toggleHelp: () => setHelp(open => !open) })
 
   // ----------------------------------------------------------------- render
   const fromClipsInfo = fromClips ? { name: fromClips.name } : null

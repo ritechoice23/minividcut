@@ -9,7 +9,7 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { Square } from 'lucide-react'
 import { ContextMenu, type MenuState } from '../ContextMenu'
 import { ProjectTitle } from '../ProjectTitle'
-import { connectPreview, latest, onCloseRequest, onSession, recorder } from './client'
+import { latest, recorder } from './client'
 import { CropTool } from './CropTool'
 import { Inspector, type InspectorActions } from './Inspector'
 import {
@@ -18,22 +18,24 @@ import {
 } from './layout'
 import { boostsWith, controlsWith, listedWith, savedLooksWith, savedSettings, unheardWith } from './device-settings'
 import { endsStream, reason, startPrompt } from './prompts'
-import { addedWindows, adoptedScenes, emptyScenes, screenIn, tileSpace, withArea, withoutSources, withPicture, withWindows, type Scenes } from './scenes'
+import { addedWindows, emptyScenes, screenIn, tileSpace, withArea, withoutSources, withPicture, withWindows, type Scenes } from './scenes'
 import { menuFor, type MenuContext } from './menus'
 import { Ask, type Question } from './parts'
 import { Sources, type SourceActions } from './Sources'
 import type { LiveActions } from './Live'
 import { Stage, type StageActions } from './Stage'
-import { clockLabel, DEFAULTS, health, listening as listeningOn, nextLabel, readPreferences, wouldEcho, type Preferences } from './studio'
+import { clockLabel, DEFAULTS, health, listening as listeningOn, nextLabel, wouldEcho } from './studio'
+import { useDevices } from './useDevices'
+import { useRecordPreferences } from './useRecordPreferences'
+import { useRecorderSession, useRecorderStartup } from './useRecorderSession'
 import { Transport, type TransportActions } from './Transport'
 import { StudioVoice, type VoiceSource } from './StudioVoice'
 import { WindowsPicker } from './WindowsPicker'
 import { onFocus, windowsMode } from './windows-client'
 import { follow, isChosenWindow, MAX_PICTURES } from './windows'
-import { isPicture, isScreen, type Input, type Look, type Output, type Rect, type Session, type Source, type Speaker, type Tile } from './types'
+import { isPicture, isScreen, type Input, type Look, type Output, type Rect, type Session, type Source, type Tile } from './types'
 import './recording.css'
 
-const PREFERENCES_KEY = 'minividcut-recording-v1'
 /** Whether chosen windows follow the keyboard. On unless turned off. */
 const FOLLOW_KEY = 'minividcut-recording-follow'
 
@@ -47,13 +49,9 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   onShow: () => void
 }) {
   const capture = useCapture()!
-  const [session, setSession] = useState<Session | null>(null)
-  const [inputs, setInputs] = useState<Input[]>([])
-  const [outputs, setOutputs] = useState<Speaker[]>([])
-  const [screenSupported, setScreenSupported] = useState(true)
-  const [scanning, setScanning] = useState(true)
-  const [error, setError] = useState('')
-  const [preferences, setPreferences] = useState(() => readPreferences(localStorage.getItem(PREFERENCES_KEY)))
+  const recording = useRecorderSession()
+  const { session, setSession, error, setError, revision, accept, run, patchSource } = recording
+  const { preferences, remember } = useRecordPreferences()
   const [scenes, setScenes] = useState<Scenes>(emptyScenes)
   const [selected, setSelected] = useState<string | null>(null)
   const [arranging, setArranging] = useState(false)
@@ -93,96 +91,15 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     return () => { void off.then(stop => stop()) }
   }, [])
   const frame = useRef<HTMLDivElement>(null)
-  const revision = useRef(0)
   const displayExplained = useRef(false)
   const closing = useRef(false)
 
-  // Later reports always win, whichever of an event or a reply arrives first.
-  const accept = useCallback((next: Session) => setSession(current => current && current.sequence > next.sequence ? current : next), [])
-  const run = useCallback(async (work: Promise<Session>) => {
-    try {
-      const next = await work
-      accept(next)
-      setError('')
-      return next
-    } catch (problem) {
-      setError(reason(problem))
-      return null
-    }
-  }, [accept])
-
-  const remember = useCallback((change: Partial<Preferences>) => setPreferences(current => ({ ...current, ...change })), [])
-  useEffect(() => { localStorage.setItem(PREFERENCES_KEY, JSON.stringify(preferences)) }, [preferences])
-
-  const scan = useRef<Promise<void> | null>(null)
-  // A scan that finds the same devices changes nothing, so the lists never flicker.
-  const look = useCallback((quiet: boolean) => {
-    if (scan.current) return scan.current
-    if (!quiet) setScanning(true)
-    const same = <T,>(before: T, after: T) => JSON.stringify(before) === JSON.stringify(after) ? before : after
-    scan.current = (async () => {
-      try {
-        const found = await recorder.inputs()
-        setInputs(before => same(before, found.inputs))
-        setOutputs(before => same(before, found.outputs))
-        setScreenSupported(found.screenSupported)
-      } catch (problem) { if (!quiet) setError(reason(problem)) } finally { scan.current = null; setScanning(false) }
-    })()
-    return scan.current
-  }, [])
-  const refresh = useCallback(() => look(false), [look])
-
-  // Nothing is opened here. Cameras and microphones start only when someone adds them.
-  useEffect(() => {
-    // Reports that arrive before the first snapshot is taken over wait for it. Showing the session
-    // sooner would send a layout, and then start counting its revisions again.
-    let started = false
-    let early: Session | null = null
-    const events = [onSession(next => { if (started) accept(next); else early = next }), onCloseRequest(() => closeRequest.current())]
-    void (async () => {
-      let current: Session
-      try { current = await recorder.snapshot() } catch (problem) { setError(reason(problem)); return }
-      revision.current = current.scene.revision
-      // The window was reloaded while the session kept going, so take over what it shows.
-      const adopted = adoptedScenes(current)
-      if (adopted) {
-        setScenes(adopted.scenes)
-        setSelected(adopted.selected)
-      }
-      started = true
-      accept(current)
-      if (early) accept(early)
-      void connectPreview().catch(problem => setError(reason(problem)))
-      void refresh()
-      if (adopted) return
-      const { resolution, portrait, fps, quality, container, separateTracks, name } = preferences
-      await run(recorder.output({ resolution, portrait, fps, quality, container, separateTracks, name, folder: preferences.folder || current.output.folder }))
-      await run(recorder.shield(capture.screenControls && preferences.shield))
-      await run(recorder.master(preferences.master))
-      await run(recorder.monitorLevel(preferences.monitorLevel))
-    })()
-    const plugged = () => void refresh()
-    navigator.mediaDevices?.addEventListener('devicechange', plugged)
-    return () => {
-      navigator.mediaDevices?.removeEventListener('devicechange', plugged)
-      for (const event of events) void event.then(stop => stop())
-    }
-    // Runs once. Later changes are sent as they happen.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  // The window is not always told when something is plugged in or pulled out, so it looks again every
-  // couple of seconds while it is on screen. Devices appear and disappear without pressing anything.
-  const watching = Boolean(session) && !hidden
-  useEffect(() => {
-    if (!watching) return
-    void look(true)
-    const timer = window.setInterval(() => { if (!document.hidden) void look(true) }, 2000)
-    const back = () => { if (!document.hidden) void look(true) }
-    document.addEventListener('visibilitychange', back)
-    window.addEventListener('focus', back)
-    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', back); window.removeEventListener('focus', back) }
-  }, [watching, look])
+  // Devices are looked for again while the tab is on screen.
+  const { inputs, outputs, screenSupported, scanning, refresh, listening } = useDevices({ watching: Boolean(session) && !hidden, preferences, setError })
+  useRecorderStartup({
+    recorder: recording, capture, preferences, refresh, closeRequest: () => closeRequest.current(),
+    adopt: (adopted, first) => { setScenes(adopted); setSelected(first) },
+  })
 
   // Cameras and microphones are released while another tab is open, unless a take is running.
   const ready = Boolean(session)
@@ -211,7 +128,6 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     else onShow()
   }, [active, onShow, session])
 
-  const listening = useMemo(() => listeningOn(outputs, preferences), [outputs, preferences])
   useEffect(() => { if (ready) void recorder.monitorDelay(listening.delay).catch(() => {}) }, [ready, listening.delay])
 
   const sources = session?.sources
@@ -272,9 +188,6 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     if (remembered) setPast(items => [...items.slice(-49), scene])
     setScenes(all => ({ ...all, [side]: next }))
   }
-  const patchSource = (id: string, change: Partial<Source>) => setSession(value => value && {
-    ...value, sources: value.sources.map(source => source.id === id ? { ...source, ...change } : source),
-  })
 
   const addTo = (next: Session | null, before: Source[]) => {
     const added = next?.sources.find(source => !before.some(old => old.id === source.id))

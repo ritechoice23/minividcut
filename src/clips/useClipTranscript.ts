@@ -2,15 +2,13 @@
 // clips through their transcript, and transcribing files for Edits.
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { confirm } from '@tauri-apps/plugin-dialog'
-import { useCallback, useEffect, useMemo, useRef, type RefObject } from 'react'
-import type { CaptionModel, CaptionProgress } from '../CaptionEditor'
-import { captionsForKept, captionSlice, DEFAULT_CAPTION_STYLE, type CaptionCue, type CaptionTrack } from '../captions'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
+import type { CaptionProgress } from '../CaptionEditor'
+import { captionsForKept, captionSlice, DEFAULT_CAPTION_STYLE, type CaptionCue } from '../captions'
 import { clipSegments, keptParts, withSegments, type Range } from '../clip'
 import type { FolderTarget } from '../FolderProject'
 import { missingTranscriptRanges } from '../moments'
-import type { useSequenceCompositor } from '../sequence-compositor'
 import { findCuts } from '../tighten'
-import type { CaptionJob } from './caption-job'
 import { setClips, setKeptRanges, setRange, setReviewIndex } from './editor-shared'
 import { listenToVideo as listenToVideoFor } from './listen'
 import { importLock, selectDuration, setSourceHasNoAudio, sourceRequest, useSession, videoElement } from './session-store'
@@ -21,27 +19,22 @@ import { selectSelectedClip, useClipDocument } from './document-store'
 import { useApp } from '../app-store'
 import { recordEdit } from './edit-actions'
 import { useDisabled, useOutputFormat, useOutputFraming, useOutputPosition, useTimelineScale } from './derived'
-import { seek, stopSequence } from './playback-actions'
+import { seek, sequenceNow, stopSequence } from './playback-actions'
 import { closeClipPreview } from './timeline-actions'
 import { cancelSpeech, withSpeech } from './speech-queue'
+import { captionJob, refreshCaptionModel, useCaptionsRunning, useCurrentCaptions } from './caption-store'
+import { musicPlayer, useCanMixPreview } from './music-store'
 
 export type ClipTranscriptContext = {
-  canMixPreview: boolean
-  captionJob: RefObject<CaptionJob | null>
-  captionsRunning: boolean
-  currentCaptions: CaptionTrack | undefined
   folderTarget: FolderTarget | null
-  musicPlayer: RefObject<HTMLAudioElement | null>
-  refreshCaptionModel: () => Promise<CaptionModel>
-  sequence: ReturnType<typeof useSequenceCompositor>
   transcript: CaptionCue[]
 }
 
 export function useClipTranscript(context: ClipTranscriptContext) {
-  const {
-    canMixPreview, captionJob, captionsRunning, currentCaptions, folderTarget, musicPlayer, refreshCaptionModel,
-    sequence, transcript,
-  } = context
+  const { folderTarget, transcript } = context
+  const canMixPreview = useCanMixPreview()
+  const captionsRunning = useCaptionsRunning()
+  const currentCaptions = useCurrentCaptions()
   const { toSource, joined, compact } = useTimelineScale()
   const disabled = useDisabled()
   const format = useOutputFormat()
@@ -82,7 +75,7 @@ export function useClipTranscript(context: ClipTranscriptContext) {
     musicPlayer.current?.pause()
     setClipPreview(null)
     setNotice('')
-    void sequence.play({ path: previewPath, range: { start: segments[0].start, end: segments[segments.length - 1].end },
+    void sequenceNow().play({ path: previewPath, range: { start: segments[0].start, end: segments[segments.length - 1].end },
       segments, captions: currentCaptions, music: null, musicPath: '', muted, bookends: {}, options: { format, framing, position },
       onEnded: () => stopSequence() })
   }

@@ -9,11 +9,14 @@ type EditorState = {
   sequenceDuration: number
   previewSourceTime: number
   sequenceActive: boolean
+  /** The joined-clip preview is showing (not only preparing). */
+  sequenceShown: boolean
   sequencePlaying: boolean
   setTime: (time: number) => void
   setSequenceTime: (time: number, duration: number, sourceTime: number) => void
   setSequencePlaying: (playing: boolean) => void
   setSequenceActive: (active: boolean) => void
+  setSequenceShown: (shown: boolean) => void
 }
 
 export const useEditor = create<EditorState>((set) => ({
@@ -22,6 +25,7 @@ export const useEditor = create<EditorState>((set) => ({
   sequenceDuration: 0,
   previewSourceTime: 0,
   sequenceActive: false,
+  sequenceShown: false,
   sequencePlaying: false,
   setTime: (time) => set((state) => state.time === time ? state : { time }),
   setSequenceTime: (time, sequenceDuration, sourceTime) => set({
@@ -29,6 +33,7 @@ export const useEditor = create<EditorState>((set) => ({
   }),
   setSequencePlaying: (sequencePlaying) => set({ sequencePlaying }),
   setSequenceActive: (sequenceActive) => set({ sequenceActive }),
+  setSequenceShown: (sequenceShown) => set({ sequenceShown }),
 }))
 
 export const playbackClock = {

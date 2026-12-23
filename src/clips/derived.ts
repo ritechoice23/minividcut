@@ -2,6 +2,7 @@
 // picture is shown in, and how clips are named. Pure rules first, then the hooks that read them.
 import { useMemo } from 'react'
 import { useApp } from '../app-store.ts'
+import { useEditor } from '../editor-store.ts'
 import { clipSegments, keptDuration, validRange, type Clip, type Range } from '../clip.ts'
 import { summarizeExport } from '../export-progress.ts'
 import { joinedRanges, timelineAxis } from '../timeline-axis.ts'
@@ -11,6 +12,7 @@ import { clipDocument, useClipDocument } from './document-store.ts'
 import type { ExportBatch } from './editor-shared.tsx'
 import { useExportState } from './export-store.ts'
 import { useSpeech } from './speech-store.ts'
+import { captionJob, useCaptionsRunning } from './caption-store.ts'
 import { selectDuration, selectSourceSpan, session, useSession } from './session-store.ts'
 import { ui, useUi } from './ui-store.ts'
 
@@ -149,6 +151,14 @@ export function useCanSaveRange() {
   return validRange(range, duration) && (!compact || toView(range.end) > toView(range.start))
 }
 
+/** The range or clip can be trimmed, split or cut: nothing locks it and no caption job is writing. */
+export function useCanTrim() {
+  const trimDisabled = useTrimDisabled()
+  const canSaveRange = useCanSaveRange()
+  const captionsRunning = useCaptionsRunning()
+  return !trimDisabled && canSaveRange && !captionsRunning && !captionJob.current
+}
+
 /** Which way a picture of this shape can move inside the output frame, or null when it fits exactly or isn't known. */
 export function positionAxisFor(format: Format, aspect: number, framing: Framing): 'x' | 'y' | null {
   if (!aspect) return null
@@ -168,6 +178,14 @@ export function useCanPosition() {
   const ready = useSession(state => Boolean(state.source) && !state.loading && state.preview !== 'preparing' && state.preview !== 'unavailable')
   const locked = useSelectedLocked()
   return Boolean(axis && ready && !locked)
+}
+
+/** Whether the player in front is playing: the joined-clip preview while it shows, otherwise the video. */
+export function usePlayerPlaying() {
+  const shown = useEditor(state => state.sequenceShown)
+  const sequencePlaying = useEditor(state => state.sequencePlaying)
+  const playing = useUi(state => state.playing)
+  return shown ? sequencePlaying : playing
 }
 
 /** A search for the speaker's face is running. */

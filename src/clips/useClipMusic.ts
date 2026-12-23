@@ -4,8 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Bookend, Bookends } from '../bookends'
 import {
-  DEFAULT_MUSIC_VOLUME, effectiveMusic, kainoKey, mixStorageKey, musicGain, musicPosition, musicTrackKey,
-  type KainoCollection, type Music,
+  DEFAULT_MUSIC_VOLUME, kainoKey, mixStorageKey, musicGain, musicPosition, musicTrackKey, type KainoCollection, type Music,
 } from '../music'
 import type { ImportedTrack } from '../MusicMenu'
 import { message, setClips, setProjectBookends, setProjectMusic } from './editor-shared'
@@ -14,6 +13,7 @@ import { setNotice, useUi } from './ui-store'
 import { exportLock } from './export-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
 import { recordEdit, recordRapidEdit } from './edit-actions'
+import { musicPlayer, setMusicPlayer, setPreviewMusic, useActiveMusic, useCanMixPreview, useMusicPath } from './music-store'
 
 export type ClipMusicContext = {
   previewRate: number
@@ -22,29 +22,21 @@ export type ClipMusicContext = {
 export function useClipMusic(context: ClipMusicContext) {
   const { previewRate } = context
   const range = useClipDocument(state => state.range)
-  const projectMusic = useClipDocument(state => state.projectMusic)
   const selectedClip = useClipDocument(selectSelectedClip)
   const muted = useUi(state => state.muted)
   const previewVolume = useUi(state => state.previewVolume)
   const previewPath = useSession(state => state.previewPath)
-  const preview = useSession(state => state.preview)
   const video = videoElement
   const [musicCacheRevision, setMusicCacheRevision] = useState(0)
   const [importedTracks, setImportedTracks] = useState<ImportedTrack[]>([])
-  const musicPlayer = useRef<HTMLAudioElement>(null)
-  const setMusicPlayer = useCallback((audio: HTMLAudioElement | null) => {
-    if (musicPlayer.current !== audio) musicPlayer.current?.pause()
-    musicPlayer.current = audio
-  }, [])
   const musicPaths = useRef(new Map<string, string>())
   const importMusicRef = useRef<(path: string, scope: 'project' | 'clip') => Promise<void>>(async () => {})
-  const [previewMusic, setPreviewMusic] = useState<{ key: string; path: string } | null>(null)
 
-  const activeMusic = effectiveMusic(projectMusic, selectedClip?.music)
+  const activeMusic = useActiveMusic()
   const musicTrack = activeMusic?.track
   const musicKey = musicTrack ? musicTrackKey(musicTrack) : ''
-  const musicPath = previewMusic?.key === musicKey ? previewMusic.path : ''
-  const canMixPreview = preview !== 'preparing' && preview !== 'unavailable'
+  const musicPath = useMusicPath()
+  const canMixPreview = useCanMixPreview()
 
   useEffect(() => {
     if (!musicKey || !musicTrack) return

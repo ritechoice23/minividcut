@@ -18,7 +18,6 @@ import { CENTER_OUTCOME, TIGHTEN_OUTCOME, type splitOutcome } from '../editor-gu
 import { activeTime } from '../editor-store'
 import type { EditAsk } from '../EditsView'
 import { CENTER, type FramePosition } from '../framing'
-import type { Moment } from '../moments'
 import type { Mark } from '../shared/marks'
 import type { AppUpdate } from '../useAppUpdate'
 import type { AppTab } from '../workspace'
@@ -29,8 +28,10 @@ import { useSpeech } from './speech-store'
 import { selectCanRedo, selectCanUndo, selectSelectedClip, useClipDocument } from './document-store'
 import { setFormat, setSettingsOpen, useApp } from '../app-store'
 import { redoEdit, undoEdit } from './edit-actions'
-import { useCanOpenPanels, useCanPosition, useCanSaveRange, useDisabled, useExportSummary, useFindingSpeaker, useOutputFormat, useOutputFraming, useSelectedLocked, useTrimDisabled } from './derived'
+import { useCanOpenPanels, useCanPosition, useCanSaveRange, useCanTrim, useDisabled, useExportSummary, useFindingSpeaker, useOutputFormat, useOutputFraming, usePlayerPlaying, useSelectedLocked, useTrimDisabled } from './derived'
 import { zoomTimelineTo } from './timeline-actions'
+import { useCaptionsRunning } from './caption-store'
+import { useFind } from './find-store'
 
 export type ClipCommandsContext = {
   addClip: () => void
@@ -39,8 +40,6 @@ export type ClipCommandsContext = {
   applyCaptionStyle: (style: CaptionStyle) => boolean
   askEdits: (ask: EditAsk, show?: boolean) => void
   cancelExport: () => void
-  canTrim: boolean
-  captionsRunning: boolean
   captionStyle: CaptionStyle | undefined
   centerOnSpeaker: () => Promise<void>
   chooseExportFolder: () => Promise<void>
@@ -53,11 +52,8 @@ export type ClipCommandsContext = {
   exportOnly: (clip: Clip) => void
   goHome: () => Promise<void>
   listenToVideo: (auto?: boolean) => Promise<void>
-  momentRunning: boolean
-  moments: Moment[]
   openExport: () => void
   openInEdits: (clip: Clip) => Promise<void>
-  playerPlaying: boolean
   projectBusy: boolean
   removeClip: (clip: Clip) => void
   resetRange: () => void
@@ -85,13 +81,18 @@ export type ClipCommandsContext = {
 
 export function useClipCommands(context: ClipCommandsContext) {
   const {
-    addClip, addDesign, addMarkAt, applyCaptionStyle, askEdits, cancelExport, canTrim, captionsRunning, captionStyle,
-    centerOnSpeaker, chooseExportFolder, chooseVideo, ck, clearAllMarks, clearMoments, duplicateClip, editBoundary,
-    exportOnly, goHome, listenToVideo, momentRunning, moments, openExport, openInEdits, playerPlaying, projectBusy,
-    removeClip, resetRange, resetTimeline, reviewSection, setFramePosition, setRecordRename, setRenameSignal,
-    showRecord, showSplit, splitAtPlayhead, splitDetail, splitParts, stepMarkFrom, TABS, tightenClips, titleClip,
-    toggleAutoTitles, togglePanel, togglePlay, trimSection, updateClip, updates,
+    addClip, addDesign, addMarkAt, applyCaptionStyle, askEdits, cancelExport, captionStyle, centerOnSpeaker,
+    chooseExportFolder, chooseVideo, ck, clearAllMarks, clearMoments, duplicateClip, editBoundary, exportOnly, goHome,
+    listenToVideo, openExport, openInEdits, projectBusy, removeClip, resetRange, resetTimeline, reviewSection,
+    setFramePosition, setRecordRename, setRenameSignal, showRecord, showSplit, splitAtPlayhead, splitDetail,
+    splitParts, stepMarkFrom, TABS, tightenClips, titleClip, toggleAutoTitles, togglePanel, togglePlay, trimSection,
+    updateClip, updates,
   } = context
+  const moments = useFind(state => state.moments)
+  const momentRunning = useFind(state => state.momentRunning)
+  const playerPlaying = usePlayerPlaying()
+  const canTrim = useCanTrim()
+  const captionsRunning = useCaptionsRunning()
   const canSaveRange = useCanSaveRange()
   const canPosition = useCanPosition()
   const findingSpeaker = useFindingSpeaker()

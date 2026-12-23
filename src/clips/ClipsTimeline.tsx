@@ -25,20 +25,20 @@ import { selectBusy, useExportState } from './export-store'
 import { useSpeech } from './speech-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
 import { redoEdit, undoEdit } from './edit-actions'
-import { useCanSaveRange, useClipName, useDisabled, useExportSummary, useHasKeptEdit, useSelectedLocked, useTimelineScale, useTrimDisabled } from './derived'
+import { useCanSaveRange, useCanTrim, useClipName, useDisabled, useExportSummary, useHasKeptEdit, useSelectedLocked, useTimelineScale, useTrimDisabled } from './derived'
 import { seek, stopSequence } from './playback-actions'
 import { selectClip, zoomTimelineTo } from './timeline-actions'
 import { useTimelineWindow } from './useTimelineView'
+import { useEditingCaptionJob } from './caption-store'
+import { useActiveMusic, useMusicPath } from './music-store'
+import { useFind } from './find-store'
 
 export type ClipsTimelineProps = {
   activeJob: ActivityJob
-  activeMusic: Music | null
   activityJobs: ActivityJob[]
   addClip: () => void
-  canTrim: boolean
   deletedRanges: Range[]
   editBoundary: (side: keyof Range, value: number, original?: Range) => boolean
-  editingCaptionJob: boolean
   filmTiles: { time: number; index: number; left: number; }[]
   finishTrackDrag: (event: PointerEvent<HTMLDivElement>) => void
   footerRedo: boolean
@@ -48,11 +48,9 @@ export type ClipsTimelineProps = {
   labelRowOf: Map<number, number>
   linkPercent: number | undefined
   listenToVideoStable: () => undefined
-  moments: Moment[]
   moveClipEdgeDrag: (event: PointerEvent) => void
   moveTrackDrag: (event: PointerEvent<HTMLDivElement>) => void
   musicMarks: { key: string; clip: Clip; start: number; end: number; first: boolean; own: boolean; name: string; }[]
-  musicPath: string
   musicTrack: MusicTrack | undefined
   nextStep: "split" | "export" | "import" | "transcribe" | "tighten"
   overlaps: { start: number; end: number; }[]
@@ -82,13 +80,17 @@ export type ClipsTimelineProps = {
 
 export function ClipsTimeline(props: ClipsTimelineProps) {
   const {
-    activeJob, activeMusic, activityJobs, addClip, canTrim, deletedRanges, editBoundary, editingCaptionJob, filmTiles,
-    finishTrackDrag, footerRedo, footerUndo, frames, labelRowCount, labelRowOf, linkPercent, listenToVideoStable,
-    moments, moveClipEdgeDrag, moveTrackDrag, musicMarks, musicPath, musicTrack, nextStep, overlaps, overviewTiles,
-    previewMoment, removeMarkId, renameMark, resetRange, resetTimeline, reviewed, reviewSection, scrub, seekFromRuler,
-    seekTimeline, showHint, soundPeaks, startClipEdgeDrag, startPlayheadDrag, startScrub, startTrackDrag, status,
-    timelineCues, timelinePeaks, togglePanel, trimSection,
+    activeJob, activityJobs, addClip, deletedRanges, editBoundary, filmTiles, finishTrackDrag, footerRedo, footerUndo,
+    frames, labelRowCount, labelRowOf, linkPercent, listenToVideoStable, moveClipEdgeDrag, moveTrackDrag, musicMarks,
+    musicTrack, nextStep, overlaps, overviewTiles, previewMoment, removeMarkId, renameMark, resetRange, resetTimeline,
+    reviewed, reviewSection, scrub, seekFromRuler, seekTimeline, showHint, soundPeaks, startClipEdgeDrag,
+    startPlayheadDrag, startScrub, startTrackDrag, status, timelineCues, timelinePeaks, togglePanel, trimSection,
   } = props
+  const moments = useFind(state => state.moments)
+  const activeMusic = useActiveMusic()
+  const musicPath = useMusicPath()
+  const canTrim = useCanTrim()
+  const editingCaptionJob = useEditingCaptionJob()
   const canSaveRange = useCanSaveRange()
   const { toView, compact, duration: timelineDuration, canCloseGaps } = useTimelineScale()
   const { pct, visibleTime, markOnScreen, inView, viewRange } = useTimelineWindow()

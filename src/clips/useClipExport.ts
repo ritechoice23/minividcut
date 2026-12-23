@@ -4,7 +4,7 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { effectiveBookends } from '../bookends'
 import { prepareCaptionOverlay, prepareDesignOverlay } from '../caption-export'
-import { captionSlice, clipsNeedingCaptions, type CaptionCue, type CaptionStyle } from '../captions'
+import { captionSlice, clipsNeedingCaptions } from '../captions'
 import { clipSegments, keptDuration, type Clip, type Range } from '../clip'
 import { prepareClipExport } from '../clip-export'
 import { clipRate, outputSeconds, scaleCaptions } from '../clip-speed'
@@ -24,15 +24,16 @@ import { cancelRequested, exportClipIds, exportLock, exportOwners, exportReady, 
 import { selectSelectedClip, useClipDocument } from './document-store'
 import { useApp } from '../app-store'
 import { useClipName, useHasKeptEdit } from './derived'
+import { useActiveCaptions } from './caption-store'
 
 export type ClipExportContext = {
-  activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
   clipFrames: Record<number, string>
   publisher: ReturnType<typeof usePublisher>
 }
 
 export function useClipExport(context: ClipExportContext) {
-  const { activeCaptions, clipFrames, publisher } = context
+  const { clipFrames, publisher } = context
+  const activeCaptions = useActiveCaptions()
   const hasKeptEdit = useHasKeptEdit()
   const clipName = useClipName()
   const preferences = useApp(state => state.preferences)

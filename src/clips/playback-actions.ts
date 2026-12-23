@@ -16,6 +16,13 @@ export const sequenceHandle: { current: SequenceHandle | null } = { current: nul
 const SEEK_SETTLE_MS = 120
 const EDGE = 0.000001
 
+/** The joined-clip player as the screen last drew it. Call it when something happens, not while drawing. */
+export function sequenceNow(): SequenceHandle {
+  const sequence = sequenceHandle.current
+  if (!sequence) throw new Error('The clip preview player is not ready yet.')
+  return sequence
+}
+
 export function stopSequence() {
   sequenceHandle.current?.stop()
 }

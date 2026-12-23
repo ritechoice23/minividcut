@@ -15,14 +15,15 @@ import { importLock, sourceRequest, videoElement } from './session-store'
 import { setEditStatus } from './ui-store'
 import { exportLock } from './export-store'
 import { selectClip } from './timeline-actions'
+import { useCaptionKey } from './caption-store'
 
 export type ClipDesignContext = {
-  captionKey: string
   musicSourceRevision: number
 }
 
 export function useClipDesign(context: ClipDesignContext) {
-  const { captionKey, musicSourceRevision } = context
+  const { musicSourceRevision } = context
+  const captionKey = useCaptionKey()
   const clips = useClipDocument(state => state.clips)
   const selectedId = useClipDocument(state => state.selectedId)
   const draftDesign = useClipDocument(state => state.draftDesign)

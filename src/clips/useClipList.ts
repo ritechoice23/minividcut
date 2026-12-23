@@ -2,9 +2,9 @@
 // one by one, handing a clip to Edits, and the actions each row offers.
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { confirm } from '@tauri-apps/plugin-dialog'
-import { useEffect, useEffectEvent, useMemo, useRef, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef } from 'react'
 import { effectiveBookends, type Bookends } from '../bookends'
-import type { CaptionCue, CaptionTrack } from '../captions'
+import type { CaptionCue } from '../captions'
 import { MAX_CLIPS, type Clip, type Range } from '../clip'
 import type { VideoInfo } from '../clip-draft'
 import { keptClipIds, reviewPosition, type ClipReviewStatus } from '../clip-review'
@@ -13,9 +13,7 @@ import type { ClipRowActions } from '../ClipRow'
 import { designLayersFor } from '../design-layers'
 import { editFromShort, prepareHandoff, resolveExtras, withClipColor, type HandoffFile } from '../edit-handoff'
 import type { EditAsk } from '../EditsView'
-import { effectiveMusic, type Music } from '../music'
-import type { useSequenceCompositor } from '../sequence-compositor'
-import type { CaptionJob } from './caption-job'
+import { effectiveMusic } from '../music'
 import { clipDocument, useClipDocument } from './document-store'
 import { message, setClips, setReviewClipId, setSelectedDesignId, setSelectedId } from './editor-shared'
 import { nextId, playUntil, selectDuration, sourceRequest, useSession, videoElement } from './session-store'
@@ -24,27 +22,21 @@ import { exportLock, selectBusy, setExportChecked, setExportOpen, setHandoff, us
 import { useApp } from '../app-store'
 import { recordEdit } from './edit-actions'
 import { useClipName, useDisabled, useHasKeptEdit, useOutputFormat, useOutputFraming, useOutputPosition } from './derived'
-import { stopSequence } from './playback-actions'
+import { sequenceNow, stopSequence } from './playback-actions'
 import { selectClip } from './timeline-actions'
+import { captionJob, useCaptionsRunning, useCurrentCaptions } from './caption-store'
+import { musicPlayer, useActiveMusic, useCanMixPreview, useMusicPath } from './music-store'
+import { useFind } from './find-store'
 
 export type ClipListContext = {
-  activeMusic: Music | null
   askEdits: (ask: EditAsk, show?: boolean) => void
   bookends: Bookends
-  canMixPreview: boolean
   captionClip: (clip: Clip) => void
-  captionJob: RefObject<CaptionJob | null>
-  captionsRunning: boolean
   clipPreview: { id: number; remaining: number[]; } | null
-  currentCaptions: CaptionTrack | undefined
   heardCues: CaptionCue[]
-  momentRunning: boolean
-  musicPath: string
-  musicPlayer: RefObject<HTMLAudioElement | null>
   previewSegments: Range[]
   renameClip: (id: number, title: string) => void
   resetRange: () => void
-  sequence: ReturnType<typeof useSequenceCompositor>
   tightenClips: (targets: Clip[]) => void
   titleClip: (clip: Clip) => Promise<void>
   updateClip: (clip: Clip) => void
@@ -52,10 +44,15 @@ export type ClipListContext = {
 
 export function useClipList(context: ClipListContext) {
   const {
-    activeMusic, askEdits, bookends, canMixPreview, captionClip, captionJob, captionsRunning, clipPreview,
-    currentCaptions, heardCues, momentRunning, musicPath, musicPlayer, previewSegments, renameClip, resetRange,
-    sequence, tightenClips, titleClip, updateClip,
+    askEdits, bookends, captionClip, clipPreview, heardCues, previewSegments, renameClip, resetRange, tightenClips,
+    titleClip, updateClip,
   } = context
+  const momentRunning = useFind(state => state.momentRunning)
+  const activeMusic = useActiveMusic()
+  const musicPath = useMusicPath()
+  const canMixPreview = useCanMixPreview()
+  const captionsRunning = useCaptionsRunning()
+  const currentCaptions = useCurrentCaptions()
   const disabled = useDisabled()
   const format = useOutputFormat()
   const framing = useOutputFraming()
@@ -116,7 +113,7 @@ export function useClipList(context: ClipListContext) {
     video.current?.pause()
     musicPlayer.current?.pause()
     setNotice('')
-    void sequence.play({
+    void sequenceNow().play({
       path: previewPath, range, segments: previewSegments, captions: currentCaptions,
       music: activeMusic, musicPath, muted, bookends, options: { format, framing, position },
       onEnded: request.remaining.length ? () => advanceClipPreview(request.remaining) : undefined,

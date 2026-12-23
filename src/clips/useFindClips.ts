@@ -1,15 +1,13 @@
 // Find Clips: the search for moments worth clipping, its progress and results, and turning
 // picked results into clips.
-import { invoke } from '@tauri-apps/api/core'
-import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react'
-import type { CaptionModel } from '../CaptionEditor'
-import { DEFAULT_CAPTION_STYLE, type CaptionStyle } from '../captions'
+import { useEffect, type Dispatch, type SetStateAction } from 'react'
+import { DEFAULT_CAPTION_STYLE } from '../captions'
 import { MAX_CLIPS } from '../clip'
-import { momentStatusText, type Moment, type MomentSearchStatus } from '../moments'
+import { momentStatusText, type Moment } from '../moments'
 import type { AgentId } from '../preferences'
 import { message, setClips, setRange, setReviewIndex, setSelectedId } from './editor-shared'
-import { momentKey, type FindTab } from './FindPanel'
-import { searchMoments as runMomentSearch, type MomentJob } from './moment-search'
+import { momentKey } from './FindPanel'
+import { searchMoments as runMomentSearch } from './moment-search'
 import { importLock, nextId, playUntil, sourceRequest, useSession, videoElement } from './session-store'
 import { momentCache, playingMoment, setTranscriptRevision } from './speech-store'
 import { setEditStatus, setMomentsOpen, setNotice, useUi } from './ui-store'
@@ -19,23 +17,23 @@ import { useApp } from '../app-store'
 import { recordEdit } from './edit-actions'
 import { seek } from './playback-actions'
 import { revealTimelineTime } from './timeline-actions'
-import { cancelSpeech, withSpeech } from './speech-queue'
+import { withSpeech } from './speech-queue'
+import { refreshCaptionModel, sharedCaptionStyle } from './caption-store'
+import {
+  askInput, momentJob, setFindTab, setFolderSearch, setMomentCount, setMomentLength, setMomentPicks, setMomentProgress,
+  setMomentQuery, setMomentRunning, setMoments, setMomentStatus, setMomentStopping, stopMomentSearch, useFind,
+} from './find-store'
 
 export type FindClipsContext = {
   confirmSpeechDownload: (hasTranscript: boolean) => Promise<boolean>
   confirmTitleDownload: (automatic: boolean, hasTranscript?: boolean, searching?: boolean) => Promise<boolean>
-  folderSearch: { request: string; limit: number; total: number; } | null
-  refreshCaptionModel: () => Promise<CaptionModel>
   searchFolder: boolean
   setAgentIssue: Dispatch<SetStateAction<AgentId | null>>
-  setFolderSearch: Dispatch<SetStateAction<{ request: string; limit: number; total: number; } | null>>
-  sharedCaptionStyle: RefObject<CaptionStyle | null>
 }
 
 export function useFindClips(context: FindClipsContext) {
   const {
-    confirmSpeechDownload, confirmTitleDownload, folderSearch, refreshCaptionModel, searchFolder, setAgentIssue,
-    setFolderSearch, sharedCaptionStyle,
+    confirmSpeechDownload, confirmTitleDownload, searchFolder, setAgentIssue,
   } = context
   const preferences = useApp(state => state.preferences)
   const clips = useClipDocument(state => state.clips)
@@ -44,31 +42,18 @@ export function useFindClips(context: FindClipsContext) {
   const momentsOpen = useUi(state => state.momentsOpen)
   const source = useSession(state => state.source)
   const video = videoElement
-  const [momentPicks, setMomentPicks] = useState<Set<string>>(new Set())
-  const [momentLength, setMomentLength] = useState(30)
-  const [momentCount, setMomentCount] = useState(5)
-  const [momentQuery, setMomentQuery] = useState('')
-  const askInput = useRef<HTMLInputElement>(null)
-  const [findTab, setFindTab] = useState<FindTab>('find')
+  const momentPicks = useFind(state => state.momentPicks)
+  const momentLength = useFind(state => state.momentLength)
+  const momentCount = useFind(state => state.momentCount)
+  const momentQuery = useFind(state => state.momentQuery)
+  const findTab = useFind(state => state.findTab)
+  const moments = useFind(state => state.moments)
+  const momentStatus = useFind(state => state.momentStatus)
+  const momentRunning = useFind(state => state.momentRunning)
+  const momentProgress = useFind(state => state.momentProgress)
+  const momentStopping = useFind(state => state.momentStopping)
+  const folderSearch = useFind(state => state.folderSearch)
   useEffect(() => { if (momentsOpen) askInput.current?.focus() }, [momentsOpen])
-  const [moments, setMoments] = useState<Moment[]>([])
-  const [momentStatus, setMomentStatus] = useState<MomentSearchStatus>('')
-  const [momentRunning, setMomentRunning] = useState(false)
-  const [momentProgress, setMomentProgress] = useState<number | null>(null)
-  const [momentStopping, setMomentStopping] = useState(false)
-  const momentJob = useRef<MomentJob | null>(null)
-
-  function stopMomentSearch() {
-    const job = momentJob.current
-    if (!job || job.canceled) return
-    job.canceled = true
-    setMomentStopping(true)
-    setMomentStatus('Stopping clip search…')
-    if (job.transcribing) cancelSpeech('moments')
-    if (job.agent) void invoke('cancel_agent_job').catch(() => {})
-    // Wake any step still waiting in line for the speech engine.
-    job.stop()
-  }
 
   const clearMoments = () => {
     if (momentRunning) return

@@ -5,53 +5,46 @@ import {
   Move, Music2, Pause, Pencil, Play, Plus, RotateCcw, ScissorsLineDashed, Search, Settings as SettingsIcon, Sparkles,
   Split, Subtitles, Trash2, ZoomIn, ZoomOut,
 } from 'lucide-react'
-import type { MouseEvent as ReactMouseEvent, RefObject } from 'react'
+import type { MouseEvent as ReactMouseEvent } from 'react'
 import { clipSegments, MAX_CLIPS, stamp, validRange, type Clip, type Range } from '../clip'
 import type { Draft } from '../clip-draft'
 import { clipRate, rateLabel } from '../clip-speed'
 import type { MenuItem } from '../ContextMenu'
 import { CENTER, type FramePosition } from '../framing'
-import type { useSequenceCompositor } from '../sequence-compositor'
 import { markNear } from '../shared/marks'
 import { MAX_TIMELINE_ZOOM } from '../timeline'
 import type { AppTab } from '../workspace'
-import type { CaptionJob } from './caption-job'
 import type { Panel } from './editor-shared'
 import { selectDuration, selectHasSource, setVoiceSource, useSession, videoElement } from './session-store'
 import { setContextMenu, setMomentsOpen, setPaletteOpen, setRenaming, timelineBody, useUi } from './ui-store'
 import { selectBusy, useClipLocked, useExportState } from './export-store'
 import { useClipDocument } from './document-store'
 import { setSettingsOpen, useApp } from '../app-store'
-import { useCanPosition, useCanSaveRange, useClipName, useDisabled, useTimelineScale, useTrimDisabled } from './derived'
-import { seek } from './playback-actions'
+import { useCanPosition, useCanSaveRange, useCanTrim, useClipName, useDisabled, usePlayerPlaying, useTimelineScale, useTrimDisabled } from './derived'
+import { seek, sequenceNow } from './playback-actions'
 import { selectClip, zoomTimelineTo } from './timeline-actions'
 import { useTimelineWindow } from './useTimelineView'
+import { captionJob, useEditingCaptionJob } from './caption-store'
+import { musicPlayer, useCanMixPreview } from './music-store'
+import { askInput } from './find-store'
 
 export type ClipMenusContext = {
   addClip: () => void
   addMarkAt: (at: number) => void
-  askInput: RefObject<HTMLInputElement | null>
-  canMixPreview: boolean
-  canTrim: boolean
   captionClip: (clip: Clip) => void
-  captionJob: RefObject<CaptionJob | null>
   chooseVideo: (draft?: Draft) => Promise<void>
   ck: (id: string) => string | undefined
   duplicateClip: (clip: Clip) => void
   editBoundary: (side: keyof Range, value: number, original?: Range) => boolean
-  editingCaptionJob: boolean
   exportOnly: (clip: Clip) => void
   goHome: () => Promise<void>
-  musicPlayer: RefObject<HTMLAudioElement | null>
   openExport: () => void
   openInEdits: (clip: Clip) => Promise<void>
-  playerPlaying: boolean
   previewClip: (clip: Clip, remaining?: number[]) => void
   projectBusy: boolean
   removeClip: (clip: Clip) => void
   removeMarkId: (id: string) => void
   resetTimeline: () => void
-  sequence: ReturnType<typeof useSequenceCompositor>
   setFramePosition: (next: FramePosition) => void
   splitAtPlayhead: () => void
   TABS: AppTab[]
@@ -64,11 +57,14 @@ export type ClipMenusContext = {
 
 export function useClipMenus(context: ClipMenusContext) {
   const {
-    addClip, addMarkAt, askInput, canMixPreview, canTrim, captionClip, captionJob, chooseVideo, ck, duplicateClip,
-    editBoundary, editingCaptionJob, exportOnly, goHome, musicPlayer, openExport, openInEdits, playerPlaying,
-    previewClip, projectBusy, removeClip, removeMarkId, resetTimeline, sequence, setFramePosition, splitAtPlayhead,
+    addClip, addMarkAt, captionClip, chooseVideo, ck, duplicateClip, editBoundary, exportOnly, goHome, openExport,
+    openInEdits, previewClip, projectBusy, removeClip, removeMarkId, resetTimeline, setFramePosition, splitAtPlayhead,
     TABS, titleClip, togglePanel, togglePlay, trimSection, updateClip,
   } = context
+  const playerPlaying = usePlayerPlaying()
+  const canMixPreview = useCanMixPreview()
+  const canTrim = useCanTrim()
+  const editingCaptionJob = useEditingCaptionJob()
   const canSaveRange = useCanSaveRange()
   const canPosition = useCanPosition()
   const { toSource } = useTimelineScale()
@@ -103,7 +99,7 @@ export function useClipMenus(context: ClipMenusContext) {
         run: () => {
           video.current?.pause()
           musicPlayer.current?.pause()
-          sequence.player.current?.pause()
+          sequenceNow().player.current?.pause()
           setVoiceSource({ path: source.path, range: [clip.start, clip.end] })
         },
       }] : []),

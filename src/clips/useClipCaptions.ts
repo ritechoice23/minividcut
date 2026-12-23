@@ -2,14 +2,12 @@
 // captions, editing and styling them, and caption files.
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { confirm, open, save } from '@tauri-apps/plugin-dialog'
-import { useCallback, useMemo, useRef, useState } from 'react'
-import type { CaptionModel, CaptionProgress } from '../CaptionEditor'
+import { useCallback } from 'react'
 import { captionSlice, DEFAULT_CAPTION_STYLE, restyleCaptionedClip, type CaptionStyle, type CaptionTrack } from '../captions'
 import type { Clip } from '../clip'
 import { captionFileName, exportedCues, placeCues } from '../clip-subtitles'
 import { parseSubtitles, toAss, toSrt, toVtt } from '../subtitles'
-import { runCaptionJob as runCaptionJobFor, type CaptionAction, type CaptionJob, type CaptionTarget } from './caption-job'
-import type { CaptionTab } from './CaptionsSheet'
+import { runCaptionJob as runCaptionJobFor, type CaptionAction, type CaptionTarget } from './caption-job'
 import { message, setClips, setDraftCaptions } from './editor-shared'
 import { importLock, selectDuration, sourceRequest, useSession } from './session-store'
 import { setCaptionsOpen, setEditStatus, setRenaming } from './ui-store'
@@ -20,6 +18,10 @@ import { recordEdit, recordRapidEdit } from './edit-actions'
 import { useHasKeptEdit } from './derived'
 import { selectClip } from './timeline-actions'
 import { speech, withSpeech } from './speech-queue'
+import {
+  captionJob, refreshCaptionModel, setCaptionProgress, setCaptionStatus, setCaptionTab, sharedCaptionStyle, useActiveCaptions,
+  useCaptionKey, useCaptionState, useCurrentCaptions, useEditingCaptionJob, useReviewed,
+} from './caption-store'
 
 export type ClipCaptionsContext = {
 
@@ -31,33 +33,21 @@ export function useClipCaptions(context: ClipCaptionsContext) {
   const range = useClipDocument(state => state.range)
   const clips = useClipDocument(state => state.clips)
   const selectedId = useClipDocument(state => state.selectedId)
-  const sections = useClipDocument(state => state.sections)
   const keptRanges = useClipDocument(state => state.keptRanges)
   const reviewIndex = useClipDocument(state => state.reviewIndex)
-  const draftCaptions = useClipDocument(state => state.draftCaptions)
   const selectedClip = useClipDocument(selectSelectedClip)
   const busy = useExportState(selectBusy)
   const source = useSession(state => state.source)
   const duration = useSession(selectDuration)
-  // The Captions panel has two tabs: the words themselves, and how they look.
-  const [captionTab, setCaptionTab] = useState<CaptionTab>('captions')
-  const [captionModel, setCaptionModel] = useState<CaptionModel | null>(null)
-  const [captionProgress, setCaptionProgress] = useState<CaptionProgress | null>(null)
-  const [captionStatus, setCaptionStatus] = useState<{ key: string; text: string } | null>(null)
-  const sharedCaptionStyle = useRef<CaptionStyle | null>(null)
-  const captionJob = useRef<CaptionJob | null>(null)
-  const reviewed = reviewIndex === null ? undefined : sections[reviewIndex]
-  const captionKey = selectedClip ? `clip-${selectedClip.id}` : reviewed ? `section-${reviewed.start}-${reviewed.end}` : 'range'
-  const currentCaptions = selectedClip ? selectedClip.captions : draftCaptions[captionKey]
-  const activeCaptions = useMemo(() => captionSlice(currentCaptions, range), [currentCaptions, range])
+  const captionTab = useCaptionState(state => state.captionTab)
+  const captionModel = useCaptionState(state => state.captionModel)
+  const captionProgress = useCaptionState(state => state.captionProgress)
+  const captionStatus = useCaptionState(state => state.captionStatus)
+  const reviewed = useReviewed()
+  const captionKey = useCaptionKey()
+  const currentCaptions = useCurrentCaptions()
+  const activeCaptions = useActiveCaptions()
   const captionsRunning = captionProgress !== null
-  const hasDraftCaptions = Object.values(draftCaptions).some(track => track?.cues.length)
-
-  const refreshCaptionModel = useCallback(async () => {
-    const info = await invoke<CaptionModel>('caption_model')
-    setCaptionModel(info)
-    return info
-  }, [])
 
   const openCaptions = (key = captionKey) => {
     setRenaming(null)
@@ -112,7 +102,7 @@ export function useClipCaptions(context: ClipCaptionsContext) {
     selectClip(clip)
     openCaptions(`clip-${clip.id}`)
   }
-  const editingCaptionJob = captionsRunning && Boolean(captionJob.current?.keys.has(captionKey))
+  const editingCaptionJob = useEditingCaptionJob()
   const captionLabel = selectedClip ? selectedClip.title || `Clip ${String(clips.indexOf(selectedClip) + 1).padStart(2, '0')}`
     : reviewed ? `Section ${(reviewIndex ?? 0) + 1}` : 'Current range'
   // Caption files: read one onto the clip, or write the clip's captions as the export shows them.

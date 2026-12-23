@@ -4,7 +4,6 @@ import { isTauri } from '@tauri-apps/api/core'
 import { confirm } from '@tauri-apps/plugin-dialog'
 import { useEffect } from 'react'
 import { agentMessage, agentMeta } from '../agents'
-import type { CaptionModel } from '../CaptionEditor'
 import type { Clip } from '../clip'
 import { writeClipTitle } from './clip-titles'
 import { AUTO_TITLES_KEY, message, setClips, TITLE_DOWNLOAD_KEY } from './editor-shared'
@@ -15,15 +14,16 @@ import { describedClips, setAutoTitles, setRequestedTitle, setTitleError, setTit
 import { useClipDocument } from './document-store'
 import { useApp } from '../app-store'
 import { withSpeech } from './speech-queue'
+import { refreshCaptionModel, useCaptionsRunning } from './caption-store'
+import { useFind } from './find-store'
 
 export type ClipTitlesContext = {
-  captionsRunning: boolean
-  momentRunning: boolean
-  refreshCaptionModel: () => Promise<CaptionModel>
+
 }
 
 export function useClipTitles(context: ClipTitlesContext) {
-  const { captionsRunning, momentRunning, refreshCaptionModel } = context
+  const momentRunning = useFind(state => state.momentRunning)
+  const captionsRunning = useCaptionsRunning()
   const preferences = useApp(state => state.preferences)
   const settingsOpen = useApp(state => state.settingsOpen)
   const clips = useClipDocument(state => state.clips)

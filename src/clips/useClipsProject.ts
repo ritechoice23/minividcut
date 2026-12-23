@@ -4,7 +4,7 @@ import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { confirm, open, save } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react'
-import type { CaptionCue, CaptionStyle } from '../captions'
+import type { CaptionCue } from '../captions'
 import { MAX_CLIPS, validRange, type Clip, type Range } from '../clip'
 import { parseDraft, type Draft, type VideoInfo } from '../clip-draft'
 import type { EditSnapshot } from '../clip-history'
@@ -12,13 +12,11 @@ import { playbackClock } from '../editor-store'
 import { shotsToClips } from '../folder-shots'
 import type { FolderTarget } from '../FolderProject'
 import type { LibraryVideo } from '../library'
-import type { Moment, MomentSearchStatus } from '../moments'
 import {
   cleanProjectName, isProjectId, newProjectId, readProjects, removeProject, uniqueName, upsertProject, writeProjects,
 } from '../projects'
 import { episodeLink } from '../publish'
 import { extendReadyFootage } from '../timeline'
-import type { CaptionJob } from './caption-job'
 import { clipDocument, mapHistory, openDocument, openedDocument, selectSelectedClip, useClipDocument } from './document-store'
 import { DRAFT_KEY, draftProject, saveProjectFile, touchProject } from './drafts'
 import { EXTENSIONS, message, setKeptRanges, setRange, type LinkProgress } from './editor-shared'
@@ -30,31 +28,25 @@ import { setAppTab, setFormat, setQuality, setSettingsOpen, useApp } from '../ap
 import { captionEditAt, designTextEdit } from './edit-actions'
 import { setPlaybackTime } from './playback-actions'
 import { speech } from './speech-queue'
+import { captionJob, setCaptionStatus, sharedCaptionStyle } from './caption-store'
+import { setMomentPicks, setMoments, setMomentStatus, stopMomentSearch } from './find-store'
 
 export type ClipsProjectContext = {
   cancelSpeakerSearch: () => void
-  captionJob: RefObject<CaptionJob | null>
   clearClipPictures: () => void
   clearFilmstrip: () => void
   importMusicRef: RefObject<(path: string, scope: "project" | "clip") => Promise<void>>
   recovery: Draft | null
   refreshProjects: () => void
-  setCaptionStatus: Dispatch<SetStateAction<{ key: string; text: string; } | null>>
   setFolderTarget: Dispatch<SetStateAction<FolderTarget | null>>
-  setMomentPicks: Dispatch<SetStateAction<Set<string>>>
-  setMoments: Dispatch<SetStateAction<Moment[]>>
-  setMomentStatus: Dispatch<SetStateAction<MomentSearchStatus>>
   setRecovery: Dispatch<SetStateAction<Draft | null>>
   setSharedAddTarget: Dispatch<SetStateAction<string | null>>
-  sharedCaptionStyle: RefObject<CaptionStyle | null>
-  stopMomentSearch: () => void
 }
 
 export function useClipsProject(context: ClipsProjectContext) {
   const {
-    cancelSpeakerSearch, captionJob, clearClipPictures, clearFilmstrip, importMusicRef, recovery, refreshProjects,
-    setCaptionStatus, setFolderTarget, setMomentPicks, setMoments, setMomentStatus, setRecovery, setSharedAddTarget,
-    sharedCaptionStyle, stopMomentSearch,
+    cancelSpeakerSearch, clearClipPictures, clearFilmstrip, importMusicRef, recovery, refreshProjects, setFolderTarget,
+    setRecovery, setSharedAddTarget,
   } = context
   const preferences = useApp(state => state.preferences)
   const draftFormat = useApp(state => state.draftFormat)

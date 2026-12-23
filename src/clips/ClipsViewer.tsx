@@ -4,7 +4,7 @@ import { convertFileSrc } from '@tauri-apps/api/core'
 import { FolderOpen, LoaderCircle } from 'lucide-react'
 import type { PointerEvent, RefObject } from 'react'
 import { CaptionPreview } from '../CaptionPreview'
-import type { CaptionCue, CaptionStyle } from '../captions'
+import type { CaptionStyle } from '../captions'
 import type { Clip } from '../clip'
 import { clipColorCss } from '../clip-color'
 import type { Draft } from '../clip-draft'
@@ -21,28 +21,24 @@ import { setMuted, setNotice, setPlaying, setPreviewVolume, setVisibleHint, useU
 import { selectBusy, useExportState } from './export-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
 import { setFormat } from '../app-store'
-import { useCanPosition, useClipName, useDisabled, useOutputFormat, useOutputFraming, useSelectedLocked, useTimelineScale } from './derived'
+import { useCanPosition, useClipName, useDisabled, useOutputFormat, useOutputFraming, usePlayerPlaying, useSelectedLocked, useTimelineScale } from './derived'
 import { seek, setPlaybackTime, stopSequence } from './playback-actions'
 import { closeClipPreview, selectClip } from './timeline-actions'
+import { useActiveCaptions, useEditingCaptionJob } from './caption-store'
+import { musicPlayer, setMusicPlayer, useCanMixPreview, useMusicPath } from './music-store'
 
 export type ClipsViewerProps = {
-  activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
   activeDesign: DesignLayer[]
   addDesignKey: string
-  canMixPreview: boolean
   changeDesign: (entry: DesignEntry, next: DesignLayer) => void
   chooseVideo: (draft?: Draft) => Promise<void>
   clipFrames: Record<number, string>
   designEntries: DesignEntry[]
   designImages: { images: Map<string, ImageBitmap>; missing: Set<string>; }
-  editingCaptionJob: boolean
   endPan: () => void
   movePan: (event: PointerEvent<HTMLDivElement>) => void
-  musicPath: string
-  musicPlayer: RefObject<HTMLAudioElement | null>
   nextClip: Clip | undefined
   objectPosition: string
-  playerPlaying: boolean
   previousClip: Clip
   resumeAfterSourceSwap: RefObject<boolean>
   saveCaptionStyle: (style: CaptionStyle) => void
@@ -51,7 +47,6 @@ export type ClipsViewerProps = {
   sequence: ReturnType<typeof useSequenceCompositor>
   sequenceActive: boolean
   sequenceKey: string
-  setMusicPlayer: (audio: HTMLAudioElement | null) => void
   showCaptionEditor: boolean
   startPan: (event: PointerEvent<HTMLDivElement>) => void
   syncMusic: (force?: boolean) => void
@@ -61,11 +56,15 @@ export type ClipsViewerProps = {
 
 export function ClipsViewer(props: ClipsViewerProps) {
   const {
-    activeCaptions, activeDesign, addDesignKey, canMixPreview, changeDesign, chooseVideo, clipFrames, designEntries,
-    designImages, editingCaptionJob, endPan, movePan, musicPath, musicPlayer, nextClip, objectPosition, playerPlaying,
-    previousClip, resumeAfterSourceSwap, saveCaptionStyle, seekPlayback, selectedLayerId, sequence, sequenceActive,
-    sequenceKey, setMusicPlayer, showCaptionEditor, startPan, syncMusic, togglePlay, useProxy,
+    activeDesign, addDesignKey, changeDesign, chooseVideo, clipFrames, designEntries, designImages, endPan, movePan,
+    nextClip, objectPosition, previousClip, resumeAfterSourceSwap, saveCaptionStyle, seekPlayback, selectedLayerId,
+    sequence, sequenceActive, sequenceKey, showCaptionEditor, startPan, syncMusic, togglePlay, useProxy,
   } = props
+  const playerPlaying = usePlayerPlaying()
+  const musicPath = useMusicPath()
+  const canMixPreview = useCanMixPreview()
+  const activeCaptions = useActiveCaptions()
+  const editingCaptionJob = useEditingCaptionJob()
   const canPosition = useCanPosition()
   const { toView, compact, duration: timelineDuration } = useTimelineScale()
   const disabled = useDisabled()

@@ -3,8 +3,8 @@
 // the frame sits in the picture.
 import { Channel, invoke } from '@tauri-apps/api/core'
 import type { LucideIcon } from 'lucide-react'
-import type { PointerEvent as ReactPointerEvent, RefObject } from 'react'
-import { captionSlice, type CaptionCue, type CaptionStyle } from '../captions'
+import type { PointerEvent as ReactPointerEvent } from 'react'
+import { captionSlice, type CaptionCue } from '../captions'
 import {
   clipSegments, deleteFromRanges, keptDuration, keptParts, MAX_CLIPS, MIN_RANGE, moveBoundary, resizeClipEdge, stamp,
   validRange, withSegments, type Clip, type Range,
@@ -12,11 +12,9 @@ import {
 import type { DesignLayer } from '../design-layers'
 import { activeTime, playbackClock } from '../editor-store'
 import { frameTravel, panPosition, positionOnFace, type FramePosition } from '../framing'
-import type { useSequenceCompositor } from '../sequence-compositor'
 import { addMark, removeMark, stepMark, updateMark } from '../shared/marks'
 import { cutTotal, findCuts, removeCuts, wordsIn } from '../tighten'
 import { panTimeline, timelineTime } from '../timeline'
-import type { CaptionJob } from './caption-job'
 import {
   message, setClips, setDraftCaptions, setDraftDesign, setFraming, setKeptRanges, setMarks, setPositions, setRange,
   setReviewIndex, setSections, setSelectedDesignId, setSelectedId,
@@ -27,30 +25,26 @@ import { selectBusy, useClipLocked, useExportState } from './export-store'
 import { playingMoment, setSpeakerProgress, speakerJob } from './speech-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
 import { recordEdit } from './edit-actions'
-import { useCanPosition, useOutputFormat, useOutputFraming, useOutputPosition, useSelectedLocked, useTimelineScale } from './derived'
-import { seek, stopSequence } from './playback-actions'
+import { useCanPosition, useCanTrim, useOutputFormat, useOutputFraming, useOutputPosition, useSelectedLocked, useTimelineScale } from './derived'
+import { seek, sequenceNow, stopSequence } from './playback-actions'
 import { revealTimelineTime, selectClip } from './timeline-actions'
 import { useTimelineWindow } from './useTimelineView'
+import { captionJob, useActiveCaptions, useCaptionKey } from './caption-store'
+import { musicPlayer } from './music-store'
 
 export type TimelineEditingContext = {
-  activeCaptions: { cues: CaptionCue[]; style: CaptionStyle; } | undefined
   activeFormat: { ratio: string; aspect: number; size: string; label: string; icon: LucideIcon; } | { ratio: string; aspect: number; size: string; label: string; icon: LucideIcon; }
-  canTrim: boolean
-  captionJob: RefObject<CaptionJob | null>
-  captionKey: string
   localDesign: DesignLayer[] | undefined
-  musicPlayer: RefObject<HTMLAudioElement | null>
   resetWheelZoom: () => void
   sendSpeakerCancellation: (jobId: string) => void
-  sequence: ReturnType<typeof useSequenceCompositor>
   transcript: CaptionCue[]
 }
 
 export function useTimelineEditing(context: TimelineEditingContext) {
-  const {
-    activeCaptions, activeFormat, canTrim, captionJob, captionKey, localDesign, musicPlayer, resetWheelZoom,
-    sendSpeakerCancellation, sequence, transcript,
-  } = context
+  const { activeFormat, localDesign, resetWheelZoom, sendSpeakerCancellation, transcript } = context
+  const canTrim = useCanTrim()
+  const activeCaptions = useActiveCaptions()
+  const captionKey = useCaptionKey()
   const previewAspect = useSession(state => state.previewAspect)
   const canPosition = useCanPosition()
   const { toView, toSource, joined, compact, duration: timelineDuration } = useTimelineScale()
@@ -442,7 +436,7 @@ export function useTimelineEditing(context: TimelineEditingContext) {
     event.stopPropagation()
     event.currentTarget.setPointerCapture(event.pointerId)
     video.current?.pause()
-    if (sequence.path) sequence.player.current.pause()
+    if (sequenceNow().path) sequenceNow().player.current.pause()
     timelinePanned.current = true
     const rect = track.current.getBoundingClientRect()
     playheadOffset.current = event.clientX - rect.left - pct(playbackClock.get()) * rect.width / 100

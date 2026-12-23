@@ -1,39 +1,33 @@
 // Playing the Clips video: seeking, play and pause for the source, the joined preview and the
 // music mix, and stepping the playhead.
-import { useCallback, type RefObject } from 'react'
+import { useCallback } from 'react'
 import type { Bookends } from '../bookends'
-import type { CaptionTrack } from '../captions'
 import { validRange, type Range } from '../clip'
 import { activeTime, playbackClock } from '../editor-store'
-import type { Music } from '../music'
-import type { useSequenceCompositor } from '../sequence-compositor'
 import { message } from './editor-shared'
 import { playUntil, selectDuration, useSession, videoElement } from './session-store'
 import { setNotice, useUi } from './ui-store'
 import { useExportState } from './export-store'
 import { useClipDocument } from './document-store'
 import { useOutputFormat, useOutputFraming, useOutputPosition, useTimelineScale } from './derived'
-import { seek } from './playback-actions'
+import { seek, sequenceNow } from './playback-actions'
 import { closeClipPreview } from './timeline-actions'
 import { playingMoment } from './speech-store'
+import { useCurrentCaptions } from './caption-store'
+import { musicPlayer, useActiveMusic, useMusicPath } from './music-store'
 
 export type ClipPlaybackContext = {
-  activeMusic: Music | null
   bookends: Bookends
-  currentCaptions: CaptionTrack | undefined
-  musicPath: string
-  musicPlayer: RefObject<HTMLAudioElement | null>
   previewSegments: Range[]
-  sequence: ReturnType<typeof useSequenceCompositor>
   sequenceActive: boolean
   sequenceKey: string
 }
 
 export function useClipPlayback(context: ClipPlaybackContext) {
-  const {
-    activeMusic, bookends, currentCaptions, musicPath, musicPlayer, previewSegments, sequence, sequenceActive,
-    sequenceKey,
-  } = context
+  const { bookends, previewSegments, sequenceActive, sequenceKey } = context
+  const activeMusic = useActiveMusic()
+  const musicPath = useMusicPath()
+  const currentCaptions = useCurrentCaptions()
   const { toView, toSource } = useTimelineScale()
   const format = useOutputFormat()
   const framing = useOutputFraming()
@@ -61,7 +55,7 @@ export function useClipPlayback(context: ClipPlaybackContext) {
     video.current?.pause()
     musicPlayer.current?.pause()
     setNotice('')
-    void sequence.play({
+    void sequenceNow().play({
       path: source.path, range, segments: previewSegments, captions: currentCaptions, music: activeMusic,
       musicPath, muted, bookends, options: { format, framing, position },
       startAtSource: activeTime(),
@@ -69,11 +63,11 @@ export function useClipPlayback(context: ClipPlaybackContext) {
   }
 
   const toggleSequence = () => {
-    if (sequence.preparing) {
+    if (sequenceNow().preparing) {
       closeClipPreview()
       return
     }
-    const player = sequence.player.current
+    const player = sequenceNow().player.current
     if (!player) return
     if (player.paused) void player.play().catch(error => setNotice(message(error)))
     else player.pause()
@@ -131,10 +125,10 @@ export function useClipPlayback(context: ClipPlaybackContext) {
   }
 
   const seekPlayback = (offset: number) => {
-    const player = sequence.player.current
-    if (sequence.path && player.readyState > 0) { // its player always exists and says it's ready, so check the preview shows
+    const player = sequenceNow().player.current
+    if (sequenceNow().path && player.readyState > 0) { // its player always exists and says it's ready, so check the preview shows
       player.seek(player.currentTime + offset)
-    } else if (!sequence.preparing) seek(toSource(toView(playbackClock.get()) + offset))
+    } else if (!sequenceNow().preparing) seek(toSource(toView(playbackClock.get()) + offset))
   }
   return { captionSeek, captionPlayhead, playSequence, togglePlay, playMusicMix, seekPlayback }
 }

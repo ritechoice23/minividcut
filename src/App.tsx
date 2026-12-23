@@ -3,8 +3,8 @@ import type { ReactNode } from 'react'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { confirm, open, save } from '@tauri-apps/plugin-dialog'
 import {
-  AudioLines, Clapperboard, Crop, FolderOpen, Keyboard, Layers, LoaderCircle, Music2, Palette, Scissors, Split, Subtitles,
-  WandSparkles, X, Video,
+  AudioLines, Clapperboard, Crop, FolderOpen, Layers, LoaderCircle, Music2, Palette, Scissors, Split, Subtitles, WandSparkles,
+  Video,
 } from 'lucide-react'
 import { clipSegments, keptDuration, keptParts, MAX_CLIPS, segmentAt, splitRange, stamp, validRange } from './clip'
 import type { Clip, Range } from './clip'
@@ -52,7 +52,6 @@ import { newProjectId, readProjects } from './projects'
 import { readDraft, saveProjectFile, startupWork } from './clips/drafts'
 import type { VideoInfo } from './clip-draft'
 import type { ActivityJob } from './ActivityPanel'
-import { ExportDialog } from './ExportDialog'
 import { usePublisher } from './usePublisher'
 import { useShortcuts } from './shortcuts'
 import { clipKeyLabel } from './clip-actions'
@@ -69,7 +68,7 @@ import { playbackClock, useEditor } from './editor-store'
 import { FramePanel } from './clips/FramePanel'
 import { FORMATS } from './clips/ViewerParts'
 import {
-  AUTO_TITLES_KEY, TITLE_DOWNLOAD_KEY, EXPORT_FOLDER_KEY, EXTENSIONS, musicTrackName, message, Key, setClips, setSelectedDesignId,
+  AUTO_TITLES_KEY, TITLE_DOWNLOAD_KEY, EXPORT_FOLDER_KEY, EXTENSIONS, musicTrackName, message, setClips, setSelectedDesignId,
   type ExportBatch, type LinkProgress, type Panel,
 } from './clips/editor-shared'
 import { type ListenJob } from './clips/listen'
@@ -98,6 +97,8 @@ import { ClipsViewer } from './clips/ClipsViewer'
 import { ClipsTimeline } from './clips/ClipsTimeline'
 import { AppTopBar } from './AppTopBar'
 import { ClipsRail } from './clips/ClipsRail'
+import { ClipsExportDialog } from './clips/ClipsExportDialog'
+import { ShortcutsDialog } from './clips/ShortcutsDialog'
 
 export function App() {
   const capture = useCapture()
@@ -1237,48 +1238,17 @@ export function App() {
 
       <ContextMenu menu={contextMenu} onClose={closeContextMenu} />
       <CommandPalette open={paletteOpen} commands={commands} recentIds={guidance.recentCommandIds} onRun={rememberCommand} onClose={() => setPaletteOpen(false)} />
-      <ExportDialog open={exportOpen} items={exportItems} checked={checkedExports} aspect={activeFormat.aspect}
-        episodeUrl={source?.episodeUrl} episodeProjectId={source?.episodeProjectId}
-        selectedId={selectedClip?.id ?? null} format={draftFormat} quality={draftQuality} folder={exportFolder}
-        fileNameParts={preferences.fileNameParts} running={busy} canceling={cancelingExport} summary={summary && (busy || exportIsCurrent) ? summary : null}
-        publish={{
-          configured: publisher.configured, accounts: publisher.accounts, selected: publisher.selectedKeys, onToggleTarget: publisher.toggleTarget,
-          hasYouTube: publisher.hasYouTube, hasTikTok: publisher.hasTikTok, destinations: publisher.destinations,
-          enabled: publisher.enabled, privacy: publisher.privacy, description: publisher.description, madeForKids: publisher.madeForKids,
-          edits: publisher.edits, onEdit: publisher.editClip,
-          busy: publisher.busy, counts: publisher.counts, targetCounts: publisher.targetCounts, batchAccounts: publisher.batchAccounts,
-          onEnabled: publisher.setEnabled, onPrivacy: publisher.selectPrivacy,
-          onDescription: publisher.setDescription, onMadeForKids: publisher.setMadeForKids,
-          interrupted: publisher.interrupted, onResume: publisher.resume, onDiscardInterrupted: publisher.discardInterrupted,
-          onRetry: publisher.retry, onCancelClip: publisher.cancelClip, onCancelUploads: publisher.cancel, onRetryAll: publisher.retryAll,
-          keepCopy: publisher.keepCopy, onKeepCopy: publisher.setKeepCopy, publishOnly: publisher.publishOnly,
-          duplicatesOf: publisher.duplicatesOf, checkingDuplicates: publisher.checkingDuplicates, duplicateCheckFailed: publisher.duplicateCheckFailed,
-          schedule: {
-            when: publisher.when, settings: publisher.settings, taken: publisher.taken, onWhen: publisher.setWhen, onFirstDate: publisher.setFirstDate,
-            onPerDay: publisher.changePerDay, onTime: publisher.changeTime, onShuffle: publisher.setShuffle, onShuffleAgain: publisher.shuffleAgain,
-          },
-          onOpenSettings: () => { setSettingsSection(publisher.youtube.configured ? 'youtube' : publisher.tiktok.configured ? 'tiktok' : 'meta'); setExportOpen(false); setSettingsOpen(true) },
-        }}
-        onClose={() => setExportOpen(false)}
-        onToggle={id => setExportChecked(() => {
-          const next = new Set(checkedExports)
-          if (next.has(id)) next.delete(id)
-          else next.add(id)
-          return next
-        })}
-        onCheckAll={ids => setExportChecked(new Set(ids))}
-        onFormat={setFormat} onQuality={setQuality}
-        onChangeFolder={() => void chooseExportFolder()} onExport={startExport} onCancel={cancelExport} onCancelClip={cancelClipExport}
-        onShowFolder={() => void invoke('open_export_folder').catch(error => setNotice(message(error)))}
-        onAddCaptions={addCaptionsFor} />
-      {shortcuts && <div className="modal-backdrop" onClick={() => setShortcuts(false)}>
-        <section className="shortcut-dialog" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" onClick={event => event.stopPropagation()}
-          onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setShortcuts(false) } }}>
-          <div className="section-title"><h2 className="display-title">Keyboard shortcuts</h2><button autoFocus className="icon-button" aria-label="Close shortcuts" onClick={() => setShortcuts(false)}><X size={18} /></button></div>
-          <dl>{SHORTCUTS.map(([label, key]) =>
-            <div key={label}><dt>{label}</dt><dd><Key>{key}</Key></dd></div>)}</dl>
-        </section>
-      </div>}
+      <ClipsExportDialog
+        activeFormat={activeFormat} addCaptionsFor={addCaptionsFor} busy={busy} cancelClipExport={cancelClipExport}
+        cancelExport={cancelExport} cancelingExport={cancelingExport} checkedExports={checkedExports}
+        chooseExportFolder={chooseExportFolder} draftFormat={draftFormat} draftQuality={draftQuality}
+        exportFolder={exportFolder} exportIsCurrent={exportIsCurrent} exportItems={exportItems} exportOpen={exportOpen}
+        preferences={preferences} publisher={publisher} selectedClip={selectedClip} setExportChecked={setExportChecked}
+        setExportOpen={setExportOpen} setFormat={setFormat} setNotice={setNotice} setQuality={setQuality}
+        setSettingsOpen={setSettingsOpen} setSettingsSection={setSettingsSection} source={source}
+        startExport={startExport} summary={summary}
+      />
+      <ShortcutsDialog open={shortcuts} onClose={() => setShortcuts(false)} shortcuts={SHORTCUTS} />
     </div>
   )
 }

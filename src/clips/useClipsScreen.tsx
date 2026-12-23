@@ -4,11 +4,9 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { AudioLines, Clapperboard, Crop, FolderOpen, Layers, LoaderCircle, Music2, Palette, Scissors, Split, Subtitles, WandSparkles } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
-import type { ActivityJob } from '../ActivityPanel'
 import { setAppTab, setFormat, setPreferences, useApp } from '../app-store'
 import { effectiveBookends } from '../bookends'
 import { BookendsMenu } from '../BookendsMenu'
-import { progressLabel } from '../CaptionEditor'
 import { clipsNeedingCaptions, type CaptionCue } from '../captions'
 import { clipSegments, keptParts, MAX_CLIPS, segmentAt, splitRange, validRange, type Range } from '../clip'
 import { clipKeyLabel } from '../clip-actions'
@@ -34,7 +32,6 @@ import { readEditorGuidance, RECENT_COMMAND_LIMIT, writeEditorGuidance, type Age
 import { StudioVoice } from '../recording/StudioVoice'
 import { useSequenceCompositor } from '../sequence-compositor'
 import { useShortcuts } from '../shortcuts'
-import { labelRows, snapTime, timelineFrames, timelineOverlaps, timelineWindow } from '../timeline'
 import { visiblePieces } from '../timeline-axis'
 import { TranscriptEditor } from '../TranscriptEditor'
 import type { AppUpdate } from '../useAppUpdate'
@@ -53,17 +50,18 @@ import { EXPORT_FOLDER_KEY, EXTENSIONS, message, musicTrackName, setClips, setSe
 import { exportLock, setExportFolder, useExportState } from './export-store'
 import { FindPanel } from './FindPanel'
 import { FramePanel } from './FramePanel'
-import { followPlayhead, sequenceHandle, stopSequence } from './playback-actions'
+import { sequenceHandle, stopSequence } from './playback-actions'
 import { activeProjectId, fileDialog, importLock, nextId, selectLinkPercent, setVoiceSource, sourceRequest, useSession, videoElement } from './session-store'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { createSpeechQueue } from './speech-queue'
 import { momentCache, setSpeakerProgress, setTitleError, speakerJob, titledClips, useSpeech } from './speech-store'
 import { closeClipPreview, closePanel, selectClip } from './timeline-actions'
-import { closeContextMenu, closeToolbarMenu, scrollEcho, setClipPreview, setClipReviewOpen, setGuide, setMomentsOpen, setNotice, setPaletteOpen, setPanel, setPlaying, setShortcuts, setSnapAt, setSplitMode, setTimelineStart, setTimelineZoom, setToolbarMenu, setVisibleHint, timelineBody, timelinePanned, timelineScroll, timelineTrack, useUi } from './ui-store'
+import { closeContextMenu, closeToolbarMenu, setClipPreview, setClipReviewOpen, setGuide, setMomentsOpen, setNotice, setPaletteOpen, setPanel, setPlaying, setShortcuts, setSplitMode, setTimelineStart, setTimelineZoom, setToolbarMenu, setVisibleHint, timelineBody, timelinePanned, useUi } from './ui-store'
 import { useClipCaptions } from './useClipCaptions'
 import { useClipCommands } from './useClipCommands'
 import { useClipDesign } from './useClipDesign'
 import { useClipExport } from './useClipExport'
+import { clipsActivity, clipsStatusLine, exportResultText } from './activity'
 import { useClipList } from './useClipList'
 import { useClipMenus } from './useClipMenus'
 import { useClipMusic } from './useClipMusic'
@@ -74,9 +72,10 @@ import { useClipTitles } from './useClipTitles'
 import { useClipTranscript } from './useClipTranscript'
 import { useFindClips } from './useFindClips'
 import { useTimelineEditing } from './useTimelineEditing'
-import { useClipPictures, useFilmstrip, useSoundPeaks } from './useTimelinePictures'
+import { useClipPictures } from './useTimelinePictures'
 import { useTimelineWheel } from './useTimelineWheel'
 import { FORMATS } from './ViewerParts'
+import { useTimelineView } from './useTimelineView'
 
 export type ClipsScreenContext = {
   agentIssue: AgentId | null
@@ -134,9 +133,7 @@ export function useClipsScreen(context: ClipsScreenContext) {
   const clipReviewOpen = useUi(state => state.clipReviewOpen)
   const selectedId = useClipDocument(state => state.selectedId)
   const timelineZoom = useUi(state => state.timelineZoom)
-  const timelineStart = useUi(state => state.timelineStart)
   const grabbingTimeline = useUi(state => state.grabbingTimeline)
-  const wheelView = useRef({ duration: 0, zoom: 1, start: 0, span: 0 })
   const playing = useUi(state => state.playing)
   const sequencePlaying = useEditor(state => state.sequencePlaying)
   const muted = useUi(state => state.muted)
@@ -250,74 +247,7 @@ export function useClipsScreen(context: ClipsScreenContext) {
   const positionAxis = Math.abs(travel.x) > 0.001 ? 'x' : Math.abs(travel.y) > 0.001 ? 'y' : null
   const canPosition = Boolean(positionAxis && hasSource && !loading && !selectedLocked && preview !== 'preparing' && preview !== 'unavailable')
   const { joined, canCloseGaps, compact, toView, toSource, duration: timelineDuration } = useTimelineScale()
-  const viewRange = { start: toView(range.start), end: toView(range.end) }
-  const visibleTime = timelineWindow(timelineDuration, timelineZoom, timelineStart)
-  wheelView.current = { duration: timelineDuration, zoom: timelineZoom, start: visibleTime.start, span: visibleTime.span }
-  const pct = (value: number) => visibleTime.span
-    ? Math.max(0, Math.min(100, 100 * (toView(value) - visibleTime.start) / visibleTime.span)) : 0
-  // Markers on the source video. One that falls in footage cut out of the joined timeline stays saved and shows again if the footage returns.
-  const markShown = (at: number) => !compact || joined.some(part => at >= part.start - 1e-6 && at <= part.end + 1e-6)
-  const markOnScreen = (at: number) => {
-    if (!markShown(at)) return false
-    const view = toView(at)
-    return view >= visibleTime.start - 1e-6 && view <= visibleTime.start + visibleTime.span + 1e-6
-  }
-  const snapAt = useUi(state => state.snapAt)
-  useEffect(() => {
-    if (snapAt === null) return
-    const clear = () => setSnapAt(null)
-    window.addEventListener('pointerup', clear)
-    window.addEventListener('pointercancel', clear)
-    return () => { window.removeEventListener('pointerup', clear); window.removeEventListener('pointercancel', clear) }
-  }, [snapAt === null])
-  /**
-   * Pulls a dragged edge onto a nearby marker or the edge of another clip, in timeline seconds.
-   * The playhead is left out: it follows the edge while dragging, so it would hold the edge in place.
-   * Holding Alt switches snapping off.
-   */
-  const snapView = (wanted: number, skip: number | null, bypass: boolean) => {
-    const width = timelineTrack.current?.getBoundingClientRect().width
-    if (bypass || !width) { setSnapAt(null); return wanted }
-    const points = [...marks.filter(mark => markShown(mark.at)).map(mark => mark.at), ...clips.filter(clip => clip.id !== skip).flatMap(clip => [clip.start, clip.end])].map(toView)
-    const snapped = snapTime(wanted, points, 7 / width * visibleTime.span)
-    setSnapAt(snapped !== wanted ? snapped : null)
-    return snapped
-  }
-  const sourcePath = source?.path
-  const soundPeaks = useSoundPeaks(sourcePath, duration)
-  const timelinePeaks = useMemo(() => compact && soundPeaks.length
-    ? soundPeaks.map((_, i) => soundPeaks[Math.min(soundPeaks.length - 1,
-      Math.floor(toSource((i + 0.5) * timelineDuration / soundPeaks.length) / duration * soundPeaks.length))])
-    : soundPeaks, [compact, soundPeaks, duration, timelineDuration, toSource])
-  const filmTiles = timelineFrames(timelineDuration, timelineZoom, visibleTime.start)
-    .map(tile => ({ ...tile, time: toSource(tile.time) })).filter(tile => tile.time <= duration)
-  const overviewTiles = timelineFrames(duration, 1, 0)
-  const tileTimes = filmTiles.map(tile => tile.time).join(',')
-  const overlaps = useMemo(() => timelineOverlaps(clips.flatMap(clipSegments)), [clips])
-  // Overlapping clips get their own label row so a short clip inside a long one stays visible and clickable.
-  const labelRowOf = useMemo(() => labelRows(clips), [clips])
-  const labelRowCount = Math.max(1, ...Array.from(labelRowOf.values(), row => row + 1))
-  const { frames, clear: clearFilmstrip } = useFilmstrip(source, tileTimes, playing && timelineZoom > 1)
-  useEffect(() => {
-    const bar = timelineScroll.current
-    if (!bar || !visibleTime.maxStart) return
-    const left = (bar.scrollWidth - bar.clientWidth) * visibleTime.start / visibleTime.maxStart
-    if (Math.abs(bar.scrollLeft - left) > 1) {
-      bar.scrollLeft = left
-      scrollEcho.current = bar.scrollLeft
-    }
-  },[visibleTime.start, visibleTime.maxStart, timelineZoom])
-  const inView = (value: number) => toView(value) >= visibleTime.start - 0.000001 && toView(value) <= visibleTime.end + 0.000001
-  // The full-clip preview plays through its own player, so follow its mapped source time too.
-  useEffect(() => {
-    if (!sequencePlaying) return
-    timelinePanned.current = false
-    return useEditor.subscribe((state, previous) => {
-      if (state.previewSourceTime !== previous.previewSourceTime) followPlayhead(state.previewSourceTime, true)
-    })
-  }, [sequencePlaying, followPlayhead])
-  // Pressing play resumes following, even after the timeline was panned by hand.
-  useEffect(() => { if (playing) timelinePanned.current = false }, [playing])
+  const { wheelView, viewRange, visibleTime, pct, markShown, markOnScreen, snapView, soundPeaks, timelinePeaks, filmTiles, overviewTiles, overlaps, labelRowOf, labelRowCount, frames, clearFilmstrip, inView } = useTimelineView()
 
   useEffect(() => {
     if (!isTauri()) return
@@ -615,56 +545,26 @@ export function useClipsScreen(context: ClipsScreenContext) {
     }))
   })
   const hint = hasSource ? 'Drag edges to trim · I / O mark in and out · Space plays · Ctrl K for every action' : 'Open a video to start'
-  const activityJobs: ActivityJob[] = []
-  if (busy) activityJobs.push({
-    id: 'export', label: 'Export',
-    detail: cancelingExport ? 'Canceling export…' : preparingExportArtwork ? 'Preparing artwork…' : 'Exporting clips…',
-    percent: preparingExportArtwork ? undefined : summary?.percent,
-    cancel: cancelExport, canceling: cancelingExport,
-  })
-  if (publisher.busy) {
-    const { published, total, uploading } = publisher.counts
-    const sent = publisher.batch?.units.reduce((amount, unit) =>
-      amount + (unit.state.status === 'uploading' ? unit.state.fraction : 0), 0) ?? 0
-    activityJobs.push({ id: 'uploads', label: 'Uploads',
-      detail: uploading ? `${published} of ${total} uploaded` : 'Waiting for clips…',
-      percent: total ? Math.round((published + sent) * 100 / total) : undefined, cancel: publisher.cancel })
-  }
-  if (loading) activityJobs.push({ id: 'import', label: 'Import video', detail: 'Opening video…' })
   const linkPercent = useSession(selectLinkPercent)
-  if (linkProgress) activityJobs.push({
-    id: 'import-link', label: 'Import video link', detail: 'Preparing video…',
-    percent: linkPercent, canceling: cancelingLink, cancel: () => {
-      setCancelingLink(true)
-      void invoke('cancel_link_video').catch(error => { setCancelingLink(false); setNotice(message(error)) })
-    },
+  const activityJobs = clipsActivity({
+    export: busy ? { cancel: cancelExport, canceling: cancelingExport, preparingArtwork: preparingExportArtwork, percent: summary?.percent } : null,
+    uploads: publisher.busy ? { counts: publisher.counts, batch: publisher.batch, cancel: publisher.cancel } : null,
+    loading,
+    link: linkProgress ? {
+      percent: linkPercent, canceling: cancelingLink, cancel: () => {
+        setCancelingLink(true)
+        void invoke('cancel_link_video').catch(error => { setCancelingLink(false); setNotice(message(error)) })
+      },
+    } : null,
+    preparingPreview: preview === 'preparing',
+    captions: captionProgress ? { progress: captionProgress, cancel: cancelCaptions } : null,
+    listening: listening !== null ? { fraction: listening, cancel: cancelListening, canceling: listeningCanceling } : null,
+    titles: titleProgress,
+    speaker: speakerProgress ? { percent: speakerProgress.percent, canceling: speakerProgress.canceling, cancel: cancelSpeakerSearch } : null,
+    find: momentRunning ? { message: momentMessage, progress: momentProgress, cancel: stopMomentSearch, canceling: momentStopping } : null,
   })
-  if (preview === 'preparing') activityJobs.push({ id: 'preview', label: 'Video preview', detail: 'Preparing video preview…' })
-  if (captionProgress) {
-    const { index, total } = captionProgress
-    const clip = index !== undefined && total && total > 1 ? ` Clip ${index + 1} of ${total}.` : ''
-    activityJobs.push({ id: 'captions', label: 'Caption transcription', detail: progressLabel(captionProgress) + clip,
-      percent: 'fraction' in captionProgress ? Math.round(captionProgress.fraction * 100) : undefined,
-      cancel: cancelCaptions, canceling: captionProgress.stage === 'canceling' })
-  }
-  if (listening !== null) activityJobs.push({
-    id: 'words', label: 'Timeline transcription', detail: listeningCanceling ? 'Canceling…' : 'Listening to the video…',
-    percent: Math.round(listening * 100), cancel: cancelListening, canceling: listeningCanceling,
-  })
-  if (titleProgress) activityJobs.push({ id: 'titles', label: 'Clip titles', detail: titleProgress })
-  if (speakerProgress) activityJobs.push({
-    id: 'speaker', label: 'Speaker search',
-    detail: speakerProgress.canceling ? 'Canceling…' : speakerProgress.percent ? 'Checking faces…' : 'Reading video frames…',
-    percent: speakerProgress.percent || undefined, cancel: cancelSpeakerSearch, canceling: speakerProgress.canceling,
-  })
-  if (momentRunning) activityJobs.push({ id: 'split', label: 'Find Clips', detail: momentMessage || 'Preparing Find Clips…',
-    percent: momentProgress === null ? undefined : Math.round(momentProgress * 100), cancel: stopMomentSearch, canceling: momentStopping })
   const activeJob = activityJobs[0]
-  const exportResult = summary && (summary.canceled === summary.total ? 'Export canceled.'
-    : [`Saved ${summary.saved} of ${summary.total} clips`, summary.failed && `${summary.failed} failed`,
-      summary.canceled && `${summary.canceled} canceled`].filter(Boolean).join(' · '))
-  const jobStatus = activeJob && `${activeJob.detail}${activeJob.percent === undefined || activeJob.canceling ? '' : ` ${activeJob.percent}%`}`
-  const status = editStatus || jobStatus || exportResult || hint
+  const status = clipsStatusLine(editStatus, activityJobs, exportResultText(summary), hint)
   const footerRedo = editStatus === 'Undone.' && canRedo
   const footerUndo = Boolean(editStatus) && !footerRedo && canUndo
   const canOpenPanels = useCanOpenPanels()

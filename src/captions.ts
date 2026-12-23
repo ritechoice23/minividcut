@@ -1,5 +1,21 @@
 import type { Clip, Range } from './clip'
 
+/** How far a speech job has got. Downloading and transcribing report a fraction; a batch also says which clip of how many. */
+export type CaptionProgress = ({ stage: 'preparing' | 'loading' | 'starting' | 'canceling' }
+  | { stage: 'downloading' | 'transcribing'; fraction: number }) & { index?: number; total?: number }
+
+/** What a speech job is doing, in a few words. */
+export function progressLabel(progress: CaptionProgress) {
+  switch (progress.stage) {
+    case 'starting':
+    case 'preparing': return 'Preparing audio…'
+    case 'loading': return 'Loading the caption model…'
+    case 'canceling': return 'Canceling…'
+    case 'downloading': return 'Downloading the speech model…'
+    case 'transcribing': return 'Listening to the clip…'
+  }
+}
+
 export type CaptionWord = Range & { text: string }
 export type CaptionCue = CaptionWord & { words?: CaptionWord[] }
 export type CaptionMode = 'phrase' | 'highlight' | 'word'

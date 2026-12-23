@@ -4,22 +4,12 @@ import { Clock3, Copy, Plus, Subtitles, Trash2, X } from 'lucide-react'
 import { parseTime, stamp } from './clip'
 import type { Range } from './clip'
 import { CAPTION_ACCENT, CAPTION_FONTS, CAPTION_STROKE, DEFAULT_CAPTION_STYLE, captionStroke, fitCaptionTiming } from './captions'
-import type { CaptionFormat, CaptionStyle, CaptionTrack } from './captions'
+import type { CaptionFormat, CaptionProgress, CaptionStyle, CaptionTrack } from './captions'
+import { progressLabel } from './captions'
+
+export type { CaptionProgress } from './captions'
 
 export type CaptionModel = { installed: boolean; bytes: number }
-export type CaptionProgress = ({ stage: 'preparing' | 'loading' | 'starting' | 'canceling' }
-  | { stage: 'downloading' | 'transcribing'; fraction: number }) & { index?: number; total?: number }
-
-export function progressLabel(progress: CaptionProgress) {
-  switch (progress.stage) {
-    case 'starting':
-    case 'preparing': return 'Preparing audio…'
-    case 'loading': return 'Loading the caption model…'
-    case 'canceling': return 'Canceling…'
-    case 'downloading': return 'Downloading the speech model…'
-    case 'transcribing': return 'Listening to the clip…'
-  }
-}
 
 function CueTime({ label, value, offset, onSave }: {
   label: string; value: number; offset: number; onSave: (value: number) => void

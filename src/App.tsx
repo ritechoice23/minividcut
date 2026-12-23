@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
-import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core'
+import { invoke, isTauri } from '@tauri-apps/api/core'
 import { confirm, open, save } from '@tauri-apps/plugin-dialog'
 import {
   ArrowDownToLine, AudioLines, Clapperboard, Crop, Film, FolderOpen, Keyboard, Layers, LoaderCircle, Music2, Palette, Plus,
@@ -26,7 +26,6 @@ import { readEditorGuidance, readPreferences, RECENT_COMMAND_LIMIT, writeEditorG
 import type { AgentId, EditorStep, Format, Preferences, Quality } from './preferences'
 import { EDITOR_HINTS, editorStep, splitOutcome, TIGHTEN_OUTCOME } from './editor-guidance'
 import { progressLabel } from './CaptionEditor'
-import { CaptionPreview } from './CaptionPreview'
 import { DesignMenu } from './DesignMenu'
 import { DesignPreview } from './DesignPreview'
 import { reorderDesignLayer } from './design-layers'
@@ -64,7 +63,6 @@ import { ExportDialog } from './ExportDialog'
 import { usePublisher } from './usePublisher'
 import { useShortcuts } from './shortcuts'
 import { clipKeyLabel } from './clip-actions'
-import { EditGuides } from './EditGuides'
 import { clipColorCss, withColor, type ClipColor } from './clip-color'
 import { ClipColorPanel } from './ClipColorPanel'
 import { clipRate, withRate } from './clip-speed'
@@ -77,7 +75,7 @@ import { useSequenceCompositor } from './sequence-compositor'
 import { playbackClock, useEditor } from './editor-store'
 import { AccessibleScrubber, TimelinePlayhead } from './clips/playback'
 import { FramePanel } from './clips/FramePanel'
-import { FORMATS, ImportPrompt, Transport } from './clips/ViewerParts'
+import { FORMATS } from './clips/ViewerParts'
 import {
   AUTO_TITLES_KEY, TITLE_DOWNLOAD_KEY, EXPORT_FOLDER_KEY, EXTENSIONS, musicTrackName, message, Key, setClips, setSelectedDesignId,
   type ExportBatch, type LinkProgress, type Panel,
@@ -106,6 +104,7 @@ import { useClipTranscript } from './clips/useClipTranscript'
 import { useClipShortcuts } from './clips/useClipShortcuts'
 import { useClipMenus } from './clips/useClipMenus'
 import { useClipCommands } from './clips/useClipCommands'
+import { ClipsViewer } from './clips/ClipsViewer'
 
 export function App() {
   const capture = useCapture()
@@ -1167,94 +1166,26 @@ export function App() {
           split={{ mode: splitMode, onMode: setSplitMode, detail: splitDetail, disabled: trimDisabled || !canSaveRange || editingCaptionJob,
             atPlayhead: splitAtPlayhead, every: seconds => splitParts(splitRange(range, seconds)) }} />}
 
-        <section className="viewer" aria-label="Video preview">
-          <div className={`stage ${format} ${dragging ? 'dragging' : ''}`}>
-            {hasSource ? (
-              <>
-                {[previousClip, nextClip].map((clip, side) => clip && <button key={side ? 'next' : 'previous'} className={`neighbor ${side ? 'next' : 'previous'}`}
-                  title={`${side ? 'Next' : 'Previous'} clip · ${clipName(clip)}`} disabled={disabled}
-                  onClick={() => selectClip(clip)}>
-                  <span className="neighbor-frame">{clipFrames[clip.start] && <img alt="" src={clipFrames[clip.start]}
-                    style={{ objectFit: framing === 'fill' ? 'cover' : 'contain', objectPosition, filter: clipColorCss(clip) }} />}</span>
-                  <span className="neighbor-title">{clipName(clip)}</span>
-                </button>)}
-                <div className={`canvas ${format} ${canPosition ? 'can-pan' : ''} ${panning ? 'panning' : ''}`}
-                  onPointerDown={sequenceActive ? undefined : startPan} onPointerMove={movePan} onLostPointerCapture={endPan}>
-                  {preview !== 'preparing' && preview !== 'unavailable' && (
-                    <video key={`${sourceRequest.current}:${previewPath}`} ref={video} className={framing} src={convertFileSrc(previewPath)} muted={muted}
-                      preload="auto" playsInline hidden={Boolean(sequence.path)} style={{ objectPosition, filter: clipColorCss(selectedClip) }}
-                      onClick={canPosition ? undefined : togglePlay}
-                      onLoadedMetadata={event => {
-                        const { videoWidth, videoHeight } = event.currentTarget
-                        setPreviewAspect(videoHeight > 0 ? videoWidth / videoHeight : 0)
-                        event.currentTarget.currentTime = Math.min(playbackClock.get(), event.currentTarget.duration)
-                        if (resumeAfterSourceSwap.current) {
-                          resumeAfterSourceSwap.current = false
-                          void event.currentTarget.play().catch(() => setPlaying(false))
-                        }
-                      }}
-                      onTimeUpdate={event => {
-                        if (performance.now() < ignoreTimeUpdateUntil.current) return
-                        const player = event.currentTarget
-                        const stop = playUntil.current
-                        if (!player.paused && stop !== null && player.currentTime >= stop) {
-                          player.pause()
-                          seek(stop)
-                        } else setPlaybackTime(Math.min(duration, player.currentTime))
-                        syncMusic()
-                      }}
-                      onPlay={() => setPlaying(true)} onPlaying={() => syncMusic(true)}
-                      onSeeking={() => musicPlayer.current?.pause()} onSeeked={() => syncMusic(true)}
-                      onWaiting={() => musicPlayer.current?.pause()}
-                      onPause={() => { setPlaying(false); musicPlayer.current?.pause() }}
-                      onEnded={() => { setPlaying(false); musicPlayer.current?.pause() }}
-                      onError={() => void useProxy()}
-                    />
-                  )}
-                  {musicPath && canMixPreview && <audio key={musicPath} ref={setMusicPlayer}
-                    src={convertFileSrc(musicPath)} preload="metadata" loop
-                    onLoadedMetadata={() => syncMusic(true)}
-                    onError={() => setNotice('This track could not play in preview. You can still export it.')} />}
-                  {!sequence.path && activeCaptions && activeCaptions.cues.length > 0 && preview !== 'preparing' && preview !== 'unavailable' &&
-                    <CaptionPreview key={previewPath} track={activeCaptions} format={format} video={video}
-                      editable={showCaptionEditor && !editingCaptionJob} onStyle={saveCaptionStyle} />}
-                  {sequence.stage}
-                  {!sequence.path && activeDesign.length > 0 && <DesignPreview key={`${addDesignKey}:${format}`} layers={activeDesign} images={designImages.images}
-                    format={format} selectedId={selectedLayerId} editable={panel === 'design' && !disabled && !busy}
-                    onSelect={setSelectedDesignId} onChange={next => {
-                      const entry = designEntries.find(item => item.layer.id === next.id)
-                      if (entry) changeDesign(entry, next)
-                    }} />}
-                  {guide !== 'off' && <EditGuides guide={guide} portrait={format === 'portrait'} />}
-                </div>
-                {!sequenceActive && (preview === 'preparing' || preview === 'unavailable') && <div className="stage-message">
-                  {preview === 'preparing' && <LoaderCircle size={24} className="spin" />}
-                  {preview === 'preparing' ? 'Preparing a playable preview…' : 'Preview unavailable. You can still set times and export.'}
-                </div>}
-                {sequence.preparing && <div className="stage-message" role="status">
-                  <LoaderCircle size={22} className="spin" /> Preparing full clip preview…
-                  <button className="button outline small" onClick={stopSequence}>Cancel</button>
-                </div>}
-              </>
-            ) : (
-              <ImportPrompt preparingLink={Boolean(linkProgress)} loading={loading} onBrowse={() => { setVisibleHint(null); void chooseVideo() }} />
-            )}
-            {dragging && <div className="drop-overlay"><FolderOpen size={28} /> {panel === 'music' ? 'Drop to import music' : 'Drop to open video'}</div>}
-          </div>
-          <Transport format={format} onFormat={setFormat} formatLocked={selectedLocked} disabled={disabled} onSeekBy={seekPlayback}
-            preparing={sequence.preparing} playing={playerPlaying} onTogglePlay={togglePlay} playDisabled={!source || (!sequenceKey && !canMixPreview)}
-            duration={compact ? timelineDuration : duration} toView={toView} onClosePreview={sequence.path ? closeClipPreview : null}
-            hasSource={Boolean(source)} muted={muted} volume={previewVolume}
-            onMuted={next => {
-              setMuted(next)
-              if (sequence.player.current) sequence.player.current.setMuted(next)
-            }}
-            onVolume={next => {
-              setPreviewVolume(next)
-              setMuted(false)
-              if (sequence.player.current) sequence.player.current.setMuted(false)
-            }} />
-        </section>
+        <ClipsViewer
+          activeCaptions={activeCaptions} activeDesign={activeDesign} addDesignKey={addDesignKey} busy={busy}
+          canMixPreview={canMixPreview} canPosition={canPosition} changeDesign={changeDesign} chooseVideo={chooseVideo}
+          clipFrames={clipFrames} clipName={clipName} closeClipPreview={closeClipPreview} compact={compact}
+          designEntries={designEntries} designImages={designImages} disabled={disabled} dragging={dragging}
+          duration={duration} editingCaptionJob={editingCaptionJob} endPan={endPan} format={format} framing={framing}
+          guide={guide} hasSource={hasSource} ignoreTimeUpdateUntil={ignoreTimeUpdateUntil} linkProgress={linkProgress}
+          loading={loading} movePan={movePan} musicPath={musicPath} musicPlayer={musicPlayer} muted={muted}
+          nextClip={nextClip} objectPosition={objectPosition} panel={panel} panning={panning}
+          playerPlaying={playerPlaying} playUntil={playUntil} preview={preview} previewPath={previewPath}
+          previewVolume={previewVolume} previousClip={previousClip} resumeAfterSourceSwap={resumeAfterSourceSwap}
+          saveCaptionStyle={saveCaptionStyle} seek={seek} seekPlayback={seekPlayback} selectClip={selectClip}
+          selectedClip={selectedClip} selectedLayerId={selectedLayerId} selectedLocked={selectedLocked}
+          sequence={sequence} sequenceActive={sequenceActive} sequenceKey={sequenceKey} setFormat={setFormat}
+          setMusicPlayer={setMusicPlayer} setMuted={setMuted} setNotice={setNotice} setPlaybackTime={setPlaybackTime}
+          setPlaying={setPlaying} setPreviewAspect={setPreviewAspect} setPreviewVolume={setPreviewVolume}
+          setVisibleHint={setVisibleHint} showCaptionEditor={showCaptionEditor} source={source}
+          sourceRequest={sourceRequest} startPan={startPan} stopSequence={stopSequence} syncMusic={syncMusic}
+          timelineDuration={timelineDuration} togglePlay={togglePlay} toView={toView} useProxy={useProxy} video={video}
+        />
 
         {hasSource && folderTarget && <div ref={setFolderDock} className="sheet right folder-dock"
           hidden={panel !== 'videos'} />}

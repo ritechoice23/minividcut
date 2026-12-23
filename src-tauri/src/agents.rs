@@ -66,7 +66,7 @@ const TITLES_SYSTEM: &str =
     "You write titles and descriptions for short videos and answer only with the requested structured output.";
 const EDIT_SYSTEM: &str =
     "You are a careful video editor. You change a timeline only through the operations you are given, never claim a change you did not return as an operation, and answer only with the requested structured output.";
-const TOOLS_SYSTEM: &str =
+pub(crate) const TOOLS_SYSTEM: &str =
     "You are a careful video editor working inside a video editor. You change the video only with the tools you are given, look at what each change did, and never say something was done unless a tool confirmed it.";
 const PING: &str =
     "Return exactly one clip: start 0, end 0, score 1, reason \"ok\". Respond with JSON only.";
@@ -90,7 +90,7 @@ const ASSIST_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"re
 /// OpenCode cannot enforce a schema or disable tools by flag, so each call
 /// runs as an agent that denies every permission. An unlocked OpenCode agent
 /// writes files when a transcript tells it to.
-const OPENCODE_AGENT: &str = "clipfinder";
+pub(crate) const OPENCODE_AGENT: &str = "clipfinder";
 fn opencode_config(system: &str) -> String {
     serde_json::json!({
         "$schema": "https://opencode.ai/config.json",
@@ -130,7 +130,7 @@ impl Provider {
         }
     }
 
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Provider::Claude => "Claude Code",
             Provider::Codex => "Codex",
@@ -891,7 +891,7 @@ fn relevant(text: &str) -> String {
         .join("\n")
 }
 
-fn looks_signed_out(text: &str) -> bool {
+pub(crate) fn looks_signed_out(text: &str) -> bool {
     let text = relevant(text).to_lowercase();
     [
         "not logged in",
@@ -909,7 +909,7 @@ fn looks_signed_out(text: &str) -> bool {
     .any(|marker| text.contains(marker))
 }
 
-fn short(text: &str) -> String {
+pub(crate) fn short(text: &str) -> String {
     let line = relevant(text)
         .lines()
         .last()

@@ -24,7 +24,7 @@ const MAX_HEAD: u64 = 32_000;
 const MAX_CONNECTIONS: usize = 12;
 const SOCKET_WAIT: Duration = Duration::from_secs(10);
 /// The interface measures sound and draws frames for some calls, so it gets a while.
-const ANSWER_WAIT: Duration = Duration::from_secs(120);
+pub(crate) const ANSWER_WAIT: Duration = Duration::from_secs(200);
 
 /// A call for the interface to carry out.
 #[derive(Clone, Debug, PartialEq)]
@@ -75,6 +75,7 @@ struct Shared {
     closed: AtomicBool,
     connections: AtomicUsize,
     used: Mutex<Instant>,
+    listed: AtomicBool,
 }
 
 pub(crate) struct ToolServer {
@@ -104,6 +105,7 @@ impl ToolServer {
             closed: AtomicBool::new(false),
             connections: AtomicUsize::new(0),
             used: Mutex::new(Instant::now()),
+            listed: AtomicBool::new(false),
         });
         let serving = shared.clone();
         thread::spawn(move || {
@@ -130,9 +132,22 @@ impl ToolServer {
     pub(crate) fn config(&self) -> Value {
         json!({ "mcpServers": { SERVER: {
             "type": "http",
-            "url": format!("http://{}/", self.shared.host),
+            "url": self.url(),
             "headers": { "Authorization": format!("Bearer {}", self.shared.secret) },
         } } })
+    }
+
+    pub(crate) fn url(&self) -> String {
+        format!("http://{}/", self.shared.host)
+    }
+
+    pub(crate) fn secret(&self) -> &str {
+        &self.shared.secret
+    }
+
+    /// Whether an assistant got as far as asking what the tools are.
+    pub(crate) fn listed(&self) -> bool {
+        self.shared.listed.load(Ordering::SeqCst)
     }
 
     /// Passes calls to `sink` until the guard is dropped.
@@ -233,7 +248,10 @@ fn answer(shared: &Shared, message: &Value) -> Option<Value> {
             "serverInfo": { "name": SERVER, "version": env!("CARGO_PKG_VERSION") },
         }),
         "ping" => json!({}),
-        "tools/list" => json!({ "tools": shared.tools }),
+        "tools/list" => {
+            shared.listed.store(true, Ordering::SeqCst);
+            json!({ "tools": shared.tools })
+        }
         "tools/call" => {
             let name = message
                 .pointer("/params/name")

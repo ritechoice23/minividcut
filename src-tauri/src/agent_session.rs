@@ -3,8 +3,9 @@
 //! sent once and a follow-up costs only its own words. Codex and OpenCode have no
 //! such mode, so each of their requests carries everything.
 //!
-//! Claude Code works on the edit with the editor's own tools (see `agent_tools`), one step at a
-//! time; the others answer once with everything they want changed.
+//! They work on the edit with the editor's own tools (see `agent_tools`), one step at a time.
+//! Codex and OpenCode do so in `agent_work`. One that cannot reach the tools answers once with
+//! everything it wants changed.
 //!
 //! The answer is passed on while it is being written. Nothing here interprets it:
 //! the interface checks every operation before showing it.
@@ -41,9 +42,9 @@ type Result<T> = std::result::Result<T, String>;
 /// A process nobody has talked to for this long is closed.
 const IDLE: Duration = Duration::from_secs(10 * 60);
 /// Working step by step takes longer than one answer, but never without end.
-const WORK_TIMEOUT: Duration = Duration::from_secs(25 * 60);
+pub(crate) const WORK_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 /// The interface falls back to a single answer when the assistant could not reach the tools.
-const NO_TOOLS: &str = "editor-tools-unavailable";
+pub(crate) const NO_TOOLS: &str = "editor-tools-unavailable";
 const MAX_IMAGES: usize = 16;
 const MAX_IMAGE_BYTES: usize = 400_000;
 
@@ -149,7 +150,8 @@ fn without_tools(value: &Value) -> bool {
 }
 
 /// Makes what receives the assistant's tool calls during one request.
-type Calls = dyn Fn() -> Box<dyn Fn(crate::agent_tools::Call) + Send>;
+/// Makes the receiver of the assistant's tool calls for one message.
+pub(crate) type Calls = dyn Fn() -> Box<dyn Fn(crate::agent_tools::Call) + Send>;
 
 fn message(text: &str, images: &[Vec<u8>]) -> Vec<u8> {
     let mut content = vec![json!({ "type": "text", "text": text })];
@@ -379,20 +381,21 @@ pub async fn run_edit_agent(
             let _ = events.send(event);
         };
         report(AgentEvent::Thinking);
-        let answer = match request.provider {
-            Provider::Claude => {
-                let sender = events.clone();
-                let calls = move || -> Box<dyn Fn(crate::agent_tools::Call) + Send> {
-                    let events = sender.clone();
-                    Box::new(move |call| {
-                        let _ = events.send(AgentEvent::Tool { call: call.id, name: call.name, args: call.args });
-                    })
-                };
+        let sender = events.clone();
+        let calls = move || -> Box<dyn Fn(crate::agent_tools::Call) + Send> {
+            let events = sender.clone();
+            Box::new(move |call| {
+                let _ = events.send(AgentEvent::Tool { call: call.id, name: call.name, args: call.args });
+            })
+        };
+        let answer = match (request.provider, &request.tools) {
+            (Provider::Claude, _) => {
                 let answer = claude(&app.state::<EditSession>(), choice, &request, &images, &report, &calls);
                 close_when_idle(app.clone());
                 answer
             }
-            other => ask(other, choice, Task::Assist, &whole(&request), &images, SEARCH_TIMEOUT),
+            (other, Some(tools)) => crate::agent_work::work(other, choice, tools, &whole(&request), &report, &calls),
+            (other, None) => ask(other, choice, Task::Assist, &whole(&request), &images, SEARCH_TIMEOUT),
         };
         answer.map_err(Failure::message)
     })

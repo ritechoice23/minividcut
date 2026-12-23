@@ -1,5 +1,6 @@
 mod agent_session;
 mod agent_tools;
+mod agent_work;
 mod agents;
 mod bookends;
 mod caption_overlay;

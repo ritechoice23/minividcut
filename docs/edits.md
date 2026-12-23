@@ -7,7 +7,7 @@ title: Editing in MiniVidCut
 To edit one short, open **Clips**, choose the short’s **…** menu and select **Open in Edits**. MiniVidCut saves just the kept footage, framing and original audio as a local MP4. The new edit uses the clip’s settings, including any overrides of shared project settings.
 
 - **Captions** follow the short, including when an intro moves its start. Edits uses the closest caption preset and can regroup words. If the clip has no caption track, it uses the available transcript for that range.
-- **Design layers** stay attached to the short when you move or split it. Select the short on the timeline and expand **Inspector → Design layers** to edit text, change shapes, replace an image, reorder layers or remove one.
+- **Design layers** stay attached to the short when you move or split it. Select the short on the timeline and open **Design layers** in the panel on the right to edit text, change shapes, replace an image, reorder layers or remove one.
 - **Music** appears on the audio lane beneath the short. Select it to adjust the start offset, volume and fades. Short tracks repeat to cover the footage.
 - **Intro and outro** appear on separate tracks. Select a picture to change its duration or a video to trim it. Transition controls are on the incoming item.
 
@@ -19,7 +19,7 @@ To start from scratch, choose **Edit a video** from Home or open **Edits** and s
 
 ## Edit by conversation
 
-There is one editor. The AI chat lives in the left dock beside the player, the Inspector is always open on the right, and the toolbar and timeline sit below. The left rail keeps **AI chat**, **Media**, **Styles**, **Audio**, **Text**, **Captions**, **Effects**, **Transitions**, **Filters** and **Stickers** within reach. Select a tool to open its panel. Select it again or choose **AI chat** to return. You can type while a panel is open. Sending your request brings back the conversation.
+There is one editor. The AI chat lives in the left dock beside the player, the settings of whatever you select are on the right, and the toolbar and timeline sit below. The left rail keeps **AI chat**, **Media**, **Styles**, **Audio**, **Text**, **Captions**, **Effects**, **Shapes**, **Transitions** and **Colors** within reach. Select a tool to open its panel. Select it again or choose **AI chat** to return. You can type while a panel is open. Sending your request brings back the conversation.
 
 - Ask for “Three 30-second cuts, a travel film, a music video and a documentary.” Type “Play B”, “Compare” or “Keep this edit” in the conversation. You can also play A, B or C, compare at the same point in the shot, or choose **Try 3 more**. Durations reflect available footage and speech. Music timing uses detected beats when available.
 - Try “Keep A’s title and music. Give scene 2 and the next two shots B’s pacing.” Select a scene below the player to set the scope of a request. Remove the scene chip to work on the whole video. Names refer to filenames. Use a scene number for repeated footage.
@@ -73,32 +73,32 @@ A preset supplies pacing, titles, transitions, color and mix settings. Target du
 
 Transcribe the source in **Media** before asking for speech edits. The first transcription may need a model download. Click a word to seek and Shift-click another word to select a range.
 
-Open **Quick edits** to refine the current timeline. Use **Tighten speech** to remove pauses and fillers or **Find B-roll** to match unused footage to the transcript. Review the preview before applying changes.
+The AI panel has quick requests for the current timeline. Use **Tighten the talking** to remove pauses and fillers or **Find B-roll** to match unused footage to the transcript. Review the preview before applying changes.
 
 General chat, translation and assistant-designed sticker labels require a supported assistant enabled in Settings. These requests can send text to that provider. Review individual suggestions and select **Preview** or **Apply**. If the underlying edit changes, run the request again.
 
 ## Adjust the result
 
-The Inspector sorts its controls into tabs: **Layout**, **Look**, **Captions**, **Effects**, **Motion**, **Audio** and **Timing**. An item shows only the tabs it can use, and the open tab stays open when you select something else. **Split here** and **Delete** stay at the bottom.
+The panel on the right is headed by what is selected: a clip, a text, a sound, a track, the captions, or the whole edit when nothing is. Its controls are sorted into tabs: **Layout**, **Colors**, **Captions**, **Effects**, **Motion**, **Audio** and **Timing**. An item shows only the tabs it can use, and the open tab stays open when you select something else. **Split here** and **Delete** stay at the bottom.
 
-A **filter** changes the colours, and a clip has one at a time. An **effect** adds movement, light or texture, and you can use several together. Both are sorted by kind and can be searched. Point at a tile to see it move. The tiles use sample scenes, never your footage.
+A **color look** changes the colors, and a clip has one at a time. An **effect** adds movement, light or texture, and you can use several together. Both are sorted by kind and can be searched. Point at a tile to see it move. The tiles use sample scenes, never your footage.
 
 Clips on the timeline show their frames. Zoom in to see more of them, closer together.
 
 ### Captions
 
-Choose a style in the **Captions** shelf. While it is open, the Inspector shows the caption settings: capitals, typeface, weight, size, place, words at a time, how they arrive, the colour of the spoken word, outline, shadow and the box behind. Changes go to every clip, or to one if you select it and choose **This clip**. A new style keeps your capitals, size and height. **Back to the style** clears your own settings. **Caption text** below them corrects what the captions say.
+Choose a style in the **Captions** shelf. While it is open, the panel on the right shows the caption settings: capitals, typeface, weight, size, place, words at a time, how they arrive, the colour of the spoken word, outline, shadow and the box behind. Changes go to every clip, or to one if you select it and choose **This clip**. A new style keeps your capitals, size and height. **Back to the style** clears your own settings. **Caption text** below them corrects what the captions say.
 
 You can also ask the AI, for example “make all captions uppercase and yellow”.
 
 ### Your own styles
 
-**Create a style** in the **Styles** shelf needs no video. Set the pace, transitions, colour, effect, titles and captions while a sample plays, then choose **Save style**. **Make it mine** on a ready style starts from its settings. **Copy from a video** measures the cuts and colour of a video you choose and opens the result for you to adjust. Your styles stay on this computer, up to 30 of them, and can be edited, duplicated or deleted. When you send the AI a request, the names of your styles go with it, so you can ask for one by name.
+**New style** in the **Styles** shelf needs no video. Set the pace, transitions, colour, effect, titles and captions while a sample plays, then choose **Save style**. **Make it mine** on a ready style starts from its settings. **Copy from a video** measures the cuts and colour of a video you choose and opens the result for you to adjust. Your styles stay on this computer, up to 30 of them, and can be edited, duplicated or deleted. When you send the AI a request, the names of your styles go with it, so you can ask for one by name.
 
-- **Audio** lets you audition local tracks and record a voiceover on supported devices. Choose the microphone, record, stop and select **Use take** or **Discard**. Takes are limited to ten minutes. Ducking lowers music during transcribed speech. It dips and recovers over a fifth of a second, keeps the music down through short pauses between sentences, and **Lowered to** sets how far it drops. Noise reduction is applied in the exported file. Use **Hear original** and **Hear with noise reduction** in the Inspector to play a few seconds of a sound each way first. **Free music and sound effects** in the Audio shelf opens the CC0 library: choose a track and it is added on a new track at the playhead.
-- **Text** adds titles, lower thirds or callouts. Use the Inspector to change font, size, placement and animation. Add keyframes at different times to animate position, scale, opacity or rotation.
+- **Audio** lets you audition local tracks and record a voiceover on supported devices. Choose the microphone, record, stop and select **Use take** or **Discard**. Takes are limited to ten minutes. Ducking lowers music during transcribed speech. It dips and recovers over a fifth of a second, keeps the music down through short pauses between sentences, and **Lowered to** sets how far it drops. Noise reduction is applied in the exported file. Use **Hear original** and **Hear with noise reduction** in the panel on the right to play a few seconds of a sound each way first. **Free music and sound effects** in the Audio shelf opens the CC0 library: choose a track and it is added on a new track at the playhead.
+- **Text** has 26 title styles, from plain to playful. **Add text** at the top of the panel puts plain text at the playhead. Use the panel on the right to change font, size, placement and animation. Add keyframes at different times to animate position, scale, opacity or rotation.
 - **Captions** changes the caption treatment. Edit line text or switch languages. Translated word times are estimates. **Save subtitles** writes a separate SRT for the selected track.
-- **Effects** applies a treatment to the selected focus. **Transitions** applies to the incoming picture at an adjacent cut. **Filters** changes color. Use **Compare effects** to drag a divider across the preview.
+- **Effects** applies a treatment to the selected focus. **Transitions** applies to the incoming picture at an adjacent cut. **Colors** changes the color look. Use **Compare effects** to drag a divider across the preview.
 - **Stickers** offers drawn stickers and editable badges. For the Alpine stamp, type its two lines in the sticker's text: the first goes above the mountain and the second below it. To track a point, place an overlay over a distinct feature at its start. Tracking samples up to 30 seconds of the underlying shot. Check the keyframes where the target disappears or crosses a cut.
 
 ## Standard tools
@@ -127,7 +127,19 @@ Finish or dismiss the draft preview, then choose **Export** and a new MP4 filena
 ## Editing by hand
 
 - Drag either end of a clip, picture or sound on the timeline to trim it. Dragging outward reveals more of the file when there is some. **[** and **]** trim the selected item's start or end to the playhead, **S** splits, and **Delete** removes it or cuts picked words. Press **?** for the full list.
-- Select a clip or sound and use **Starts at** and **Length** in the Inspector for exact values.
+- Select a clip or sound and use **Starts at** and **Length** under **Timing** for exact values.
 - Click a word on the captions lane to pick it, Shift-click to extend, then press Delete to cut those words.
 - Lock, hide and mute buttons sit in the same place on every lane that offers them. A **File missing · Relink** badge appears on an item whose file was moved or deleted. Select it to locate the file again.
 - If a saved edit cannot be read exactly, MiniVidCut says how many items were skipped. If it came from a newer version, it says so. Neither case changes the saved file.
+
+## Find and replace words
+
+Speech recognition mishears names. In Edits, open **Transcript** beside **Timeline** and type the word under **Find**, then what it should say, and choose **Replace** or **Replace all**. You can match capital letters or whole words only. The captions change everywhere, the sound does not, and Undo brings the old words back. In Clips, the same box is in the **Transcript** panel. You can also ask the AI, for example "replace Jon with John in the captions".
+
+## Right-click
+
+Right-click a clip, sound, text, track, file, marker, message or the preview for what can be done with that thing. Places with nothing to offer show no menu.
+
+## The chat stays
+
+The chat of each edit is kept on this computer, so it is still there after you close MiniVidCut and you can go on where you stopped. Right-click the chat and choose **Clear the chat** to remove it.

@@ -171,14 +171,16 @@ export function useClipMenus(context: ClipMenusContext) {
       return
     }
     // The side panels and their controls have nothing to offer here.
-    if (target.closest('.sheet, .rail, dialog, [role="dialog"], button')) return
+    if (target.closest('.sheet, .rail, .topbar, dialog, [role="dialog"], button')) return
     setContextMenu({ ...at, items: [
       { label: 'New project…', icon: <FolderPlus size={14} />, shortcut: ck('open'), disabled: busy || loading, run: () => void chooseVideo() },
-      { label: 'Go home', icon: <Film size={14} />, disabled: !hasSource || projectBusy, run: () => void goHome() },
-      { label: 'Find clips with AI…', icon: <Sparkles size={14} />, shortcut: ck('find'), disabled: !hasSource, run: () => { setMomentsOpen(true); askInput.current?.focus() } },
+      ...(hasSource ? [
+        { label: 'Go home', icon: <Film size={14} />, disabled: projectBusy, run: () => void goHome() },
+        { label: 'Find clips with AI…', icon: <Sparkles size={14} />, shortcut: ck('find'), run: () => { setMomentsOpen(true); askInput.current?.focus() } },
+      ] : []),
       { label: 'All actions…', icon: <Search size={14} />, shortcut: 'Ctrl K', run: () => setPaletteOpen(true) },
       'separator',
-      { label: 'Export…', icon: <ArrowDownToLine size={14} />, disabled: !hasSource || loading, run: openExport },
+      ...(hasSource ? [{ label: 'Export…', icon: <ArrowDownToLine size={14} />, disabled: loading, run: openExport }] : []),
       { label: 'Settings', icon: <SettingsIcon size={14} />, run: () => setSettingsOpen(true) },
     ] })
   }

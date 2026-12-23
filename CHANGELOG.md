@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.50.0
 
 - **One recording, many finished videos.** Ask for “five shorts from this”. The AI plans them, makes each one from the whole recording, checks it and saves it as an edit of its own. **Export all** puts them in one folder.
 - **The AI now works in the editor, step by step.** A request in Edits is carried out with the editor's own tools. It reads what is said, makes a change, sees the result and goes on, while you watch the timeline change. One Undo takes the whole request back.
@@ -14,15 +14,27 @@
 - **Point with @.** Name a file, shot, track or marker in your request.
 - **More the AI can do.** Keep the speaker in the middle of a tall video, even out the volume between recordings, and match colours by measuring them.
 - **Frames on the timeline.** Every video clip shows its frames, also when a long recording is cut into many clips. Zoom in to see more of them.
-- **Captions your way.** 26 caption styles, and full settings in the Inspector: capitals, typeface, size, place, words at a time, colours, outline, shadow, box and motion. The AI can change all of them, for every clip or just one. The caption text is in the Inspector too.
-- **Make your own style without a video.** **Create a style** in Styles sets pace, transitions, colour, effect, titles and captions, with a sample that plays while you choose. You can also start from any ready style, and edit, duplicate or delete your own.
+- **Captions your way.** 26 caption styles, and full settings beside the player: capitals, typeface, size, place, words at a time, colours, outline, shadow, box and motion. The AI can change all of them, for every clip or just one. The caption text is there too.
+- **Make your own style without a video.** **New style** in Styles sets pace, transitions, colour, effect, titles and captions, with a sample that plays while you choose. You can also start from any ready style, and edit, duplicate or delete your own.
 - **12 more styles, and the AI can use them all.** Ask for “the Sunday message style”, or for a style of your own by name.
-- **Many more effects, filters, shapes and transitions.** 65 effects, 56 filters, 65 shapes and 22 transitions, sorted by kind and with a search.
-- **Library tiles have their own pictures.** Point at an effect, filter, transition, title or caption to see it move on a sample scene instead of your footage.
-- **No more Layers tab.** It repeated Effects and Filters. Effect layers already in your edits still work, and you can still add one from Search actions.
-- **Choose how strongly noise is cleaned.** A slider in the Inspector, for voices that sounded too processed or not clean enough.
+- **Many more effects, color looks, shapes and transitions.** 65 effects, 56 color looks, 65 shapes and 22 transitions, sorted by kind and with a search.
+- **Library tiles have their own pictures.** Point at an effect, color look, transition, title or caption to see it move on a sample scene instead of your footage.
+- **No more Layers tab.** It repeated Effects and Colors. Effect layers already in your edits still work, and you can still add one from Search actions.
+- **Choose how strongly noise is cleaned.** A slider under Audio, for voices that sounded too processed or not clean enough.
 - **More room for the AI and the library.** They now use the full height of the window, with the timeline beside them.
 - **Let it see your edit** now sends the moments the assistant asks to look at, in your edit or its files, up to 48 small stills with a request instead of 8. It can find a shot by what is in it. It is still off unless you turned it on.
+- **Find and replace words.** Correct a misheard name everywhere at once, in Edits and in Clips. The captions change and the sound stays.
+- **The chat is kept.** Close MiniVidCut and your conversation is still there, with what was done. Answers write themselves out as they arrive, and you can follow each step.
+- **Smoother playback.** The preview no longer blinks or skips when it moves from one cut to the next, and the volume is always in view.
+- **Menus that fit.** A right-click offers what can be done with the thing you clicked: a clip, sound, text, track, file, word, message or project.
+- **26 text styles.** Eighteen new ones, from an invitation to neon.
+- **A clearer Edits screen.** The panel on the right is named after what you selected. Buttons that add something sit at the top of their panel. Filters is now called **Colors**. Tighten moved from the timeline to the AI panel.
+- **A tidy Media panel.** Files show their whole picture, whatever its shape, as a grid or a list, and say when they are in use, being transcribed or missing.
+- **The AI can transcribe.** It writes down what is said in footage that has no words yet, on your computer.
+- **Turn your phone while it is a camera.** The picture follows, even while recording, and is no longer squashed.
+- **Rotate any camera or screen** from its settings or the right-click menu.
+- **Use your phone's microphone.** Tap **Unmute mic** on the phone and it appears in the Audio tab. It is off until you do.
+- **Phones send up to 4K.** Choose the quality on the phone. The size drops by itself if the phone, Wi-Fi or computer cannot keep up, and a phone with a small picture is accepted instead of being disconnected.
 
 ## 1.49.1
 

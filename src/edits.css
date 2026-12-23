@@ -493,10 +493,7 @@
   .edits-view .edit-transport {
     gap: 3px;
     padding: 3px;
-  }
-  .edits-view .edit-transport input {
-    display: none;
-  }
+  }
 }
 @media (max-width: 980px) {
   .edits-view {

@@ -120,7 +120,7 @@ import { useSequenceCompositor } from './sequence-compositor'
 import { activeTime, playbackClock, useEditor } from './editor-store'
 import { AccessibleScrubber, ClockDisplay, TimelinePlayhead } from './clips/playback'
 import { TimeField } from './clips/TimeField'
-import { clearHistory, clipDocument, documentSetters, mapHistory, recordStep, redoStep, undoStep, useClipDocument } from './clips/document-store'
+import { clipDocument, documentSetters, mapHistory, openDocument, openedDocument, recordStep, redoStep, undoStep, useClipDocument } from './clips/document-store'
 import { isPlaybackShortcut, isTextEditing } from './playback-shortcut'
 import type { Bookend, Bookends } from './bookends'
 
@@ -1079,7 +1079,6 @@ export function App() {
       refreshProjects()
       ++sourceRequest.current
       cancelSpeakerSearch()
-      clearHistory()
       captionEditAt.current = 0
       designTextEdit.current = null
       stopMomentSearch()
@@ -1110,16 +1109,14 @@ export function App() {
       setPreviewPath(info.path)
       setPreview('direct')
       setPreviewAspect(0)
-      setPositions(draft?.positions ?? { landscape: CENTER, portrait: CENTER })
       if (draft) {
         setFormat(draft.format)
         setQuality(draft.quality)
-        setFraming(draft.framing)
       } else {
         setFormat(preferences.defaultFormat)
         setQuality(preferences.defaultQuality)
       }
-      setRange(draft?.range ?? { start: 0, end: info.duration })
+      openDocument(openedDocument(info.duration, draft, startClips, clipDocument.getState().framing))
       const savedPlayhead = draft?.playhead ?? 0
       setPlaybackTime(Number.isFinite(savedPlayhead) ? Math.min(info.duration, Math.max(0, savedPlayhead)) : 0)
       timelinePanned.current = false
@@ -1127,31 +1124,18 @@ export function App() {
       setTimelineZoom(1)
       setTimelineStart(0)
       setPlaying(false)
-      setClips(startClips)
-      setReviewClipId(draft?.reviewClipId ?? null)
       setClipReviewOpen(Boolean(draft?.reviewClipId && draft.clips.length))
-      setDraftDesign(normalizeDesignLayers(draft?.design, draft?.texts ?? draft?.text))
-      setSharedDesign(normalizeDesignLayers(draft?.sharedDesign))
-      setMarks(draft?.marks ?? [])
       setSharedAddTarget(null)
-      setSelectedDesignId(null)
-      setProjectMusic(draft?.music ?? null)
-      setProjectBookends(draft?.bookends ?? {})
       setClipActions(null)
       nextId.current = Math.max(0, ...startClips.map(clip => clip.id)) + 1
-      setSections(draft?.sections ?? [])
-      setKeptRanges(draft?.keptRanges ?? [{ start: 0, end: info.duration }])
-      setReviewIndex(null)
       setRenaming(null)
       setRequestedTitle(null)
       setTitleError('')
       titledClips.current.clear()
       frameCache.current.clear()
       setClipFrames({})
-      setSelectedId(null)
       setCaptionsOpen(false)
       setCaptionStatus(null)
-      setDraftCaptions(draft?.captions ?? {})
       sharedCaptionStyle.current = draft?.captionStyle ?? null
       setFrames({})
       framesRef.current = {}

@@ -11,6 +11,9 @@ import type { FramePosition, Framing } from '../framing.ts'
 import { restoreMusic } from '../music.ts'
 import type { Format } from '../preferences.ts'
 import type { EditSnapshot } from '../clip-history.ts'
+import type { Clip } from '../clip.ts'
+import type { Draft } from '../clip-draft.ts'
+import { normalizeDesignLayers } from '../design-layers.ts'
 
 export type ClipDocument = Omit<EditSnapshot, 'frame'> & {
   framing: Framing
@@ -18,6 +21,35 @@ export type ClipDocument = Omit<EditSnapshot, 'frame'> & {
 }
 type History = { past: EditSnapshot[]; future: EditSnapshot[] }
 export type ClipDocumentState = ClipDocument & History
+
+/**
+ * The project as it opens: from its saved draft, or a fresh one over the whole video.
+ * Selection and review start empty. A video opened without a draft keeps the frame
+ * setting already chosen, but centres the picture.
+ */
+export function openedDocument(duration: number, draft: Draft | undefined, clips: Clip[], framing: Framing): ClipDocument {
+  return {
+    range: draft?.range ?? { start: 0, end: duration },
+    clips,
+    sections: draft?.sections ?? [],
+    keptRanges: draft?.keptRanges ?? [{ start: 0, end: duration }],
+    draftCaptions: draft?.captions ?? {},
+    draftDesign: normalizeDesignLayers(draft?.design, draft?.texts ?? draft?.text),
+    sharedDesign: normalizeDesignLayers(draft?.sharedDesign),
+    marks: draft?.marks ?? [],
+    projectMusic: draft?.music ?? null,
+    projectBookends: draft?.bookends ?? {},
+    selectedDesignId: null, selectedId: null, reviewIndex: null,
+    reviewClipId: draft?.reviewClipId ?? null,
+    framing: draft ? draft.framing : framing,
+    positions: draft?.positions ?? { landscape: CENTER, portrait: CENTER },
+  }
+}
+
+/** Replaces the project and starts a new undo history. */
+export function openDocument(document: ClipDocument) {
+  clipDocument.setState({ ...document, past: [], future: [] })
+}
 
 /** Undo keeps this many steps. */
 export const HISTORY_LIMIT = 100

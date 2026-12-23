@@ -57,7 +57,7 @@ test('a title drops over video on the chosen track without adding a title track'
 
 test('inspector tabs fit the selected item', () => {
   assert.ok(inspectorTabs('clip').includes('Audio'))
-  assert.ok(inspectorTabs('image').includes('Look'))
+  assert.ok(inspectorTabs('image').includes('Colors'))
   assert.ok(!inspectorTabs('image').includes('Audio'))
   assert.equal(inspectorTabs('text')[0], 'Text')
   assert.ok(!inspectorTabs('audio').includes('Layout'))
@@ -81,8 +81,8 @@ test('a shot has one colour look, whether it is a filter or a colour effect', ()
   assert.deepEqual(clipOf(grey).effects, ['glow', 'black-white'])
   assert.deepEqual(clipOf(setLook(grey, id, '')).effects, ['glow'])
   // An edit saved when these were plain effects shows them as its look.
-  assert.equal(lookOf({ ...clipOf(doc), effects: ['colour-pop'] }), 'Colour pop')
-  assert.ok(looks.includes('Colour pop') && !stackEffects.some(effect => effect.kind === 'colour-pop'))
+  assert.equal(lookOf({ ...clipOf(doc), effects: ['colour-pop'] }), 'Color pop')
+  assert.ok(looks.includes('Color pop') && !stackEffects.some(effect => effect.kind === 'colour-pop'))
 })
 
 test('resetting a tab leaves the other tabs alone', () => {
@@ -93,7 +93,7 @@ test('resetting a tab leaves the other tabs alone', () => {
   busy = { ...busy, items: busy.items.map(item => ({ ...item, effects: ['glow', 'black-white'] })) }
   assert.deepEqual(clipOf(resetTab(busy, id, 'Layout')).props, { filter: 'Noir', gain: -6, animation: 'Fade', rate: 2 })
   assert.deepEqual(clipOf(resetTab(busy, id, 'Effects')).effects, ['black-white'])
-  assert.deepEqual(clipOf(resetTab(busy, id, 'Look')).effects, ['glow'])
+  assert.deepEqual(clipOf(resetTab(busy, id, 'Colors')).effects, ['glow'])
   const timing = clipOf(resetTab(busy, id, 'Timing'))
   assert.equal(timing.length, 10)
   assert.equal(timing.props.rate, undefined)

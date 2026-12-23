@@ -13,6 +13,7 @@ import {
 } from './edit-doc.ts'
 import { CAPTION_SETTINGS, withCaptionStyle } from './edit-caption-look.ts'
 import { captions, filters, properties, titles, type Props } from './edit-properties.ts'
+import { titleDrop } from './edit-title-styles.ts'
 import { lockedChange } from './edit-render.ts'
 
 export type Recipe = {
@@ -218,7 +219,7 @@ export function styleDraft(doc: EditDocument, recipe: Recipe, picks: readonly Gr
     if (i.kind === 'text' && !props.sticker && has('Titles'))
       Object.assign(props, { title: recipe.title, animation: 'Fade', ...recipe.titleSet },
         // A lower third sits where captions go, so it moves up when there are words to show.
-        captioned && recipe.title === 'Lower third' && !props.y ? { y: -14 } : {})
+        captioned && titleDrop(recipe.title) >= titleDrop('Lower third') && !props.y ? { y: -14 } : {})
     if (isVisual(i)) {
       if(visualIds&&!visualIds.has(i.id))return i
       if (has('Color')) Object.assign(props, { filter: recipe.filter || undefined, intensity: recipe.intensity ?? 80 })

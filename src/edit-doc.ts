@@ -78,13 +78,13 @@ export type ShapeItem = Placed & { kind: 'shape'; shape: ShapeKind; width: numbe
 export type LayerEffect = 'blur' | 'black-white' | 'warm' | 'cool' | 'dim' | 'brighten' | 'vivid' | 'invert'
 export const LAYER_EFFECTS: readonly { kind: LayerEffect; label: string; hint: string }[] = [
   { kind: 'blur', label: 'Blur', hint: 'Softens everything beneath' },
-  { kind: 'black-white', label: 'Black & white', hint: 'Removes the colour beneath' },
+  { kind: 'black-white', label: 'Black & white', hint: 'Removes the color beneath' },
   { kind: 'warm', label: 'Warm tint', hint: 'A golden cast over everything beneath' },
   { kind: 'cool', label: 'Cool tint', hint: 'A blue cast over everything beneath' },
   { kind: 'dim', label: 'Dim', hint: 'Darkens everything beneath' },
   { kind: 'brighten', label: 'Brighten', hint: 'Lifts everything beneath' },
-  { kind: 'vivid', label: 'Vivid', hint: 'More contrast and colour beneath' },
-  { kind: 'invert', label: 'Invert', hint: 'Flips the colours beneath' },
+  { kind: 'vivid', label: 'Vivid', hint: 'More contrast and color beneath' },
+  { kind: 'invert', label: 'Invert', hint: 'Flips the colors beneath' },
 ]
 /** A layer that changes the picture of everything under it, for as long as it lasts. `amount` is 0 to 100. */
 export type LayerItem = Placed & { kind: 'layer'; effect: LayerEffect; amount: number }

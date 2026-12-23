@@ -108,7 +108,7 @@ export async function exportEdit(doc: EditDocument, signal: AbortSignal, report:
         try {
           artwork.set(layer.assetId, await loadDesignImage(layer.assetId))
         } catch {
-          throw Error('Replace the missing design image “' + layer.name + '” in the Inspector before exporting.')
+          throw Error('Replace the missing design image “' + layer.name + '” before exporting.')
         }
       }
     }

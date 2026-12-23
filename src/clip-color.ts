@@ -12,7 +12,7 @@ export type ClipColor = Partial<Record<ColorAdjustment | 'intensity', number>> &
 /** Every one-click look: the Edits filters and its two colour-only effects at full strength. */
 export const COLOR_LOOKS: Record<string, string> = {
   ...filters,
-  'Colour pop': 'saturate(1.55) contrast(1.15)',
+  'Color pop': 'saturate(1.55) contrast(1.15)',
   'Black & white': 'grayscale(1)',
 }
 
@@ -21,7 +21,9 @@ export function readColor(raw: unknown): ClipColor | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const from = raw as Record<string, unknown>
   const color: ClipColor = {}
-  if (typeof from.look === 'string' && Object.hasOwn(COLOR_LOOKS, from.look)) color.look = from.look
+  // Projects saved before the spelling changed say "Colour pop".
+  const look = from.look === 'Colour pop' ? 'Color pop' : from.look
+  if (typeof look === 'string' && Object.hasOwn(COLOR_LOOKS, look)) color.look = look
   for (const name of [...COLOR_ADJUSTMENTS, 'intensity'] as const) {
     const value = from[name]
     const [min, max, normal] = ranges[name]

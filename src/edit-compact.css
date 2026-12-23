@@ -52,7 +52,7 @@
 /* Toolbar */
 .edits-view .edit-toolbar { height: 36px; padding: 0 8px; gap: 4px; flex: none; border-bottom: 1px solid var(--hair); }
 .edits-view .edit-toolbar .icon-button { width: 26px; height: 26px; }
-.tool-text, .tool-ai { gap: 5px; font-size: 12px; padding: 0 6px; }
+.tool-text{ gap: 5px; font-size: 12px; padding: 0 6px; }
 .tool-mode { height: 26px; padding: 0 6px; }
 .edits-view .edit-toolbar .edit-head-bar { height: 16px; margin: 0 2px; }
 .pane-tabs { display: inline-flex; gap: 2px; background: #0003; border-radius: 7px; padding: 2px; }
@@ -135,9 +135,6 @@
 
 /* Media: the same gutter as every other panel, and room for the whole filter name. */
 .edits-view .edit-library .edit-panel-body { padding: 10px 12px 14px; gap: 8px; }
-.edits-view .edit-library .bin-actions { padding: 0; }
-.edits-view .edit-library .bin-meta { margin: 0; }
-.edits-view .edit-library .bin-meta .ui-select.inline, .edits-view .edit-library .bin-meta .ui-select.inline > button { min-width: 104px; }
 
 /* Audio: the ways to add a sound stacked as equal rows, then what the project already holds. */
 .audio-sources { display: flex; flex-direction: column; gap: 6px; }

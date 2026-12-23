@@ -36,6 +36,8 @@ import { assetPicker } from './edits/pick-asset.ts'
 import { usePreviewChanges } from './edits/usePreviewChanges.ts'
 import { useAssistantRequests } from './edits/useAssistantRequests.ts'
 import { useEditMedia, useMediaPeaks, useMissingMedia } from './edits/useEditMedia.ts'
+import { mediaMenu, openEditMenu, type EditMenuContext } from './edits/edit-menus'
+import { useFollowPlayhead, useReveal } from './edits/usePlayheadView'
 import { EditInspectorPane } from './edits/EditInspectorPane'
 import { EditToolbar, ShortcutsHelp } from './edits/EditToolbar'
 import { markerMenu } from './edits/marker-menu'
@@ -209,13 +211,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   /** What is on screen: the preview draft while one is open, else the saved doc. Selection and words follow it. */
   const screenDoc = screen ?? doc
   const item = screenDoc ? findItem(screenDoc, selected) : undefined
-  // Seek after playback has adopted the new duration, including drops past the old end.
-  const reveal = useRef<string | null>(null)
-  useEffect(() => {
-    if (!item || reveal.current !== item.id) return
-    reveal.current = null
-    seek(item.start + (item.kind === 'text' ? Math.min(.36, item.length / 2) : 0))
-  }, [item, seek])
+  const reveal = useReveal(item, seek)
   const top = screenDoc ? topVisualAt(screenDoc, time) : undefined
   /** The track new things go onto: the selected item's, else the one showing the picture, else the top one. */
   const targetTrack = (current: EditDocument) => (findItem(current,selected)?.track ?? topVisualAt(current,time)?.track ?? current.tracks[current.tracks.length - 1].id)
@@ -246,20 +242,15 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     setSelected(ids[0] ?? null)
   }, [])
   const chosenIds=useMemo(()=>screenDoc&&selected?selectionIds(screenDoc,multi.includes(selected)?multi:[selected]):[],[screenDoc,multi,selected])
-  const { act, runAsked, split, remove, openItemMenu, insertText, place, dropMedia, moveItem_, addTrack_, removeTrack_, resizeItem_, adjustCanvas, toggleTrack } = useTimelineActions({
-    targetDoc, applyEdit, time, item, top, picked, words, selected, multi, chosenIds, setSelected, setMulti, setWordSelection, setNotice, hint, seek, history, endRun, select, reveal, targetTrack, setMenu })
+  const { act, runAsked, split, cutWords, remove, insertText, place, dropMedia, moveItem_, addTrack_, removeTrack_, resizeItem_, adjustCanvas, toggleTrack } = useTimelineActions({
+    targetDoc, applyEdit, time, item, top, picked, words, selected, multi, chosenIds, setSelected, setMulti, setWordSelection, setNotice, hint, seek, history, endRun, select, reveal, targetTrack })
   const { previewStyle, showDraft, applyProposalHere, applyProposal } = proposalActions({ doc, docRef, runRef, proposal, setProposal, setBefore, savingCopy, review, director, able, peaks, list, pause, seek, compare, commit, saveNew, open_, setNotice })
 
   // The axis follows the document the timeline draws (the preview draft while one is open).
   const axis = screenDoc ? timelineTotal(screenDoc) : 10
   const zoomBy = (factor: number) => setView(current => zoomViewBy(current, factor, axis, time))
 
-  // While playing, a zoomed timeline follows the playhead.
-  useEffect(() => {
-    if (!playing || view.zoom <= 1) return
-    const span = axis / view.zoom
-    if (time < view.start || time > view.start + span * 0.92) setView(current => ({ zoom: current.zoom, start: Math.max(0, Math.min(axis - span, time - span * 0.1)) }))
-  }, [playing, time, view, axis])
+  useFollowPlayhead(playing, time, view, axis, setView)
 
   // -------------------------------------------------------------- keyboard
   /** A word picked on a captions lane: shift extends, and Delete then cuts the words. */
@@ -271,6 +262,14 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     setWordSelection(cur => pickWordAt(cur, track, at, extend))
   }
   const pickedRange = pickedRangeOf(picked, words)
+  const hear = (id: string) => { if(run){setLibrary(undefined);director.report('Keep or discard this preview before transcribing.')}else void transcribe(id) }
+  const locate = (id: string) => { const file=targetDoc()?.media.find(m=>m.id===id);if(file)void relink(file) }
+  const openTrack = (id: string) => { settings(id); setSelected(null) }
+  /** Everything a right-click menu can reach. */
+  const menus = (): EditMenuContext => ({ doc: targetDoc(), time, playing, chosen: chosenIds, picked: !!picked, view, axis, transcribing, assistant: able.assistant.on, guide, comparing: original, canUndo: history.current.past.length > 0,
+    act, select, seek, toggle: playback.toggle, inspect, shelf: setLibrary, transcript: () => { setPane('transcript'); director.open('Transcript') }, ask: text => { setLibrary(undefined); seedPrompt(text); setAskSignal(v => v + 1) },
+    trackSettings: openTrack, toggleTrack, removeTrack: removeTrack_, addTrack: addTrack_, cutWords, remove, undo, zoomBy, fit: () => setView({ start: 0, zoom: 1 }), guides, compare, place, relink: locate, transcribe: hear, cancelTranscribe,
+    removeMedia: id => { const current = targetDoc(); if (current) applyEdit(removeMedia(current, id), 'Remove media') } })
   const keymap = preferences.editKeys
   useEditKeys({ hidden, hasDoc: !!doc, review, run: !!run, picked: !!picked, keymap, runAsked,
     context: () => ({ doc: targetDoc() ?? ({ items: [], tracks: [], media: [] } as unknown as EditDocument), time, selection: chosenIds.length ? chosenIds : selected ? [selected] : [] }),
@@ -296,14 +295,14 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const { keep, requestEdit, setFirstPass, firstRequest } = useAssistantRequests({ doc, docRef, run, review, adding, transcribing, scope, director, commit, undo, redo, setLibrary, saveVersion })
   const panelDoc=run?.draft??doc
   const panelBlocked=!!(run?.stream||run?.before||((run||director.pins.length)&&(library==='Audio'||library==='Media'))||(!run&&director.pins.length&&library!=='Styles'))
-  const bin=panelDoc?<EditLibrary panel={shelf??'Media'} onRelink={media=>void relink(media)} commit={next=>{applyEdit(next,'Captions')}} key={panelDoc.id+String(hidden)} onTake={(path,credit)=>void placeTake(path,credit)} onStyle={able.assistant.on?recipe=>{setLibrary(undefined);director.style(recipe,scope)}:previewStyle} pick={pickAsset} doc={panelDoc} selectedItem={findItem(panelDoc,selected)??(shelf!=='Captions'?topVisualAt(panelDoc,time):undefined)} fromClips={fromClipsInfo} transcribing={transcribing} adding={adding}
+  const bin=panelDoc?<EditLibrary panel={shelf??'Media'} key={panelDoc.id+String(hidden)} onTake={(path,credit)=>void placeTake(path,credit)} onStyle={able.assistant.on?recipe=>{setLibrary(undefined);director.style(recipe,scope)}:previewStyle} pick={pickAsset} doc={panelDoc} selectedItem={findItem(panelDoc,selected)??(shelf!=='Captions'?topVisualAt(panelDoc,time):undefined)} fromClips={fromClipsInfo} transcribing={transcribing} adding={adding}
           onAddFiles={() => void addFiles()} onUseClips={() => void addFromClips()} onPlace={place}
-          onRemoveMedia={id => {const current=targetDoc(); if(current)applyEdit(removeMedia(current, id), 'Remove media')}} onTranscribe={id => {if(run){setLibrary(undefined);director.report('Keep or discard this preview before transcribing.')}else void transcribe(id)}} onCancelTranscribe={cancelTranscribe} />:null
+          missing={missing} onMenu={(media,event)=>{const box=event.currentTarget.getBoundingClientRect();if(panelDoc)setMenu({x:box.left,y:box.bottom+4,...mediaMenu(media,panelDoc,menus())})}} onTranscribe={hear} />:null
   const exportKey = actionHost && !hidden ? createPortal(<>
     {doc && <ExportButton exporting={exporting} able={able} idle={!total || !!review || !!run} onExport={() => void render()} />}
   </>, actionHost) : null
 
-  return <section className={doc?"edits-view cut-mode-on":"edits-view"} hidden={hidden} aria-label="Edits" onContextMenu={openItemMenu}>
+  return <section className={doc?"edits-view cut-mode-on":"edits-view"} hidden={hidden} aria-label="Edits" onContextMenu={event=>openEditMenu(event,menus(),setMenu)}>
     {crumbs}
     {heading}
     {exportKey}
@@ -340,8 +339,8 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
           {!able.assistant.on&&!review&&<div className="cut-panel">{bin}</div>}
         </div>
 
-        <div className="edit-inspect" aria-label="Inspector">
-          <EditInspectorPane doc={doc} screenDoc={screenDoc} item={item} currentTrack={currentTrack} trackIndex={trackIndex} time={time} inspecting={inspecting} inspect={inspect} captioning={shelf==='Captions'}
+        <div className="edit-inspect" role="region" aria-label="Settings">
+          <EditInspectorPane doc={doc} screenDoc={screenDoc} item={item} currentTrack={currentTrack} trackIndex={trackIndex} time={time} inspecting={inspecting} inspect={inspect} captioning={shelf==='Captions'} selectedCount={chosenIds.length}
             targetDoc={targetDoc} applyEdit={applyEdit} act={act} endRun={endRun} seek={seek} split={split} remove={remove} setMenu={setMenu}
             preview={(draft,name)=>{if(run){director.amend(draft,name);return}showDraft(draft,name)}} />
         </div>
@@ -350,14 +349,14 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
           <div className="edit-toolbar" role="toolbar" aria-label="Edit tools">
             <EditToolbar doc={doc} screenDoc={screen??doc} item={item} top={top} selected={selected} picked={!!picked} chosenCount={chosenIds.length} history={history.current}
               pane={pane} onPane={setPane} director={director} undo={undo} redo={redo} split={split} remove={remove} act={act} insertText={insertText}
-              onTighten={()=>{setLibrary(undefined);seedPrompt('Tighten this edit');setAskSignal(v=>v+1)}} snap={snap} setSnap={setSnap}
-              view={view} setView={setView} zoomBy={zoomBy} help={help} setHelp={setHelp} onTrackSettings={track=>{settings(track);setSelected(null)}} />
+              snap={snap} setSnap={setSnap}
+              view={view} setView={setView} zoomBy={zoomBy} help={help} setHelp={setHelp} />
           </div>
           {help&&<ShortcutsHelp onClose={()=>setHelp(false)} />}
           <span className="sr-only" role="status" aria-live="polite">{run?.frame&&!run.before?run.frame.label:''}</span>
           {changeNotes.length>0&&<div className="edit-diff" role="status" aria-live="polite"><strong>Changed by the preview</strong>{changeNotes.map(note=><span key={note}>{note}</span>)}</div>}
           {(pane==='transcript'||run)&&<div className={'cut-dock'+(pane==='transcript'?' only-words':'')}><Strip onReplace={next=>applyEdit(next,'Replace words')} only={pane==='transcript'} key={doc.id} d={director} doc={screen??doc} scope={scope} styles={able.styles.on} select={select} history={history.current.past} add={()=>void addFiles()} transcribe={id=>void transcribe(id)} picked={pickedRange} onPickWord={(start,extend)=>{const at=words.findIndex(w=>Math.abs(w.start-start)<1e-6);if(at>=0)pickWord(at,extend)}}/></div>}
-          {!hidden&&pane==='timeline'&&<EditTimeline key="edit-timeline" missing={missing} onRelink={id=>{const m=doc.media.find(x=>x.id===id);if(m)void relink(m)}} onPickWord={pickOnLane} picked={pickedRange} changed={highlight} frame={frameBand} multi={chosenIds} snap={snap} onTrack={id=>{settings(id);setSelected(null)}} onToggle={toggleTrack} doc={screen??doc} time={time} view={view} selected={selected} peaks={timelinePeaks} transcribing={transcribing}
+          {!hidden&&pane==='timeline'&&<EditTimeline key="edit-timeline" missing={missing} onRelink={locate} onPickWord={pickOnLane} picked={pickedRange} changed={highlight} frame={frameBand} multi={chosenIds} snap={snap} onTrack={openTrack} onToggle={toggleTrack} doc={screen??doc} time={time} view={view} selected={selected} peaks={timelinePeaks} transcribing={transcribing}
             onView={setView} onSeek={seek} onSelect={select} onMove={moveItem_} onResize={resizeItem_} onDropMedia={dropMedia}
             onAddTrack={addTrack_} onRemoveTrack={removeTrack_} onTranscribe={id => void transcribe(id)}
             onSelectMany={selectMany} onMarkerMenu={(id,event)=>setMenu(markerMenu(event,id,{doc:targetDoc,apply:applyEdit,remove:id=>act('remove-marker',{id})}))} onMarker={(id,what)=>{const marker=doc.markers?.find(m=>m.id===id);if(!marker)return;if(what==='remove')act('remove-marker',{id});else{const label=window.prompt('Marker name',marker.label);if(label!==null)act('rename-marker',{at:marker.at,label:label.trim()})}}} />}

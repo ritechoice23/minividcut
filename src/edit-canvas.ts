@@ -12,6 +12,7 @@ import { shapeOutline } from './edit-shapes.ts'
 import { drawCaption } from './edit-caption-canvas.ts'
 import { captionLook } from './edit-caption-look.ts'
 import { drawSticker } from './edit-stickers.ts'
+import { titleLook } from './edit-title-styles.ts'
 type Context = CanvasRenderingContext2D
 type Picture = HTMLVideoElement | HTMLImageElement
 
@@ -79,24 +80,20 @@ function drawTitle(ctx: Context, item: Extract<Item, { kind: 'text' }>, time: nu
   ctx.save()
   transform(ctx, item, t)
   const size = ((p.size ?? 56) * ctx.canvas.height) / 480
-  const style = p.title
-  if (style === 'Lower third') ctx.translate(0, ctx.canvas.height * 0.3)
-  if (style === 'Motion') ctx.translate(0, Math.max(0, 0.4 - t) * size)
-  const font =
-    p.font ?? (style === 'Editorial' || style === 'Journal' ? 'Georgia' : style === 'Typewriter' ? 'Consolas' : 'Arial')
-  const weight = p.weight ? { Light: '300', Regular: '400', Bold: '700', Black: '900' }[p.weight] : style === 'Editorial' ? '400' : '900'
-  ctx.font = (p.italic ?? style === 'Journal' ? 'italic ' : '') + weight + ' ' + size + 'px "' + font + '"'
-  if ('letterSpacing' in ctx) (ctx as CanvasRenderingContext2D).letterSpacing = ((p.tracking ?? 0) / 100) * size + 'px'
+  // A sticker is drawn, so no title style applies to it.
+  const look = p.sticker ? titleLook() : titleLook(p.title)
+  if (look.lower) ctx.translate(0, ctx.canvas.height * look.lower)
+  if (look.slide) ctx.translate(0, Math.max(0, 0.4 - t) * size)
+  const weight = p.weight ? { Light: '300', Regular: '400', Bold: '700', Black: '900' }[p.weight] : String(look.weight ?? 900)
+  ctx.font = (p.italic ?? look.italic ? 'italic ' : '') + weight + ' ' + size + 'px "' + (p.font ?? look.font ?? 'Arial') + '"'
+  if ('letterSpacing' in ctx) (ctx as CanvasRenderingContext2D).letterSpacing = ((p.tracking ?? look.spacing ?? 0) / 100) * size + 'px'
   const anchor = p.align === 'Left' ? -ctx.canvas.width * 0.42 : p.align === 'Right' ? ctx.canvas.width * 0.42 : 0
   ctx.textAlign = p.align === 'Left' ? 'left' : p.align === 'Right' ? 'right' : 'center'
   ctx.textBaseline = 'middle'
   ctx.shadowColor = '#0008'
   ctx.shadowBlur = 8
-  const text = p.sticker
-    ? symbols[stickers.indexOf(p.sticker)]
-    : style === 'Typewriter'
-      ? item.text.slice(0, Math.ceil(t * 14))
-      : item.text
+  const words = look.capitals ? item.text.toUpperCase() : item.text
+  const text = p.sticker ? symbols[stickers.indexOf(p.sticker)] : look.typed ? words.slice(0, Math.ceil(t * 14)) : words
   if(p.sticker==='Badge'){
     const width=Math.min(ctx.measureText(item.text).width,ctx.canvas.width*.55)+size
     ctx.fillStyle=p.color??'#28422d'
@@ -106,37 +103,66 @@ function drawTitle(ctx: Context, item: Extract<Item, { kind: 'text' }>, time: nu
     // Drawn from shapes, not a font glyph.
   } else {
     const lines = text.split('\n')
+    const limit = ctx.canvas.width * 0.9
+    /** The left edge of something this wide behind a line, `pad` beyond the letters. */
+    const leftOf = (w: number, pad: number) => p.align === 'Left' ? anchor - pad : p.align === 'Right' ? anchor + pad - w : anchor - w / 2
+    const box = (left: number, y: number, w: number, h: number, color: string, corner = 0) => {
+      ctx.fillStyle = color
+      ctx.beginPath()
+      if (corner) ctx.roundRect(left, y - h / 2, w, h, Math.min(corner * size, h / 2)); else ctx.rect(left, y - h / 2, w, h)
+      ctx.fill()
+    }
     lines.forEach((line, n) => {
-      const y = (n - (lines.length - 1) / 2) * size * 1.13
-      const limit = ctx.canvas.width * 0.9
-      if (style === 'Highlight' || style === 'Callout') {
-        const w = Math.min(limit, ctx.measureText(line).width) + size * 0.4
-        ctx.fillStyle = style === 'Highlight' ? '#cefa72' : '#161715'
-        ctx.fillRect(-w / 2, y - 0.6 * size, w, size * 1.2)
+      const y = (n - (lines.length - 1) / 2) * size * (look.box ? 1.26 : 1.13)
+      const wide = Math.min(limit, ctx.measureText(line).width)
+      if (look.box && line) {
+        const pad = size * (look.box.corner && look.box.corner > 0.3 ? 0.45 : look.box.edge ? 0.35 : 0.2)
+        const w = wide + pad * 2
+        box(leftOf(w, pad), y, w, size * 1.2, look.box.color, look.box.corner)
+        if (look.box.edge) box(leftOf(w, pad), y, size * 0.12, size * 1.2, look.box.edge)
       }
       if (p.boxOpacity) {
-        const w = Math.min(limit, ctx.measureText(line).width) + size * 0.6
-        const left = p.align === 'Left' ? anchor - size * 0.3 : p.align === 'Right' ? anchor + size * 0.3 - w : anchor - w / 2
+        const w = wide + size * 0.6
         ctx.save()
         ctx.shadowBlur = 0
         ctx.globalAlpha *= p.boxOpacity / 100
-        ctx.fillStyle = p.boxColor ?? '#000000'
-        ctx.beginPath()
-        ctx.roundRect(left, y - 0.62 * size, w, size * 1.24, size * 0.2)
-        ctx.fill()
+        box(leftOf(w, size * 0.3), y, w, size * 1.24, p.boxColor ?? '#000000', 0.2)
         ctx.restore()
       }
-      if (p.outline) {
+      const outline = p.outline ? { width: (p.outline / 50) * size, color: p.outlineColor ?? '#000000' }
+        : look.outline ? { width: (look.outline.width / 50) * size, color: look.outline.hollow ? p.color ?? look.outline.color : look.outline.color } : undefined
+      if (look.drop) {
+        ctx.save()
+        ctx.shadowBlur = 0
+        ctx.fillStyle = look.drop
+        ctx.fillText(line, anchor + size * 0.07, y + size * 0.07, limit)
+        ctx.restore()
+      }
+      if (outline) {
         ctx.save()
         ctx.shadowBlur = 0
         ctx.lineJoin = 'round'
-        ctx.lineWidth = (p.outline / 50) * size
-        ctx.strokeStyle = p.outlineColor ?? '#000000'
+        ctx.lineWidth = outline.width
+        ctx.strokeStyle = outline.color
         ctx.strokeText(line, anchor, y, limit)
         ctx.restore()
       }
-      ctx.fillStyle = p.color ?? (style === 'Highlight' ? '#161715' : 'white')
+      if (look.outline?.hollow && !p.outline) return
+      if (look.glow) {
+        ctx.save()
+        ctx.shadowColor = look.glow
+        ctx.fillStyle = look.glow
+        for (const spread of [0.55, 0.25]) { ctx.shadowBlur = size * spread; ctx.fillText(line, anchor, y, limit) }
+        ctx.restore()
+      }
+      if (look.blend && !p.color) {
+        const across = ctx.createLinearGradient(0, y - size * 0.45, 0, y + size * 0.45)
+        across.addColorStop(0, look.blend[0])
+        across.addColorStop(1, look.blend[1])
+        ctx.fillStyle = across
+      } else ctx.fillStyle = p.color ?? look.color ?? 'white'
       ctx.fillText(line, anchor, y, limit)
+      if (look.rule && n === lines.length - 1) box(leftOf(wide, 0), y + size * 0.66, wide, size * 0.1, look.rule)
     })
   }
   ctx.restore()

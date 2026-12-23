@@ -109,7 +109,7 @@ test('a second look neither repeats an edit nor hides what a lock refused', asyn
   }).done
   for (const result of [await locked([filter, title]), await locked([filter, title, act('split', { at: 30 })])]) {
     assert.equal(result.changes.filter(change => /Add text/.test(change.label)).length, 1)
-    assert.match(result.note, /^Left out: Set the colour filter: Noir/)
+    assert.match(result.note, /^Left out: Set the color look: Noir/)
     assert.equal(result.note.match(/Noir/g).length, 1)
   }
 })

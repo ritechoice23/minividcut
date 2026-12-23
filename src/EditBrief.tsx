@@ -22,7 +22,7 @@ export function EditBrief({ assistant, adding, onStart, onSkip }: { assistant: b
   }
   return (
     <div className="edit-brief">
-      <Choice label="Shape" value={brief.format} options={[{ value: 'portrait', label: 'Tall 9:16 (TikTok, Reels, Shorts)' }, { value: 'landscape', label: 'Wide 16:9 (YouTube)' }]} onChange={value => change({ format: value as Brief['format'] })} />
+      <Choice label="Frame shape" value={brief.format} options={[{ value: 'portrait', label: 'Tall 9:16 (TikTok, Reels, Shorts)' }, { value: 'landscape', label: 'Wide 16:9 (YouTube)' }]} onChange={value => change({ format: value as Brief['format'] })} />
       {assistant && <>
         <Choice label="Pace" value={brief.pacing} options={(Object.keys(PACING_LABELS) as Brief['pacing'][]).map(value => ({ value, label: PACING_LABELS[value] }))} onChange={value => change({ pacing: value as Brief['pacing'] })} />
         <Toggle label="Cut dead air and repeated takes" on={brief.tighten} onChange={tighten => change({ tighten })} />

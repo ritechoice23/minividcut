@@ -300,7 +300,7 @@ export const ACTIONS: readonly ActionDef[] = [
     },
   },
   {
-    id: 'set-filter', label: 'Set the colour filter', group: 'Picture', needs: 'visual', keywords: 'grade look noir vivid',
+    id: 'set-filter', label: 'Set the color look', group: 'Picture', needs: 'visual', keywords: 'grade look noir vivid',
     description: 'Colour-grade a clip or picture with a named filter, or none.', params: [...itemParams, choose('name', 'Filter name, or none', ['none', ...Object.keys(filters)])],
     run: (ctx, args) => {
       const item = visualTarget(ctx, args)
@@ -512,7 +512,7 @@ export const ACTIONS: readonly ActionDef[] = [
   trackFlag('hide-track', 'Hide a track', 'hidden', true),
   trackFlag('show-track', 'Show a track', 'hidden', false),
   {
-    id: 'set-format', label: 'Set the shape', group: 'Project', keywords: 'portrait landscape 9:16 16:9 aspect ratio reframe',
+    id: 'set-format', label: 'Set the frame shape', group: 'Project', keywords: 'portrait landscape 9:16 16:9 aspect ratio reframe',
     description: 'Switch the video between portrait (9:16) and landscape (16:9).', params: [choose('format', 'portrait or landscape', ['portrait', 'landscape'])],
     run: ({ doc }, args) => setFormat(doc, oneOf(args, 'format', ['portrait', 'landscape'])),
   },
@@ -599,7 +599,7 @@ export const ACTIONS: readonly ActionDef[] = [
     },
   },
   {
-    id: 'set-chroma', label: 'Key out a colour', group: 'Picture', needs: 'visual', keywords: 'green screen blue screen chroma key remove background',
+    id: 'set-chroma', label: 'Remove a color', group: 'Picture', needs: 'visual', keywords: 'green screen blue screen chroma key remove background',
     description: 'Make one colour (such as a green screen) see-through so what is beneath shows. Use color "none" to turn it off.',
     params: [...itemParams, { name: 'color', type: 'text', hint: 'The colour to remove (#rrggbb or a name such as green), or none', optional: true },
       { name: 'tolerance', type: 'number', hint: 'How much counts as that colour, 0 to 100 (default 30)', optional: true, min: 0, max: 100 }, { name: 'softness', type: 'number', hint: 'Soft edge, 0 to 100 (default 20)', optional: true, min: 0, max: 100 }],
@@ -924,7 +924,7 @@ export function parseCalls(value: unknown): ActionCall[] {
 
 /** Arguments that only say which item is meant; the person sees that on the timeline. */
 const POINTERS = new Set(['item', 'scene', 'track', 'id'])
-/** A short readable line for a call, for the list the person sees: "Set the colour filter: Noir". */
+/** A short readable line for a call, for the list the person sees: "Set the color look: Noir". */
 export function describeCall(call: ActionCall): string {
   const said = Object.entries(call.args).flatMap(([key, value]) => {
     if (POINTERS.has(key) || value === true || value === 'true' || value === '') return []

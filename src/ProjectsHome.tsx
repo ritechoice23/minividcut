@@ -6,6 +6,7 @@ import type { ProjectMeta } from './projects'
 import { stamp } from './clip'
 import type { LibraryMeta } from './library'
 import type { EditMeta } from './edit-doc'
+import { ContextMenu, type MenuItem, type MenuState } from './ContextMenu'
 import { KIND_LABEL, kindsPresent, ofKind, workItems, type WorkItem, type WorkKind } from './home'
 
 function isVideoLink(value: string) {
@@ -45,8 +46,9 @@ function StartAction({ icon, title, detail, disabled, note, expanded, rootRef, o
   </li>
 }
 
-function WorkCard({ item, disabled, onOpen, onRename, onDuplicate, onDelete }: {
+function WorkCard({ item, disabled, onMenu, onOpen, onRename, onDuplicate, onDelete }: {
   item: WorkItem; disabled: boolean
+  onMenu: (menu: MenuState) => void
   onOpen: () => void
   /** Only shorts projects can be renamed and duplicated from here. */
   onRename?: (name: string) => void
@@ -62,7 +64,19 @@ function WorkCard({ item, disabled, onOpen, onRename, onDuplicate, onDelete }: {
     setEditing(false)
   }
   const Icon = KIND_ICON[item.kind]
-  return <li className={`project-card kind-${item.kind}`}>
+  const rename = () => { setDraft(item.name); setEditing(true) }
+  const items: MenuItem[] = [
+    { label: 'Open', icon: <FolderOpen size={14} />, disabled, run: onOpen },
+    ...(onRename ? [{ label: 'Rename', icon: <Pencil size={14} />, run: rename }] : []),
+    ...(onDuplicate ? [{ label: 'Duplicate', icon: <Copy size={14} />, disabled, run: onDuplicate }] : []),
+    ...(onDelete ? ['separator' as const, { label: 'Delete…', icon: <Trash2 size={14} />, danger: true, disabled, run: onDelete }] : []),
+  ]
+  return <li className={`project-card kind-${item.kind}`} onContextMenu={event => {
+    if (editing) return
+    event.preventDefault()
+    event.stopPropagation()
+    onMenu({ x: event.clientX, y: event.clientY, title: item.name, items })
+  }}>
     {editing
       ? <div className="project-card-body">
         <span className="project-card-art" aria-hidden="true"><Icon size={22} /></span>
@@ -86,7 +100,7 @@ function WorkCard({ item, disabled, onOpen, onRename, onDuplicate, onDelete }: {
       </button>}
     {!editing && (onRename || onDuplicate || onDelete) && <span className="project-card-tools">
       {onRename && <button type="button" title="Rename" aria-label={`Rename ${item.name}`}
-        onClick={() => { setDraft(item.name); setEditing(true) }}><Pencil size={14} /></button>}
+        onClick={rename}><Pencil size={14} /></button>}
       {onDuplicate && <button type="button" title="Duplicate" aria-label={`Duplicate ${item.name}`} disabled={disabled} onClick={onDuplicate}><Copy size={14} /></button>}
       {onDelete && <button type="button" title="Delete" aria-label={`Delete ${item.name}`} disabled={disabled} onClick={onDelete}><Trash2 size={14} /></button>}
     </span>}
@@ -154,7 +168,9 @@ export function ProjectsHome({
   const kinds = kindsPresent(items)
   const shown = ofKind(items, filter)
 
+  const [cardMenu, showMenu] = useState<MenuState>(null)
   return <section className="projects-home" aria-label="Home">
+    <ContextMenu menu={cardMenu} onClose={() => showMenu(null)} />
     <div className="projects-inner">
       <header className="projects-head">
         <h1>What are you making?</h1>
@@ -204,11 +220,11 @@ export function ProjectsHome({
           </div>
           <ul className="project-grid">
             {shown.map(item => item.kind === 'short'
-              ? <WorkCard key={`short-${item.id}`} item={item} disabled={busy} onOpen={() => onOpen(item.id)}
+              ? <WorkCard key={`short-${item.id}`} item={item} disabled={busy} onMenu={showMenu} onOpen={() => onOpen(item.id)}
                 onRename={name => onRename(item.id, name)} onDuplicate={() => onDuplicate(item.id)} onDelete={() => onDelete(item.id)} />
               : item.kind === 'folder'
-                ? <WorkCard key={`folder-${item.id}`} item={item} disabled={busy} onOpen={() => onOpenFolder(item.id)} />
-                : <WorkCard key={`edit-${item.id}`} item={item} disabled={busy} onOpen={() => onOpenEdit(item.id)} onDelete={() => onDeleteEdit(item.id)} />)}
+                ? <WorkCard key={`folder-${item.id}`} item={item} disabled={busy} onMenu={showMenu} onOpen={() => onOpenFolder(item.id)} />
+                : <WorkCard key={`edit-${item.id}`} item={item} disabled={busy} onMenu={showMenu} onOpen={() => onOpenEdit(item.id)} onDelete={() => onDeleteEdit(item.id)} />)}
           </ul>
         </>}
     </div>

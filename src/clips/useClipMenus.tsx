@@ -33,6 +33,8 @@ export type ClipMenusContext = {
   TABS: AppTab[]
 }
 
+const TYPING = 'input:not([type="range"]):not([type="checkbox"]), textarea, select, [contenteditable="true"]'
+
 export function useClipMenus(context: ClipMenusContext) {
   const { projectBusy, TABS } = context
   const {
@@ -52,6 +54,8 @@ export function useClipMenus(context: ClipMenusContext) {
   const trimDisabled = useTrimDisabled()
   const clipName = useClipName()
   const recordingNow = useApp(state => state.recordingNow)
+  const appTab = useApp(state => state.appTab)
+  const settingsOpen = useApp(state => state.settingsOpen)
   const range = useClipDocument(state => state.range)
   const clips = useClipDocument(state => state.clips)
   const marks = useClipDocument(state => state.marks)
@@ -96,7 +100,10 @@ export function useClipMenus(context: ClipMenusContext) {
   // keep the system menu so copy and paste still work there.
   const openContextMenu = (event: ReactMouseEvent) => {
     const target = event.target as HTMLElement
-    if (target.closest('input:not([type="range"]):not([type="checkbox"]), textarea, select, [contenteditable="true"]')) return
+    // Every other screen has menus of its own. These are for Clips.
+    if (window.getSelection()?.toString().trim() && window.getSelection()!.containsNode(target, true)) return
+    if (appTab !== 'clips' || settingsOpen) { if (!target.closest(TYPING)) event.preventDefault(); return }
+    if (target.closest(TYPING)) return
     event.preventDefault()
     const at = { x: event.clientX, y: event.clientY }
     const clipElement = target.closest<HTMLElement>('[data-clip-id]')
@@ -151,6 +158,20 @@ export function useClipMenus(context: ClipMenusContext) {
       ] })
       return
     }
+    const word = target.closest<HTMLElement>('.transcript-words button')
+    if (word) {
+      const text = word.textContent ?? ''
+      setContextMenu({ ...at, title: `“${text}”`, items: [
+        { label: 'Copy the word', icon: <Copy size={14} />, run: () => void navigator.clipboard.writeText(text) },
+        { label: 'Find and replace words…', icon: <Search size={14} />, run: () => word.closest('.sheet')?.querySelector<HTMLInputElement>('.find-replace input')?.focus() },
+        'separator',
+        { label: 'Cut the picked words', icon: <ScissorsLineDashed size={14} />, danger: true, disabled: !word.parentElement?.querySelector('[aria-pressed="true"]'),
+          run: () => word.closest('.sheet')?.querySelector<HTMLButtonElement>('.transcript-actions .button.primary')?.click() },
+      ] })
+      return
+    }
+    // The side panels and their controls have nothing to offer here.
+    if (target.closest('.sheet, .rail, dialog, [role="dialog"], button')) return
     setContextMenu({ ...at, items: [
       { label: 'New project…', icon: <FolderPlus size={14} />, shortcut: ck('open'), disabled: busy || loading, run: () => void chooseVideo() },
       { label: 'Go home', icon: <Film size={14} />, disabled: !hasSource || projectBusy, run: () => void goHome() },

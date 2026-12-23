@@ -1,13 +1,11 @@
-import { useCallback, type Dispatch, type MouseEvent, type SetStateAction } from 'react'
-import { CopyPlus, Scissors, Trash2 } from 'lucide-react'
-import { addText, addTrack, deleteItem, editDuration, findItem, isText, moveItem, placeMedia, removeTrack, rippleDelete, splitAt, type EditDocument, type Item } from '../edit-doc.ts'
+import { useCallback, type Dispatch, type SetStateAction } from 'react'
+import { addText, addTrack, deleteItem, editDuration, findItem, moveItem, placeMedia, removeTrack, rippleDelete, type EditDocument, type Item } from '../edit-doc.ts'
 import { closeRun, type History } from '../edit-history.ts'
 import { ACTIONS, runAction, type Args } from '../edit-actions'
 import { placeTitle } from '../edit-workspace'
 import { position, type Props } from '../edit-properties'
-import { shiftItems, resizeItem, duplicateItems, selectionIds } from '../edit-precision'
+import { shiftItems, resizeItem, selectionIds } from '../edit-precision'
 import { setProps } from '../edit-render'
-import type { MenuState } from '../ContextMenu'
 import type { WordSelection } from '../EditLibrary'
 import { selectionRange } from '../transcript-edit.ts'
 import { message } from './edits-format.ts'
@@ -17,7 +15,7 @@ import type { WordPick } from './edit-selection.ts'
  * The changes the timeline, the toolbar, the canvas and the keys make to the edit the person is
  * looking at. Every one goes through `applyEdit`, so it amends a preview while one is open.
  */
-export function useTimelineActions({ targetDoc, applyEdit, time, item, top, picked, words, selected, multi, chosenIds, setSelected, setMulti, setWordSelection, setNotice, hint, seek, history, endRun, select, reveal, targetTrack, setMenu }: {
+export function useTimelineActions({ targetDoc, applyEdit, time, item, top, picked, words, selected, multi, chosenIds, setSelected, setMulti, setWordSelection, setNotice, hint, seek, history, endRun, select, reveal, targetTrack }: {
   /** The document an edit is computed against: the preview draft while one is open, else the saved doc. */
   targetDoc: () => EditDocument | null
   applyEdit: (next: EditDocument, label?: string, runKey?: string) => boolean
@@ -44,7 +42,6 @@ export function useTimelineActions({ targetDoc, applyEdit, time, item, top, pick
   reveal: { current: string | null }
   /** The track new things go onto. */
   targetTrack: (current: EditDocument) => string
-  setMenu: (menu: MenuState) => void
 }) {
   /** Runs an editor action on the edit the person is looking at. The one way buttons, keys, the palette and the assistant change the timeline. */
   const act = (id: string, args: Args = {}) => {
@@ -95,30 +92,6 @@ export function useTimelineActions({ targetDoc, applyEdit, time, item, top, pick
       setMulti([])
     }else applyEdit(deleteItem(current, selected), 'Delete')
     setSelected(null)
-  }
-  /** Right-click on something on the timeline: select it and offer what can be done with it. */
-  const openItemMenu = (event: MouseEvent) => {
-    const id = (event.target as HTMLElement).closest<HTMLElement>('[data-item-id]')?.dataset.itemId
-    const current = targetDoc()
-    const target = id && current ? findItem(current, id) : undefined
-    if (!id || !current || !target) return
-    event.preventDefault()
-    event.stopPropagation()
-    select(id, false)
-    const inside = time > target.start && time < target.start + target.length
-    const name = isText(target) ? `Text “${target.text}”` : current.media.find(m => 'media' in target && m.id === target.media)?.name ?? 'Item'
-    setMenu({ x: event.clientX, y: event.clientY, title: name, items: [
-      { label: 'Split at playhead', icon: <Scissors size={14} />, shortcut: 'S', disabled: isText(target) || !inside, run: () => { const doc = targetDoc(); if (doc) applyEdit(splitAt(doc, id, time), 'Split') } },
-      { label: 'Duplicate', icon: <CopyPlus size={14} />, run: () => {
-        const doc = targetDoc()
-        if (!doc) return
-        const copy = duplicateItems(doc, [id])
-        if (copy === doc) setNotice('Leave space after the item and unlock its track to duplicate it.')
-        else applyEdit(copy, 'Duplicate')
-      } },
-      'separator',
-      { label: 'Delete', icon: <Trash2 size={14} />, shortcut: 'Del', danger: true, run: () => { const doc = targetDoc(); if (doc) { applyEdit(deleteItem(doc, id), 'Delete'); setSelected(null) } } },
-    ] })
   }
   const insertText = () => {
     const current = targetDoc()
@@ -178,5 +151,5 @@ export function useTimelineActions({ targetDoc, applyEdit, time, item, top, pick
     const current=targetDoc()
     if(current)applyEdit({...current,tracks:current.tracks.map(t=>t.id===id?{...t,[key]:!t[key]}:t)},'Track')
   },[applyEdit,targetDoc])
-  return { act, runAsked, split, cutWords, remove, openItemMenu, insertText, place, dropMedia, moveItem_, addTrack_, removeTrack_, resizeItem_, adjustCanvas, toggleTrack }
+  return { act, runAsked, split, cutWords, remove, insertText, place, dropMedia, moveItem_, addTrack_, removeTrack_, resizeItem_, adjustCanvas, toggleTrack }
 }

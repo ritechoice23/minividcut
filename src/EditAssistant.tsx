@@ -20,6 +20,8 @@ import { EditJobCard, failureText, PastJobCard, type JobResult } from './EditJob
 import { ChatStart, STARTER_ICONS, type Starter } from './edits/ChatStart'
 import { useChat, useStickToEnd } from './edits/useChat'
 import { tidyLog } from './agent-tools/log.ts'
+import { ContextMenu, type MenuState } from './ContextMenu'
+import { chatMenu } from './edits/chat-menu'
 import type { PastCard } from './edit-chat.ts'
 import { pinName } from './EditDirector'
 import type { Director } from './useDirector'
@@ -545,13 +547,16 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     { name: 'Open with the best line', hint: 'Find a hook and put it first', icon: STARTER_ICONS.opening, run: () => preset('hook') },
     { name: 'Tell me what to improve', hint: 'A strict look that changes nothing', icon: STARTER_ICONS.review, run: () => pickTool('Review this edit') },
   ]
+  const [lineMenu, setLineMenu] = useState<MenuState>(null)
   const visible = feed.filter(entry => !('job' in entry) || here.some(job => job.id === entry.job))
   const working = here.filter(job => job.status === 'queued' || job.status === 'running').length
 
   return <aside className="edit-assistant" aria-label="AI">
+    <ContextMenu menu={lineMenu} onClose={() => setLineMenu(null)} />
 
     {director.panel}
-    <div className="edit-chat" hidden={!!director.panel} role="log" aria-live="polite" ref={chatBox}><div className="chat-lines" ref={chatLines}>
+    <div className="edit-chat" hidden={!!director.panel} role="log" aria-live="polite" ref={chatBox}
+      onContextMenu={event => { const next = chatMenu(event, { reuse: line => { setText(line.slice(0, MAX_REQUEST)); input.current?.focus() }, clear: chat.clear, empty: !visible.length || working > 0 }); event.stopPropagation(); if (next !== undefined) { event.preventDefault(); setLineMenu(next) } }}><div className="chat-lines" ref={chatLines}>
       {!visible.length && !view.run && !cutOff && <ChatStart empty={!doc.items.length} starters={starters} onAdd={director.add} />}
       {visible.map(entry => 'card' in entry ? <PastJobCard key={entry.id} card={entry.card} /> : 'job' in entry
         ? (() => { const job = here.find(item => item.id === entry.job); return job ? <EditJobCard key={entry.id} job={job} agentName={job.payload ? agentMeta(job.payload.agent).name : ''} progress={progress[job.id]} picks={picks[job.id]} editable={editable(job)}

@@ -57,3 +57,5 @@ test('Open in Edits carries the look and the sliders onto the footage', () => {
   assert.deepEqual(withClipColor(doc, { ...clip, color: { look: 'Black & white' } }).items[0].effects, ['black-white'])
   assert.equal(withClipColor(doc, clip), doc)
 })
+
+test('a look saved under its older spelling is still found', () => assert.deepEqual(readColor({ look: 'Colour pop' }), { look: 'Color pop' }))

@@ -114,7 +114,7 @@ test('every tile has a sample of its own that never uses the footage being edite
   const { captionStyles } = await import('../src/edit-caption-look.ts')
   const { looks, isLook } = await import('../src/edit-workspace.ts')
   const { titles } = await import('../src/edit-properties.ts')
-  const tabs = { Effects: EFFECTS.filter(entry => !isLook(entry.kind)).map(entry => entry.label), Transitions: TRANSITIONS.map(entry => entry.label), Filters: looks, Captions: captionStyles, Text: titles }
+  const tabs = { Effects: EFFECTS.filter(entry => !isLook(entry.kind)).map(entry => entry.label), Transitions: TRANSITIONS.map(entry => entry.label), Colors: looks, Captions: captionStyles, Text: titles }
   for (const [tab, labels] of Object.entries(tabs)) for (const label of labels) {
     const { doc, seconds, still, pictures } = lookSample(tab, label)
     assert.equal(doc.format, 'landscape')

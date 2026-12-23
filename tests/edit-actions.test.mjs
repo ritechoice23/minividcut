@@ -161,7 +161,7 @@ test('an assistant can ask for actions: valid ones become checklist items, impos
   const result = parseAssist(raw, [], { doc: d, time: 0, selection: [] })
   assert.equal(result.changes.length, 2)
   assert.match(result.skipped[0], /no item i99/)
-  assert.match(result.changes[0].label, /Set the colour filter/)
+  assert.match(result.changes[0].label, /Set the color look/)
   const next = applyChanges(d, result.changes)
   assert.equal(sceneList(next).length, 4)
   assert.equal(sceneList(next)[0].props.filter, 'Noir')

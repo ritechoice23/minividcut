@@ -54,7 +54,7 @@ export function styleDetails(recipe: Recipe): { label: string; value: string }[]
     { label: 'Between shots', value: TRANSITIONS.find(entry => entry.kind === recipe.transition)?.label ?? 'Straight cuts' },
     { label: 'Titles', value: recipe.title },
     { label: 'Captions', value: [recipe.caption, recipe.caption !== 'Off' && letters[recipe.captionSet?.captionCase ?? 'As written']].filter(Boolean).join(', ') },
-    { label: 'Colour', value: recipe.filter || 'As filmed' },
+    { label: 'Color', value: recipe.filter || 'As filmed' },
     ...(effect ? [{ label: 'Effect', value: effect.label }] : []),
     { label: 'Shape', value: recipe.portrait ? 'Turns the edit vertical (9:16)' : 'Keeps the shape of your edit' },
     ...(recipe.total ? [{ label: 'Length', value: `Aims for about ${recipe.total} seconds` }] : []),

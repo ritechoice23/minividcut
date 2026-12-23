@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useLayoutEffect, useState } from 'react'
+import { titleDrop } from './edit-title-styles.ts'
 import { EditGuides } from './EditGuides'
 import { snapToCentre, type Guide } from './edit-guides'
 import { captionMap, paint } from './edit-canvas'
@@ -138,7 +139,7 @@ export function EditCanvas({
       />
       <EditGuides guide={guide} portrait={portrait} centre={centre}/>
       {selected&&isText(selected)&&active(selected,time)&&!original&&<div className="studio-bounds" style={{
-        left:50+pos.x+'%',top:50+pos.y+(props.title==='Lower third'?30:0)+'%',
+        left:50+pos.x+'%',top:50+pos.y+titleDrop(props.title)+'%',
         width:Math.min(92,(props.sticker?2.2:selected.text.length*.7)*(props.size??56)/480*(portrait?16/9:9/16)*100)+'%',
         height:(props.size??56)*(props.sticker?2.3:1.25)/4.8+'%',transform:'translate(-50%,-50%) rotate('+pos.rotation+'deg) scale('+pos.scale/100+')'}}>
         <button title="Scale overlay" aria-label="Scale overlay" onPointerDown={e=>{handle.current={x:e.clientX,scale:pos.scale};e.currentTarget.setPointerCapture(e.pointerId)}}

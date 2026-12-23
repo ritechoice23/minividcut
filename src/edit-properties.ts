@@ -1,8 +1,9 @@
+import { TITLE_LOOKS } from './edit-title-styles.ts'
 import { filters } from './edit-filters.ts'
 import { CAPTION_BOXES, CAPTION_CASES, CAPTION_EMPHASIS, CAPTION_MOTIONS, captionStyles } from './edit-caption-look.ts'
 
 export { filters }
-export const titles = ['Bold', 'Journal', 'Editorial', 'Highlight', 'Typewriter', 'Motion', 'Lower third', 'Callout']
+export const titles: string[] = TITLE_LOOKS.map(look => look.name)
 export const captions = [...captionStyles, 'Off']
 export const stickers = ['Alpine stamp', 'Location', 'Explore', 'Compass', 'Sunshine', 'Flight', 'Camera', 'Arrow']
 export const symbols = ['⛰', '📍', 'Explore!', '🧭', '☀️', '✈️', '📷', '↗']

@@ -63,12 +63,12 @@ export function StyleBuilder({ start, taken, note, canTry, onTry, onSave, onBack
       {recipe.transition !== 'none' && <Slider label="Length" shown={(recipe.blend ?? 0.4).toFixed(1) + ' s'} min={MIN_TRANSITION} max={MAX_TRANSITION} step={0.1} value={recipe.blend ?? 0.4} onChange={blend => set({ blend })} />}
     </Part>
     <Part name="Picture">
-      <Choice label="Colour" value={recipe.filter} options={[{ value: '', label: 'As filmed' }, ...list(Object.keys(filters))]} onChange={filter => set({ filter })} />
+      <Choice label="Color look" value={recipe.filter} options={[{ value: '', label: 'As filmed' }, ...list(Object.keys(filters))]} onChange={filter => set({ filter })} />
       {recipe.filter && <Slider label="Strength" shown={(recipe.intensity ?? 80) + '%'} min={0} max={100} step={5} value={recipe.intensity ?? 80} onChange={intensity => set({ intensity })} />}
       <Choice label="Effect" value={recipe.effect ?? ''} options={[{ value: '', label: 'None' }, ...EFFECTS.map(entry => ({ value: entry.kind as string, label: entry.label, detail: entry.family }))]} onChange={kind => set({ effect: EFFECTS.find(entry => entry.kind === kind)?.kind })} />
     </Part>
     <Part name="Titles">
-      <Choice label="Look" value={recipe.title} options={list(titles)} onChange={look => set({ title: look })} />
+      <Choice label="Title style" value={recipe.title} options={list(titles)} onChange={look => set({ title: look })} />
       <Choice label="Typeface" value={title.font ?? ''} options={[{ value: '', label: 'From the look' }, ...list(FONTS)]} onChange={font => set({ titleSet: merged(title, { font: font || undefined }) })} />
       <Slider label="Size" shown={String(title.size ?? ranges.size[2])} min={ranges.size[0]} max={ranges.size[1]} step={1} value={title.size ?? ranges.size[2]} onChange={size => set({ titleSet: merged(title, { size }) })} onReset={() => set({ titleSet: merged(title, { size: undefined }) })} />
       <ColourField label={title.color ? 'Letters' : 'Letters (from the look)'} value={title.color ?? '#ffffff'} onChange={color => set({ titleSet: merged(title, { color }) })} />

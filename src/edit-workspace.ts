@@ -26,8 +26,8 @@ export function placeTitle(doc: EditDocument, style: string, where: { track: str
 }
 
 const panels = {
-  clip: ['Layout', 'Look', 'Captions', 'Effects', 'Motion', 'Audio', 'Timing'],
-  image: ['Layout', 'Look', 'Effects', 'Motion', 'Timing'],
+  clip: ['Layout', 'Colors', 'Captions', 'Effects', 'Motion', 'Audio', 'Timing'],
+  image: ['Layout', 'Colors', 'Effects', 'Motion', 'Timing'],
   audio: ['Audio', 'Timing'],
   text: ['Text', 'Layout', 'Motion', 'Timing'],
   shape: ['Shape', 'Layout', 'Motion', 'Timing'],
@@ -39,7 +39,7 @@ export const inspectorTabs = (kind: Item['kind']): readonly InspectorTab[] => pa
 /** The properties each tab holds, so a tab can be reset without touching the others. */
 const tabProps: Record<InspectorTab, readonly (keyof Props)[]> = {
   Layout: ['scale', 'x', 'y', 'rotation', 'opacity', 'crop', 'blend', 'fit'],
-  Look: ['filter', 'intensity', 'warmth', 'contrast', 'saturation', 'brightness'],
+  Colors: ['filter', 'intensity', 'warmth', 'contrast', 'saturation', 'brightness'],
   Captions: ['caption', ...CAPTION_SETTINGS],
   Effects: ['mask', 'chroma', 'fx', 'fxOff'],
   Motion: ['animation', 'motion', 'easing', 'direction'],
@@ -75,7 +75,7 @@ const changed = (doc: EditDocument, next: EditDocument) => JSON.stringify(doc.it
 /** Puts what one Inspector tab holds back to how it started. The same document comes back when there is nothing to reset. */
 export function resetTab(doc: EditDocument, id: string, tab: InspectorTab): EditDocument {
   const patch: Props = Object.fromEntries(tabProps[tab].map(key => [key, undefined]))
-  const next = setProps(tab === 'Look' ? setLook(doc, id, '') : doc, id, tab === 'Timing' ? { ...patch, rate: 1 } : patch)
+  const next = setProps(tab === 'Colors' ? setLook(doc, id, '') : doc, id, tab === 'Timing' ? { ...patch, rate: 1 } : patch)
   return changed(doc, { ...next, items: next.items.map(item => {
     if (item.id !== id) return item
     const plain = { ...item, props: item.props && { ...item.props } }

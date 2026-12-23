@@ -38,11 +38,11 @@ export function EditViewer({ doc, screen, review, director, item, hidden, total,
       <PreviewActions d={director}/>
       {review && <span className="preview-draft">AI draft</span>}
       <div className="titlebar-space" />
-      {!run&&!review&&<Choice inline label="Shape" icon={<RectangleHorizontal size={16} aria-hidden="true" />} value={doc.format}
+      {!run&&!review&&<Choice inline label="Frame shape" icon={<RectangleHorizontal size={16} aria-hidden="true" />} value={doc.format}
         options={[{ value: 'landscape', label: '16:9' }, { value: 'portrait', label: '9:16' }]}
         onChange={onFormat} />}
       <Choice inline label="Guides" title="Guides on the preview" value={original ? 'compare' : guide}
-        options={[...GUIDES.map(value => ({ value: value as string, label: GUIDE_LABELS[value] })), { value: 'compare', label: 'Compare' }]}
+        options={[...GUIDES.map(value => ({ value: value as string, label: GUIDE_LABELS[value] })), { value: 'compare', label: 'Compare with the original' }]}
         onChange={v => { compare(v === 'compare'); if (v !== 'compare') guides(v as Guide) }} />
       <span className="edit-head-bar" aria-hidden="true" />
       <button type="button" className="icon-button" aria-label="Fullscreen" title="Fullscreen"

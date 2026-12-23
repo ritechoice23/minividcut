@@ -176,19 +176,19 @@ export function EditInspector({
             <Toggle label="Italic" on={!!p.italic} onChange={on => update({ italic: on || undefined }, item.id + 'italic')} />
             {slider('tracking', 'Letter spacing')}
             {slider('outline', 'Outline')}
-            {!!p.outline && <label className="studio-choice">Outline colour<input type="color" value={p.outlineColor ?? '#000000'} onChange={e => update({ outlineColor: e.target.value }, item.id + 'outlinecolor')} /></label>}
+            {!!p.outline && <label className="studio-choice">Outline color<input type="color" value={p.outlineColor ?? '#000000'} onChange={e => update({ outlineColor: e.target.value }, item.id + 'outlinecolor')} /></label>}
             {slider('boxOpacity', 'Box behind text')}
-            {!!p.boxOpacity && <label className="studio-choice">Box colour<input type="color" value={p.boxColor ?? '#000000'} onChange={e => update({ boxColor: e.target.value }, item.id + 'boxcolor')} /></label>}
+            {!!p.boxOpacity && <label className="studio-choice">Box color<input type="color" value={p.boxColor ?? '#000000'} onChange={e => update({ boxColor: e.target.value }, item.id + 'boxcolor')} /></label>}
           </details>}
           <label className="studio-choice">
-            Color
+            Text color
             <input type="color" value={p.color ?? '#ffffff'} onChange={(e) => update({ color: e.target.value })} />
           </label>
         </>
       )}
-      {tab === 'Look' && isVisual(item) && (
+      {tab === 'Colors' && isVisual(item) && (
         <>
-          <Choice label="Filter" value={lookOf(item)} options={['', ...looks].map(name => ({ value: name, label: name || 'None' }))} onChange={look} />
+          <Choice label="Color look" value={lookOf(item)} options={['', ...looks].map(name => ({ value: name, label: name || 'None' }))} onChange={look} />
           {slider('intensity', 'Intensity')}
           {slider('warmth', 'Warmth')}
           {slider('contrast', 'Contrast')}
@@ -216,9 +216,9 @@ export function EditInspector({
       {tab === 'Effects' && isVisual(item) && (
         <details open={!!p.chroma}>
           <summary>Green screen</summary>
-          <Toggle label="Remove a colour" on={!!p.chroma} onChange={on => update({ chroma: on ? chromaBase : undefined }, item.id + 'chroma')} />
+          <Toggle label="Remove a color" on={!!p.chroma} onChange={on => update({ chroma: on ? chromaBase : undefined }, item.id + 'chroma')} />
           {p.chroma && <>
-            <label className="studio-choice">Colour<input type="color" value={p.chroma.color} onChange={event => update({ chroma: { ...p.chroma!, color: event.target.value } }, item.id + 'chroma')} /></label>
+            <label className="studio-choice">Color<input type="color" value={p.chroma.color} onChange={event => update({ chroma: { ...p.chroma!, color: event.target.value } }, item.id + 'chroma')} /></label>
             {chromaSlider('tolerance', 'Tolerance')}
             {chromaSlider('softness', 'Soft edge')}
             <p className="edit-hint">Keyed in the preview and in the export. Works best on an evenly lit green or blue screen.</p>

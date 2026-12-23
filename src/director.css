@@ -434,7 +434,7 @@
 .edits-view .edit-toolbar { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
 .edits-view .edit-toolbar > * { flex: none; }
 .edits-view .edit-toolbar > .titlebar-space { flex: 1 1 0; min-width: 0; }
-.edits-view .edit-toolbar .tool-text, .edits-view .edit-toolbar .tool-ai { white-space: nowrap; }
+.edits-view .edit-toolbar .tool-text{ white-space: nowrap; }
 .edits-view .edit-toolbar .ui-range, .edits-view .edit-toolbar input[type='range'] { width: 90px; }
 .edits-view .edit-toolbar button.tool-text { display: flex; flex: none; min-width: max-content; }
 

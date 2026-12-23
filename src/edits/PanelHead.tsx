@@ -1,0 +1,43 @@
+import { Captions, Film, Image as ImageIcon, Layers, Music2, Rows3, Settings2, Shapes, Type } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { editDuration, isClip, type EditDocument, type Item, type Track } from '../edit-doc.ts'
+import { Segmented } from '../ui/controls'
+import { clock } from './edits-format.ts'
+import { itemKind, itemName } from './edit-menus'
+
+const ICON = { clip: Film, image: ImageIcon, audio: Music2, text: Type, shape: Shapes, layer: Layers } as const
+
+/** What the right-hand panel is about, named at its top so the controls under it need no guessing. */
+function Head({ icon: Icon, title, detail, children }: { icon: typeof Film; title: string; detail: string; children?: ReactNode }) {
+  return <header className="panel-about">
+    <span className="panel-about-icon" aria-hidden="true"><Icon size={15} /></span>
+    <span className="panel-about-text"><b title={title}>{title}</b><small>{detail}</small></span>
+    {children}
+  </header>
+}
+
+export function ItemHead({ doc, item, count }: { doc: EditDocument; item: Item; count: number }) {
+  const span = `${clock(item.start)} to ${clock(item.start + item.length)}`
+  return <Head icon={ICON[item.kind]} title={itemName(doc, item)} detail={`${itemKind(item)} · ${span}${count > 1 ? ` · one of ${count} selected` : ''}`} />
+}
+export const TrackHead = ({ track, items }: { track: Track; items: number }) => <Head icon={Rows3} title={track.name} detail={`Track · ${items} ${items === 1 ? 'item' : 'items'}`} />
+export const CaptionsHead = () => <Head icon={Captions} title="Captions" detail="How they look on every clip" />
+
+/** Nothing is selected: the settings of the whole edit, and how to get to the rest. */
+export function WholeEdit({ doc, onFormat }: { doc: EditDocument; onFormat: (format: EditDocument['format']) => void }) {
+  const clips = doc.items.filter(isClip).length
+  const facts: [string, string][] = [
+    ['Length', clock(editDuration(doc))],
+    ['Clips', String(clips)],
+    ['Tracks', String(doc.tracks.length)],
+    ['Captions', doc.media.some(media => media.transcript.length) ? 'Ready' : 'Not transcribed yet'],
+  ]
+  return <>
+    <Head icon={Settings2} title={doc.name} detail="The whole edit" />
+    <div className="edit-panel-body edit-fields">
+      <Segmented label="Frame shape" value={doc.format} options={[{ value: 'landscape', label: 'Wide 16:9' }, { value: 'portrait', label: 'Tall 9:16' }]} onChange={onFormat} />
+      <dl className="panel-facts">{facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+      <p className="edit-hint">Select a clip, text, sound or shape and its settings appear here.</p>
+    </div>
+  </>
+}

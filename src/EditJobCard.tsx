@@ -50,7 +50,7 @@ export const failureText = (error: string | undefined, who: string) => error ===
 
 /** A request from before the app was closed, or one that was cleared from the queue. */
 export function PastJobCard({ card }: { card: PastCard }) {
-  return <div className={`edit-job ${card.status}`}>
+  return <div className={`edit-job ${card.status}`} data-message>
     <header><span className="edit-job-title"><Sparkles size={13} aria-hidden="true" />{card.who || 'MiniVidCut'}</span>
       {card.status !== 'done' && <span className="edit-job-state">{card.status === 'failed' ? 'Could not finish' : 'Stopped'}</span>}</header>
     <Behind log={card.log} seconds={card.seconds} />
@@ -98,7 +98,7 @@ export function EditJobCard({ job, agentName, progress, picks, editable, onToggl
   // An assistant that answers in one go has no story, only the changes that are ready so far.
   const steps = result || log.length ? [] : progress?.steps ?? []
   const all = result?.changes ?? []
-  return <div className={`edit-job ${job.status}`}>
+  return <div className={`edit-job ${job.status}`} data-message>
     <header>
       <span className="edit-job-title">{job.status === 'running' ? <LoaderCircle size={13} className="spin" aria-hidden="true" /> : <Sparkles size={13} aria-hidden="true" />}<span role="status" className={job.status === 'running' ? 'shimmer' : undefined}>{state}</span></span>
       {job.status === 'running' && <Elapsed />}

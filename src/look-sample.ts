@@ -11,11 +11,11 @@ import { lookEffects } from './edit-workspace.ts'
 import { styleArt } from './style-art.ts'
 import type { Sample } from './style-sample.ts'
 
-export type LookTab = 'Text' | 'Captions' | 'Effects' | 'Transitions' | 'Filters'
+export type LookTab = 'Text' | 'Captions' | 'Effects' | 'Transitions' | 'Colors'
 
 /** A scene that lets each family show what it does: light needs dark, weather needs sky. */
 const scenes: Record<EffectFamily, string> = {
-  Movement: 'Fast cuts', Light: 'Quiet moments', Texture: 'Old tape', Atmosphere: 'Night drive', Distort: 'Talking head', Frame: 'Travel film', Colour: 'Talking head',
+  Movement: 'Fast cuts', Light: 'Quiet moments', Texture: 'Old tape', Atmosphere: 'Night drive', Distort: 'Talking head', Frame: 'Travel film', Color: 'Talking head',
 }
 /** The moment that shows an effect best while it stands still, in seconds of a three-second clip. */
 const stills: Partial<Record<EffectKind, number>> = {
@@ -52,7 +52,7 @@ export function lookSample(tab: LookTab, label: string): Sample {
     const { kind } = TRANSITIONS.find(entry => entry.label === label)!
     return sample([{ picture: styleArt('Travel film').pictures[0], length: 0.9 }, { picture: styleArt('Birthday party').pictures[0], length: 1.9, transition: { kind, length: 1.1 } }], 0.9 + 1.1 * (midway[kind] ?? 0.5))
   }
-  if (tab === 'Filters') {
+  if (tab === 'Colors') {
     const effect = lookEffects.find(entry => entry.label === label)
     // While it plays, the colour wipes in over the picture as it was filmed.
     const [picture] = styleArt('Talking head').pictures

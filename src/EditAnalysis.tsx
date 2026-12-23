@@ -39,7 +39,7 @@ export function ReferenceStyle({preview,onDraft}:{preview?:(r:Recipe)=>void;/** 
     note(found)
    }catch(e){note(String(e))}finally{setBusy(false)}
  }
- const start=<button disabled={busy} className="button small outline" title="Measures the cuts and colour of a video you like, on this computer" onClick={()=>void read()}><Sparkles size={14}/><span className="reference-verb">Copy from a video</span></button>
+ const start=<button disabled={busy} className="button small outline" title="Measures the cuts and color of a video you like, on this computer" onClick={()=>void read()}><Sparkles size={14}/><span className="reference-verb">Copy from a video</span></button>
  return <div className="reference-editor">
   {start}
   {status&&<p className="edit-hint">{status}</p>}
@@ -110,7 +110,7 @@ export function AnalyzeItem({doc,item,tab,preview}:{doc:EditDocument;item:Item;t
    }catch(e){if(active.current)note(String(e))}finally{if(active.current)setBusy(false)}
  }
  const actions=item.kind==='audio'?tab==='Audio'?['Sync cuts to music','Fit music to video']:[]
-  :isClip(item)?tab==='Layout'?['Center speaker']:tab==='Look'?['Auto balance']:[]
+  :isClip(item)?tab==='Layout'?['Center speaker']:tab==='Colors'?['Auto balance']:[]
   :item.kind==='text'&&tab==='Motion'?['Track object']:[]
  return actions.length?<div className="reference-editor"><b>Quick actions</b>
   {item.kind==='text'&&<small>Place the overlay on a distinct point at its start. Tracking stops at a cut or uncertain match.</small>}

@@ -41,7 +41,7 @@ const SECTIONS: { id: Section; label: string; icon: ReactNode }[] = [
 ]
 /** What each capability means to the person deciding whether to ship it. */
 const CAPABILITY_TEXT: Record<Capability, { label: string; hint: string }> = {
-  assistant: { label: 'Assistant editing', hint: 'The AI editor, its tools and drafts. Off, the panel says so and the Inspector takes its place.' },
+  assistant: { label: 'Assistant editing', hint: 'The AI editor, its tools and drafts. Off, the panel says so and the settings panel takes its place.' },
   styles: { label: 'Editing styles', hint: 'The Styles shelf and styles made from a reference. Off, your timeline is unaffected.' },
   renderer: { label: 'Export', hint: 'Writing the finished video to a file. Off, edits are still saved and a later version can export them.' },
 }

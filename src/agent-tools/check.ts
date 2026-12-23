@@ -1,6 +1,7 @@
 // Looks for mistakes in an edit the way a careful editor would before exporting. It works from
 // the edit itself, so it is the same check whoever or whatever made the change.
 
+import { titleDrop } from '../edit-title-styles.ts'
 import { captionLook } from '../edit-caption-look.ts'
 import { editDuration, isClip, isText, isVisual, mediaById, trackCaptions, type ClipItem, type EditDocument, type TextItem } from '../edit-doc.ts'
 import { wordsIn } from '../tighten.ts'
@@ -86,7 +87,7 @@ export async function checkFootage(doc: EditDocument, { colour, loudness, stoppe
 /** Clips looked at for one check, the longest first. */
 const MEASURED = 20
 
-const middleOf = (item: TextItem) => 50 + (item.props?.y ?? 0) + (item.props?.title === 'Lower third' ? 30 : 0)
+const middleOf = (item: TextItem) => 50 + (item.props?.y ?? 0) + titleDrop(item.props?.title)
 const heightOf = (item: TextItem) => (item.props?.size ?? 56) / 480 * 100 * 1.2 * item.text.split('\n').length * (item.props?.scale ?? 100) / 100
 
 export function checkEdit(doc: EditDocument, sounds: Sounds = new Map(), target?: number): Problem[] {

@@ -28,7 +28,7 @@ export function CaptionSettings({ props, onChange, onCommit }: {
       onChange={next => onChange({ [name]: next }, name)} onReset={() => onChange({ [name]: undefined }, name)} title="Double-click to go back to the style" />
   }
   const choice = (name: keyof Props, label: string, value: string, list: readonly string[]) =>
-    <Choice label={label} value={value} options={plain(list)} onChange={next => onChange({ [name]: next }, name)} />
+    <Choice label={label} value={value} options={list.map(entry => ({ value: entry, label: entry === 'Colour' ? 'Color' : entry }))} onChange={next => onChange({ [name]: next }, name)} />
   return <div className="caption-settings">
     <Group name="Letters">
       <Segmented label="Capitals" wide value={look.letters} options={LETTERS} onChange={captionCase => onChange({ captionCase }, 'captionCase')} />
@@ -46,7 +46,7 @@ export function CaptionSettings({ props, onChange, onCommit }: {
       <Slider label="Words at a time" shown={look.words ? String(look.words) : 'Whole line'} min={0} max={ranges.captionWords[1]} step={1} value={look.words} onCommit={onCommit} onChange={captionWords => onChange({ captionWords }, 'captionWords')} />
       {choice('captionMotion', 'How they arrive', look.motion, CAPTION_MOTIONS)}
     </Group>
-    <Group name="Colour">
+    <Group name="Color">
       <div className="caption-colours">
         <ColourField label="Letters" value={look.color} onChange={captionColor => onChange({ captionColor }, 'captionColor')} />
         {look.emphasis !== 'None' && <ColourField label="Spoken word" value={look.accent} onChange={captionAccent => onChange({ captionAccent }, 'captionAccent')} />}

@@ -79,7 +79,18 @@ const added = addMedia(newEdit({ id: 'smoke-edit', name: 'Smoke edit', now: Date
   kind: 'video', path: source.path, name: source.name, duration: source.duration, width: source.width, height: source.height,
   transcript: said.map((text, at) => ({ start: at * 10 + 1, end: at * 10 + 8, text })),
 })
-const edit = placeMedia(added.doc, added.id, { track: 't1', start: 0 }).doc
+const placed = placeMedia(added.doc, added.id, { track: 't1', start: 0 }).doc
+/** With `?files` in the address the edit holds files of every kind and shape, to look at the Media panel. */
+const drawn = (width: number, height: number) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="#3d6b8f"/><circle cx="50%" cy="40%" r="${Math.min(width, height) / 4}" fill="#f2c14e"/></svg>`)}`
+const extra = [
+  { kind: 'image' as const, path: drawn(1080, 1920), name: 'A tall picture with a really long name that will not fit on one line.png', width: 1080, height: 1920, duration: 4 },
+  { kind: 'image' as const, path: drawn(2400, 600), name: 'banner.png', width: 2400, height: 600, duration: 4 },
+  { kind: 'audio' as const, path: 'C:/Music/calm.mp3', name: 'Calm piano.mp3', width: 0, height: 0, duration: 184 },
+  { kind: 'video' as const, path: 'C:/gone.mov', name: 'IMG_2041.mov', width: 1920, height: 1080, duration: 4210 },
+  { kind: 'audio' as const, path: 'C:/Music/voice.wav', name: 'voice-over-final-final-2.wav', width: 0, height: 0, duration: 31 },
+]
+const edit = new URLSearchParams(location.search).has('files')
+  ? extra.reduce((doc, file) => addMedia(doc, { ...file, transcript: [] })?.doc ?? doc, placed) : placed
 /** What the app has saved, so an edit made here can be opened again. */
 const saved = new Map([[editFileId(edit.id), JSON.stringify(edit)]])
 
@@ -157,7 +168,7 @@ mockIPC((command, args) => {
 const internals = (window as any).__TAURI_INTERNALS__
 internals.metadata.currentWebview = { label: 'main', windowLabel: 'main' }
 const media = silence(source.duration)
-internals.convertFileSrc = () => media
+internals.convertFileSrc = (path: string) => path.startsWith('data:') || path.startsWith('C:/gone') ? path : media
 
 // Never clear or overwrite real drafts and preferences on the dev server's origin.
 const data = new Map<string, string>()

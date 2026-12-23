@@ -15,12 +15,13 @@ import { setProps } from '../edit-render'
 import type { Args } from '../edit-actions'
 import type { MenuState } from '../ContextMenu'
 import { Choice, Figure, Slider, Toggle } from '../ui/controls'
+import { itemKind } from './edit-menus'
+import { CaptionsHead, ItemHead, TrackHead, WholeEdit } from './PanelHead'
 import { CaptionPanel } from './CaptionPanel'
-import { clock } from './edits-format.ts'
 import { hearItem } from './edit-store.ts'
 
-/** The Inspector beside the player: the settings of the chosen track, or of the selected item, tab by tab. */
-export function EditInspectorPane({ doc, screenDoc, item, currentTrack, trackIndex, time, inspecting, inspect, captioning, targetDoc, applyEdit, act, endRun, seek, split, remove, setMenu, preview }: {
+/** The panel right of the player. It is headed by what it is about: the selected item, a track, the captions, or the whole edit. */
+export function EditInspectorPane({ doc, screenDoc, item, currentTrack, trackIndex, time, inspecting, inspect, captioning, selectedCount, targetDoc, applyEdit, act, endRun, seek, split, remove, setMenu, preview }: {
   doc: EditDocument
   /** What is on screen: the preview draft while one is open, else the saved doc. */
   screenDoc: EditDocument | null
@@ -32,6 +33,7 @@ export function EditInspectorPane({ doc, screenDoc, item, currentTrack, trackInd
   inspect: (tab: InspectorTab) => void
   /** The Captions library is open, so their settings belong here. */
   captioning: boolean
+  selectedCount: number
   targetDoc: () => EditDocument | null
   applyEdit: (next: EditDocument, label?: string, runKey?: string) => boolean
   act: (id: string, args?: Args) => boolean
@@ -59,20 +61,16 @@ export function EditInspectorPane({ doc, screenDoc, item, currentTrack, trackInd
     applyEdit({...current,tracks},'Move track')
   }
   return <>
-    <div className="edit-panel-head"><b>{captioning && !item && !currentTrack ? 'Captions' : 'Inspector'}</b></div>
-    {currentTrack&&<div className="edit-panel-body">
-      <b>Track settings</b>
-      <input key={currentTrack.id} defaultValue={currentTrack.name} aria-label="Track name" onBlur={e=>{const current=targetDoc();if(current)applyEdit(renameTrack(current,currentTrack.id,e.target.value),'Rename track')}}/>
-      <button className="button outline small" disabled={trackIndex===doc.tracks.length-1} onClick={()=>moveTrack(1)}>Move up</button>
-      <button className="button outline small" disabled={trackIndex===0} onClick={()=>moveTrack(-1)}>Move down</button>
-    </div>}
-    {!currentTrack&&!item&&(captioning?<div className="edit-panel-body edit-fields">{captions}</div>:<p className="edit-hint">Select a timeline item to adjust it.</p>)}
-    {!currentTrack&&item && <aside className="edit-inspector" aria-label="Inspector">
-      <header className="edit-panel-head"><b>{item.kind === 'clip' ? 'Clip' : item.kind === 'image' ? 'Picture' : item.kind === 'audio' ? 'Sound' : item.kind === 'shape' ? 'Shape' : item.kind === 'layer' ? 'Effect layer' : 'Text'}</b>
-        <small>{clock(item.start)} to {clock(item.start + item.length)}</small></header>
-      {(time < item.start || time >= item.start + item.length) && <p className="edit-hint" role="status">
-        The playhead is outside this {item.kind === 'clip' ? 'clip' : item.kind === 'image' ? 'picture' : item.kind === 'audio' ? 'sound' : 'text'}, but changes here still go to it.{' '}
-        <button type="button" className="text-button" onClick={() => seek(item.start)}>Go to its start</button></p>}
+    {currentTrack&&<><TrackHead track={currentTrack} items={doc.items.filter(entry=>entry.track===currentTrack.id).length} /><div className="edit-panel-body edit-fields">
+      <label>Name<input key={currentTrack.id} defaultValue={currentTrack.name} aria-label="Track name" onBlur={e=>{const current=targetDoc();if(current)applyEdit(renameTrack(current,currentTrack.id,e.target.value),'Rename track')}}/></label>
+      <div className="edit-actions"><button type="button" className="button outline small" disabled={trackIndex===doc.tracks.length-1} onClick={()=>moveTrack(1)}>Move up</button>
+      <button type="button" className="button outline small" disabled={trackIndex===0} onClick={()=>moveTrack(-1)}>Move down</button></div>
+      <p className="edit-hint">A track higher up covers the ones below it.</p>
+    </div></>}
+    {!currentTrack&&!item&&(captioning?<><CaptionsHead /><div className="edit-panel-body edit-fields">{captions}</div></>
+      :<WholeEdit doc={screenDoc ?? doc} onFormat={format=>act('set-format',{format})} />)}
+    {!currentTrack&&item && <aside className="edit-inspector" aria-label={itemKind(item)+' settings'}>
+      <ItemHead doc={screenDoc ?? doc} item={item} count={selectedCount} />
       <InspectorTabs item={item} wanted={inspecting} choose={inspect} footer={tab => <>
         {!isText(item) && <button type="button" className="button outline small" onClick={split}><Scissors size={13} aria-hidden="true" /> Split here</button>}
         <button type="button" className="button outline small" onClick={remove}><Trash2 size={13} aria-hidden="true" /> Delete</button>
@@ -85,6 +83,9 @@ export function EditInspectorPane({ doc, screenDoc, item, currentTrack, trackInd
           ] })
         }}><RotateCcw size={14} aria-hidden="true" /></button>
       </>}>{tab => <>
+      {(time < item.start || time >= item.start + item.length) && <p className="edit-hint" role="status">
+        The playhead is outside this {itemKind(item).toLowerCase()}, but changes here still go to it.{' '}
+        <button type="button" className="text-button" onClick={() => seek(item.start)}>Go to its start</button></p>}
         {tab === 'Effects' && item.kind === 'clip' && !!item.design?.length && <EditDesign key={doc.id+':'+item.id} layers={item.design} finish={endRun}
           change={(design,key) => {
             const current=targetDoc(); if(current)applyEdit({...current,updatedAt:Date.now(),items:current.items.map(i=>i.id===item.id?{...i,design}:i)},'Design',key)
@@ -118,7 +119,7 @@ export function EditInspectorPane({ doc, screenDoc, item, currentTrack, trackInd
         <EditInspector tab={tab} key={item.id} item={item} time={time} update={(props,key)=>{const current=targetDoc();if(current)applyEdit(setProps(current,item.id,props),'Inspector',key)}} seek={seek} finish={endRun}
           act={act}
           hear={isTauri()&&(item.kind==='clip'||item.kind==='audio')?(enhance)=>hearItem(screenDoc??doc,item,time,enhance):undefined}
-look={name=>{const current=targetDoc();if(current)applyEdit(setLook(current,item.id,name),'Filter')}}/>
+look={name=>{const current=targetDoc();if(current)applyEdit(setLook(current,item.id,name),'Color look')}}/>
         {tab === 'Effects' && isVisual(item) && <>
           <fieldset className="effect-stack"><legend>Effects</legend>
             {effectStack(item).filter(entry => !isLook(entry.kind) || item.props?.fxOff?.includes(entry.kind) || item.props?.fx?.[entry.kind] !== undefined).map((entry, index, all) => <div key={entry.kind} className="effect-row">
@@ -162,7 +163,7 @@ look={name=>{const current=targetDoc();if(current)applyEdit(setLook(current,item
           <label className="studio-choice">Fill<input type="color" value={item.fill.kind === 'solid' ? item.fill.color : item.fill.from} onChange={event => act('edit-shape', { item: item.id, color: event.target.value })} /></label>
           <Toggle label="Gradient" on={item.fill.kind === 'gradient'} onChange={on => act('edit-shape', { item: item.id, color2: on ? '#d28bff' : 'none' })} />
           {item.fill.kind === 'gradient' && <>
-            <label className="studio-choice">Second colour<input type="color" value={item.fill.to} onChange={event => act('edit-shape', { item: item.id, color2: event.target.value })} /></label>
+            <label className="studio-choice">Second color<input type="color" value={item.fill.to} onChange={event => act('edit-shape', { item: item.id, color2: event.target.value })} /></label>
             <Slider label="Angle" shown={Math.round(item.fill.angle) + '°'} min={-180} max={180} step={5} value={item.fill.angle} onChange={angle => act('edit-shape', { item: item.id, angle })} />
           </>}
           <Slider label="Width %" shown={String(Math.round(item.width))} min={2} max={200} step={1} value={item.width} onChange={width => act('edit-shape', { item: item.id, width })} />
@@ -170,7 +171,7 @@ look={name=>{const current=targetDoc();if(current)applyEdit(setLook(current,item
           {(item.shape === 'polygon' || item.shape === 'star') && <Slider label={item.shape === 'star' ? 'Points' : 'Sides'} shown={String(item.sides)} min={3} max={12} step={1} value={item.sides} onChange={sides => act('edit-shape', { item: item.id, sides })} />}
           {item.shape === 'rectangle' && <Slider label="Rounded corners" shown={Math.round(item.corner) + '%'} min={0} max={50} step={1} value={item.corner} onChange={corner => act('edit-shape', { item: item.id, corner })} />}
           <Slider label="Outline" shown={String(Math.round(item.stroke?.width ?? 0))} min={0} max={40} step={1} value={item.stroke?.width ?? 0} onChange={outlineWidth => act('edit-shape', { item: item.id, outlineWidth })} />
-          {item.stroke && <label className="studio-choice">Outline colour<input type="color" value={item.stroke.color} onChange={event => act('edit-shape', { item: item.id, outline: event.target.value })} /></label>}
+          {item.stroke && <label className="studio-choice">Outline color<input type="color" value={item.stroke.color} onChange={event => act('edit-shape', { item: item.id, outline: event.target.value })} /></label>}
         </fieldset>}
         {tab === 'Effects' && isLayer(item) && <fieldset><legend>Effect layer</legend>
           <Choice bare label="Effect" value={item.effect} options={LAYER_EFFECTS.map(entry => ({ value: entry.kind as string, label: entry.label }))} onChange={effect => act('edit-layer', { item: item.id, effect })} />

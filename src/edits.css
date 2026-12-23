@@ -119,7 +119,6 @@
 }
 .studio-shelf header,
 .studio-choice,
-.studio-search,
 .studio-pills,
 .studio-control {
   display: flex;
@@ -145,7 +144,6 @@
   padding: 6px;
   border-radius: 5px;
 }
-.studio-search input,
 .studio-tools input,
 .edit-panel-body.words input,
 .edits-view select,
@@ -157,9 +155,6 @@
   border-radius: 6px;
   padding: 7px;
   font-size: 12px;
-}
-.studio-search input {
-  flex: 1;
 }
 .studio-tools input {
   width: 100%;
@@ -238,8 +233,7 @@
   padding: 4px;
   font-variant-numeric: tabular-nums;
 }
-.studio-tiles,
-.edit-media.studio-media {
+.studio-tiles{
   display: grid;
   gap: 12px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -361,26 +355,6 @@
 .studio-sound audio {
   width: 100%;
   height: 32px;
-}
-.edit-media:not(.studio-media) .studio-thumb,
-.studio-media .edit-media-icon {
-  display: none;
-}
-.studio-media .edit-media-row {
-  display: grid;
-  padding: 2px;
-  gap: 3px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  border: none;
-  background: transparent;
-  align-content: start;
-}
-.studio-media .studio-thumb,
-.studio-media .edit-media-text {
-  grid-column: 1/-1;
-}
-.studio-media .edit-media-text small {
-  font-size: 10px;
 }
 .edits-view .edit-stage {
   border-radius: 2px;
@@ -510,8 +484,7 @@
     /* Still room for "Transitions" beside the rail's own scrollbar. */
     grid-template-columns: 80px 1fr;
   }
-  .studio-tiles,
-  .edit-media.studio-media {
+  .studio-tiles{
     gap: 7px;
   }
   .studio-sample b {
@@ -530,8 +503,7 @@
     grid-template-columns: 235px minmax(290px, 1fr) 250px;
     overflow: auto;
   }
-  .studio-tiles,
-  .edit-media.studio-media {
+  .studio-tiles{
     grid-template-columns: 1fr;
   }
 }
@@ -717,122 +689,10 @@
 .edits-view > .edit-bottom { grid-row: 2; }
 
 /* ---- The media bin: an Import row, a filter line, then 74px tiles ---- */
-.bin-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 16px 15px;
-}
-.bin-actions .button.primary.small {
-  height: 34px;
-  padding: 0 13px;
-  gap: 8px;
-  border-radius: 7px;
-  font-weight: 600;
-  font-size: 14px;
-  background: var(--ui-hover);
-  color: var(--ink);
-  border: 0;
-}
-.bin-actions .button.primary.small:hover:not(:disabled) {
-  background: var(--ui-hover);
-}
-.bin-filter {
-  display: flex;
-  align-items: center;
-  color: var(--mute);
-  cursor: pointer;
-}
-.bin-filter select {
-  width: 0;
-  padding: 0;
-  border: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-.bin-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 16px 14px;
-  color: var(--mute);
-}
-.bin-meta b {
-  font-weight: 600;
-  color: var(--mute);
-}
-.edits-view .studio-search {
-  padding: 0 15px 12px;
-}
-.edits-view .edit-media.studio-media {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 15px 12px;
-  padding: 0 15px 15px;
-}
-.studio-media .edit-media-row {
-  display: block;
-  position: relative;
-  padding: 0;
-  border: 0;
-  background: none;
-  font-size: 13px;
-}
-.studio-media .studio-thumb {
-  height: 74px;
-  aspect-ratio: auto;
-  border-radius: 6px;
-  margin-bottom: 6px;
-  object-fit: cover;
-}
-.studio-media .edit-media-icon {
-  display: inline-flex;
-  margin-right: 7px;
-  color: var(--mute);
-  vertical-align: -3px;
-}
-.studio-media .edit-media-text {
-  display: block;
-  min-width: 0;
-}
-.studio-media .edit-media-text b {
-  font-weight: 400;
-  font-size: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  display: inline-block;
-  max-width: calc(100% - 24px);
-  vertical-align: bottom;
-}
+
 /* The duration sits on the thumbnail, as the design has it; the actions stay
    out of the way until the tile is pointed at or focused. */
-.studio-media .edit-media-text small {
-  position: absolute;
-  top: 53px;
-  right: 5px;
-  font: 11px Consolas, ui-monospace, monospace;
-  background: #090908bb;
-  padding: 2px 4px;
-  border-radius: 4px;
-  color: var(--ink);
-}
-.studio-media .edit-media-row > .icon-button {
-  position: absolute;
-  top: 5px;
-  opacity: 0;
-  background: #090908cc;
-  border-radius: 5px;
-  padding: 3px;
-}
-.studio-media .edit-media-row:hover > .icon-button,
-.studio-media .edit-media-row:focus-within > .icon-button {
-  opacity: 1;
-}
-.studio-media .edit-media-row > .icon-button:nth-of-type(1) { right: 5px; }
-.studio-media .edit-media-row > .icon-button:nth-of-type(2) { right: 33px; }
-.studio-media .edit-media-row > .icon-button:nth-of-type(3) { right: 61px; }
-.studio-media .edit-media-row > .icon-button:nth-of-type(4) { right: 89px; }
+
 .edits-view.library-closed .edit-library {
   grid-template-columns: 80px;
 }
@@ -866,8 +726,7 @@
   color: var(--lime);
   background: #23271a;
 }
-.tool-text,
-.tool-ai {
+.tool-text{
   display: flex;
   align-items: center;
   gap: 10px;
@@ -878,10 +737,6 @@
   font-size: 14px;
   cursor: pointer;
   padding: 0;
-}
-.tool-ai {
-  color: var(--lime);
-  font-weight: 600;
 }
 .tool-text:disabled {
   opacity: .45;
@@ -1476,30 +1331,7 @@
 /* ------------------------------------------- the media tile's own stamp */
 /* The design puts only the length on the picture, bottom right, and the
    name on its own row under it with the kind's icon. */
-.studio-stamp {
-  display: none;
-}
-.studio-media .studio-stamp {
-  position: absolute;
-  display: block;
-  top: 53px;
-  right: 5px;
-  z-index: 2;
-  padding: 2px 4px;
-  border-radius: 4px;
-  background: #090908bb;
-  color: var(--ink);
-  font-family: Consolas, "Cascadia Mono", ui-monospace, monospace;
-  font-size: 11px;
-  line-height: 1.35;
-}
-.studio-media .edit-media-text small {
-  display: none;
-}
-.studio-media .edit-media-text b {
-  font-size: 13px;
-  font-weight: 400;
-}
+
 
 /* --------------------------------------------------- the timeline ruler */
 /* Minor ticks between the labels, as the design rules them. */
@@ -1574,12 +1406,7 @@
   text-transform: none;
 }
 /* In the grid the kind's icon sits inline before the name, not in a tile. */
-.studio-media .edit-media-icon {
-  width: auto;
-  height: auto;
-  background: none;
-  border-radius: 0;
-}
+
 
 
 /* The style-from-reference action reads as the shelf's own foot action. */
@@ -1626,7 +1453,7 @@
 .edits-view .icon-button { width: 26px; height: 26px; }
 .edits-view .edit-toolbar { height: 44px; padding: 0 14px; gap: 8px; }
 .edits-view .edit-toolbar .icon-button { width: 28px; height: 28px; }
-.tool-text, .tool-ai { gap: 7px; font-size: 13px; padding: 0 6px; }
+.tool-text{ gap: 7px; font-size: 13px; padding: 0 6px; }
 .tool-mode { height: 28px; padding: 0 9px; border-radius: 6px; }
 .edits-view .edit-transport { height: 52px; padding: 0 14px; gap: 8px; }
 .transport-keys { gap: 8px; }
@@ -1636,9 +1463,6 @@
 .transport-volume { gap: 6px; }
 .edit-saved { font-size: 13px; gap: 6px; white-space: nowrap; }
 .topbar .edit-export { height: 30px; padding: 0 11px; gap: 8px; border-radius: 7px; font-size: 13px; }
-.bin-actions { padding: 12px 12px; gap: 8px; }
-.bin-actions .button.primary.small { height: 30px; font-size: 13px; padding: 0 11px; border-radius: 7px; background: var(--ui-raise); border: 1px solid var(--ui-edge); }
-.bin-actions .button.primary.small:hover:not(:disabled) { background: var(--ui-hover); }
 /* A switch row inside a panel keeps the panel's spacing. */
 .edit-fields .ui-toggle, .studio-review .ui-toggle { padding: 0; border: 0; }
 .edit-fields .ui-field, .edit-fields .ui-slider, .edit-panel-body .ui-field { margin-top: 12px; }

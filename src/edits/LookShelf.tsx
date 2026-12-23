@@ -3,7 +3,7 @@ import { useMemo, useState, type PointerEvent } from 'react'
 import { captionHint, captionStyles } from '../edit-caption-look'
 import { EFFECTS, isClip, isVisual, SHAPES, TRANSITIONS, type EditDocument, type Item, type ShapeKind } from '../edit-doc'
 import { filterFamily } from '../edit-filters'
-import { titles } from '../edit-properties'
+import { TITLE_LOOKS } from '../edit-title-styles'
 import { shapeOutline, shapeStart } from '../edit-shapes'
 import { tileAction } from '../edit-tiles'
 import { isLook, lookOf, looks } from '../edit-workspace'
@@ -16,12 +16,12 @@ export type LookShelfTab = LookTab | 'Shapes'
 type Entry = { label: string; family: string; hint?: string }
 
 const lists: Record<LookShelfTab, readonly Entry[]> = {
-  Text: titles.map(label => ({ label, family: '' })),
+  Text: TITLE_LOOKS.map(({ name, family }) => ({ label: name, family })),
   Captions: captionStyles.map(label => ({ label, family: '', hint: captionHint(label) })),
   Effects: EFFECTS.filter(effect => !isLook(effect.kind)),
   Shapes: SHAPES,
   Transitions: TRANSITIONS,
-  Filters: looks.map(label => ({ label, family: filterFamily(label) ?? (label === 'Black & white' ? 'Black and white' : 'Bright') })),
+  Colors: looks.map(label => ({ label, family: filterFamily(label) ?? (label === 'Black & white' ? 'Black and white' : 'Bright') })),
 }
 
 /** The tiles of one tab: a search, its families, and a small moving sample of each. */
@@ -39,7 +39,7 @@ export function LookShelf({ tab, doc, item, onPick, onDrag }: {
   const clip = item && isClip(item) ? item : undefined
   const captioned = clip ?? doc.items.find(isClip)
   const on = (label: string) => tab === 'Effects' ? !!visual?.effects.some(kind => EFFECTS.some(effect => effect.kind === kind && effect.label === label))
-    : tab === 'Filters' ? !!visual && lookOf(visual) === label
+    : tab === 'Colors' ? !!visual && lookOf(visual) === label
       : tab === 'Transitions' ? !!visual?.transition && TRANSITIONS.some(entry => entry.kind === visual.transition!.kind && entry.label === label)
         : tab === 'Captions' ? !!captioned && (captioned.props?.caption ?? 'Highlight') === label
           : tab === 'Text' && item?.props?.title === label

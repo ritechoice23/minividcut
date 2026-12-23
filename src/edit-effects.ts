@@ -21,7 +21,7 @@ const families = {
     ['glow', 'Soft glow', 'Lightens the highlights'],
     ['dream', 'Dream haze', 'Bright parts bleed softly'],
     ['leak', 'Light leak', 'Warm light from the left edge'],
-    ['rainbow', 'Prism leak', 'Coloured light moving across'],
+    ['rainbow', 'Prism leak', 'Colored light moving across'],
     ['flare', 'Sun flare', 'A low sun in the corner'],
     ['rays', 'Light rays', 'Beams falling from above'],
     ['bokeh', 'Bokeh', 'Drifting out-of-focus lights'],
@@ -56,7 +56,7 @@ const families = {
     ['tilt-shift', 'Miniature', 'Sharp in the middle, soft above and below'],
     ['zoom-blur', 'Rush', 'Streaks out from the middle'],
     ['pixelate', 'Pixelate', 'Large blocks, to hide or to style'],
-    ['colour-split', 'Colour split', 'Red and blue slip apart'],
+    ['colour-split', 'Color split', 'Red and blue slip apart'],
     ['glitch', 'Glitch', 'Slices jump sideways'],
     ['waves', 'Underwater', 'Ripples through the picture'],
     ['ghost', 'Double image', 'A faint second copy on top'],
@@ -65,7 +65,7 @@ const families = {
     ['four-up', 'Four screens', 'The picture four times'],
     ['three-up', 'Three panels', 'The middle, three times'],
     ['sketch', 'Pencil sketch', 'Turns edges into drawn lines'],
-    ['negative', 'Negative', 'Flips every colour'],
+    ['negative', 'Negative', 'Flips every color'],
   ],
   Frame: [
     ['letterbox', 'Wide bars', 'Black bars above and below'],
@@ -77,9 +77,9 @@ const families = {
     ['fade-in', 'Fade from black', 'Comes up from black'],
     ['fade-out', 'Fade to black', 'Goes down to black at the end'],
   ],
-  Colour: [
-    ['colour-pop', 'Colour pop', 'More contrast and colour'],
-    ['black-white', 'Black & white', 'Removes the colour'],
+  Color: [
+    ['colour-pop', 'Color pop', 'More contrast and color'],
+    ['black-white', 'Black & white', 'Removes the color'],
   ],
 } as const
 

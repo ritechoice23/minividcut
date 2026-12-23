@@ -4,7 +4,7 @@ import { captionTargets, tileAction } from '../src/edit-tiles.ts'
 
 test('only Styles say Preview; the tiles that change the edit say so', () => {
   assert.deepEqual(tileAction('Styles', 'Bold'), { verb: 'Preview', title: 'Preview Bold without changing the edit', commits: false })
-  for (const tab of ['Effects', 'Transitions', 'Filters', 'Captions', 'Text', 'Stickers', 'Audio']) {
+  for (const tab of ['Effects', 'Transitions', 'Colors', 'Captions', 'Text', 'Stickers', 'Audio']) {
     const action = tileAction(tab, 'Thing')
     assert.notEqual(action.verb, 'Preview', tab)
     assert.equal(action.commits, true, tab)

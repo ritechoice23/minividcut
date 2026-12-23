@@ -42,7 +42,7 @@ const styles: Record<string, Style> = {
   Minimal: { hint: 'Small, light and quiet', look: { weight: 'Regular', size: 79, shadow: 30 } },
   'Word by word': { hint: 'One word at a time', look: { words: 1 } },
   'Big caps': { hint: 'Heavy capitals, three words at a time', look: { font: 'Impact', weight: 'Regular', letters: 'Uppercase', size: 150, outline: 7, shadow: 40, words: 3, emphasis: 'Colour', accent: '#ffe04a', motion: 'Pop', y: 76 } },
-  'Sing along': { hint: 'Words fill with colour as they are said', look: { emphasis: 'Fill', accent: '#5ff2ff', outline: 5, shadow: 40, size: 110 } },
+  'Sing along': { hint: 'Words fill with color as they are said', look: { emphasis: 'Fill', accent: '#5ff2ff', outline: 5, shadow: 40, size: 110 } },
   Marker: { hint: 'A bright box moves with the voice', look: { emphasis: 'Box', accent: '#7b3dff', outline: 4, shadow: 30, size: 115, words: 5 } },
   Bounce: { hint: 'The spoken word grows', look: { emphasis: 'Grow', accent: '#ff8a5f', weight: 'Black', outline: 6, size: 115, words: 4 } },
   'One big word': { hint: 'A single large word, popping in', look: { font: 'Impact', weight: 'Regular', letters: 'Uppercase', words: 1, size: 200, outline: 6, motion: 'Pop', y: 70 } },

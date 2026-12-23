@@ -104,7 +104,8 @@ export function StyleShelf({ canTry, onStyle, onAdd }: { canTry: boolean; onStyl
   const card = (recipe: Recipe, index: number) => fits(recipe) && <div key={`${index}${recipe.name}`} data-style={index}><StyleCard recipe={recipe} title={`See what ${recipe.name} looks like`} onClick={() => enter(index)} /></div>
   const current = open !== null ? all[open] : undefined
   return <>
-    <div className="shelf-head"><h2>Edit styles</h2></div>
+    <div className="shelf-head"><h2>Styles</h2>
+      {!making && !current && <button type="button" className="button primary small" onClick={() => begin({ ...blank(), name: freeName('My style') })}><Plus size={14} aria-hidden="true" /> New style</button>}</div>
     <div className="edit-panel-body studio-shelf" ref={body}>
       {making
         ? <StyleBuilder key={making.start.name + making.replaces} start={making.start} note={making.note} canTry={canTry} onTry={onStyle} onSave={store} onBack={() => make(undefined)}
@@ -116,7 +117,6 @@ export function StyleShelf({ canTry, onStyle, onAdd }: { canTry: boolean; onStyl
             move={by => { const next = (open! + by + all.length) % all.length; place.current.card = next; show(next) }} />
           : <>
             <div className="style-start">
-              <button type="button" className="button primary small" onClick={() => begin({ ...blank(), name: freeName('My style') })}><Plus size={14} aria-hidden="true" /> Create a style</button>
               <ReferenceStyle onDraft={(recipe, found) => begin({ ...recipe, name: freeName(recipe.name) }, { note: found })} />
             </div>
             {note && <p className="edit-hint" role="status">{note}</p>}

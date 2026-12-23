@@ -19,6 +19,8 @@ export type SessionState = {
   loading: boolean
   /** A video still downloading from a link. */
   linkProgress: LinkProgress | null
+  /** A linked video's full download, ready to swap in for the part being edited. */
+  pendingLinkSource: { path: string; first: string } | null
   /** A file is being dragged over the window. */
   dragging: boolean
   sourceHasNoAudio: boolean
@@ -28,7 +30,7 @@ export type SessionState = {
 }
 
 export const emptySession = (): SessionState => ({
-  source: null, voiceSource: null, previewPath: '', preview: 'direct', loading: false, linkProgress: null,
+  source: null, voiceSource: null, previewPath: '', preview: 'direct', loading: false, linkProgress: null, pendingLinkSource: null,
   dragging: false, sourceHasNoAudio: false, projectName: '', previewAspect: 0,
 })
 
@@ -51,6 +53,7 @@ export const setPreviewPath = field('previewPath')
 export const setPreview = field('preview')
 export const setLoading = field('loading')
 export const setLinkProgress = field('linkProgress')
+export const setPendingLinkSource = field('pendingLinkSource')
 export const setDragging = field('dragging')
 export const setSourceHasNoAudio = field('sourceHasNoAudio')
 export const setProjectName = field('projectName')
@@ -76,6 +79,10 @@ export const selectSourceSpan = (state: SessionState) => {
 export const sourceRequest = { current: 0 }
 /** Play again once a linked video swaps to its full download, if it was playing before. */
 export const resumeAfterSourceSwap = { current: false }
+/** The linked video being edited: the first part opened and the file shown now. */
+export const linkSource: { current: { first: string; current: string } | null } = { current: null }
+/** A link is downloading, so opening another video waits or asks first. */
+export const linkImportActive = { current: false }
 /** Set while a video or project is being opened. */
 export const importLock = { current: false }
 /** Set while a file dialog is open, so a second one does not open. */

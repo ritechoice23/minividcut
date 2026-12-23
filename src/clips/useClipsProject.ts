@@ -1,29 +1,24 @@
 // The Clips project being edited: saving drafts and the project file, opening a video, a link,
 // a saved project or a folder video, and going home, renaming, duplicating or deleting projects.
-import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
-import { getCurrentWebview } from '@tauri-apps/api/webview'
+import { invoke, isTauri } from '@tauri-apps/api/core'
 import { confirm, open, save } from '@tauri-apps/plugin-dialog'
-import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react'
+import { useCallback, type Dispatch, type RefObject, type SetStateAction } from 'react'
 import type { CaptionCue } from '../captions'
-import { MAX_CLIPS, validRange, type Clip, type Range } from '../clip'
+import { MAX_CLIPS, validRange, type Clip } from '../clip'
 import { parseDraft, type Draft, type VideoInfo } from '../clip-draft'
-import type { EditSnapshot } from '../clip-history'
 import { playbackClock } from '../editor-store'
 import { shotsToClips } from '../folder-shots'
 import type { FolderTarget } from '../FolderProject'
 import type { LibraryVideo } from '../library'
-import {
-  cleanProjectName, isProjectId, newProjectId, readProjects, removeProject, uniqueName, upsertProject, writeProjects,
-} from '../projects'
+import { isProjectId, newProjectId, readProjects } from '../projects'
 import { episodeLink } from '../publish'
-import { extendReadyFootage } from '../timeline'
-import { clipDocument, mapHistory, openDocument, openedDocument, selectSelectedClip, useClipDocument } from './document-store'
-import { DRAFT_KEY, draftProject, saveProjectFile, touchProject } from './drafts'
-import { EXTENSIONS, message, setKeptRanges, setRange, type LinkProgress } from './editor-shared'
-import { activeProjectId, fileDialog, importLock, nextId, resumeAfterSourceSwap, setDragging, setLinkProgress, setLoading, setPreview, setPreviewAspect, setPreviewPath, setProjectName, setSource, setSourceHasNoAudio, sourceRequest, useSession, videoElement } from './session-store'
-import { setCaptionsOpen, setClipActions, setClipReviewOpen, setEditStatus, setMomentsOpen, setNotice, setPanel, setPlaying, setRenaming, setShowGaps, setTimelineStart, setTimelineZoom, setVisibleHint, timelinePanned, useUi } from './ui-store'
+import { clipDocument, openDocument, openedDocument, useClipDocument } from './document-store'
+import { saveProjectFile, touchProject } from './drafts'
+import { EXTENSIONS, message } from './editor-shared'
+import { activeProjectId, fileDialog, importLock, linkImportActive, linkSource, nextId, resumeAfterSourceSwap, setPendingLinkSource, setLoading, setPreview, setPreviewAspect, setPreviewPath, setProjectName, setSource, setSourceHasNoAudio, sourceRequest, useSession, videoElement } from './session-store'
+import { setCaptionsOpen, setClipActions, setClipReviewOpen, setEditStatus, setMomentsOpen, setNotice, setPanel, setPlaying, setRenaming, setShowGaps, setTimelineStart, setTimelineZoom, setVisibleHint, timelinePanned } from './ui-store'
 import { exportLock, selectBusy, setExportBatch, setExportChecked, setExportOpen, useExportState } from './export-store'
-import { listenJob, momentCache, playingMoment, setRequestedTitle, setTitleError, setTranscriptRevision, titledClips, useSpeech } from './speech-store'
+import { listenJob, momentCache, playingMoment, setRequestedTitle, setTitleError, setTranscriptRevision, titledClips } from './speech-store'
 import { setAppTab, setFormat, setQuality, setSettingsOpen, useApp } from '../app-store'
 import { captionEditAt, designTextEdit } from './edit-actions'
 import { setPlaybackTime } from './playback-actions'
@@ -31,6 +26,10 @@ import { speech } from './speech-queue'
 import { captionJob, setCaptionStatus, sharedCaptionStyle } from './caption-store'
 import { setMomentPicks, setMoments, setMomentStatus, stopMomentSearch } from './find-store'
 import { registerClipActions } from './action-registry'
+import { useProjectFiles } from './useProjectFiles'
+import { useClipsDraft } from './useClipsDraft'
+import { useVideoLink } from './useVideoLink'
+import { useFileDrop } from './useFileDrop'
 
 export type ClipsProjectContext = {
   cancelSpeakerSearch: () => void
@@ -50,103 +49,15 @@ export function useClipsProject(context: ClipsProjectContext) {
     setRecovery, setSharedAddTarget,
   } = context
   const preferences = useApp(state => state.preferences)
-  const draftFormat = useApp(state => state.draftFormat)
-  const draftQuality = useApp(state => state.draftQuality)
-  const range = useClipDocument(state => state.range)
   const clips = useClipDocument(state => state.clips)
-  const reviewClipId = useClipDocument(state => state.reviewClipId)
-  const projectMusic = useClipDocument(state => state.projectMusic)
-  const projectBookends = useClipDocument(state => state.projectBookends)
-  const draftFraming = useClipDocument(state => state.framing)
-  const positions = useClipDocument(state => state.positions)
-  const sections = useClipDocument(state => state.sections)
-  const keptRanges = useClipDocument(state => state.keptRanges)
-  const draftCaptions = useClipDocument(state => state.draftCaptions)
-  const draftDesign = useClipDocument(state => state.draftDesign)
-  const sharedDesign = useClipDocument(state => state.sharedDesign)
-  const marks = useClipDocument(state => state.marks)
-  const transcriptRevision = useSpeech(state => state.transcriptRevision)
   const busy = useExportState(selectBusy)
-  const panel = useUi(state => state.panel)
   const source = useSession(state => state.source)
   const preview = useSession(state => state.preview)
   const loading = useSession(state => state.loading)
   const linkProgress = useSession(state => state.linkProgress)
   const video = videoElement
-  const [pendingLinkSource, setPendingLinkSource] = useState<{ path: string; first: string } | null>(null)
-  const [swappingLinkSource, setSwappingLinkSource] = useState(false)
-  const linkSource = useRef<{ first: string; current: string } | null>(null)
-  const linkImportActive = useRef(false)
-  const [cancelingLink, setCancelingLink] = useState(false)
-  const [savingLinkedVideo, setSavingLinkedVideo] = useState(false)
 
-  // Drafts can contain hundreds of thousands of caption characters. Serialize
-  // them at most once per burst of edits instead of on every pointer move.
-  const draftTimer = useRef<number | null>(null)
-  const draftRef = useRef<Draft | null>(null)
-  const diskTimer = useRef<number | null>(null)
-  useEffect(() => {
-    if (!source || !activeProjectId.current) return
-    draftRef.current = {
-      version: 2, projectId: activeProjectId.current, source, range, clips, sections, keptRanges, playhead: playbackClock.get(), format: draftFormat, quality: draftQuality,
-      reviewClipId,
-      framing: draftFraming, positions, captions: draftCaptions, captionStyle: sharedCaptionStyle.current,
-      design: draftDesign,
-      sharedDesign,
-      ...(marks.length ? { marks } : {}),
-      transcript: momentCache.current.revision === sourceRequest.current && momentCache.current.batches.length ? momentCache.current.batches : undefined,
-      music: projectMusic,
-      bookends: projectBookends,
-    }
-    if (draftTimer.current !== null) window.clearTimeout(draftTimer.current)
-    draftTimer.current = window.setTimeout(() => {
-      draftTimer.current = null
-      try {
-        const draft = draftRef.current
-        if (draft) {
-          const playhead = playbackClock.get()
-          localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...draft, playhead }))
-          draft.playhead = playhead
-          touchProject(draftProject(draft, draft.projectId!))
-          // The project's own file is written a little less often than the working draft.
-          if (diskTimer.current !== null) window.clearTimeout(diskTimer.current)
-          diskTimer.current = window.setTimeout(() => {
-            diskTimer.current = null
-            if (draftRef.current) void saveProjectFile({ ...draftRef.current, playhead: playbackClock.get() })
-          }, 3000)
-        }
-      } catch {
-        setNotice('Draft recovery could not save your latest edits.')
-      }
-    }, 400)
-  }, [source, range, clips, sections, keptRanges, draftFormat, draftQuality, draftFraming, positions, draftCaptions, draftDesign, sharedDesign, marks, projectMusic, projectBookends, transcriptRevision, reviewClipId])
-  useEffect(() => {
-    const flush = () => {
-      const draft = draftRef.current
-      const playhead = playbackClock.get()
-      if (!draft || (draftTimer.current === null && draft.playhead === playhead)) return
-      if (draftTimer.current !== null) window.clearTimeout(draftTimer.current)
-      draftTimer.current = null
-      try {
-        localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...draft, playhead }))
-        draft.playhead = playhead
-      } catch {
-        // The user is leaving; there is no UI left to report this to.
-      }
-    }
-    const onVisibility = () => { if (document.visibilityState === 'hidden') flush() }
-    window.addEventListener('pagehide', flush)
-    window.addEventListener('beforeunload', flush)
-    document.addEventListener('visibilitychange', onVisibility)
-    const checkpoint = window.setInterval(flush, 5000)
-    return () => {
-      window.removeEventListener('pagehide', flush)
-      window.removeEventListener('beforeunload', flush)
-      document.removeEventListener('visibilitychange', onVisibility)
-      window.clearInterval(checkpoint)
-      flush()
-    }
-  }, [])
+  const { draftRef, diskTimer } = useClipsDraft({})
 
   /** Writes the project being edited to its file, so switching away never loses the latest edits. */
   const saveActiveProject = useCallback(async () => {
@@ -256,119 +167,9 @@ export function useClipsProject(context: ClipsProjectContext) {
     }
   }, [saveActiveProject, refreshProjects, setPlaybackTime, preferences.defaultFormat, preferences.defaultQuality, cancelSpeakerSearch])
 
-  const importVideoLink = async (url: string) => {
-    if (exportLock.current || importLock.current || fileDialog.current || linkImportActive.current) return
-    if (!isTauri()) {
-      setNotice('Open the MiniVidCut desktop app to import a link.')
-      return
-    }
-    linkImportActive.current = true
-    const previousDraft = draftRef.current
-    let path: string | undefined
-    let previewPath: string | undefined
-    let openingPreview: Promise<boolean> | undefined
-    let receivingProgress = true
-    try {
-      setNotice('')
-      setLinkProgress({ received: 0, total: null })
-      const progress = new Channel<LinkProgress>()
-      progress.onmessage = progress => {
-        if (!receivingProgress) return
-        setLinkProgress(current => ({ ...progress, duration: progress.duration ?? current?.duration }))
-        if (!progress.preview) return
-        const ready = progress.preview
-        if (openingPreview && previewPath) {
-          const first = previewPath
-          void openingPreview.then(opened => {
-            if (opened && receivingProgress) setPendingLinkSource({ path: ready, first })
-          })
-        } else if (!exportLock.current && draftRef.current === previousDraft) {
-          previewPath = ready
-          openingPreview = loadVideo(ready, undefined, true, url).then(opened => {
-            if (opened) linkSource.current = { first: ready, current: ready }
-            return opened
-          })
-        }
-      }
-      path = await invoke<string>('download_link_video', { url, progress })
-      if (await openingPreview && previewPath) {
-        setPendingLinkSource({ path, first: previewPath })
-        return
-      }
-      if (draftRef.current !== previousDraft && !await confirm('Replace the video and the edits made during the download?', {
-        title: 'Replace video?', kind: 'warning', okLabel: 'Replace video',
-      })) return
-    } catch (error) {
-      await openingPreview
-      setNotice(message(error))
-    } finally {
-      receivingProgress = false
-      setLinkProgress(null)
-      setCancelingLink(false)
-      linkImportActive.current = false
-    }
-    if (path) await loadVideo(path, undefined, true, url)
-  }
-
-  useEffect(() => {
-    if (!pendingLinkSource || swappingLinkSource || busy || loading || preview === 'preparing' ||
-      exportLock.current || importLock.current) return
-    setPendingLinkSource(null)
-    const active = linkSource.current
-    if (!source || !active || active.first !== pendingLinkSource.first || source.path !== active.current ||
-      source.path === pendingLinkSource.path) return
-    importLock.current = true
-    setSwappingLinkSource(true)
-    const previous = source
-    const confirmSource = async () => {
-      try {
-        const next = await invoke<VideoInfo>('advance_linked_video', { path: pendingLinkSource.path, previousPath: previous.path })
-        linkSource.current = next.partial ? { ...active, current: next.path } : null
-        if (momentCache.current.revision === sourceRequest.current) momentCache.current.revision++
-        ++sourceRequest.current
-        resumeAfterSourceSwap.current = video.current?.paused === false
-        setPreviewPath(next.path)
-        setPreview('direct')
-        setSource({ ...next, episodeUrl: previous.episodeUrl, episodeProjectId: previous.episodeProjectId })
-        const extend = (range: Range, keptRanges: Range[]) => extendReadyFootage(range, keptRanges, previous.duration, next.duration)
-        setRange(current => extend(current, []).range)
-        setKeptRanges(current => extend({ start: 0, end: 0 }, current).keptRanges)
-        const extendHistory = (state: EditSnapshot) => ({ ...state, ...extend(state.range, state.keptRanges) })
-        mapHistory(extendHistory)
-      } catch (error) {
-        setNotice(message(error))
-      } finally {
-        importLock.current = false
-        setSwappingLinkSource(false)
-      }
-    }
-    void confirmSource()
-  }, [pendingLinkSource, swappingLinkSource, busy, loading, preview, source])
-
-  const saveLinkedVideo = async () => {
-    if (!source?.linked || source.partial || exportLock.current || importLock.current || fileDialog.current || preview === 'preparing') return
-    importLock.current = true
-    setSavingLinkedVideo(true)
-    try {
-      const destination = await save({
-        title: 'Download video', defaultPath: source.name,
-        filters: [{ name: 'Video file', extensions: [source.path.split('.').at(-1) ?? 'mp4'] }],
-      })
-      if (!destination) return
-      const next = await invoke<VideoInfo>('save_linked_video', { path: source.path, destination })
-      if (preview === 'direct') {
-        resumeAfterSourceSwap.current = video.current?.paused === false
-        setPreviewPath(next.path)
-      }
-      setSource({ ...next, episodeUrl: source.episodeUrl, episodeProjectId: source.episodeProjectId })
-      setNotice('Video saved. The current edit now uses the saved copy.')
-    } catch (error) {
-      setNotice(message(error))
-    } finally {
-      setSavingLinkedVideo(false)
-      importLock.current = false
-    }
-  }
+  const { cancelingLink, setCancelingLink, savingLinkedVideo, importVideoLink, saveLinkedVideo } = useVideoLink({
+    draftRef, loadVideo, video,
+  })
 
   const chooseVideo = useCallback(async (draft?: Draft) => {
     if (fileDialog.current || exportLock.current || importLock.current || linkImportActive.current) return
@@ -460,87 +261,9 @@ export function useClipsProject(context: ClipsProjectContext) {
     }
   }, [saveActiveProject, refreshProjects])
 
-  const renameProject = useCallback((id: string, name: string) => {
-    const list = readProjects(localStorage)
-    const project = list.find(item => item.id === id)
-    const next = cleanProjectName(name)
-    if (!project || !next || next === project.name) return
-    const unique = uniqueName(next, list.map(item => item.name), project.name)
-    writeProjects(localStorage, upsertProject(list, { ...project, name: unique, updatedAt: project.updatedAt }))
-    if (id === activeProjectId.current) setProjectName(unique)
-    refreshProjects()
-  }, [refreshProjects])
+  const { renameProject, duplicateProject, deleteProject } = useProjectFiles({ recovery, refreshProjects, saveActiveProject, setRecovery })
 
-  const duplicateProject = useCallback(async (id: string) => {
-    if (!isTauri()) return
-    const list = readProjects(localStorage)
-    const project = list.find(item => item.id === id)
-    if (!project) return
-    if (id === activeProjectId.current) {
-      try { await saveActiveProject() } catch (error) { setNotice(message(error)); return }
-    }
-    let raw: string | null = null
-    try { raw = await invoke<string | null>('project_load', { id }) } catch { /* reported below */ }
-    const original = parseDraft(raw)
-    if (!original) {
-      setNotice('This project could not be duplicated because its saved edits could not be found.')
-      return
-    }
-    const copyId = newProjectId()
-    const copy = { ...original, projectId: copyId }
-    if (!await saveProjectFile(copy)) {
-      setNotice('The project could not be duplicated.')
-      return
-    }
-    const now = Date.now()
-    writeProjects(localStorage, upsertProject(list, {
-      ...project, id: copyId, name: uniqueName(cleanProjectName(`${project.name} copy`), list.map(item => item.name)),
-      createdAt: now, updatedAt: now,
-    }))
-    refreshProjects()
-    setNotice(`Duplicated ${project.name}.`)
-  }, [saveActiveProject, refreshProjects])
-
-  const deleteProject = useCallback(async (id: string) => {
-    const project = readProjects(localStorage).find(item => item.id === id)
-    if (!project || exportLock.current || importLock.current) return
-    if (id === activeProjectId.current) return
-    if (!await confirm(`Delete “${project.name}”? Its clips, captions and edits are removed. Your video file and exported clips are not touched.`, {
-      title: 'Delete project?', kind: 'warning', okLabel: 'Delete project',
-    })) return
-    if (isTauri()) {
-      try { await invoke('project_delete', { id }) } catch (error) { setNotice(message(error)); return }
-    }
-    writeProjects(localStorage, removeProject(readProjects(localStorage), id))
-    if (recovery?.projectId === id) {
-      // The editor's own copy would bring the project back at the next launch.
-      localStorage.removeItem(DRAFT_KEY)
-      setRecovery(null)
-    }
-    refreshProjects()
-  }, [recovery, refreshProjects])
-
-  useEffect(() => {
-    if (!isTauri()) return
-    let disposed = false
-    const listener = getCurrentWebview().onDragDropEvent(({ payload }) => {
-      if (disposed || exportLock.current) return
-      setDragging(payload.type === 'enter' || payload.type === 'over')
-      if (payload.type === 'drop') {
-        if (panel === 'music') {
-          if (payload.paths.length !== 1) setNotice('Drop one audio file at a time.')
-          else void importMusicRef.current(payload.paths[0], selectSelectedClip(clipDocument.getState()) ? 'clip' : 'project')
-          return
-        }
-        if (payload.paths.length !== 1) setNotice('Drop one video at a time.')
-        else void loadVideo(payload.paths[0])
-      }
-    })
-    return () => {
-      disposed = true
-      void listener.then(unlisten => unlisten())
-    }
-  }, [loadVideo, panel])
+  useFileDrop({ importMusicRef, loadVideo })
 
   const useProxy = async () => {
     if (!source || preview === 'preparing' || preview === 'unavailable') return

@@ -267,7 +267,11 @@ function patch(batch: PublishBatch, index: number, change: Partial<PublishUnit>)
 export function publishReducer(batch: PublishBatch | null, action: PublishAction): PublishBatch | null {
   if (action.type === 'begin') return beginBatch(action.plan)
   if (action.type === 'reset') return null
-  if (action.type === 'restore') return batch && publishBusy(batch) ? batch : action.batch
+  if (action.type === 'restore') {
+    if (batch && publishBusy(batch)) return batch
+    // Resuming is also trying the failed ones again. What the person canceled stays canceled.
+    return { ...action.batch, units: action.batch.units.map(unit => unit.path && unit.state.status === 'failed' ? { ...unit, state: { status: 'waiting' } } : unit) }
+  }
   if (!batch) return batch
   switch (action.type) {
     case 'saved': {
@@ -624,9 +628,9 @@ export function postponeUnits(batch: PublishBatch, indices: readonly number[], n
     ? { ...unit, publishAt: later(unit.publishAt, days).toISOString() } : unit) }
 }
 
-/** Uploads that were interrupted and are waiting to be resumed. */
+/** Uploads from last time that were interrupted or failed, and can be resumed. */
 export function interruptedCount(batch: PublishBatch | null): number {
-  return batch ? batch.units.filter(unit => unit.path && unit.state.status === 'waiting').length : 0
+  return unsentCount(batch)
 }
 
 /** Marks the files that no longer exist as skipped, since there is nothing left to send. */

@@ -56,3 +56,15 @@ test('a picture that could not be read is tried again, but not for ever', async 
   broken.want([shot]); await settle(); broken.want([shot]); await settle()
   assert.equal(tries, 3)
 })
+
+test('a file that shows no pictures says why, and can be tried again', async () => {
+  let works = false
+  const film = filmQueue(async (_path, _length, times) => { if (!works) throw 'FFmpeg is missing.'; return times.map(() => 'ok') }, () => {})
+  const [shot] = stripShots(strip({ width: 60 }))
+  film.want([shot]); await settle()
+  assert.equal(film.trouble(shot.path), 'FFmpeg is missing.')
+  works = true
+  film.again(shot.path); await settle()
+  assert.equal(film.picture(shot), 'ok')
+  assert.equal(film.trouble(shot.path), undefined)
+})

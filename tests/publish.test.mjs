@@ -317,12 +317,18 @@ test('after a restart the interrupted upload waits to be resumed, and finished o
   assert.equal(restored.units[1].path, 'C:/stage/b.mp4')
 })
 
-test('failed and canceled uploads come back as they were, and only waiting ones count as interrupted', () => {
+test('failed uploads are offered again after a restart, and canceled ones are not', () => {
   const batch = run([
     { type: 'begin', plan: plan() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'saved', index: 1, path: 'b.mp4' },
     { type: 'start', index: 0 }, { type: 'failed', index: 0, failure: uploadFailure('Nope') }, { type: 'cancel', indices: [1] },
   ])
-  assert.equal(restorableBatch(JSON.stringify(batch)), null, 'nothing was interrupted, so there is nothing to offer')
+  const offered = restorableBatch(JSON.stringify(batch))
+  assert.deepEqual(offered.units.map(unit => unit.state.status), ['failed', 'canceled'])
+  assert.equal(interruptedCount(offered), 1)
+  assert.deepEqual(run([{ type: 'restore', batch: offered }]).units.map(unit => unit.state.status), ['waiting', 'canceled'], 'resuming tries the failed one again')
+  assert.equal(withoutMissingFiles(offered, [false, true]), null, 'its file is gone')
+  const stopped = run([{ type: 'begin', plan: plan() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'cancel' }])
+  assert.equal(restorableBatch(JSON.stringify(stopped)), null, 'the person stopped these, so there is nothing to offer')
   const mixed = run([{ type: 'begin', plan: plan() }, { type: 'saved', index: 0, path: 'a.mp4' }, { type: 'saved', index: 1, path: 'b.mp4' }, { type: 'start', index: 0 }, { type: 'failed', index: 0, failure: uploadFailure('Nope') }])
   assert.deepEqual(restorableBatch(JSON.stringify(mixed)).units.map(unit => unit.state.status), ['failed', 'waiting'])
 })

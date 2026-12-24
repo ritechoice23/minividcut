@@ -523,7 +523,8 @@ impl Uploader {
     /// `saved` is the address of an earlier, unfinished upload of this same file.
     /// When it is given, YouTube is asked how much it already has and only the rest
     /// is sent; if that upload has expired, a new one starts from the beginning.
-    /// `remember` is told about every new upload address so it can be kept.
+    /// `remember` is told about every new upload address so it can be kept, and once more when a
+    /// clip sent as it is made is finished, before its last piece goes.
     pub async fn upload(
         &self,
         tokens: &impl AccessTokens,
@@ -563,12 +564,17 @@ impl Uploader {
         // After an interruption (or when picking up an old upload) the next
         // request only asks how much arrived.
         let mut asking = resumed;
+        let mut finished = file.growth.is_none();
         loop {
             check()?;
             if let Some(trouble) = file.trouble() {
                 return Err(trouble);
             }
             let total = file.total();
+            if total.is_some() && !finished {
+                finished = true;
+                remember(&session);
+            }
             let available = file.available();
             let end = if asking {
                 offset
@@ -1047,6 +1053,54 @@ mod tests {
         assert_eq!(requests[0].header("x-upload-content-type"), "video/mp4");
         let ranges: Vec<_> = requests.iter().skip(1).map(|request| request.header("content-range").to_owned()).collect();
         assert_eq!(ranges, ["bytes 0-3/*", "bytes 4-7/*", "bytes 8-9/10"], "full chunks while it grows, then the end with the real size");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_lost_final_answer_does_not_post_a_clip_twice() {
+        // YouTube takes the whole clip, but from then on nothing it says gets through.
+        let (silent, posted) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicU32::new(0)));
+        let base = Arc::new(Mutex::new(String::new()));
+        let server = {
+            let (silent, posted, base) = (silent.clone(), posted.clone(), base.clone());
+            serve(move |request: &Request| {
+                if request.method == "POST" {
+                    posted.fetch_add(1, Ordering::SeqCst);
+                    let location = format!("{}/session/abc", base.lock().unwrap());
+                    return Response::new(200, "").header("Location", &location);
+                }
+                match request.header("content-range") {
+                    "bytes 0-3/*" => Response::new(308, "").header("Range", "bytes=0-3"),
+                    _ if silent.load(Ordering::SeqCst) => Response::new(503, ""),
+                    _ => Response::new(200, r#"{"id":"vid123"}"#),
+                }
+            })
+        };
+        *base.lock().unwrap() = server.url.clone();
+        let folder = tempfile::tempdir().unwrap();
+        let (making, done) = (folder.path().join("making.mp4"), folder.path().join("Clip.mp4"));
+        let growth = Growth::new(&making);
+        let file = VideoFile::growing(growth.clone()).unwrap();
+        let noted = Mutex::new(Vec::new());
+        let encoder = async {
+            append(&making, &[1, 2, 3, 4]);
+            until_sent(&server, "bytes 0-3/*").await;
+            append(&making, &[5, 6]);
+            std::fs::rename(&making, &done).unwrap();
+            growth.finish_as(6, &done);
+        };
+        let (up, cancel, details) = (uploader(&server, 4), AtomicBool::new(false), metadata());
+        let upload = up.upload(&Fixed, &file, &details, &cancel, None, |address| noted.lock().unwrap().push((address.to_owned(), growth.saved())), |_, _| {});
+        let (lost, ()) = tokio::join!(upload, encoder);
+        assert_eq!(lost, Err(Failure::Failed(LOST.into())));
+        let (address, saved) = noted.lock().unwrap().last().unwrap().clone();
+        assert_eq!(saved.as_deref(), Some(done.as_path()), "the address is kept once the finished file has its name");
+        // Trying again sends the finished file, and only asks.
+        silent.store(false, Ordering::SeqCst);
+        let finished = VideoFile::open(&done).unwrap();
+        let again = up.upload(&Fixed, &finished, &details, &cancel, Some(address), |_| {}, |_, _| {}).await;
+        assert_eq!(again.unwrap().video_id, "vid123");
+        assert_eq!(posted.load(Ordering::SeqCst), 1, "no second video was started");
+        assert_eq!(server.logged().last().unwrap().header("content-range"), "bytes */6");
     }
 
     #[tokio::test(flavor = "current_thread")]

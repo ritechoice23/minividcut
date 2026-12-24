@@ -482,10 +482,12 @@ pub(crate) fn command(tool: &str) -> Command {
         .expect("Executable has a parent directory");
     // Cargo runs the test executable from a folder below the profile folder
     // (`deps`, or `build/<package>/<hash>/out` with the newer layout), and the
-    // build copies the tools into the profile folder itself.
+    // build copies the tools into the profile folder itself. A copy in `build` does
+    // not count: the app itself never looks there.
     #[cfg(test)]
     let directory = directory
         .ancestors()
+        .filter(|folder| folder.file_name().is_none_or(|name| name != "build"))
         .find(|folder| folder.join(format!("{tool}{}", std::env::consts::EXE_SUFFIX)).is_file())
         .expect("The bundled media tools were not found above the test executable");
     let program = directory.join(format!("{tool}{}", std::env::consts::EXE_SUFFIX));
@@ -1353,7 +1355,10 @@ fn thumbnail_at(path: &Path, time: f64) -> Result<String> {
     ))
 }
 
-fn thumbnail_batch(path: &Path, times: &[f64]) -> Vec<String> {
+/// One picture per moment, empty where there is none. When not even one could be read,
+/// the reason comes back instead, so nobody is left looking at blanks.
+fn thumbnail_batch(path: &Path, times: &[f64]) -> Result<Vec<String>> {
+    let mut problem = None;
     let mut results = vec![String::new(); times.len()];
     let cpus = std::thread::available_parallelism().map_or(1, usize::from);
     let workers = export_batch::worker_count(times.len(), cpus).min(4);
@@ -1363,11 +1368,17 @@ fn thumbnail_batch(path: &Path, times: &[f64]) -> Vec<String> {
         |index, _| thumbnail_at(path, times[index]),
         |index, event| {
             if let Update::Finished(result) = event {
-                results[index] = result.unwrap_or_default();
+                match result {
+                    Ok(picture) => results[index] = picture,
+                    Err(error) => problem = Some(error),
+                }
             }
         },
     );
-    results
+    match problem {
+        Some(problem) if results.iter().all(String::is_empty) => Err(problem),
+        _ => Ok(results),
+    }
 }
 
 const PEAK_RATE: u32 = 8000;
@@ -1487,7 +1498,7 @@ pub async fn clip_thumbnails(path: PathBuf, starts: Vec<f64>) -> Result<Vec<Stri
         {
             return Err("Invalid clip thumbnail times.".into());
         }
-        Ok(thumbnail_batch(&path, &starts))
+        thumbnail_batch(&path, &starts)
     })
     .await
 }
@@ -1515,7 +1526,7 @@ pub async fn thumbnails(
         {
             return Err("Invalid timeline thumbnail times.".into());
         }
-        Ok(thumbnail_batch(&path, &times))
+        thumbnail_batch(&path, &times)
     })
     .await
 }
@@ -2405,15 +2416,19 @@ fn encode_batch(
                 }
                 return Err(error);
             }
-            // The file is complete: tell the uploader its real size before it is renamed.
-            if let Some(growth) = &growth {
-                growth.finish(bytes);
-            }
             let saved = save_clip(
                 output,
                 folder,
                 &export_name(clip.title.as_deref(), &stem, index),
-            )?;
+            );
+            // The file is complete: tell the uploader its real size, and the name it can be found under later.
+            if let Some(growth) = &growth {
+                match &saved {
+                    Ok(saved) => growth.finish_as(bytes, saved),
+                    Err(_) => growth.fail(),
+                }
+            }
+            let saved = saved?;
             Ok((bytes, encoder, saved.to_string_lossy().into_owned()))
         },
         |index, event| {
@@ -2946,7 +2961,10 @@ mod tests {
         )
         .unwrap();
         let times = [0.2, 1.2, 0.7];
-        let frames = thumbnail_batch(&source, &times);
+        let broken = folder.path().join("broken.mp4");
+        std::fs::write(&broken, b"not a video").unwrap();
+        assert!(!thumbnail_batch(&broken, &[0.0, 1.0]).unwrap_err().is_empty(), "blanks come with a reason");
+        let frames = thumbnail_batch(&source, &times).unwrap();
         assert_eq!(frames.len(), times.len());
         assert!(frames
             .iter()

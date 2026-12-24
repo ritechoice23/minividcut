@@ -60,22 +60,51 @@ fn main() {
     }
 
     tauri_build::build();
+
+    // The app runs FFmpeg, yt-dlp and Deno from its own folder. Tauri's copies land in
+    // `build` with newer Cargo layouts, where the app never looks.
+    let suffix = if os == "windows" { ".exe" } else { "" };
+    let tools = ["ffmpeg", "ffprobe", "yt-dlp", "deno"]
+        .map(|tool| (manifest.join(format!("binaries/{tool}-{target}{suffix}")), format!("{tool}{suffix}")));
+    if let Some(profile) = profile_folder() {
+        stage(&tools, &profile);
+    }
+}
+
+/// Where Cargo puts the finished program (`target/debug`). OUT_DIR is
+/// <profile>/build/<package>[/<hash>]/out: the profile folder is the parent of `build`.
+fn profile_folder() -> Option<PathBuf> {
+    let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo sets OUT_DIR"));
+    let profile = out
+        .ancestors()
+        .find(|folder| folder.file_name().is_some_and(|name| name == "build"))
+        .and_then(|build| build.parent())
+        .map(PathBuf::from);
+    if profile.is_none() {
+        println!("cargo:warning=could not find the profile folder to put the bundled tools in");
+    }
+    profile
+}
+
+/// Copies files into a folder under the given names, leaving those that are already there.
+fn stage(files: &[(PathBuf, String)], folder: &std::path::Path) {
+    let _ = std::fs::create_dir_all(folder);
+    for (file, name) in files {
+        let Ok(wanted) = std::fs::metadata(file) else { continue };
+        let target = folder.join(name);
+        if std::fs::metadata(&target).is_ok_and(|there| there.len() == wanted.len()) {
+            continue;
+        }
+        if let Err(error) = std::fs::copy(file, &target) {
+            println!("cargo:warning=could not put {name} beside the app: {error}");
+        }
+    }
 }
 
 /// Copies the speech runtime's DLLs into the profile folder (`target/debug`)
 /// and its `deps` folder, wherever Cargo has put this build script's output.
 fn stage_dlls(source: &std::path::Path) {
-    let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo sets OUT_DIR"));
-    // OUT_DIR is <profile>/build/<package>[/<hash>]/out: the profile folder is
-    // the parent of the `build` folder.
-    let Some(profile) = out
-        .ancestors()
-        .find(|folder| folder.file_name().is_some_and(|name| name == "build"))
-        .and_then(|build| build.parent())
-    else {
-        println!("cargo:warning=could not find the profile folder to stage the speech DLLs in");
-        return;
-    };
+    let Some(profile) = profile_folder() else { return };
     let Ok(entries) = std::fs::read_dir(source) else {
         return;
     };
@@ -83,18 +112,10 @@ fn stage_dlls(source: &std::path::Path) {
         .flatten()
         .map(|entry| entry.path())
         .filter(|path| path.extension().is_some_and(|extension| extension == "dll"))
+        .filter_map(|path| Some((path.clone(), path.file_name()?.to_str()?.to_owned())))
         .collect();
-    for folder in [profile.to_path_buf(), profile.join("deps")] {
-        let _ = std::fs::create_dir_all(&folder);
-        for dll in &dlls {
-            let Some(name) = dll.file_name() else { continue };
-            let target = folder.join(name);
-            let same = std::fs::metadata(&target).ok().zip(std::fs::metadata(dll).ok()).is_some_and(|(a, b)| a.len() == b.len());
-            if !same {
-                let _ = std::fs::copy(dll, &target);
-            }
-        }
-    }
+    stage(&dlls, &profile);
+    stage(&dlls, &profile.join("deps"));
 }
 
 // Link the capture bridge into the app so the system grants permissions to

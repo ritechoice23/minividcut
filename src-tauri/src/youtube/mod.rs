@@ -284,13 +284,22 @@ pub async fn youtube_upload(
     tokens.token().await.map_err(Failure::message)?;
     let sessions = Arc::new(Sessions::new(data_dir(&app)?));
     let key = sessions::upload_key(&tokens.channel, &file.path, file.len, file.modified, &metadata.fingerprint());
-    // A clip that is still being made cannot be picked up later: it will not exist as it was.
+    // A clip that is still being made has nothing to pick up. Once it is finished, its upload is
+    // kept under the finished file, which is what a second try sends. So if YouTube takes the
+    // whole video and its answer is lost, that try asks first instead of posting it twice.
     let saved = if growing { None } else { sessions.get(&key, unix_now()) };
+    let kept = Arc::new(Mutex::new((!growing).then_some(key)));
     let remember = {
-        let (sessions, key) = (sessions.clone(), key.clone());
+        let (sessions, kept) = (sessions.clone(), kept.clone());
+        let (channel, details) = (tokens.channel.clone(), metadata.fingerprint());
+        let growth = file.growth.clone();
         move |address: &str| {
-            if !growing {
-                let _ = sessions.put(&key, address, unix_now());
+            let Ok(mut kept) = kept.lock() else { return };
+            if kept.is_none() {
+                *kept = growth.as_ref().and_then(|growth| finished_key(&channel, growth, &details));
+            }
+            if let Some(key) = kept.as_ref() {
+                let _ = sessions.put(key, address, unix_now());
             }
         }
     };
@@ -302,13 +311,22 @@ pub async fn youtube_upload(
     // Done or deliberately stopped: nothing to pick up later. Anything else (a
     // dropped connection, the daily limit, a sign-in problem) keeps its place.
     if matches!(outcome, Ok(_) | Err(Failure::Canceled)) {
-        sessions.remove(&key);
+        if let Some(key) = kept.lock().ok().and_then(|kept| kept.clone()) {
+            sessions.remove(&key);
+        }
     }
     let uploaded = outcome.map_err(Failure::message)?;
     Ok(Published {
         url: format!("https://youtu.be/{}", uploaded.video_id),
         video_id: uploaded.video_id,
     })
+}
+
+/// What the upload of a clip sent as it was made is remembered by once the clip is finished:
+/// the same as uploading the finished file.
+fn finished_key(channel: &str, growth: &crate::streams::Growth, details: &str) -> Option<String> {
+    let file = VideoFile::open(&growth.saved()?).ok()?;
+    Some(sessions::upload_key(channel, &file.path, file.len, file.modified, details))
 }
 
 struct JobDone {

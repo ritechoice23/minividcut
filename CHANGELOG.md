@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**Timeline, uploads and phones**
+
+- **If a clip cannot show its frames, the timeline says why** and offers to try again, instead of leaving a blank bar.
+- **Failed uploads are offered again after a restart**, together with the ones that were interrupted. Uploads you canceled are not.
+- **A clip uploaded to YouTube while it exports is not posted twice.** If YouTube's last answer is lost, trying again first asks whether the video arrived.
+- **Picture and sound stay together with a slow phone at 4K and 60 frames.** The picture could run up to 0.13 seconds ahead.
+- Development builds put FFmpeg, yt-dlp and Deno beside the app, where it looks for them. Without them no frames, sound waves or exports worked.
+
 **Panels**
 
 - **Captions have two tabs in Edits.** **Style** sets how they look. **Text** lists every line with its time, to correct, remove, find and replace, or import and save. The line being said is marked as the video plays.

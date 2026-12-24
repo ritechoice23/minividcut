@@ -30,5 +30,5 @@ export function useFilm(strips: readonly (readonly Shot[])[]) {
     // The signature stands for the strips.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature])
-  return film.picture
+  return film
 }

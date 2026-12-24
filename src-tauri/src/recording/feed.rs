@@ -121,8 +121,9 @@ pub(crate) struct Control {
 pub(super) const HELD: i64 = SECOND / 5;
 /// Never fewer, so a source that delivers slowly still has something to show.
 const LEAST: usize = 3;
-/// Nor more memory than this per source, whatever the rate: about a second of 4K.
-const HOARD: usize = 192 * 1024 * 1024;
+/// Nor more memory than this per source: 4K at 60 frames for as long as the slowest phone
+/// makes everything wait. Only that much is ever held; a shorter wait holds less.
+const HOARD: usize = 352 * 1024 * 1024;
 
 #[derive(Default)]
 pub(super) struct VideoFeed {
@@ -187,10 +188,17 @@ impl VideoFeed {
         let newest = frame.time;
         let mut frames = lock(&self.frames);
         frames.push_back(Arc::new(frame));
-        // Everything older than the delay goes, and so does anything over the memory the
-        // frames are allowed, whichever comes first.
-        while frames.len() > LEAST && (frames.len() > most || frames.front().is_some_and(|old| newest - old.time > held)) {
-            let Some(old) = frames.pop_front() else { break };
+        // Everything older than the delay goes. Over the memory they are allowed, the frames
+        // are thinned out instead: losing the oldest would let the picture run ahead of the sound.
+        while frames.len() > LEAST {
+            let spent = if newest - frames[1].time >= held {
+                0
+            } else if frames.len() > most {
+                (1..frames.len() - 1).min_by_key(|at| frames[at + 1].time - frames[at - 1].time).unwrap_or(0)
+            } else {
+                break;
+            };
+            let Some(old) = frames.remove(spent) else { break };
             if let Ok(old) = Arc::try_unwrap(old) {
                 self.keep(old.data);
             }
@@ -293,8 +301,8 @@ mod tests {
     }
 
     #[test]
-    fn phone_delay_keeps_the_requested_frame_at_4k30_and_1080p60() {
-        for (width, height, fps) in [(3840, 2160, 30), (1920, 1080, 60)] {
+    fn phone_delay_keeps_the_requested_frame_up_to_4k60_and_8k() {
+        for (width, height, fps) in [(3840, 2160, 30), (1920, 1080, 60), (3840, 2160, 60), (7680, 4320, 60)] {
             let feed = VideoFeed::new(true);
             let delay = SECOND * 4 / 10;
             feed.hold(delay);
@@ -304,7 +312,10 @@ mod tests {
                 feed.push(Frame { width, height, data, ..frame(i * SECOND / fps) });
             }
             let wanted = feed.frame(None).unwrap().time - delay;
-            assert!(feed.frame(Some(wanted)).unwrap().time <= wanted);
+            let found = feed.frame(Some(wanted)).unwrap().time;
+            assert!(found <= wanted, "{width}x{height} at {fps}: the picture runs ahead of the sound");
+            // 8K has to be thinned out to fit. Up to 4K, not a frame is missing.
+            assert!(height > 2160 || wanted - found < SECOND / fps, "{width}x{height} at {fps}: frames are missing");
             assert!(lock(&feed.frames).len() * width * height * 3 / 2 <= HOARD);
         }
     }
@@ -316,8 +327,10 @@ mod tests {
         let step = SECOND / 60;
         (1..=30).for_each(|number| feed.push(huge(number * step)));
         let held = lock(&feed.frames).len();
-        // 8K frames are about 50 MB each, so the delay's worth would be far too much.
-        assert!((LEAST..=4).contains(&held), "kept {held}");
+        // 8K frames are about 50 MB each, so not all of the delay's worth fits.
+        assert!((LEAST..=7).contains(&held), "kept {held}");
+        let wanted = 30 * step - super::super::engine::DELAY;
+        assert!(feed.frame(Some(wanted)).unwrap().time <= wanted, "and still not ahead of the sound");
         assert!(held * 7680 * 4320 * 3 / 2 <= HOARD);
     }
 

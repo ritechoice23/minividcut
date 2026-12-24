@@ -42,6 +42,8 @@ pub struct Growth {
     /// to its final name when it finishes; an open handle follows the rename, so
     /// the upload carries on without noticing.
     reader: Mutex<Option<File>>,
+    /// The name the finished file was saved under.
+    saved: Mutex<Option<PathBuf>>,
 }
 
 impl Growth {
@@ -52,6 +54,7 @@ impl Growth {
             final_len: AtomicU64::new(0),
             fraction: AtomicU64::new(0),
             reader: Mutex::new(None),
+            saved: Mutex::new(None),
         })
     }
 
@@ -79,6 +82,18 @@ impl Growth {
         self.final_len.store(len, Ordering::SeqCst);
         self.set(1);
     }
+    /// The file is complete and has been saved under its real name.
+    pub fn finish_as(&self, len: u64, saved: &Path) {
+        if let Ok(mut name) = self.saved.lock() {
+            *name = Some(saved.to_path_buf());
+        }
+        self.finish(len);
+    }
+    /// Where the finished file is, once it is there.
+    pub fn saved(&self) -> Option<PathBuf> {
+        self.final_len()?;
+        self.saved.lock().ok()?.clone()
+    }
     pub fn fail(&self) {
         self.set(2);
     }
@@ -105,7 +120,9 @@ impl Growth {
     pub fn read(&self, offset: u64, len: u64) -> Result<Vec<u8>, String> {
         let mut reader = self.reader.lock().map_err(|error| error.to_string())?;
         if reader.is_none() {
-            *reader = Some(File::open(&self.path).map_err(|_| "The clip being made can’t be read.".to_string())?);
+            // An upload that starts reading late finds the file under its final name.
+            let file = File::open(&self.path).or_else(|error| self.saved().map_or(Err(error), File::open));
+            *reader = Some(file.map_err(|_| "The clip being made can’t be read.".to_string())?);
         }
         let file = reader.as_mut().expect("the reader was just opened");
         file.seek(SeekFrom::Start(offset)).map_err(|error| error.to_string())?;
@@ -200,6 +217,11 @@ mod tests {
         assert_eq!(growth.read(0, 2).unwrap(), [0, 1], "and can go back");
         assert!(growth.read(18, 10).is_err(), "reading past the end is an error, not made-up data");
         assert!(Growth::new(dir.path().join("missing.mp4")).read(0, 1).is_err());
+        // One that had not read anything yet finds it under that name.
+        let late = Growth::new(&temporary);
+        assert_eq!(late.saved(), None);
+        late.finish_as(20, &dir.path().join("Final.mp4"));
+        assert_eq!(late.read(3, 2).unwrap(), [3, 4]);
     }
 
     #[test]

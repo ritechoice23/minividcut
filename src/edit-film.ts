@@ -66,6 +66,8 @@ export function filmQueue(read: ReadShots, changed: () => void) {
   const pictures = new Map<string, string>()
   const byPath = new Map<string, number[]>()
   const failed = new Map<string, number>()
+  /** Why nothing could be read from a file. */
+  const troubles = new Map<string, string>()
   let wanted: Shot[] = []
   let busy = false
 
@@ -93,7 +95,10 @@ export function filmQueue(read: ReadShots, changed: () => void) {
         if (!missing.length) return
         const batch = missing.filter(shot => shot.path === missing[0].path).slice(0, BATCH)
         let images: string[] = []
-        try { images = await read(batch[0].path, batch[0].duration, batch.map(shot => shot.time)) } catch { /* counted below */ }
+        let reason = 'There is no picture here.'
+        try { images = await read(batch[0].path, batch[0].duration, batch.map(shot => shot.time)) } catch (error) { reason = error instanceof Error ? error.message : String(error) }
+        if (images.some(Boolean)) troubles.delete(batch[0].path)
+        else if (!byPath.get(batch[0].path)?.length && batch.some(shot => (failed.get(shot.key) ?? 0) + 1 >= TRIES)) troubles.set(batch[0].path, reason)
         batch.forEach((shot, index) => {
           if (images[index]) keep(shot, images[index])
           else failed.set(shot.key, (failed.get(shot.key) ?? 0) + 1)
@@ -104,6 +109,15 @@ export function filmQueue(read: ReadShots, changed: () => void) {
   }
 
   return {
+    /** Why a file shows no pictures at all, once trying has been given up. */
+    trouble: (path: string) => troubles.get(path),
+    /** Starts over with a file that could not be read. */
+    again(path: string) {
+      troubles.delete(path)
+      for (const key of failed.keys()) if (key.startsWith(`${path}@`)) failed.delete(key)
+      changed()
+      void pump()
+    },
     /** Replaces what is wanted; anything asked for before and no longer on screen is dropped. */
     want(shots: readonly Shot[]) {
       wanted = [...new Map(shots.map(shot => [shot.key, shot])).values()]

@@ -149,7 +149,7 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
       : [item.sourceStart + (from - item.start) * rate, item.sourceStart + (to - item.start) * rate]
     return [[item.id, stripShots({ path: media.path, duration: media.duration, from: first, to: last, width: (to - from) / span * width, reverse: item.props?.reverse })] as const]
   })), [doc, win.start, win.end, span, width])
-  const picture = useFilm(useMemo(() => [...strips.values()], [strips]))
+  const film = useFilm(useMemo(() => [...strips.values()], [strips]))
 
   // -------------------------------------------------------------- pointers
   const scrubTo = (event: ReactPointerEvent) => onSeek(timeAt(event.clientX))
@@ -287,10 +287,12 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
       onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(item.id) } }}>
       {lane === 'video' && isClip(item) && media && <div className="et-film" aria-hidden="true">
         {(strips.get(item.id) ?? []).map((shot, index, all) => {
-          const seen = picture(shot, Math.max(1, slice / all.length * 2))
+          const seen = film.picture(shot, Math.max(1, slice / all.length * 2))
           return <span key={index} style={{ width: `${100 / all.length}%` }}>{seen && <img draggable={false} alt="" src={seen} />}</span>
         })}
       </div>}
+      {lane === 'video' && isClip(item) && media && !props.missing?.has(media.id) && film.trouble(media.path) && <button type="button" className="et-missing" title={film.trouble(media.path)}
+        onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); film.again(media.path) }}>Frames can’t be read · Try again</button>}
       {lane === 'video' && item.kind === 'image' && media && <div className="et-film" aria-hidden="true"><span style={{ width: '100%' }}><img draggable={false} alt="" src={mediaUrl(media.path)} /></span></div>}
       {lane === 'audio' && media && peaks[media.id] && <SoundLane peaks={peaks[media.id]} duration={media.duration}
         view={{ start: sourceStart, end: sourceStart + slice*(item.props?.rate??1) }} range={{ start: 0, end: 0 }} highlight={false} />}

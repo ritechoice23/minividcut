@@ -9,7 +9,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   metadataBase: new URL(abs("/")),
   title: {
-    default: "MiniVidCut: Free Screen Recorder, Video Editor and Shorts Maker",
+    default: "Free AI Video Editor for Windows, macOS and Linux | MiniVidCut",
     template: `%s | ${SITE_NAME}`,
   },
   description: DESCRIPTION,
@@ -17,6 +17,9 @@ export const metadata: Metadata = {
   authors: [{ name: AUTHOR, url: AUTHOR_URL }],
   creator: AUTHOR,
   keywords: [
+    "free ai video editor",
+    "ai video editor",
+    "ai video editor no watermark",
     "free screen recorder",
     "free video editor no watermark",
     "multi camera recorder",
@@ -34,14 +37,14 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     siteName: SITE_NAME,
-    title: "MiniVidCut: free screen recorder, video editor and shorts maker",
+    title: "MiniVidCut: the smartest way to work on video, with or without AI",
     description: DESCRIPTION,
     url: abs("/"),
-    images: [{ url: abs("/og.png"), width: 1200, height: 630, alt: `${SITE_NAME} editor with captions and clips` }],
+    images: [{ url: abs("/og.png"), width: 1200, height: 630, alt: `${SITE_NAME}: the smartest way to work on video, with or without AI` }],
   },
   twitter: {
     card: "summary_large_image",
-    title: "MiniVidCut: free screen recorder, video editor and shorts maker",
+    title: "MiniVidCut: the smartest way to work on video, with or without AI",
     description: DESCRIPTION,
     images: [abs("/og.png")],
   },

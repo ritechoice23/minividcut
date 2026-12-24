@@ -78,7 +78,7 @@ export function ContentView({ page }: { page: ContentPage }) {
       <div className="wrap">
         <article className="prose">
           {page.sections.map((s) => (
-            <section key={s.h}>
+            <section key={s.h} id={s.h.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}>
               <h2>{s.h}</h2>
               {s.p?.map((t, i) => <Markdown key={i} source={t} />)}
               {s.bullets && <Markdown source={s.bullets.map((b) => `- ${b}`).join("\n")} />}

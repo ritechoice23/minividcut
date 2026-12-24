@@ -1,13 +1,14 @@
 # MiniVidCut
 
-> MiniVidCut is a free desktop app for Windows, macOS and Linux for working on video. Record your screen, up to four cameras or windows, phones and microphones, go live to several services at once, edit on a timeline, and turn long videos into captioned shorts. It finds the best moments from the transcript, adds captions and titles, and exports vertical (9:16) or landscape (16:9) clips. It runs on your own computer, has no watermark, no account and no usage limits, and is open source under the MIT license.
+> MiniVidCut is a free AI video editor for Windows, macOS and Linux: the smartest way to work on video, with or without AI. Edit with an AI assistant or take control by hand. Record your screen, up to four cameras or windows, phones and microphones, go live to several services at once, edit on a timeline, and turn long videos into captioned shorts. It finds the best moments from the transcript, adds captions and titles, and exports vertical (9:16) or landscape (16:9) clips. It runs on your own computer, has no watermark, no account and no usage limits, and is open source under the MIT license.
 
 Facts:
 - Price: free. No trial, no subscription, no credits, no Pro plan.
 - Platform: Windows 10 and 11 (x64), macOS (Apple silicon and Intel), Linux x64. FFmpeg is included.
 - Recording: up to four cameras, windows or displays with any number of microphones and system audio, six live layouts, saved as one MP4 or MKV. A phone can be a camera over Wi-Fi with no app to install. The Live tab streams to YouTube, Twitch, Facebook, Kick or any RTMP service.
 - Local AI: speech recognition, captions, Find Clips and titles run on the PC and work 100% offline after a one-time model download (about 1 GB). Internet is only needed to publish, check for updates, use the online music library, or use an optional external assistant.
-- Privacy: local editing stays on your computer. Optional external AI assistants receive transcript text. No account, ads or analytics.
+- AI editing: with Claude Code, Codex or OpenCode connected, ask for an edit in your own words, untick any change, then keep or discard. Without an assistant, the timeline, captions, clip finding and removing pauses still work.
+- Privacy: local editing stays on your computer. Optional external AI assistants receive text and, in Edits, small still pictures that can be turned off. They never receive video or audio files. No account, ads or analytics.
 - Author: Daramola Babatunde (https://github.com/ritechoice23)
 
 ## Key pages

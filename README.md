@@ -4,7 +4,7 @@
 
 <h1 align="center">MiniVidCut</h1>
 
-<p align="center">A free video editor and screen recorder with local AI that works offline.</p>
+<p align="center"><strong>Free AI video editor for Windows, macOS and Linux.</strong><br />The smartest way to work on video, with or without AI.</p>
 
 <p align="center">
   <a href="https://github.com/ritechoice23/minividcut/releases/latest"><strong>Download</strong></a> ·
@@ -19,22 +19,23 @@
 </p>
 
 <p align="center">
-  <img src="./docs/thumbnail.png" width="100%" alt="MiniVidCut editing a video: captions and clips beside the player, and the timeline below" />
+  <img src="./docs/thumbnail.png" width="100%" alt="Editing a podcast in MiniVidCut: the AI lists four changes to keep or untick, beside the player and the timeline" />
 </p>
 
-MiniVidCut runs on Windows, macOS and Linux. Record your screen, cameras and microphones, edit on a timeline, and turn long videos into captioned shorts. After a one-time download, local AI models run on your computer so you can transcribe videos and find clips offline.
+MiniVidCut is a free AI video editor that runs on your own computer. Record your screen, cameras and phone. Edit with AI, or take control by hand. Then publish to YouTube. After a one-time download, local AI models run on your computer so you can transcribe videos and find clips offline.
 
-Describe the clips you want, like "the funniest moments under 30 seconds," and **Find Clips** finds them in the transcript. Everything runs on your own computer.
+Describe the clips you want, like "the funniest moments under 30 seconds," and **Find Clips** finds them in the transcript.
 
 ## What you get
 
+- **AI does its best work. You take control.** Connect your AI assistant and ask for an edit in your own words. Pause it, lock what you love, untick the changes you don't want, or make every cut yourself.
 - **Clips found for you.** Pick a quick search such as key takeaways, funny moments or tips, or type your own. Each suggestion is ranked, comes with a short reason and sits on the timeline for you to preview.
 - **Captions that look right.** Automatic captions, editable word by word, in six looks with your choice of position, size, font and outline. Titles are written from what each clip says.
 - **Finished clips in bulk.** Add text, images, shapes, music, an intro or outro, and reframe to fill, fit or follow the speaker. Export every clip at once as 9:16 or 16:9.
 - **A recording studio.** Record up to four cameras, windows or displays with your microphones and system audio, in six live layouts. Pair a phone as a camera over Wi-Fi with no app to install.
-- **A timeline editor.** Open any video on a timeline to cut and trim it, or open a recording straight from the studio.
+- **A timeline that is yours.** Cut, trim and arrange any video, or open a recording straight from the studio.
 - **Private by default.** The local models process your video, audio and transcript on your computer.
-- **Optional AI agents.** If you already use Claude Code, Codex or OpenCode, you can choose it in **Settings → AI**. The agent receives your request and relevant text, such as transcript lines and timestamps. Your audio and video stay on your computer.
+- **Your choice of AI assistant.** Claude Code, Codex and OpenCode work today. Choose one in **Settings → AI**. It receives your request and relevant text, such as transcript lines, and in Edits it can get small still pictures, which you can turn off. Your audio and video files stay on your computer.
 - **Free and open source.** No MiniVidCut account or watermark. The source code is MIT licensed.
 
 ## Install
@@ -56,17 +57,23 @@ Installed copies update themselves in the background and ask before restarting.
 
 ## A closer look
 
+**Check what the AI did.** Ask your assistant for an edit in your own words. Untick the changes you don't want, then keep the rest.
+
+![An AI edit waiting for review, with four ticked changes and buttons to keep or discard them](docs/screenshots/review-ai-edit.png)
+
+**Record.** Put cameras, screens and a phone in one picture.
+
+![The Record screen with two cameras and a phone in one picture, and six layouts below](docs/screenshots/record.png)
+
 **Find clips.** Search for what you want, set a maximum length, and review suggestions next to the player.
 
-![Find Clips showing three suggested moments with reasons, and their positions on the timeline](docs/screenshots/smart-split.png)
+![Four titled clips from a podcast, with a captioned vertical preview and each clip marked on the timeline](docs/screenshots/find-clips.png)
 
 **Style captions.** Choose a look, then adjust placement, size and outline. The preview updates as you go.
 
-![The Style tab with looks, placement, text and outline controls beside a vertical preview](docs/screenshots/caption-style.png)
+![The caption Style tab with the Bold look applied to a vertical clip](docs/screenshots/caption-style.png)
 
 **Use your own assistant.** Clips and titles are found on your computer by default. If you use Claude Code, Codex or OpenCode, choose it in **Settings → AI** and click **Sign in**. MiniVidCut never sees your sign-in, and usage counts toward your own plan.
-
-![Settings → AI with this device, Claude Code, Codex and OpenCode as choices](docs/screenshots/settings-ai.png)
 
 ## "So what's the catch?"
 

@@ -40,7 +40,8 @@ jobs:
       - name: Build
         working-directory: website
         env:
-          NEXT_PUBLIC_SITE_URL: https://ritechoice23.github.io
+          # The main site. This copy names it as the original in its canonical links.
+          NEXT_PUBLIC_SITE_URL: https://minividcut.zionstack.com
           NEXT_PUBLIC_BASE_PATH: /minividcut
         run: npm run build
 

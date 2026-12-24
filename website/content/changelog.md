@@ -1,6 +1,179 @@
 # Changelog
 
-## Unreleased
+## 2.0.0
+
+**A plainer chat**
+
+- Replies in the AI chat come from **AI assistant**, whichever one you use.
+
+**Hide captions without losing them**
+
+- The Captions track has an eye. Turn it off and the captions leave the preview and the exported video, but their words stay on the track to edit, search, cut by and use with the AI.
+
+**The AI can see your edit**
+
+- **Let it see your edit** is now on by default, so the AI can find shots and check its own work by looking. It gets small still pictures when it asks to look, never your video files.
+- A notice in the AI chat says so before the first picture is sent, with a button to turn it off. You can change it at any time in Settings → AI. If you had turned pictures on for some assistants and not others, that stays as it was.
+
+**Speak to the AI**
+
+- **Press the microphone, speak, press again.** Your words land in the request box to check before you send them. The app now listens to the microphone itself instead of through its window, and gets the speech model ready while you talk.
+- **What you said is not lost.** If the microphone is pulled out, you get the words up to then. If writing them down fails, **Try again** uses the same recording.
+- **It says what is wrong.** A muted microphone is named, with a button to use another one. If your usual microphone will not open, the next one is tried. A quiet or distant voice is made louder first.
+- Everything stays on your computer. The sound is never saved.
+
+**Timeline, uploads and phones**
+
+- **If a clip cannot show its frames, the timeline says why** and offers to try again, instead of leaving a blank bar.
+- **Uploads finish by themselves.** One that fails because the connection dropped is sent again when it is back. Uploads left over when MiniVidCut closed, failed ones included, go on when it opens. You are only asked when a publish time has passed. Uploads you canceled stay canceled.
+- **Nothing is posted twice.** Before a file is sent a second time, MiniVidCut asks YouTube, Facebook, Instagram or TikTok whether it arrived. On YouTube it also looks on the channel when the upload can no longer be asked about, even if you changed the title or the schedule. If nobody can tell, it says so instead of sending.
+- **Picture and sound stay together with a slow phone, up to 4K at 60 frames.** A phone may now be a whole second behind, twice as much as before.
+- Development builds put FFmpeg, yt-dlp and Deno beside the app, where it looks for them. Without them no frames, sound waves or exports worked.
+
+**Panels**
+
+- **Captions have two tabs in Edits.** **Style** sets how they look. **Text** lists every line with its time, to correct, remove, find and replace, or import and save. The line being said is marked as the video plays.
+- **Nothing hidden under a long list.** Masks and the green screen have their own **Cutout** tab, and design layers from Clips a **Design** tab. In Record, camera settings moved out from under the colors into a **Camera** tab.
+- **Title settings show what you see.** The font, weight and alignment of a title are those of its style until you change them, and a slanted style can be made straight.
+- **Find and replace in the captions of a clip.** In Clips it sits above the lines, and importing or saving a file is in the menu beside **+** instead of below the last line.
+
+A check of every part of MiniVidCut. These are the mistakes it found, now fixed.
+
+**Exports**
+
+- **Even out loudness** now really does. The setting had no effect in Clips.
+- Videos with hundreds of cuts or sounds export, and exports can be saved to USB drives.
+- Closing MiniVidCut during an export or a live stream asks first, and an update waits until they are done.
+
+**Record**
+
+- A phone keeps its place when you cancel connecting it again, and separate tracks go on after it reconnects.
+- Leaving the Record tab no longer cuts off a live stream, and the computer stays awake while live.
+- The picture from a phone on weak Wi-Fi recovers sooner. On Windows, the computer's sound is still recorded when you switch to other speakers or headphones.
+- A take whose last part could not be written still opens with what came before.
+
+**Edits**
+
+- Replaced words stay in time, and taking out a whole caption line no longer stops a translated edit from saving.
+- Movement goes on where it was after a cut inside a shot, and the playhead stays put when you change a reversed or frozen one.
+- Words under another shot can be cut, and picked words are let go when the words change.
+- “Added” only shows when something was added. Closing the gap of a title leaves the footage alone.
+- The assistant can speed a shot up to 4×, and keeps the volumes you set when it matches recordings.
+
+**Clips and publishing**
+
+- Undo also brings back replaced words. Splitting a clip keeps its speed, color and removed pauses.
+- **Generate captions** works as soon as a project opens, and the same words no longer show on top of each other on the timeline.
+- Very large projects keep saving. A file dropped on Edits or Record no longer changes Clips.
+- A new export asks before giving up on uploads that were not sent. If a publish time has passed, you can move the schedule to the next free day.
+- Titles you typed for one project no longer show up in the next.
+
+## 1.50.0
+
+- **One recording, many finished videos.** Ask for “five shorts from this”. The AI plans them, makes each one from the whole recording, checks it and saves it as an edit of its own. **Export all** puts them in one folder.
+- **The AI now works in the editor, step by step.** A request in Edits is carried out with the editor's own tools. It reads what is said, makes a change, sees the result and goes on, while you watch the timeline change. One Undo takes the whole request back.
+- **Finish this video.** Type / in the AI box to go from raw footage to ready to export. You get a short plan first, and nothing changes until you say “go”.
+- **Cuts that do not clip words.** The AI's cuts land in the quiet between words, measured from the sound. Joins in the sound no longer click.
+- **Checked before it says done.** MiniVidCut looks for clipped words, long silences, unreadable or cut-off text and loud music, and has the AI fix what it finds.
+- **Nothing lost halfway.** If the app closes or the AI stops during a request, the steps it had done are still there. **Finish this video** also keeps a copy of the edit as it was before.
+- **Ask with markers.** Right-click a marker to ask for a change there, let the AI do them all, then approve each one.
+- **Review this edit.** A strict second look at what to fix, by an assistant that did not make the edit. It changes nothing until you say “go”. **Finish with a second look** does this for you at the end.
+- **It remembers your style.** Say “always do it like this” and the AI notes the captions, titles and pace of an edit for all your videos. It also keeps in mind what you asked for when you started the edit.
+- **Point with @.** Name a file, shot, track or marker in your request.
+- **More the AI can do.** Keep the speaker in the middle of a tall video, even out the volume between recordings, and match colours by measuring them.
+- **Frames on the timeline.** Every video clip shows its frames, also when a long recording is cut into many clips. Zoom in to see more of them.
+- **Captions your way.** 26 caption styles, and full settings beside the player: capitals, typeface, size, place, words at a time, colours, outline, shadow, box and motion. The AI can change all of them, for every clip or just one. The caption text is there too.
+- **Make your own style without a video.** **New style** in Styles sets pace, transitions, colour, effect, titles and captions, with a sample that plays while you choose. You can also start from any ready style, and edit, duplicate or delete your own.
+- **12 more styles, and the AI can use them all.** Ask for “the Sunday message style”, or for a style of your own by name.
+- **Many more effects, color looks, shapes and transitions.** 65 effects, 56 color looks, 65 shapes and 22 transitions, sorted by kind and with a search.
+- **Library tiles have their own pictures.** Point at an effect, color look, transition, title or caption to see it move on a sample scene instead of your footage.
+- **No more Layers tab.** It repeated Effects and Colors. Effect layers already in your edits still work, and you can still add one from Search actions.
+- **Choose how strongly noise is cleaned.** A slider under Audio, for voices that sounded too processed or not clean enough.
+- **More room for the AI and the library.** They now use the full height of the window, with the timeline beside them.
+- **Let it see your edit** now sends the moments the assistant asks to look at, in your edit or its files, up to 48 small stills with a request instead of 8. It can find a shot by what is in it. It is still off unless you turned it on.
+- **Find and replace words.** Correct a misheard name everywhere at once, in Edits and in Clips. The captions change and the sound stays.
+- **The chat is kept.** Close MiniVidCut and your conversation is still there, with what was done. Answers write themselves out as they arrive, and you can follow each step.
+- **Smoother playback.** The preview no longer blinks or skips when it moves from one cut to the next, and the volume is always in view.
+- **Menus that fit.** A right-click offers what can be done with the thing you clicked: a clip, sound, text, track, file, word, message or project.
+- **26 text styles.** Eighteen new ones, from an invitation to neon.
+- **A clearer Edits screen.** The panel on the right is named after what you selected. Buttons that add something sit at the top of their panel. Filters is now called **Colors**. Tighten moved from the timeline to the AI panel.
+- **A tidy Media panel.** Files show their whole picture, whatever its shape, as a grid or a list, and say when they are in use, being transcribed or missing.
+- **The AI can transcribe.** It writes down what is said in footage that has no words yet, on your computer.
+- **A steadier link to the assistant.** On a busy computer, an answer from the editor could get lost on its way to the assistant.
+- **Turn your phone while it is a camera.** The picture follows, even while recording, and is no longer squashed.
+- **Rotate any camera or screen** from its settings or the right-click menu.
+- **Use your phone's microphone.** Tap **Unmute mic** on the phone and it appears in the Audio tab. It is off until you do.
+- **Phones send up to 4K.** Choose the quality on the phone. The size drops by itself if the phone, Wi-Fi or computer cannot keep up, and a phone with a small picture is accepted instead of being disconnected.
+
+## 1.49.1
+
+- **AI edits always reach your video.** If the project changed while the assistant was thinking, its whole answer was dropped without a word. It now goes onto the edit as it is. If something is in the way, the answer waits with a **Show on my video** button.
+- **See what the assistant is working out.** While Claude Code thinks, the AI panel shows a summary of its thoughts and how long it has been working.
+
+## 1.49.0
+
+- **The AI editor makes the edits.** Ask in Edits and the changes appear on the player and timeline, as they are ready with Claude Code. Untick any of them, undo the last one or keep chatting before you keep the result. Anything it could not do is listed with the reason.
+- **Choose the model and thinking.** Each assistant has its own choice, in the AI box and in Settings. Claude Code now starts with Sonnet 5.6 and low thinking.
+- **Speak your request.** The microphone in the AI box writes down what you say with the speech model captions already use, on your computer.
+- **Let it see your edit, if you want.** Off by default. Turned on, up to 8 small stills go to your assistant with each Edits request, and it checks its own result once.
+- **Edit styles show themselves.** Every style has its own scene and a moving sample. Open one to read what it does, then try it on your video.
+- **A calmer Inspector.** Six tabs replace the long scroll, and the open tab stays open. Colour looks are now all under Filters, and Effects can be stacked.
+- **Zoom the timeline further.** Hold Ctrl and scroll anywhere on it, or press Ctrl with plus, minus or 0. It now goes in to 1024×.
+- **Hear yourself sooner on Windows.** Monitoring now plays your microphone about 13 ms earlier, and earlier still where the sound driver allows shorter steps. The recording is unchanged.
+- **Headphone delay changes only what you hear.** It starts at 0, which is as soon as possible, and goes as far as you like. It no longer holds the preview back, so Match preview to headphones is gone, and delays set before start again at 0.
+- **Your own voice comes back faster with Clean voice on.** Your headphones play the microphone as it is, 20 ms sooner. The recording is still cleaned.
+
+## 1.48.1
+
+- **Speech is found for more of what you add.** Transcribing now runs from one place in Edits, covers titles dropped from the library, and keeps captions attached when you undo or redo.
+- **Titles share the video lane.** Text now sits on the same lane as the picture it covers and shows as stacked when they overlap, so the timeline stays shorter.
+- **A tidier Inspector.** The Inspector has tabs, and the project list loads without the old draft clutter.
+
+## 1.48.0
+
+- **Keep the video in view.** The Edits preview stays visible in smaller windows. Switch between portrait and landscape without stretching the picture, and compare AI edits with the original before keeping them.
+- **Find editing tools faster.** Type `/` in the AI panel to search tools. Media, audio, text and the other panels now have their own space. Captions puts styles first, and messages stay clear of search.
+- **Undo more changes in Clips.** Undo and redo now restore project music, intros and outros.
+- **New Windows setup.** Choose the installation folder and desktop shortcut in one window. A download badge distinguishes the installer from the app.
+
+## 1.47.1
+
+- **Recording controls stay clear of the meters.** The recording bar gives sound, CPU and memory their own space and uses two rows in smaller windows.
+- **Clearer Live panel.** The enabled destination count stays on one line below the heading, with room for the Add button and live timer.
+
+## 1.47.0
+
+- **No more accidental re-uploads.** Before you publish, MiniVidCut shows which clips look as if they are already on the chosen account: the same part of the same video that this PC uploaded before, or a video on your YouTube channel with a matching title and length. Watch the match, untick the clip, or choose to upload it again.
+
+## 1.46.1
+
+- **Clips get the same tools as Edits.** Markers on the ruler with snapping of clip edges and handles to markers and other clips (M adds one), keyboard actions from one list with keys you can change, and a speed from 0.25× to 4× per clip that is used in the preview and the export.
+- **Captions and guides in Clips.** Import and save captions as SRT, VTT or ASS, and show picture guides on the preview.
+- **A tidier Record footer.** The footer is now three columns, with the record controls centred, the sound meter and CPU readout together on the right, and the status text on its own line in narrow windows, so nothing overlaps.
+
+## 1.46.0
+
+- **Boost a quiet microphone.** Microphone and system audio faders now reach +24 dB. A **Boost** button adds +10 or +20 dB before the fader, and **Auto level** listens for a few seconds while you talk and sets the level for you. A look-ahead limiter keeps the mix under full scale however far you push it.
+- **A compact Edits workspace.** A slim tool rail, the AI chat on the left, the preview in the middle, the Inspector on the right and one full-width timeline underneath. The timeline has Timeline and Transcript tabs in place of the scene strip, one slim row per lane with V, A and T badges, and no empty audio rows, so many tracks stay readable.
+- **Every editing button is also an action the assistant can run.** Buttons, keys, the Ctrl K palette and the assistant all use one list of actions, so anything you can click you can also ask for. Keys can be changed in Settings → Shortcuts.
+- **New elements.** Shapes with fill, gradient and stroke, effect layers that apply to everything beneath them, a per-item effect stack you can reorder and switch off, and separating a video's sound onto its own track.
+- **More clip tools.** Speed from 0.25× to 4×, play backwards, freeze frame, masks (rectangle, ellipse, diamond, heart, star, split, cinematic bars, text), green screen, and bezier curves between keyframes.
+- **Timeline.** Markers, snapping with a visible line, Shift-drag selection and ripple delete.
+- **Sound and text.** Sound effects from Freesound (your own key, CC0 and CC BY only, credits saved beside the export), SRT, VTT and ASS import and SRT and ASS export, typography with outlines and text boxes, and an export loudness setting.
+- **Preview and start.** Guides for safe areas, short-video app zones, thirds and the centre with centre snapping, export presets, and a short brief before a new edit so the assistant can make a first pass.
+- **One timeline for AI and manual editing.** There is no AI edit or Manual edit switch any more: the preview, playhead, zoom and position are shared. Grab the timeline while changes stream in and they pause where they are, ready to edit by hand.
+- **See what the AI changed.** Changed items are outlined on the timeline, the latest step is marked on the ruler, and selecting an item shows what it was and what it is now.
+- **Edit the preview by hand.** Trim by dragging clip edges, use `[` and `]`, type exact start and length, and pick and cut words on the captions lane. Quick tools, badges and assistant results all preview the same way and are kept or discarded together.
+- **Local shot commands.** Type “delete scene 2”, “split this shot at 12 seconds”, “speed up scene 3” “mute track 2”, “move scene 3 before scene 1” or “move scene 2 to track 2” without an assistant.
+- **Clearer problems.** Missing files are flagged on the timeline with a Relink button, and edits that cannot be read say why instead of failing silently.
+
+## 1.45.0
+
+- **One timeline for AI and manual editing.** Switching between AI edit and Manual edit keeps your preview, playhead, zoom and position. Grab the timeline while changes stream in and they pause where they are, ready to edit by hand.
+- **See what the AI changed.** Changed items are outlined on the timeline, the latest step is marked on the ruler, and selecting an item shows what it was and what it is now.
+- **Edit the preview by hand.** Trim by dragging clip edges, use `[` and `]`, type exact start and length, and pick and cut words on the captions lane. Quick tools, badges and assistant results all preview the same way and are kept or discarded together.
+- **Local shot commands.** Type “delete scene 2”, “split this shot at 12 seconds”, “speed up scene 3” “mute track 2”, “move scene 3 before scene 1” or “move scene 2 to track 2” without an assistant.
+- **Clearer problems.** Missing files are flagged on the timeline with a Relink button, and edits that cannot be read say why instead of failing silently.
 
 ## 1.44.1
 
@@ -32,7 +205,7 @@
 - **Style presets carry their own behaviour.** Beat alignment, a closing title and a footage effect belong to the preset, so saved and reference-matched presets get them too, and some presets now add an effect.
 - **Drawn stickers and an editable stamp.** Stickers are drawn from shapes and look the same everywhere. The Alpine stamp's two lines can be changed.
 - **The Minimal caption look is now its own look:** smaller, lighter text with no highlight.
-- **Go live over SRT or RIST** as well as RTMP and RTMPS. These links are accepted and sent, but have not yet been tried against a live SRT or RIST server.
+- **Go live over SRT or RIST** as well as RTMP and RTMPS. SRT has been tried locally; RIST has not been tried against a live server.
 - Edits saved with the unused blur and duration properties still open. Those properties are gone.
 
 ## 1.41.1

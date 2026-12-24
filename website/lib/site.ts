@@ -14,20 +14,24 @@ export const SOURCE_URL = "https://github.com/ritechoice23/minividcut";
 export const AUTHOR = "Daramola Babatunde";
 export const AUTHOR_URL = "https://github.com/ritechoice23";
 
-/** Absolute URL for a site path such as "/features/". */
+/** The public address of a site path such as "/features/". Always the main site, so a copy hosted elsewhere names it as the original. */
 export function abs(path = "/"): string {
-  return `${SITE_URL}${BASE_PATH}${path}`;
+  return `${SITE_URL}${path}`;
 }
 
 export const SITE_NAME = "MiniVidCut";
-export const TAGLINE = "The smart way to work on video, on any computer.";
+export const TAGLINE = "The smartest way to work on video, with or without AI.";
 export const FREE_LINE = "100% free. No watermark, no account, no limits.";
 export const DESCRIPTION =
-  "Free video app for Windows, macOS and Linux. Record your screen, cameras and phone, edit on a timeline, and turn long videos into captioned shorts. Runs on your computer, no watermark.";
+  "A free AI video editor that runs on your computer. Record, edit with AI or take control by hand, make captioned shorts and publish to YouTube. No watermark.";
 
 export type Faq = { q: string; a: string };
 
 export const FAQS: Faq[] = [
+  {
+    q: "Can I use it with and without AI?",
+    a: "Yes. Without an assistant you can record, cut, caption and export, and captions, clip finding and removing pauses work offline. Connect an AI assistant when you want to ask for a whole edit in your own words. You check its changes, keep the ones you like, and can take control by hand at any time.",
+  },
   {
     q: "Is MiniVidCut really 100% free?",
     a: "Yes. Every feature is free, with no trial, no subscription, no credits, no account and no watermark on your clips. The source code is published under the MIT license, and every released version stays free to use.",
@@ -74,7 +78,7 @@ export const FAQS: Faq[] = [
   },
   {
     q: "Do I need an AI subscription?",
-    a: "No. Clips and titles are found on your PC by default after a one-time model download. If you already use Claude Code, Codex or OpenCode, you can choose it in Settings → AI instead. Only the transcript text is sent to it, never your video or audio, and usage counts toward your own plan or key.",
+    a: "No. Clips and titles are found on your PC by default after a one-time model download. If you already use Claude Code, Codex or OpenCode, you can choose it in Settings → AI instead. It gets text such as your request and transcript, and in Edits it can get small still pictures, which you can turn off. It never gets your video or audio files, and usage counts toward your own plan or key.",
   },
   {
     q: "Where can I publish my clips?",

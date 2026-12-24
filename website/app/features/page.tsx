@@ -6,9 +6,9 @@ import { PageHead } from "@/components/PageHead";
 import { abs } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "Features: Screen Recorder, Editor, Clip Finder and Captions",
+  title: "Features: AI Editing, Recorder, Clip Finder and Captions",
   description:
-    "MiniVidCut records your screen, up to four cameras and phones, streams live, edits on a timeline, finds clips, adds captions and exports vertical or landscape video. All free.",
+    "MiniVidCut records your screen, up to four cameras and phones, streams live, edits with AI or by hand, finds clips, adds captions and exports vertical or landscape video. All free.",
   alternates: { canonical: abs("/features/") },
   openGraph: { url: abs("/features/"), title: "MiniVidCut features" },
 };
@@ -136,7 +136,7 @@ export default function FeaturesPage() {
 
       <div className="wrap">
         <div className="frame">
-          <Shot src="/images/editor.webp" alt="The MiniVidCut editor with captions, a vertical preview, a clip list and a timeline" width={1800} height={1183} priority sizes="(max-width: 1100px) 100vw, 1032px" />
+          <Shot src="/images/editor.webp" alt="The MiniVidCut editor with AI changes to review, a captioned preview and a timeline" width={1800} height={1125} priority sizes="(max-width: 1100px) 100vw, 1032px" />
         </div>
 
         <nav aria-label="On this page" className="muted small" style={{ margin: "32px 0 0", display: "flex", gap: 20, flexWrap: "wrap" }}>

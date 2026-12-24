@@ -34,19 +34,19 @@ export default function Home() {
             "@type": "SoftwareApplication",
             name: SITE_NAME,
             applicationCategory: "MultimediaApplication",
-            applicationSubCategory: "Screen recorder and video editor",
+            applicationSubCategory: "AI video editor",
             operatingSystem: "Windows 10, Windows 11, macOS, Linux",
             softwareVersion: VERSION,
             datePublished: "2026-11-12",
-            alternateName: ["Mini Vid Cut", "MiniVidCut free video app"],
-            keywords: "free screen recorder, multi camera recorder, phone as webcam, video editor no watermark, long video to shorts, free auto captions, live streaming",
+            alternateName: ["Mini Vid Cut", "MiniVidCut free AI video editor"],
+            keywords: "free ai video editor, ai video editor, free screen recorder, multi camera recorder, phone as webcam, video editor no watermark, long video to shorts, free auto captions, live streaming",
             dateModified: RELEASED,
             description: DESCRIPTION,
             url: abs("/"),
             downloadUrl: abs("/download/"),
             installUrl: abs("/download/"),
             image: abs("/og.png"),
-            screenshot: [abs("/images/editor.webp"), abs("/images/smart-split.webp"), abs("/images/caption-style.webp")],
+            screenshot: [abs("/images/editor.webp"), abs("/images/review-ai-edit.webp"), abs("/images/record.webp"), abs("/images/find-clips.webp"), abs("/images/caption-style.webp")],
             license: "https://opensource.org/licenses/MIT",
             isAccessibleForFree: true,
             offers: { "@type": "Offer", price: "0", priceCurrency: "USD", availability: "https://schema.org/InStock" },
@@ -55,6 +55,7 @@ export default function Home() {
               "Record up to four cameras, windows or displays with microphones and system audio",
               "Use a phone as a camera over Wi-Fi with no app to install",
               "Go live to YouTube, Twitch, Facebook and Kick at once over RTMP",
+              "Edit with an AI assistant and review each change before keeping it",
               "Timeline editor for cutting and trimming",
               "Find clips by describing them",
               "Automatic captions in six looks",
@@ -78,13 +79,10 @@ export default function Home() {
       />
 
       <section className="hero wrap">
-        <h1>
-          The smart way to work
-          <br />
-          on video.
-        </h1>
+        <p className="hero-kind">Free AI video editor for Windows, macOS and Linux</p>
+        <h1>The smartest way to work on video, with or without AI.</h1>
         <p className="lede">
-          Record your screen, cameras and phone. Edit on a timeline. Turn long videos into captioned shorts. All free,
+          Record your screen, cameras and phone. Edit with AI, or take control by hand. Publish to YouTube. It all runs
           on your own computer.
         </p>
 
@@ -92,7 +90,7 @@ export default function Home() {
           <DownloadButton size="lg" label="Download free" />
           <p className="hero-meta" style={{ margin: 0 }}>
             <Link href="/changelog/">What’s new in {VERSION}</Link>
-            <span>Windows, macOS and Linux</span>
+            <span>No watermark. No account. No credits to buy.</span>
           </p>
         </div>
 
@@ -102,14 +100,14 @@ export default function Home() {
           <div className="frame">
             <Shot
               src="/images/editor.webp"
-              alt="The MiniVidCut editor: captions and clips beside a vertical preview, with the timeline below"
+              alt="Editing a podcast in MiniVidCut: the AI lists four changes to keep or untick, beside the player and the timeline"
               width={1800}
-              height={1200}
+              height={1125}
               priority
               sizes="(max-width: 1000px) 100vw, 980px"
             />
           </div>
-          <p className="caption-text">Three clips found in a 74 second recording, each with its own title and captions.</p>
+          <p className="caption-text">You ask for an edit in your own words, then check every change before you keep it.</p>
         </div>
       </section>
 
@@ -135,7 +133,7 @@ export default function Home() {
           <div className="step">
             <span className="num">2</span>
             <h3>Edit a video</h3>
-            <p>Open any file, or a recording straight from the studio, and cut, trim and caption it on a timeline.</p>
+            <p>Open any file, or a recording straight from the studio. Ask AI for the edit you want, or cut, trim and caption it on the timeline.</p>
           </div>
           <div className="step">
             <span className="num">3</span>
@@ -151,6 +149,9 @@ export default function Home() {
           <p>
             One take, one file. No second app to mix the camera and the screen, and no watermark on the result.
           </p>
+        </div>
+        <div className="frame" style={{ marginBottom: 32 }}>
+          <Shot src="/images/record.webp" alt="The Record screen with a studio camera, a guest camera and a phone in one picture, and six layouts below" width={1600} height={1000} sizes="(max-width: 1100px) 100vw, 1032px" />
         </div>
         <div className="grid">
           <div className="cell">
@@ -185,10 +186,30 @@ export default function Home() {
 
       <section className="section wrap" aria-labelledby="tools">
         <div className="section-head">
-          <h2 id="tools">Find the clips, caption them, set the look</h2>
+          <h2 id="tools">Edit with AI, then make it yours</h2>
         </div>
 
         <div className="feature" style={{ marginTop: 0 }}>
+          <div className="feature-copy">
+            <h3>AI does its best work. You take control.</h3>
+            <p>
+              Connect your AI assistant and ask for an edit in your own words. Let AI make the first cut, then step in
+              whenever you want. <Link href="/free-ai-clip-maker/#bring-your-own-assistant-if-you-like">Which assistants work</Link>
+            </p>
+            <ul className="ticks">
+              <li>Pause it while it works, or lock what you love</li>
+              <li>Untick the changes you don’t want</li>
+              <li>Compare with the earlier version, then keep or discard</li>
+              <li>Or make every cut yourself</li>
+              <li>Your video and audio files are never sent to the assistant. It gets text, and small stills you can turn off</li>
+            </ul>
+          </div>
+          <div className="frame">
+            <Shot src="/images/review-ai-edit.webp" alt="An AI edit waiting for review: four ticked changes, with Keep changes and Discard buttons beside the player" width={1600} height={1058} sizes="(max-width: 860px) 100vw, 620px" />
+          </div>
+        </div>
+
+        <div className="feature flip">
           <div className="feature-copy">
             <h3>Find clips by describing them</h3>
             <p>
@@ -203,11 +224,11 @@ export default function Home() {
             </ul>
           </div>
           <div className="frame">
-            <Shot src="/images/smart-split.webp" alt="Find Clips listing three suggested moments with reasons and their positions on the timeline" width={1600} height={1051} sizes="(max-width: 860px) 100vw, 620px" />
+            <Shot src="/images/find-clips.webp" alt="Four titled clips from a podcast, with a captioned vertical preview and each clip marked on the timeline" width={1600} height={1000} sizes="(max-width: 860px) 100vw, 620px" />
           </div>
         </div>
 
-        <div className="feature flip">
+        <div className="feature">
           <div className="feature-copy">
             <h3>Captions that look right</h3>
             <p>
@@ -221,25 +242,7 @@ export default function Home() {
             </ul>
           </div>
           <div className="frame">
-            <Shot src="/images/caption-style.webp" alt="The Style tab with caption looks, placement, text and outline controls beside a vertical preview" width={1600} height={1051} sizes="(max-width: 860px) 100vw, 620px" />
-          </div>
-        </div>
-
-        <div className="feature">
-          <div className="feature-copy">
-            <h3>Use the AI you already have</h3>
-            <p>
-              Clips and titles are found on your PC by default. If you already use Claude Code, Codex or OpenCode,
-              choose it in Settings and click Sign in.
-            </p>
-            <ul className="ticks">
-              <li>Your video and audio files are never sent. It gets text, and in Edits small stills when it needs to look. You are told first and can turn the stills off</li>
-              <li>It counts toward your own plan or key</li>
-              <li>MiniVidCut never sees your password or token</li>
-            </ul>
-          </div>
-          <div className="frame">
-            <Shot src="/images/settings-ai.webp" alt="Settings, AI tab, with this device, Claude Code, Codex and OpenCode as choices" width={1600} height={1051} sizes="(max-width: 860px) 100vw, 620px" />
+            <Shot src="/images/caption-style.webp" alt="The caption Style tab with the Bold look applied to a vertical clip" width={1600} height={1000} sizes="(max-width: 860px) 100vw, 620px" />
           </div>
         </div>
       </section>
@@ -337,7 +340,7 @@ export default function Home() {
       </section>
 
       <section className="cta wrap">
-        <h2>Record or cut your next video</h2>
+        <h2>Make your next video</h2>
         <p>
           Free for Windows, macOS and Linux. No watermark, no account. Version {VERSION}.
         </p>

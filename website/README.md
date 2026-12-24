@@ -15,7 +15,7 @@ Environment variables, both optional:
 
 | Variable | Default | Use |
 | --- | --- | --- |
-| `NEXT_PUBLIC_SITE_URL` | `https://ritechoice23.github.io` | Origin used for canonical URLs, sitemap and social previews |
+| `NEXT_PUBLIC_SITE_URL` | `https://minividcut.zionstack.com` | Main site origin, without the base path, used for canonical URLs, sitemap and social previews |
 | `NEXT_PUBLIC_BASE_PATH` | empty | Set to `/minividcut` when served from a sub-folder (GitHub Pages project site) |
 
 For a custom domain, set `NEXT_PUBLIC_SITE_URL=https://your-domain` and leave the base path empty.
@@ -30,4 +30,4 @@ For a custom domain, set `NEXT_PUBLIC_SITE_URL=https://your-domain` and leave th
 
 On each release, bump `VERSION` and `RELEASED` in `lib/site.ts`.
 
-Deployment is `.github/workflows/deploy-website.yml` (GitHub Pages).
+Vercel deploys every push to `main` at https://minividcut.zionstack.com, the main site. `.github/workflows/deploy-website.yml` also publishes a copy to GitHub Pages, which names the main site as the original.

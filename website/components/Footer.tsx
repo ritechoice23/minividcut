@@ -13,7 +13,7 @@ export function Footer() {
             <span>{SITE_NAME}</span>
           </Link>
           <p className="muted small footer-note">
-            Free desktop app for Windows, macOS and Linux. Record, edit and turn long videos into shorts. No watermark, no account. Version {VERSION}.
+            Free AI video editor for Windows, macOS and Linux. Record, edit with AI or take control by hand, and publish. No watermark, no account. Version {VERSION}.
           </p>
         </div>
         <nav aria-label="Product">

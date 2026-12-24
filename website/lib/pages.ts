@@ -363,7 +363,7 @@ export const LANDING: ContentPage[] = [
       {
         h: "Bring your own assistant, if you like",
         p: [
-          "If you already use Claude Code, Codex or OpenCode, choose it in Settings → AI and click Sign in. It opens your browser and returns when you are done. Only the transcript text is sent, never your video or audio, and usage counts toward your own plan or key. MiniVidCut never sees your sign-in.",
+          "If you already use Claude Code, Codex or OpenCode, choose it in Settings → AI and click Sign in. It opens your browser and returns when you are done. It gets text such as your request and transcript, and in Edits it can get small still pictures, which you can turn off. Your video and audio files are never sent, and usage counts toward your own plan or key. MiniVidCut never sees your sign-in.",
         ],
       },
       {

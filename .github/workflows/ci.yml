@@ -85,9 +85,9 @@ jobs:
         run: |
           set +e
           test_args=()
-          # Real-time capture and local streaming tests share the Intel runner's CPU.
+          # Real-time capture and local streaming tests share the few cores of a Mac runner.
           # Run them without competing encoders, keeping their timing limits intact.
-          if [ "${{ matrix.name }}" = macos-intel ]; then
+          if [[ "${{ matrix.name }}" = macos-* ]]; then
             export RUST_TEST_THREADS=1
             # Exercise the 33 ms frame budget with optimized application code.
             # Keep test assertions enabled and reuse the cached dependency builds.

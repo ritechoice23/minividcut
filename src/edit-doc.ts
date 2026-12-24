@@ -411,8 +411,9 @@ export function splitAt(doc: EditDocument, id: string, time: number): EditDocume
  */
 export function rippleDelete(doc: EditDocument, range: Range, tracks?: readonly string[]): EditDocument {
   const affected = (item: Item) => !tracks || tracks.includes(item.track)
-  let from = Math.max(0, range.start)
-  let to = Math.min(doc.items.filter(affected).reduce((top, item) => Math.max(top, end(item)), 0), range.end)
+  // Rounded before anything moves: rounded apart, two pieces of one cut can end up a millisecond over each other.
+  let from = round(Math.max(0, range.start))
+  let to = round(Math.min(doc.items.filter(affected).reduce((top, item) => Math.max(top, end(item)), 0), range.end))
   if (to - from <= 1e-6) return doc
   // A sliver left either side of a cut is not worth keeping: take it with the cut.
   for (const item of doc.items.filter(affected)) {

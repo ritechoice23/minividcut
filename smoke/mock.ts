@@ -107,6 +107,8 @@ const answers: Record<string, (args: any) => unknown> = {
   audio_peaks: () => [],
   // One loudness byte every 20 ms: loud while a line is spoken, quiet between.
   sound_steps: () => Uint8Array.from({ length: source.duration * 50 }, (_, step) => { const at = step / 50 % 10; return at > 1 && at < 8 ? 200 : 2 }).buffer,
+  // Speech all the way: a clear pitch that never holds a note.
+  sound_notes: ({ seconds }) => Uint8Array.from({ length: Math.ceil(seconds) * 3 }, (_, at) => at % 3 ? 0 : 200).buffer,
   // A picture per moment with its time on it, a little late like the real ones.
   thumbnails: async (args: { times?: number[] }) => {
     // `?blind` stands for a computer where frames cannot be read, until the address changes.

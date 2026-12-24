@@ -194,6 +194,8 @@ export function styleDraft(doc: EditDocument, recipe: Recipe, picks: readonly Gr
       const end = shot.start + shot.length
       if (shot.length - length <= 0.04) continue
       if (words.some((w) => w.start < end && w.end > shot.start + length)) continue
+      // In a recording of people, a stretch without words may be a song or a moment that is felt.
+      if (isClip(shot) && !shot.props?.muted && mediaById(doc, shot.media)?.transcript.length) continue
       next = rippleDelete(next, { start: shot.start + length, end })
     }
   }

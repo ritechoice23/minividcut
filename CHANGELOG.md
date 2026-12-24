@@ -2,6 +2,13 @@
 
 ## 2.0.0
 
+**Tightening that knows a song from a silence**
+
+- **Tighten** and the AI now listen to the recording, not only to its words. Singing, music, laughter, crying and applause have no words either, and are no longer taken for dead air. Songs stay whole, with their breaks and repeated lines.
+- A long pause keeps more of its length than a short one, and the quiet beside a song stays.
+- The AI sees where the songs are and what is heard in every gap. It is told to leave meant silence, prayer and emotional moments alone, and repeated lyrics no longer count as retakes. If you want singing or silence gone, ask for it.
+- An edit with many cuts could be refused as overlapping. That is fixed.
+
 **A plainer chat**
 
 - Replies in the AI chat come from **AI assistant**, whichever one you use.

@@ -75,7 +75,7 @@ A preset supplies pacing, titles, transitions, color and mix settings. Target du
 
 Transcribe the source in **Media** before asking for speech edits. The first transcription may need a model download. Click a word to seek and Shift-click another word to select a range.
 
-The AI panel has quick requests for the current timeline. Use **Tighten the talking** to remove pauses and fillers or **Find B-roll** to match unused footage to the transcript. Review the preview before applying changes.
+The AI panel has quick requests for the current timeline. Use **Tighten the talking** to remove pauses and fillers. It listens to the sound as well as the words, so singing, music, laughter and applause stay, and a song is kept whole. To take singing or a meant silence out, ask the assistant for exactly that. Use **Find B-roll** to match unused footage to the transcript. Review the preview before applying changes.
 
 General chat, translation and assistant-designed sticker labels require a supported assistant enabled in Settings. These requests can send text to that provider. Review individual suggestions and select **Preview** or **Apply**. If the underlying edit changes, run the request again.
 

@@ -6,7 +6,8 @@ import { detectBeats } from '../edit-analysis.ts'
 import { validate, type Pin } from '../edit-director.ts'
 import { editDuration, isClip, mediaById, prependHook, setMediaTranscript, type ClipItem, type EditDocument, type Media } from '../edit-doc.ts'
 import { bRoll } from '../edit-sequence.ts'
-import { isFiller } from '../tighten.ts'
+import { isFiller, MOMENT, wordsIn } from '../tighten.ts'
+import { breathOf, songsIn, touches, without } from '../listening.ts'
 import type { Range } from '../clip'
 import { checkEdit, checkFootage, isAdvice } from './check.ts'
 import type { Heard } from './hear.ts'
@@ -14,7 +15,7 @@ import { LOOK_TOOLS, READ_TOOLS, readArgs, toolList } from './catalog.ts'
 import { addFootage, arrange, centerSpeaker, copyLook, itemOf, lineUp, matchVolume, switchCamera, type Face } from './moves.ts'
 import { writeColour, type Colour } from './picture.ts'
 import { receipt } from './receipt.ts'
-import { levelsOf, loudnessOver, quietestMoment, quietParts, soundOffset, STEP, type Sounds } from './sound.ts'
+import { levelsOf, loudnessOver, quietestMoment, quietParts, songParts, soundOffset, STEP, stretchOf, type Sounds } from './sound.ts'
 import { MAX_VIDEOS, type MadeVideo } from './videos.ts'
 import { cutAround, findRetakes, joinSpans, removeRanges, sameWords, sourceOf, spanOf, spokenWords, writeWords, type Reading, type Spoken, type WordSpan } from './speech.ts'
 
@@ -23,6 +24,8 @@ export type Answer = { text: string; images?: string[]; error?: boolean }
 export type Helpers = {
   /** Loudness of a media every 20 ms, or nothing when it cannot be measured. */
   sound: (media: string) => Promise<Uint8Array | undefined>
+  /** Where notes are held in a media, three bytes a second, or nothing when that cannot be measured. */
+  notes?: (media: string) => Promise<Uint8Array | undefined>
   /** Pictures of the draft; left out when the person does not allow them. */
   look?: (doc: EditDocument, times: number[]) => Promise<{ times: number[]; images: string[] }>
   /** One sheet of small stills, of the draft or of one file in its own time. */
@@ -99,6 +102,26 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
     return sounds
   }
 
+  const songsOf = new Map<string, { words: Media['transcript']; songs: Range[] }>()
+  /** Where people sing or music leads, as the edit plays now. */
+  async function songs(doc: EditDocument): Promise<Range[]> {
+    for (const id of new Set(doc.items.filter(isClip).filter(clip => !clip.props?.muted).map(clip => clip.media))) {
+      const words = mediaById(doc, id)?.transcript ?? []
+      if (songsOf.get(id)?.words === words) continue
+      const notes = await helpers.notes?.(id)
+      if (notes) songsOf.set(id, { words, songs: songsIn(notes, wordsIn(words, { start: 0, end: Infinity })) })
+    }
+    return songParts(doc, new Map([...songsOf].map(([id, known]) => [id, known.songs])))
+  }
+  /** Says so when a cut goes through a song instead of around it or past it. */
+  function brokenSongs(sung: readonly Range[], cuts: readonly Range[]): string {
+    const broken = sung.filter(song => {
+      const gone = cuts.reduce((sum, cut) => sum + Math.max(0, Math.min(cut.end, song.end) - Math.max(cut.start, song.start)), 0)
+      return gone > 0.3 && gone < song.end - song.start - 1
+    })
+    return broken.length ? `This cut into singing or music, which was at ${broken.slice(0, 8).map(song => `${sec(song.start)}-${sec(song.end)}`).join(', ')}. Unless that was asked for, step back, and keep the song whole or take all of it out.` : ''
+  }
+
   const lost = (doc: EditDocument) => missing.flatMap(id => doc.items.some(item => 'media' in item && item.media === id) ? [`The file ${mediaById(doc, id)?.name ?? id} is gone from the disk, so its parts will be missing. Only the person can find it again, on the Media tab.`] : [])
 
   const words = (): Spoken[] => {
@@ -159,8 +182,10 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       const all = spokenWords(doc, trackId(doc, args.track))
       if (!all.length) return { text: 'No words are known for what is on the timeline. Either nobody speaks or it has not been transcribed yet; transcribe finds out.' }
       reading = { number: (reading?.number ?? 0) + 1, words: all }
-      const { text, next } = writeWords(all, range)
-      return { text: `${all.length} words, #0 to #${all.length - 1}. Edit is ${sec(editDuration(doc))} long.\n${text || '(no words in that range)'}${next === undefined ? '' : `\n(More from ${sec(next)}.)`}` }
+      const [heard, sung] = [await listen(doc), await songs(doc)]
+      const fills = { song: 'singing or music', silence: 'silence', sound: 'something is heard: laughter, crying, clapping, music or noise', unknown: 'something may play here' }
+      const { text, next } = writeWords(all, range, sung, gap => fills[stretchOf(doc, heard, sung, gap)])
+      return { text: `${all.length} words, #0 to #${all.length - 1}. Edit is ${sec(editDuration(doc))} long.${sung.length ? ' ♪ marks words that are sung or lie in a song.' : ''}\n${text || '(no words in that range)'}${next === undefined ? '' : `\n(More from ${sec(next)}.)`}` }
     }
     if (name === 'read-footage') {
       const media = mediaById(doc, args.media as string)
@@ -171,15 +196,18 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
     }
     if (name === 'read-sound') {
       const { parts, unsure } = quietParts(doc, await listen(doc), (args.least as number) ?? 0.6)
+      const sung = await songs(doc)
       const noisy = unsure.length ? `\nCannot tell for ${unsure.join(', ')}: it has no sound, could not be measured, or something plays under the voice.` : ''
-      return { text: `${parts.length} quiet stretches, ${sec(parts.reduce((sum, part) => sum + part.end - part.start, 0))} in all.\n${parts.slice(0, 120).map(part => `${part.start.toFixed(2)}-${part.end.toFixed(2)}`).join(', ')}${noisy}` }
+      return { text: `${parts.length} quiet stretches, ${sec(parts.reduce((sum, part) => sum + part.end - part.start, 0))} in all.\n${parts.slice(0, 120).map(part => `${part.start.toFixed(2)}-${part.end.toFixed(2)}`).join(', ')}${noisy}${sung.length ? `\nSinging or music, to be kept whole: ${sung.slice(0, 60).map(song => `${sec(song.start)}-${sec(song.end)}`).join(', ')}.` : ''}` }
     }
     if (name === 'find-retakes') {
       const all = spokenWords(doc)
       reading = { number: (reading?.number ?? 0) + 1, words: all }
       const say = (line: { from: number; to: number; words: Spoken[] }) => `#${line.from}-#${line.to} “${line.words.map(word => word.text.trim()).join(' ')}”`
-      const found = findRetakes(all)
-      return { text: found.length ? found.slice(0, 60).map(({ earlier, later }) => `Earlier ${say(earlier)}\n  said again ${say(later)}`).join('\n') : 'No repeated sentences found. Restarts in other words are not found this way, so still read the words.' }
+      const [repeats, sung] = [findRetakes(all), await songs(doc)]
+      const found = repeats.filter(({ earlier, later }) => !touches(sung, earlier) && !touches(sung, later))
+      const lyrics = repeats.length - found.length ? `\n${repeats.length - found.length} more repeats are lyrics in a song and are meant.` : ''
+      return { text: found.length ? found.slice(0, 60).map(({ earlier, later }) => `Earlier ${say(earlier)}\n  said again ${say(later)}`).join('\n') + lyrics : 'No repeated sentences found. Restarts in other words are not found this way, so still read the words.' + lyrics }
     }
     if (name === 'find-beats') {
       const item = itemOf(doc, args.item as string)
@@ -191,7 +219,7 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       return { text: here.length ? here.slice(0, 400).map(beat => beat.toFixed(2)).join(', ') : 'No steady beat found.' }
     }
     if (name === 'check-edit') {
-      const all = [...checkEdit(doc, await listen(doc), args.target as number | undefined), ...await checkFootage(doc, helpers)]
+      const all = [...checkEdit(doc, await listen(doc), args.target as number | undefined, await songs(doc)), ...await checkFootage(doc, helpers)]
       const problems = [...lost(doc), ...all.filter(problem => !isAdvice(problem)).map(problem => problem.text)]
       const advice = all.filter(isAdvice).map(problem => problem.text)
       checked = doc
@@ -253,32 +281,41 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       const next = removeRanges(doc, cuts.map(cut => cut.range))
       return {
         doc: next, label: gone.length === 1 ? `Cut “${gone[0].length > 40 ? `${gone[0].slice(0, 40)}…` : gone[0]}”` : `Cut ${gone.length} stretches of speech`,
-        note: `Taken out: ${gone.slice(0, 20).map(text => `“${text.length > 160 ? `${text.slice(0, 80)} … ${text.slice(-60)}` : text}”`).join('; ')}.${loud ? `\n${loud} of the edges had no quiet moment near, so a neighbouring word may be clipped. Read the words there again.` : ''}`,
+        note: `Taken out: ${gone.slice(0, 20).map(text => `“${text.length > 160 ? `${text.slice(0, 80)} … ${text.slice(-60)}` : text}”`).join('; ')}.${loud ? `\n${loud} of the edges had no quiet moment near, so a neighbouring word may be clipped. Read the words there again.` : ''}\n${brokenSongs(await songs(doc), cuts.map(cut => cut.range))}`.trim(),
       }
     }
     if (name === 'cut-fillers') {
       const all = spokenWords(doc)
       if (!all.length) throw Error('No words are known here, so fillers cannot be found.')
-      const found = all.flatMap((word, at) => isFiller(word.text) && word.start >= range.start && word.end <= range.end ? [at] : [])
-      if (!found.length) throw Error('There are no filler sounds there.')
+      const sung = args.songs === true ? [] : await songs(doc)
+      const hums = all.flatMap((word, at) => isFiller(word.text) && word.start >= range.start && word.end <= range.end ? [at] : [])
+      const found = hums.filter(at => !touches(sung, all[at]))
+      if (!found.length) throw Error(hums.length ? 'The only such sounds there are sung, so they stay.' : 'There are no filler sounds there.')
       await listen(doc)
       return { doc: removeRanges(doc, joinSpans(found.map(at => [at, at])).map(([from, to]) => place(doc, all, from, to).range)), label: `Cut ${found.length} filler sound${found.length === 1 ? '' : 's'}` }
     }
     if (name === 'cut-quiet') {
       const longer = (args.longer as number) ?? 0.7
-      const keep = (args.keep as number) ?? 0.25
-      if (keep >= longer) throw Error('“keep” must be less than “longer”.')
+      const least = (args.keep as number) ?? 0.25
+      const stay = (args.leave as number[]) ?? []
+      const sung = args.songs === true ? [] : await songs(doc)
+      if (least >= longer) throw Error('“keep” must be less than “longer”.')
       const { parts, unsure } = quietParts(doc, await listen(doc), longer)
-      const cuts = parts.flatMap(part => {
+      const cuts = without(parts, sung).flatMap(part => {
+        if (stay.some(at => at >= part.start - 0.3 && at <= part.end + 0.3)) return []
+        // More of a long pause stays, unless a length was asked for, and the quiet beside a song always does.
+        const plain = args.keep === undefined ? breathOf(part.end - part.start, least) : least
+        const keep = touches(sung, part, 1) ? Math.max(MOMENT, plain) : plain
         const open = part.start <= 0.02 ? 0 : keep / 2
         const close = part.end >= total - 0.02 ? 0 : keep / 2
         const cut = { start: Math.max(range.start, part.start + (part.end >= total - 0.02 ? keep : open)), end: Math.min(range.end, part.end - (part.start <= 0.02 ? keep / 2 : close)) }
         return cut.end - cut.start >= 0.15 ? [cut] : []
       })
       const noisy = unsure.length ? `Could not tell for ${unsure.join(', ')}, so nothing was cut because of silence there.` : ''
+      const spared = sung.length ? 'Singing and music were left whole.' : ''
       if (!cuts.length) throw Error(`There are no quiet stretches longer than ${longer}s there. ${noisy}`.trim())
       const removed = cuts.reduce((sum, cut) => sum + cut.end - cut.start, 0)
-      return { doc: removeRanges(doc, cuts), label: `Shorten ${cuts.length} pause${cuts.length === 1 ? '' : 's'}, ${sec(removed)} in all`, note: noisy }
+      return { doc: removeRanges(doc, cuts), label: `Shorten ${cuts.length} pause${cuts.length === 1 ? '' : 's'}, ${sec(removed)} in all`, note: [noisy, spared].filter(Boolean).join(' ') }
     }
     if (name === 'open-with') {
       const all = words()
@@ -348,8 +385,10 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       const all = spokenWords(doc, trackId(doc, args.track))
       const [start, end] = [args.start as number, args.end as number].map(edge => offWord(doc, all, edge))
       const moved = start !== args.start || end !== args.end
+      const broken = brokenSongs(await songs(doc), [{ start, end }])
       // A cut inside one word cannot be moved off it without vanishing, so it is made as asked.
-      if (moved && end > start) return { doc: runAction(name, { doc, ...context }, { ...rest as Args, start, end }).doc, label: describeCall({ id: name, args: { ...rest as Args, start, end } }), note: `The cut was moved to ${start.toFixed(2)}-${end.toFixed(2)} so that no word is cut in half.` }
+      if (moved && end > start) return { doc: runAction(name, { doc, ...context }, { ...rest as Args, start, end }).doc, label: describeCall({ id: name, args: { ...rest as Args, start, end } }), note: `The cut was moved to ${start.toFixed(2)}-${end.toFixed(2)} so that no word is cut in half. ${broken}`.trim() }
+      if (broken) return { doc: runAction(name, { doc, ...context }, rest as Args).doc, label: describeCall({ id: name, args: rest as Args }), note: broken }
     }
     if (Array.isArray(items)) {
       if (rest.item !== undefined || rest.scene !== undefined) throw Error('Give either “items” or one item, not both.')
@@ -435,8 +474,8 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
   async function fresh(doc: EditDocument): Promise<string[]> {
     if (!start) return []
     const key = (problem: { kind: string; text: string }) => problem.kind + problem.text.replace(/[\d.]+s/g, '')
-    const before = new Set(checkEdit(start, await listen(start)).map(key))
-    return checkEdit(doc, await listen(doc)).filter(problem => !isAdvice(problem) && !before.has(key(problem))).map(problem => problem.text)
+    const before = new Set(checkEdit(start, await listen(start), undefined, await songs(start)).map(key))
+    return checkEdit(doc, await listen(doc), undefined, await songs(doc)).filter(problem => !isAdvice(problem) && !before.has(key(problem))).map(problem => problem.text)
   }
 
   let queue: Promise<unknown> = Promise.resolve()

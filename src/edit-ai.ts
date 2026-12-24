@@ -13,7 +13,8 @@ import {
   EFFECTS, TRANSITIONS, type EditDocument, type EffectKind, type TransitionKind, DEFAULT_TRANSITION, MAX_TEXT,
 } from './edit-doc.ts'
 import { actionById, actionCatalog, applyCalls, describeCall, parseCalls, runCalls, timelineSummary, type ActionCall } from './edit-actions.ts'
-import { findCuts } from './tighten.ts'
+import { tightenCuts } from './tighten.ts'
+import { touches, type Heard } from './listening.ts'
 import type { CaptionCue } from './captions'
 import type { Range } from './clip'
 
@@ -77,15 +78,18 @@ export function changeEffect(change: Change) {
   return ''
 }
 
-/** Pauses and filler words found offline from the transcripts, no assistant needed. */
-export function tightenChanges(doc: EditDocument): Change[] {
+/** What was measured in the sound of each media, by its id. */
+export type HeardMedia = ReadonlyMap<string, Heard>
+
+/** Pauses and filler words found on this computer from the words and the sound, no assistant needed. */
+export function tightenChanges(doc: EditDocument, heard: HeardMedia = new Map()): Change[] {
   const changes: Change[] = []
   for (const media of doc.media) {
     if (media.kind !== 'video' || !media.transcript.length) continue
     const ranges: Range[] = []
     for (const clip of doc.items.filter(isClip)) {
       if (clip.media !== media.id) continue
-      ranges.push(...findCuts(media.transcript, { start: clip.sourceStart, end: clip.sourceStart + clip.length * (clip.props?.rate ?? 1) }))
+      ranges.push(...tightenCuts(media.transcript, { start: clip.sourceStart, end: clip.sourceStart + clip.length * (clip.props?.rate ?? 1) }, heard.get(media.id)))
     }
     const unique = ranges.filter((range, index) => ranges.findIndex(other => other.start === range.start && other.end === range.end) === index)
     if (!unique.length) continue
@@ -144,6 +148,7 @@ export function buildEditPrompt({ cues, focus }: { cues: readonly CaptionCue[]; 
       '- a sentence said again after a mistake or a false start: remove the earlier attempt and keep the last, best take;',
       '- clear mistakes, stumbles, and "let me start again" or "cut that" moments;',
       '- off-topic asides that add nothing to the message.',
+      'Never cut lyrics, prayer, or a line repeated on purpose for weight: a chorus or a cry that comes back is not a retake. Leave emotional moments whole.',
       'Be careful: only cut what is clearly unwanted. Never cut the main points. Fewer cuts is better. An empty list is allowed.',
       'Return the cuts in "cuts" and set "hook" to {"line":-1,"score":0,"reason":""}.',
       '"start" is the line number of the first line to remove and "end" the line number of the last line to remove (inclusive).',
@@ -226,6 +231,9 @@ function hookRange(cues: readonly CaptionCue[], line: number): Range | null {
   const range = { start: cues[line].start, end: cues[last].end }
   return range.end - range.start <= LONGEST_HOOK_LINE && range.start >= cues[0].start + HOOK_AT_START ? range : null
 }
+
+/** A verse that comes back is not a retake, so cuts that reach into a song are dropped. */
+export const sparingSongs = (plan: EditPlan, songs: readonly Range[]): EditPlan => ({ ...plan, cuts: plan.cuts.filter(cut => !touches(songs, cut.range)) })
 
 /** Combines the answers for each stretch of a long transcript. */
 export function mergePlans(plans: readonly EditPlan[]): EditPlan {
@@ -314,6 +322,7 @@ export function assistIntro(lines: readonly AssistLine[], names: (media: string)
     'Give every operation a short "reason".',
     'Actions run in order, each on the result of the one before, on the timeline as you were shown it; cuts by transcript line happen after all actions. Name items by id (for example "i3"), which stay the same, rather than by scene number.',
     'For an open request such as "make this ready for YouTube", decide like an editor: remove leftovers such as placeholder titles, retakes and dead air, clean up and balance the sound, set readable captions, and add emphasis only where it helps. Do what clearly improves the video and leave the rest.',
+    'Keep singing and music whole: a repeated lyric or prayer is not a retake, and a stretch without words may be a song. Leave emotional moments and a silence that lets a strong line land. Cut into any of these only when the person asks for exactly that.',
     'Speech recognition makes mistakes. Do not treat odd or repeated wording as a retake unless the lines clearly say the same thing twice.',
     'Return no operations only when the request is a question, or when it is impossible; then say why in "reply". Never say something was done unless you returned the operation for it.',
     'Each message shows the timeline as it is at that moment. The person may have kept, changed or discarded what you did before, so trust the timeline, not your memory.',

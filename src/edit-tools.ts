@@ -1,11 +1,11 @@
 import { addText, editDuration, isClip, isVisual, trackWords, type EditDocument } from './edit-doc.ts'
 import { lockedChange } from './edit-render.ts'
 import { recipes, styleDraft } from './edit-styles.ts'
-import { tightenChanges, applyChanges } from './edit-ai.ts'
+import { tightenChanges, applyChanges, type HeardMedia } from './edit-ai.ts'
 
 /** The tool shelf, in the order the design lists it. `popular` is the front page. */
 export const tools = [
-  { name: 'Tighten speech', group: 'Audio', icon: 'scissors', popular: 1, hint: 'Cut fillers, retakes and long pauses' },
+  { name: 'Tighten speech', group: 'Audio', icon: 'scissors', popular: 1, hint: 'Cut fillers and long pauses, and keep singing whole' },
   { name: 'Create a rough cut', group: 'Video', icon: 'clapper', popular: 2, hint: 'Adjust pacing and transitions on the timeline' },
   { name: 'Reframe for social', group: 'Video', icon: 'frame', popular: 3, hint: 'Switch the current edit to 9:16' },
   { name: 'Clean up dialogue', group: 'Audio', icon: 'waves', popular: 4, hint: 'Reduce noise, echo and uneven volume' },
@@ -16,7 +16,7 @@ export const tools = [
 ] as const
 export type Tool = (typeof tools)[number]['name']
 
-export function toolDraft(doc: EditDocument, tool: Tool, selected: string | null): EditDocument {
+export function toolDraft(doc: EditDocument, tool: Tool, selected: string | null, heard?: HeardMedia): EditDocument {
   const target = doc.items.find((i) => i.id === selected)
   const speech = doc.tracks.flatMap((t) => trackWords(doc, t.id))
   const video = doc.items.filter(isClip)
@@ -25,7 +25,7 @@ export function toolDraft(doc: EditDocument, tool: Tool, selected: string | null
   switch (tool) {
     case 'Tighten speech':
       if (!speech.length) throw Error('Transcribe your footage first.')
-      next = applyChanges(doc, tightenChanges(doc))
+      next = applyChanges(doc, tightenChanges(doc, heard))
       break
     case 'Create a rough cut':
       next = styleDraft(doc, recipes[0], ['Pacing', 'Transitions'])

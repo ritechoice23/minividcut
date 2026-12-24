@@ -41,6 +41,8 @@ if-addrs = "0.14"
 recording-picture = { path = "picture" }
 # Removes background noise from microphones while recording.
 nnnoiseless = { version = "0.5.2", default-features = false }
+# Tells singing from speech.
+held-notes = { path = "notes" }
 # JPEG frames for the live recording preview.
 jpeg-encoder = { version = "0.6", features = ["simd"] }
 png = "0.17"
@@ -92,6 +94,8 @@ tokio = { version = "1", features = ["macros", "rt"] }
 
 # A recording has 33 ms per frame, also while developing.
 [profile.dev.package.recording-picture]
+opt-level = 3
+[profile.dev.package.held-notes]
 opt-level = 3
 [profile.dev.package.nnnoiseless]
 opt-level = 3

@@ -3,32 +3,13 @@
 
 import type { Range } from '../clip'
 import { isClip, timelineToSource, trackWords, type ClipItem, type EditDocument } from '../edit-doc.ts'
-import { joinRanges } from './speech.ts'
+import { joinRanges, levelsOf, quietRuns, STEP, without } from '../listening.ts'
 
-export const STEP = 0.02
+export { levelsOf, STEP }
 /** Loudness of each media, 0 to 255 against its own loudest moment. Empty when it has no sound. */
 export type Sounds = ReadonlyMap<string, Uint8Array>
-
-const levels = new WeakMap<Uint8Array, { speech: number; quiet: number; steady: boolean }>()
-/** How loud speech is in a recording, and below what it counts as quiet there. */
-export function levelsOf(steps: Uint8Array) {
-  const known = levels.get(steps)
-  if (known) return known
-  const counts = new Uint32Array(256)
-  for (const step of steps) counts[step]++
-  const at = (part: number) => {
-    let left = steps.length * part
-    for (let level = 0; level < 256; level++) { left -= counts[level]; if (left <= 0) return level }
-    return 255
-  }
-  const speech = at(0.9)
-  const floor = at(0.1)
-  // Music or a loud room under the voice: then no moment is truly quiet, and cutting would make it jump.
-  const steady = floor > speech * 0.3
-  const result = { speech, quiet: Math.min(speech * 0.3, Math.max(floor * 2, speech * 0.06)), steady }
-  levels.set(steps, result)
-  return result
-}
+/** Where people sing or music leads in each media, in its own time. */
+export type Songs = ReadonlyMap<string, readonly Range[]>
 
 const rateOf = (clip: ClipItem) => clip.props?.rate ?? 1
 const heard = (doc: EditDocument) => doc.items.filter(isClip).filter(clip => !clip.props?.muted && !clip.props?.freeze && !clip.props?.reverse && !doc.tracks.find(track => track.id === clip.track)?.muted)
@@ -39,27 +20,33 @@ function overlapOf(a: readonly Range[], b: readonly Range[]): Range[] {
     return range.end > range.start ? [range] : []
   }))
 }
-function without(ranges: readonly Range[], blocks: readonly Range[]): Range[] {
-  let left = [...ranges]
-  for (const block of blocks) left = left.flatMap(range => block.end <= range.start || block.start >= range.end ? [range]
-    : [{ start: range.start, end: block.start }, { start: block.end, end: range.end }].filter(part => part.end > part.start))
-  return left
+
+function quietIn(clip: ClipItem, steps: Uint8Array, within: Range = { start: 0, end: Infinity }): Range[] {
+  if (levelsOf(steps).steady) return []
+  const rate = rateOf(clip)
+  const [from, to] = [Math.max(0, within.start - clip.start), Math.min(clip.length, within.end - clip.start)]
+  return quietRuns({ steps, from: 0 }, { start: clip.sourceStart + from * rate, end: clip.sourceStart + to * rate })
+    .map(part => ({ start: clip.start + (part.start - clip.sourceStart) / rate, end: clip.start + (part.end - clip.sourceStart) / rate }))
 }
 
-function quietIn(clip: ClipItem, steps: Uint8Array): Range[] {
-  const { quiet, steady } = levelsOf(steps)
-  if (steady) return []
-  const found: Range[] = []
-  const rate = rateOf(clip)
-  const last = Math.min(steps.length, Math.floor((clip.sourceStart + clip.length * rate) / STEP))
-  let from = -1
-  for (let at = Math.ceil(clip.sourceStart / STEP); at <= last; at++) {
-    if (at < last && steps[at] <= quiet) { if (from < 0) from = at; continue }
-    if (from >= 0) found.push({ start: clip.start + (from * STEP - clip.sourceStart) / rate, end: clip.start + (at * STEP - clip.sourceStart) / rate })
-    from = -1
-  }
-  // A click or a breath in a pause does not end it.
-  return joinRanges(found, 0.07)
+/** Where people sing or music leads, as the edit plays now. */
+export function songParts(doc: EditDocument, songs: Songs): Range[] {
+  return joinRanges(heard(doc).flatMap(clip => (songs.get(clip.media) ?? []).flatMap(song => {
+    const [start, end] = [song.start, song.end].map(time => clip.start + (time - clip.sourceStart) / rateOf(clip))
+    const range = { start: Math.max(clip.start, start), end: Math.min(clip.start + clip.length, end) }
+    return range.end > range.start ? [range] : []
+  })), 0.05)
+}
+
+/** What fills a stretch without words. */
+export function stretchOf(doc: EditDocument, sounds: Sounds, songs: readonly Range[], range: Range): 'song' | 'silence' | 'sound' | 'unknown' {
+  const length = range.end - range.start
+  const total = (parts: readonly Range[]) => parts.reduce((sum, part) => sum + part.end - part.start, 0)
+  if (total(overlapOf(songs, [range])) > length * 0.5) return 'song'
+  const clips = heard(doc).filter(clip => clip.start < range.end && clip.start + clip.length > range.start)
+  if (clips.some(clip => { const steps = sounds.get(clip.media); return !steps?.length || levelsOf(steps).steady })) return 'unknown'
+  const loud = without([range], joinRanges(clips.flatMap(clip => quietIn(clip, sounds.get(clip.media)!, range)), 0.1))
+  return total(loud) > Math.max(0.6, length * 0.25) ? 'sound' : 'silence'
 }
 
 /** Stretches of the edit where no footage makes a sound and no word is spoken, at least `least` seconds long. */

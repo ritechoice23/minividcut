@@ -6,7 +6,8 @@ import { captionLook } from '../edit-caption-look.ts'
 import { editDuration, isClip, isText, isVisual, mediaById, trackCaptions, type ClipItem, type EditDocument, type TextItem } from '../edit-doc.ts'
 import { wordsIn } from '../tighten.ts'
 import type { Range } from '../clip'
-import { joinRanges, spokenWords } from './speech.ts'
+import { joinRanges, touches } from '../listening.ts'
+import { spokenWords } from './speech.ts'
 import type { Colour } from './picture.ts'
 import { quietParts, type Sounds } from './sound.ts'
 
@@ -90,7 +91,7 @@ const MEASURED = 20
 const middleOf = (item: TextItem) => 50 + (item.props?.y ?? 0) + titleDrop(item.props?.title)
 const heightOf = (item: TextItem) => (item.props?.size ?? 56) / 480 * 100 * 1.2 * item.text.split('\n').length * (item.props?.scale ?? 100) / 100
 
-export function checkEdit(doc: EditDocument, sounds: Sounds = new Map(), target?: number): Problem[] {
+export function checkEdit(doc: EditDocument, sounds: Sounds = new Map(), target?: number, songs: readonly Range[] = []): Problem[] {
   const found: Problem[] = []
   const add = (kind: Problem['kind'], at: number, text: string) => found.push({ kind, at, text })
   const total = editDuration(doc)
@@ -132,7 +133,8 @@ export function checkEdit(doc: EditDocument, sounds: Sounds = new Map(), target?
 
   const words = spokenWords(doc)
   if (words.length) {
-    for (const part of quietParts(doc, sounds, LONG_PAUSE).parts) add('long-pause', part.start, `Nobody speaks from ${sec(part.start)} to ${sec(part.end)}.`)
+    // The quiet around a song belongs to it.
+    for (const part of quietParts(doc, sounds, LONG_PAUSE).parts) if (!touches(songs, part, 1)) add('long-pause', part.start, `It is silent from ${sec(part.start)} to ${sec(part.end)}. Leave it if the silence is meant.`)
   }
 
   const texts = doc.items.filter(isText).filter(item => shown(item.track) && !item.props?.sticker)

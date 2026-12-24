@@ -4,6 +4,7 @@
 
 import type { CaptionCue, CaptionWord } from './captions'
 import type { Range } from './clip'
+import { breathOf, joinRanges, quietRuns, touches, without, type Heard } from './listening.ts'
 
 export type TightenOptions = {
   /** A pause longer than this is shortened. */
@@ -12,6 +13,8 @@ export type TightenOptions = {
   keepPause: number
   /** Also remove "um", "uh" and similar. */
   fillers: boolean
+  /** A gap longer than this is left alone, for when nobody knows what is heard in it. */
+  longest?: number
 }
 
 export const DEFAULT_TIGHTEN: TightenOptions = { minPause: 0.7, keepPause: 0.25, fillers: true }
@@ -80,7 +83,8 @@ function merge(ranges: Range[]) {
 export function findCuts(cues: readonly CaptionCue[], range: Range, options: TightenOptions = DEFAULT_TIGHTEN): Range[] {
   const words = wordsIn(cues, range)
   if (!words.length) return []
-  const { minPause, keepPause } = options
+  const { minPause, keepPause, longest = Infinity } = options
+  const dead = (gap: number) => gap > minPause && gap <= longest
   const edge = keepPause / 2
   const cuts: Range[] = []
   // Words are never allowed to be cut, so pauses are measured between the ones kept.
@@ -90,13 +94,17 @@ export function findCuts(cues: readonly CaptionCue[], range: Range, options: Tig
   }
   if (!kept.length) return []
   const lead = kept[0].start - range.start
-  if (lead > minPause) cuts.push({ start: range.start, end: kept[0].start - edge })
+  if (dead(lead)) cuts.push({ start: range.start, end: kept[0].start - edge })
   const tail = range.end - kept[kept.length - 1].end
-  if (tail > minPause) cuts.push({ start: kept[kept.length - 1].end + edge, end: range.end })
+  if (dead(tail)) cuts.push({ start: kept[kept.length - 1].end + edge, end: range.end })
   for (let index = 1; index < kept.length; index++) {
     const gap = kept[index].start - kept[index - 1].end
-    if (gap > minPause) cuts.push({ start: kept[index - 1].end + edge, end: kept[index].start - edge })
+    if (dead(gap)) cuts.push({ start: kept[index - 1].end + edge, end: kept[index].start - edge })
   }
+  return mostUseful(cuts, range)
+}
+
+function mostUseful(cuts: readonly Range[], range: Range): Range[] {
   return merge(cuts.map(cut => ({
     start: Math.max(range.start, cut.start), end: Math.min(range.end, cut.end),
   })).filter(cut => cut.end > cut.start))
@@ -105,6 +113,57 @@ export function findCuts(cues: readonly CaptionCue[], range: Range, options: Tig
     .sort((a, b) => (b.end - b.start) - (a.end - a.start))
     .slice(0, MAX_CUTS)
     .sort((a, b) => a.start - b.start)
+}
+
+/** Silence beside singing, or around laughter, tears or applause, belongs to the moment: this much of it always stays. */
+export const MOMENT = 1.5
+/** A sound without words has to last this long to count as one of those. A cough or a chair does not. */
+const FELT = 0.6
+
+/**
+ * The same, for a recording whose sound was measured. A gap between two words is only cut where it is
+ * really quiet: music, singing the speech engine did not catch, laughter, crying and applause have no
+ * words either. Nothing inside a song is touched, and a long pause keeps more of its length.
+ */
+export function findQuietCuts(cues: readonly CaptionCue[], range: Range, heard: Heard, options: TightenOptions = DEFAULT_TIGHTEN): Range[] {
+  const words = wordsIn(cues, range)
+  if (!words.length) return []
+  const songs = heard.songs.filter(song => touches([song], range))
+  const fillers = options.fillers ? words.filter(word => isFiller(word.text) && !touches(songs, word)) : []
+  const kept = words.filter(word => !fillers.includes(word))
+  if (!kept.length) return []
+  const cuts: Range[] = fillers.map(({ start, end }) => ({ start, end }))
+  const pause = (gap: Range, open: boolean, close: boolean) => {
+    if (gap.end - gap.start <= options.minPause) return
+    const calm = joinRanges([...quietRuns(heard, gap), ...fillers.filter(word => word.start >= gap.start && word.end <= gap.end)], 0.1)
+    // The edges of words are never exact, so a little sound there is only the word itself.
+    const felt = without([{ start: gap.start + 0.3, end: gap.end - 0.3 }], calm).some(sound => sound.end - sound.start >= FELT)
+    for (const part of without(calm, songs)) {
+      const length = part.end - part.start
+      if (length <= options.minPause) continue
+      const keep = felt || touches(songs, part, 1) ? Math.max(MOMENT, breathOf(length)) : breathOf(length, options.keepPause)
+      // Before the first word and after the last one there is only one side to breathe on.
+      const first = open && part.start <= gap.start + 0.05
+      const last = close && part.end >= gap.end - 0.05
+      cuts.push({ start: part.start + (first ? 0 : keep / 2), end: part.end - (last ? 0 : keep / 2) })
+    }
+  }
+  let before = range.start
+  kept.forEach((word, at) => {
+    pause({ start: before, end: word.start }, at === 0, false)
+    before = Math.max(before, word.end)
+  })
+  pause({ start: before, end: range.end }, false, true)
+  return mostUseful(cuts, range)
+}
+
+/** What to take out of a stretch. When the sound could not be measured, only short gaps are trusted to be silence. */
+export const tightenCuts = (cues: readonly CaptionCue[], range: Range, heard: Heard | undefined) =>
+  heard ? findQuietCuts(cues, range, heard) : findCuts(cues, range, { ...DEFAULT_TIGHTEN, longest: 2.5 })
+
+/** Says what was left alone because people sing or music plays there, or nothing. */
+export function songsKept(heard: Heard | undefined, ranges: readonly Range[]) {
+  return heard?.songs.some(song => touches(ranges, song)) ? 'Singing and music were left whole.' : ''
 }
 
 /** Takes the cuts out of a list of ranges, keeping the rest in order. */

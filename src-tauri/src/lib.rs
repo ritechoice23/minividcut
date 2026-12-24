@@ -23,6 +23,7 @@ mod progressive_video;
 mod projects;
 mod range_fetch;
 mod recording;
+mod singing;
 mod speaker;
 mod streams;
 mod tiktok;
@@ -199,6 +200,7 @@ pub fn run() {
             library::library_delete,
             video::audio_peaks,
             video::sound_steps,
+            singing::sound_notes,
             video::allow_asset,
             video::probe_media,
             video::release_asset,

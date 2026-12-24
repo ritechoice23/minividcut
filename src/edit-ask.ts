@@ -2,6 +2,7 @@
 // read while it is still being written: each complete operation is checked and shown on the
 // timeline straight away, and nothing is ever applied to the saved edit.
 
+import type { Range } from './clip'
 import { AgentFormatError } from './agents.ts'
 import { applyChanges, parseAssist, type AssistLine, type Change } from './edit-ai.ts'
 import type { EditDocument } from './edit-doc.ts'
@@ -202,7 +203,7 @@ export function askHistory(turns: readonly { request: string; reply: string; ste
 const QUIET = 0.08
 const MIN_QUIET = 1.2
 /** Long quiet stretches, measured from the loudness buckets the timeline draws. */
-export function soundNote(doc: EditDocument, peaks: Record<string, readonly number[] | undefined>) {
+export function soundNote(doc: EditDocument, peaks: Record<string, readonly number[] | undefined>, songs: ReadonlyMap<string, readonly Range[]> = new Map()) {
   const used = new Set(doc.items.flatMap(item => 'media' in item ? [item.media] : []))
   const notes = doc.media.flatMap(media => {
     const buckets = peaks[media.id]
@@ -219,5 +220,9 @@ export function soundNote(doc: EditDocument, peaks: Record<string, readonly numb
     }
     return quiet.length ? [`${media.id} is quiet at ${quiet.slice(0, 40).join(', ')} s of the footage.`] : []
   })
+  for (const media of doc.media) {
+    const sung = used.has(media.id) ? songs.get(media.id) ?? [] : []
+    if (sung.length) notes.push(`${media.id} has singing or music at ${sung.slice(0, 40).map(song => `${song.start.toFixed(1)}-${song.end.toFixed(1)}`).join(', ')} s of the footage. Keep it whole.`)
+  }
   return notes.length ? ['Measured sound:', ...notes].join('\n') : ''
 }

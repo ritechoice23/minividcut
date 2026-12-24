@@ -17,6 +17,9 @@ export const WORK_INTRO = [
   '- Each answer says what really changed. Believe it, not what you meant to do. If it went too far, use step-back and do it better.',
   '- Name items by id such as i3. Ids stay the same; scene numbers do not.',
   '- Speech recognition makes mistakes. Odd or repeated wording is not a retake unless the same thing is clearly said twice; then keep the better, usually the later one.',
+  '- Know what to leave alone. Singing and music are not dead air: keep a song whole or take all of it out, and never trim its lyrics, its breaks or its repeated lines. Words that repeat in a song, a prayer or a chant are meant.',
+  '- Silence can be meant too. Before you use cut-quiet, read what is said around the long pauses: after a strong or painful line, in prayer, before an answer, or where someone is moved, name them in “leave”. Laughter, tears and applause stay with the words that caused them. When you cannot tell, keep it.',
+  '- Only cut into songs, emotion or meant silence when the person asks for exactly that; then do it fully.',
   '- Hold back. No effect, sticker, font or colour that nobody asked for and that does not clearly help. Leave alone what is locked.',
   '- A marker with (todo) holds something the person asks for at that moment. When they want their markers done, take them from the last to the first, do what each name says around its time, and set it to ready with set-marker-state. Only they approve.',
   '- To find a shot by what is in it, look through the files with overview if you can see pictures.',
@@ -40,7 +43,7 @@ export const asksToFinish = (text: string) => /^(?:please )?finish (?:this|the|m
 
 export const FINISH_PLAN = [
   'The person wants this taken from raw footage to ready to export. Do not change anything yet. Read the words and the timeline, look for retakes and quiet stretches, and look at pictures if you can.',
-  'Then answer with your plan only: three to six short lines saying what you will take out and about how much, which line it opens on, and what you will do about captions, titles, cutaways, music, shape and sound. Be specific to this video. Leave out anything it does not need or that there is no material for.',
+  'Then answer with your plan only: three to six short lines saying what you will take out and about how much, which songs or quiet moments you will leave whole if there are any, which line it opens on, and what you will do about captions, titles, cutaways, music, shape and sound. Be specific to this video. Leave out anything it does not need or that there is no material for.',
   'End with one line asking them to say “go”, or what to change.',
 ].join('\n')
 
@@ -53,7 +56,7 @@ export const finishesAtOnce = (text: string) => {
 export const FINISH_STEPS = [
   'Work through your plan in this order, skipping what is not in it:',
   '1. Retakes, false starts and mistakes. Read the words again afterwards.',
-  '2. Quiet stretches and filler sounds. Keep a little breath; do not make it sound rushed.',
+  '2. Quiet stretches and filler sounds. Keep a little breath; do not make it sound rushed. Leave songs whole, and name the pauses that mean something in “leave”.',
   '3. The story: take out what goes nowhere, and open on a strong line if the start is slow.',
   '4. The picture: shape of the frame, cutaways where the footage has them, a small zoom on a few key lines at most.',
   '5. Captions in one style. Correct names and words that were clearly misheard.',
@@ -86,7 +89,7 @@ export const SERIES_PLAN = [
 
 export const SERIES_STEPS = [
   'Make the videos of your plan one after the other. For each one:',
-  '1. Read the words, then cut away everything that is not in this video. Take the retakes, long pauses and filler sounds out of what is left.',
+  '1. Read the words, then cut away everything that is not in this video. Take the retakes, long pauses and filler sounds out of what is left, but keep a song or an emotional moment whole.',
   '2. Make sure it opens on its strong line and ends cleanly. Someone who has not seen the rest must understand it.',
   '3. Give it its shape, captions, and a title or music only where they help. Keep one look over all of them.',
   '4. Save it with save-video. That checks it, and puts the timeline back so that the next one starts from the whole recording again.',
@@ -105,7 +108,7 @@ export const CRITIC_INTRO = [
 export const REVIEW_REQUEST = 'Look over this edit as a strict editor would, and tell me what to fix. Change nothing yet.'
 export const REVIEW_PLAN = [
   'Judge this edit as a strict editor who did not make it. Change nothing. Use check-edit, read every word as it plays, and look at pictures of the start, the cuts and the text if you can.',
-  'Look for: a weak first three seconds, parts that drag or repeat, a cut that jumps or breaks a sentence, text that is hard to read or covers a face, captions with wrong words, sound that jumps, and an ending that just stops.',
+  'Look for: a weak first three seconds, parts that drag or repeat, a cut that jumps or breaks a sentence, text that is hard to read or covers a face, captions with wrong words, sound that jumps, a song or an emotional moment that was cut short, and an ending that just stops.',
   'Answer with at most six points, the most harmful first. Each one: the time, what is wrong for a viewer, and the fix. Leave out taste and small things. If it is good, say so in one sentence and do not look for something to say.',
   'When there is something to fix, end with one line asking them to say “go” to have it fixed, or which points to leave.',
 ].join('\n')

@@ -9,7 +9,7 @@ import {
 } from '../clip'
 import type { DesignLayer } from '../design-layers'
 import { activeTime } from '../editor-store'
-import { cutTotal, findCuts, removeCuts, wordsIn } from '../tighten'
+import { tightenClips as tighten } from './tighten-clips'
 import {
   setClips, setDraftCaptions, setDraftDesign, setKeptRanges, setRange, setReviewIndex, setSections, setSelectedDesignId,
   setSelectedId,
@@ -144,31 +144,7 @@ export function useTimelineEditing(context: TimelineEditingContext) {
     setNotice('')
   }
 
-  // Cuts the dead air and filler words out of clips, using the words already heard.
-  // The clip stays one object: what remains becomes its segments, so it exports joined.
-  const tightenClips = (targets: Clip[]) => {
-    const planned = targets.filter(clip => !clipLocked(clip.id)).map(clip => {
-      const cuts = clipSegments(clip).flatMap(segment => findCuts(transcript, segment))
-      return { clip, cuts, next: cuts.length ? withSegments(clip, removeCuts(clipSegments(clip), cuts), duration) : null }
-    })
-    const changed = planned.filter((plan): plan is typeof plan & { next: Clip } => plan.next !== null)
-    if (!changed.length) {
-      setNotice(planned.some(plan => wordsIn(transcript, plan.clip).length)
-        ? 'No long pauses or filler words to remove.'
-        : 'MiniVidCut needs to hear the words first. Show what is said on the timeline, or let captions finish, then try again.')
-      return
-    }
-    recordEdit()
-    video.current?.pause()
-    stopSequence()
-    setClipPreview(null)
-    const byId = new Map(changed.map(plan => [plan.clip.id, { ...plan.next, transcriptEdited: true }]))
-    setClips(items => items.map(item => byId.get(item.id) ?? item))
-    setSelectedId(null)
-    setNotice('')
-    const removed = changed.reduce((total, plan) => total + cutTotal(plan.cuts), 0)
-    setEditStatus(`Removed ${removed.toFixed(1)}s of pauses and fillers from ${changed.length} ${changed.length === 1 ? 'clip' : 'clips'}. Undo brings them back.`)
-  }
+  const tightenClips = (targets: Clip[]) => void tighten(targets, transcript)
 
   const reviewSection = (parts: Range[], index: number) => {
     const section = parts[index]

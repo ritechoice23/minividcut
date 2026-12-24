@@ -5,6 +5,7 @@ import type { CaptionWord } from '../captions'
 import type { Range } from '../clip'
 import { isClip, isTimed, mediaById, rippleDelete, timelineToSource, trackWords, type EditDocument } from '../edit-doc.ts'
 import { validLanes } from '../edit-precision.ts'
+import { joinRanges, touches } from '../listening.ts'
 
 export type Spoken = CaptionWord & { track: string }
 /** One look at the words. Numbers only mean something for the words they were given to. */
@@ -40,7 +41,7 @@ export function phrases(words: readonly Spoken[], pause = 0.5): Phrase[] {
 
 export const MAX_READ = 1500
 /** The words as text. When there are more, the next part begins two lines back so no thought is split between two readings. A number stands before the first word of a line and every fourth one after it. */
-export function writeWords(words: readonly Spoken[], range: Range): { text: string; next?: number } {
+export function writeWords(words: readonly Spoken[], range: Range, songs: readonly Range[] = [], fills?: (gap: Range) => string): { text: string; next?: number } {
   const lines: string[] = []
   let shown = 0
   let before = 0
@@ -50,8 +51,8 @@ export function writeWords(words: readonly Spoken[], range: Range): { text: stri
     before = phrase.end
     if (phrase.end <= range.start || phrase.start >= range.end) continue
     if (shown >= MAX_READ) return { text: lines.join('\n'), next: (seen.at(-2) ?? phrase).start }
-    if (gap >= 1) lines.push(`   (${gap.toFixed(1)} s without words)`)
-    lines.push(`${phrase.start.toFixed(1)}s ${phrase.words.map((word, at) => at % 4 === 0 ? `#${phrase.from + at} ${word.text.trim()}` : word.text.trim()).join(' ')}`)
+    if (gap >= 1) lines.push(`   (${gap.toFixed(1)} s without words${fills ? `: ${fills({ start: phrase.start - gap, end: phrase.start })}` : ''})`)
+    lines.push(`${phrase.start.toFixed(1)}s ${touches(songs, phrase) ? '♪ ' : ''}${phrase.words.map((word, at) => at % 4 === 0 ? `#${phrase.from + at} ${word.text.trim()}` : word.text.trim()).join(' ')}`)
     shown += phrase.words.length
     seen.push(phrase)
   }
@@ -111,17 +112,6 @@ export function cutAround(words: readonly Spoken[], from: number, to: number, to
     from: { start: Math.max(0, middle(words[from - 1]) ?? 0, start - 0.15), end: Math.min(middle(first)!, start + 0.15) },
     to: { start: Math.max(middle(last)!, finish - 0.15), end: Math.min(middle(words[to + 1]) ?? Infinity, finish + 0.15) },
   }
-}
-
-/** Joins ranges that touch or leave less than `sliver` between them. */
-export function joinRanges(ranges: readonly Range[], sliver = 0.12): Range[] {
-  const joined: Range[] = []
-  for (const range of [...ranges].filter(entry => entry.end > entry.start).sort((a, b) => a.start - b.start)) {
-    const last = joined.at(-1)
-    if (last && range.start - last.end <= sliver) last.end = Math.max(last.end, range.end)
-    else joined.push({ ...range })
-  }
-  return joined
 }
 
 /**

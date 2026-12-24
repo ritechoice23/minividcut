@@ -8,6 +8,7 @@ import { mediaById, type ClipItem, type EditDocument } from '../edit-doc.ts'
 import type { Pin } from '../edit-director.ts'
 import { onlyFile, sampleFrames, storyboard } from '../edit-frames'
 import { fingerprint } from '../edit-cache.ts'
+import { heldNotes, loudnessSteps } from '../hearing.ts'
 import { addNote, addPast, ALL_VIDEOS, briefFor, forgetNotes, forgetRun, notesFor, pastFor, saveRun } from './keep.ts'
 import { aboutPlan, CRITIC_INTRO, CRITIC_TURN, FINISH_NOW, FINISH_PLAN, FINISH_STEPS, REVIEW_PLAN, REVIEW_STEPS, SERIES_PLAN, SERIES_STEPS, WORK_INTRO, workTurn } from './prompt.ts'
 import { createHearing, type Transcribe } from './hear.ts'
@@ -16,19 +17,10 @@ import { measurePicture, type Colour } from './picture.ts'
 import type { Reading } from './speech.ts'
 import { createWorker, MAX_LOOKS, MAX_SERIES_CALLS, type Helpers } from './worker.ts'
 
-const measured = new Map<string, Promise<Uint8Array | undefined>>()
-/** Loudness of a file every 20 ms. Measured once while the app is open. */
-function soundOf(doc: EditDocument, id: string): Promise<Uint8Array | undefined> {
+/** Measures one thing about the sound of a file that has any. */
+function soundOf(doc: EditDocument, id: string, measure: typeof loudnessSteps): Promise<Uint8Array | undefined> {
   const media = mediaById(doc, id)
-  if (!media || media.kind === 'image') return Promise.resolve(undefined)
-  const key = fingerprint(media)
-  let steps = measured.get(key)
-  if (!steps) {
-    steps = invoke<ArrayBuffer>('sound_steps', { path: media.path, duration: media.duration }).then(bytes => new Uint8Array(bytes), () => { measured.delete(key); return undefined })
-    if (measured.size >= 24) measured.delete(measured.keys().next().value!)
-    measured.set(key, steps)
-  }
-  return steps
+  return !media || media.kind === 'image' ? Promise.resolve(undefined) : measure(media)
 }
 
 /** At most this much of a clip is measured; the rest of a shot looks much the same. */
@@ -110,7 +102,7 @@ export async function workOn({ line, request, stage: phase, words, time, selecti
   /** The review and the second look are made by someone new, who only knows the edit. */
   const reviewing = phase?.job === 'review' && phase.part === 'plan'
   const helpers: Helpers = {
-      sound: media => soundOf(doc, media),
+      sound: media => soundOf(doc, media, loudnessSteps), notes: media => soundOf(doc, media, heldNotes),
       look: pictures ? (doc, times) => sampleFrames(doc, line.stopped, times) : undefined,
       show: draft => show(draft, true),
       stopped: line.stopped,

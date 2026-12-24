@@ -12,6 +12,7 @@ import {
 import { recipes, type Recipe } from './edit-styles'
 import { type EditDocument as Doc } from './edit-doc'
 import { toolDraft, tools as quickTools } from './edit-tools'
+import { hearEdit } from './hearing'
 import { presets } from './edit-director'
 import { shotCommand } from './edit-shotops'
 import { useEditPlayback } from './useEditPlayback'
@@ -335,7 +336,12 @@ export function useDirector(
       const tool = run && quickTools.find((t) => t.name.toLowerCase() === command)
       if (run && tool) {
         if (run.stream || run.before) throw Error('Finish the preview and return to the edited view first.')
-        amend(toolDraft(run.draft, tool.name, scope ?? null), tool.name)
+        if (tool.name === 'Tighten speech') void hearEdit(run.draft).then(heard => {
+          // Something else may have been previewed, kept or discarded while the sound was measured.
+          if (now.current.run !== run) return
+          try { amend(toolDraft(run.draft, tool.name, null, heard), tool.name) } catch (e) { report(e instanceof Error ? e.message : String(e)) }
+        })
+        else amend(toolDraft(run.draft, tool.name, scope ?? null), tool.name)
         return true
       }
       const pick = command.match(/^(play|show|preview|use) (?:cut |version )?([abc])$/)

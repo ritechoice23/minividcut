@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, AtSign, AudioLines, Captions, Clapperboard, Images,
 import { AGENT_CANCELED, AGENT_CHUNK_SECONDS, AgentFormatError, agentMeta, AGENTS, windowCues } from './agents.ts'
 import {
   applyChanges, assistIntro, assistLines, assistTimeline, assistTurn, buildEditPrompt, mergePlans, MAX_REQUEST, parseEditPlan, planToChanges,
-  targetMedia, tightenChanges, type AssistContext, type EditFocus, type EditPlan,
+  targetMedia, sparingSongs, tightenChanges, type AssistContext, type EditFocus, type EditPlan,
 } from './edit-ai.ts'
 import { matchedTime, whereChanged } from './edit-director.ts'
 import { askHistory, runAsk, settleChanges, soundNote, type AskProgress } from './edit-ask.ts'
@@ -35,13 +35,14 @@ import { slashMatches, slashQuery, translateLanguage } from './edit-slash.ts'
 import {translatedCues,translationPrompt,withTranslation} from './edit-translation'
 import {recipes,type Recipe} from './edit-styles'
 import {tools,toolDraft,type Tool} from './edit-tools'
+import { hearEdit, hearFile } from './hearing'
 import { JobQueue, type Job } from './edit-jobs.ts'
-import type { EditDocument } from './edit-doc.ts'
+import { isClip, type EditDocument } from './edit-doc.ts'
 import type { CaptionCue } from './captions'
 import type { Range } from './clip'
 import { seesEdit } from './preferences'
 import type { AgentId, Preferences } from './preferences'
-import { isTightenRequest } from './tighten'
+import { isTightenRequest, songsKept } from './tighten'
 import { capabilityHint } from './edit-shotops'
 
 /** At most this many stretches of ten minutes are read, so a very long talk cannot run for ever. */
@@ -227,8 +228,9 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     const look = async (doc: EditDocument) => seen ? sampleFrames(doc, line.stopped) : { times: [], images: [] }
     const turnFor = (doc: EditDocument, request: string, frames: number[]) => assistTurn({ frames,
       request, lines, context: payload.context, timeline: assistTimeline(doc, payload.time, payload.selection),
-      locks: pins.map(pin => pinName(doc, pin)), sound: soundNote(doc, loud),
+      locks: pins.map(pin => pinName(doc, pin)), sound: soundNote(doc, loud, songs),
     })
+    const songs = new Map([...await hearEdit(base)].map(([id, heard]) => [id, heard.songs]))
     const history = askHistory(turns.current)
     const before = await look(base)
     const result = await runAsk({
@@ -292,7 +294,9 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
         if (signal.stopped) throw new Error(AGENT_CANCELED)
         plans.push(await attempts(buildEditPrompt({ cues: part, focus }), 'edit', raw => parseEditPlan(raw, part, focus)))
       }
-      const changes = planToChanges(mergePlans(plans), payload.media)
+      const file = focus === 'cleanup' ? latest.current.doc.media.find(media => media.id === payload.media) : undefined
+      const songs = file ? (await hearFile(file, payload.cues))?.songs ?? [] : []
+      const changes = planToChanges(sparingSongs(mergePlans(plans), songs), payload.media)
       const reply = changes.length ? '' : focus === 'cleanup' ? 'I found nothing worth cutting.' : 'I didn’t find an opening line that beats yours.'
       return { reply, changes, ...(windows.length > MAX_WINDOWS ? { note: `It read the first ${Math.round(MAX_WINDOWS * AGENT_CHUNK_SECONDS / 60)} minutes of ${Math.round((payload.cues[payload.cues.length - 1]?.end ?? 0) / 60)}. To work on later parts, pick their words and ask again.` } : {}) }
     }, list => {
@@ -347,7 +351,8 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
   }, [view.log])
   useEffect(() => { if(focusSignal){if(seed)setText(seed);input.current?.focus()} }, [focusSignal])
 
-  const quick=(name:Tool)=>{
+  const quick=async(name:Tool)=>{
+    if(name==='Tighten speech')return tighten()
     try{onPreview(toolDraft(doc,name,selected),name)}catch(error){say('ai',error instanceof Error?error.message:'No changes available.')}
   }
 
@@ -369,12 +374,23 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     return false
   }
 
-  const tighten = () => {
+  const tightening = useRef(false)
+  const tighten = async () => {
+    if (tightening.current) return
     say('me', 'Tighten pauses and filler words')
     if (!doc.media.some(media => media.kind === 'video' && media.transcript.length)) { say('ai', 'I need the words first. On the Media tab, press the microphone next to a video.'); return }
-    const changes = tightenChanges(doc)
-    if (!changes.length) { say('ai', 'Nothing to tighten. There are no long pauses or filler words.'); return }
-    track(queue.current!.record(doc.id, 'Tighten pauses and filler words', { reply: `Found ${changes.map(change => change.detail).join('; ')}.`, changes }))
+    tightening.current = true
+    // Hours of sound take a while the first time.
+    const slow = window.setTimeout(() => say('note', 'Listening for pauses and singing…'), 800)
+    const heard = await hearEdit(doc).finally(() => { tightening.current = false; clearTimeout(slow) })
+    // The edit may have changed or been closed while its sound was measured.
+    const now = latest.current.doc
+    if (now.id !== doc.id) return
+    const changes = tightenChanges(now, heard)
+    const said = now.items.filter(isClip).map(clip => songsKept(heard.get(clip.media), [{ start: clip.sourceStart, end: clip.sourceStart + clip.length * (clip.props?.rate ?? 1) }])).find(Boolean)
+    const kept = said ? ` ${said}` : ''
+    if (!changes.length) { say('ai', `Nothing to tighten. There are no long pauses or filler words.${kept}`); return }
+    track(queue.current!.record(doc.id, 'Tighten pauses and filler words', { reply: `Found ${changes.map(change => change.detail).join('; ')}.${kept}`, changes }))
   }
 
   const preset = (focus: EditFocus) => {

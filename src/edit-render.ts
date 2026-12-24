@@ -2,6 +2,7 @@ import {
   editDuration,
   isTimed,
   isVisual,
+  laneOf,
   mediaById,
   trackCaptions,
   visualsAt,
@@ -21,12 +22,24 @@ export function setProps(doc: EditDocument, id: string, patch: Props): EditDocum
   const length = target.length * ratio
   if (length < 0.04) return doc
   if (ratio !== 1 && props.motion) props.motion = props.motion.map((k) => ({ ...k, at: k.at * ratio }))
+  const change = length - target.length
+  const after = (i: Item) => i !== target && i.start >= target.start + target.length - 0.00001
+  // Something on another lane that reaches past the start of the shot stays, so what follows it there
+  // moves up only as far as there is room.
+  const shifts = new Map<string, number>()
+  const lane = (i: Item) => i.track + ' ' + laneOf(i)
+  const shift = (i: Item) => {
+    const known = shifts.get(lane(i))
+    if (known !== undefined) return known
+    const mates = doc.items.filter((other) => lane(other) === lane(i) && other !== target)
+    const first = Math.min(...mates.filter(after).map((other) => other.start))
+    const room = lane(i) === lane(target) ? change : Math.max(0, ...mates.filter((other) => !after(other)).map((other) => other.start + other.length)) - first
+    const by = Math.max(change, Math.min(0, room))
+    shifts.set(lane(i), change > 0 ? change : by)
+    return shifts.get(lane(i))!
+  }
   const items = doc.items.map((i) =>
-    i === target
-      ? { ...i, props, length }
-      : i.start >= target.start + target.length - 0.00001 && ratio !== 1
-        ? { ...i, start: i.start + length - target.length }
-        : i,
+    i === target ? { ...i, props, length } : ratio !== 1 && after(i) ? { ...i, start: i.start + shift(i) } : i,
   )
   return { ...doc, items, updatedAt: Date.now() }
 }

@@ -16,9 +16,13 @@ export function replaceWords(doc: EditDocument, find: string, replacement: strin
     const done = replaceInCues(translation?.cues ?? entry.transcript, find, replacement, { ...how, at: only?.at })
     if (!done.count) return entry
     count += done.count
-    return translation
-      ? { ...entry, translations: entry.translations!.map(other => other === translation ? { ...other, cues: done.cues } : other) }
-      : { ...entry, transcript: done.cues }
+    // Every language has the same lines, so a line that goes from one goes from all of them.
+    const rest = <T,>(cues: readonly T[]) => cues.filter((_, line) => !done.gone.includes(line))
+    return {
+      ...entry,
+      transcript: translation ? rest(entry.transcript) : done.cues,
+      ...(entry.translations ? { translations: entry.translations.map(other => ({ ...other, cues: other === translation ? done.cues : rest(other.cues) })) } : {}),
+    }
   })
   return count ? { doc: { ...doc, media, updatedAt: Date.now() }, count } : { doc, count }
 }

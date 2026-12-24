@@ -21,3 +21,14 @@ export function useReveal(item: Item | undefined, seek: (time: number) => void) 
   }, [item, seek])
   return reveal
 }
+
+/** Lets go of picked words when the words of their track change, because their places then mean other words. */
+export function useStalePick(words: readonly { text: string; start: number }[], track: string, clear: (none: null) => void) {
+  const last = useRef({ words, track })
+  useEffect(() => {
+    const before = last.current
+    last.current = { words, track }
+    if (before.track === track && before.words !== words && (before.words.length !== words.length
+      || words.some((word, at) => word.text !== before.words[at].text || Math.abs(word.start - before.words[at].start) > 1e-6))) clear(null)
+  }, [words, track, clear])
+}

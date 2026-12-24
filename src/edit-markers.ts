@@ -1,7 +1,7 @@
 // Markers, snapping and closing gaps: the small timeline helpers the toolbar, the timeline view,
 // the keyboard and the assistant all share. Times are in seconds.
 
-import type { EditDocument, Item, Marker } from './edit-doc.ts'
+import { laneOf, type EditDocument, type Item, type Marker } from './edit-doc.ts'
 import { addMark, markNear, removeMark, setMarkState, stepMark, updateMark, type MarkState } from './shared/marks.ts'
 import { snapItem } from './shared/snap.ts'
 
@@ -67,6 +67,6 @@ export function rippleRemove(doc: EditDocument, id: string): EditDocument {
   const item = doc.items.find(entry => entry.id === id)
   if (!item) return doc
   const gap = item.length
-  const items: Item[] = doc.items.filter(entry => entry.id !== id).map(entry => entry.track === item.track && entry.start >= item.start + item.length - 1e-6 ? { ...entry, start: round(entry.start - gap) } : entry)
+  const items: Item[] = doc.items.filter(entry => entry.id !== id).map(entry => entry.track === item.track && laneOf(entry) === laneOf(item) && entry.start >= item.start + item.length - 1e-6 ? { ...entry, start: round(entry.start - gap) } : entry)
   return touch(doc, { items })
 }

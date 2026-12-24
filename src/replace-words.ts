@@ -57,15 +57,15 @@ function wordsOf(cue: CaptionCue): CaptionWord[] {
 /**
  * Writes what was found differently, exactly as typed. A phrase may run over two caption lines.
  * `at` limits it to the one place spoken at that moment. With nothing to put there, the words go
- * from the captions, and a line left empty goes with them.
+ * from the captions, and a line left empty goes with them; `gone` says which lines those were.
  */
-export function replaceInCues(cues: readonly CaptionCue[], find: string, replacement: string, options: FindOptions & { at?: number } = {}): { cues: CaptionCue[]; count: number } {
+export function replaceInCues(cues: readonly CaptionCue[], find: string, replacement: string, options: FindOptions & { at?: number } = {}): { cues: CaptionCue[]; count: number; gone: number[] } {
   const all = cues.flatMap((cue, line) => wordsOf(cue).map(word => ({ ...word, line })))
   const { at } = options
   const matches = matchesIn(all.map(word => word.text), find, options)
     .filter(({ from, to }) => at === undefined || (at >= all[from].start - 0.001 && at <= all[to].end + 0.001))
     .slice(0, at === undefined ? undefined : 1)
-  if (!matches.length) return { cues: [...cues], count: 0 }
+  if (!matches.length) return { cues: [...cues], count: 0, gone: [] }
   const lines = new Map<number, CaptionWord[]>()
   const put = (line: number, word: CaptionWord) => lines.set(line, [...lines.get(line) ?? [], word])
   const touched = new Set<number>()
@@ -91,6 +91,7 @@ export function replaceInCues(cues: readonly CaptionCue[], find: string, replace
   for (; next < all.length; next++) put(all[next].line, all[next])
   return {
     count: matches.length,
+    gone: [...touched].filter(line => !lines.has(line)),
     cues: cues.flatMap((cue, line) => {
       if (!touched.has(line)) return [cue]
       const words = (lines.get(line) ?? []).map(({ text, start, end }) => ({ text, start, end }))
@@ -101,16 +102,17 @@ export function replaceInCues(cues: readonly CaptionCue[], find: string, replace
   }
 }
 
-/** Spreads the new words over the moments of the old ones. */
+/** Spreads the new words over the time the old ones were spoken in, leaving out any silence between them. */
 function write(old: readonly (CaptionWord & { line: number })[], fresh: readonly string[], put: (line: number, word: CaptionWord) => void) {
   if (fresh.length === old.length) { old.forEach((word, at) => put(word.line, { ...word, text: fresh[at] })); return }
-  const [start, end] = [old[0].start, old[old.length - 1].end]
-  const step = (end - start) / fresh.length
+  let spoken = 0
+  const spans = old.map(word => { const from = spoken; spoken += Math.max(0.001, word.end - word.start); return { word, from, to: spoken } })
+  const step = spoken / fresh.length
   fresh.forEach((text, at) => {
-    const from = start + step * at
-    // A phrase over two lines stays in the line each of its words falls in.
-    const line = (old.filter(word => word.start <= from + 0.001).at(-1) ?? old[0]).line
-    const own = old.filter(word => word.line === line)
-    put(line, { text, start: Math.max(from, own[0].start), end: Math.min(from + step, own[own.length - 1].end) })
+    const [from, to] = [step * at, step * (at + 1)]
+    const first = spans.find(span => from < span.to - 1e-6) ?? spans[spans.length - 1]
+    // A phrase over two lines stays in the line each of its words begins in.
+    const last = spans.filter(span => span.word.line === first.word.line && span.from < to - 1e-6).at(-1) ?? first
+    put(first.word.line, { text, start: first.word.start + from - first.from, end: Math.min(last.word.end, last.word.start + to - last.from) })
   })
 }

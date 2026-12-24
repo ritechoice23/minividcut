@@ -152,13 +152,14 @@ export async function centerSpeaker(doc: EditDocument, clips: readonly ClipItem[
 const MOST_DOWN = 18
 /** Below this nobody hears the difference. */
 const SAME = 1
-/** Turns recordings down to the quietest of them. Items keep their differences within one recording. */
+/** Turns recordings down to the quietest of them, counting the volume each was already given. Items keep their differences within one recording. */
 export async function matchVolume(doc: EditDocument, loudness: (media: string) => Promise<number | null>) {
   const speaks = (item: Item) => (item.kind === 'clip' || item.kind === 'audio') && !item.props?.muted && !doc.tracks.find(track => track.id === item.track)?.muted && !!mediaById(doc, item.media)?.transcript.length
   const files = [...new Set(doc.items.flatMap(item => speaks(item) && 'media' in item ? [item.media] : []))]
   if (files.length < 2) throw Error('There is only one recording with speech, so there is nothing to match.')
   const levels = new Map<string, number>()
-  for (const file of files) { const level = await loudness(file); if (level !== null) levels.set(file, level) }
+  const given = (file: string) => Math.max(...doc.items.flatMap(item => speaks(item) && 'media' in item && item.media === file ? [item.props?.gain ?? 0] : []))
+  for (const file of files) { const level = await loudness(file); if (level !== null) levels.set(file, level + given(file)) }
   if (levels.size < 2) throw Error('Fewer than two recordings could be measured.')
   const lowest = Math.min(...levels.values())
   const down = new Map([...levels].map(([file, level]) => [file, -Math.round(Math.min(MOST_DOWN, level - lowest) * 2) / 2]))
@@ -166,7 +167,7 @@ export async function matchVolume(doc: EditDocument, loudness: (media: string) =
   let next = doc
   for (const item of doc.items) {
     const change = speaks(item) && 'media' in item ? down.get(item.media) ?? 0 : 0
-    if (change <= -SAME) next = setProps(next, item.id, { gain: Math.max(-60, change) })
+    if (change <= -SAME) next = setProps(next, item.id, { gain: Math.max(-60, (item.props?.gain ?? 0) + change) })
   }
-  return { doc: next, lines: [...levels].map(([file, level]) => `${mediaById(doc, file)?.name}: ${level.toFixed(1)} LUFS${down.get(file)! <= -SAME ? `, now ${down.get(file)} dB` : ''}.`) }
+  return { doc: next, lines: [...levels].map(([file, level]) => `${mediaById(doc, file)?.name}: ${level.toFixed(1)} LUFS${down.get(file)! <= -SAME ? `, turned down ${-down.get(file)!} dB` : ''}.`) }
 }

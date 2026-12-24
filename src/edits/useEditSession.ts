@@ -35,23 +35,24 @@ export function useEditSession({ hint, hintRef, setNotice, onList, fresh }: {
 
   const show = useCallback((next: EditDocument | null) => { docRef.current = next; setDoc(next) }, [])
 
-  /** Every change goes through here so it can be undone. A `key` joins a run of changes (a drag) into one. */
+  /** Every change goes through here so it can be undone. A `key` joins a run of changes (a drag) into one. False when it was refused. */
   const commit = useCallback((next: EditDocument, key?: string) => {
     const current = docRef.current
-    if (!current) return
+    if (!current) return false
     const step = commitStep(history.current, current, next, key)
-    if (!step) return
+    if (!step) return true
     if ('refused' in step) {
       // A stale result belongs to an edit the person has left; say nothing.
       if (step.refused === 'overlap') hint('This edit creates overlapping or invalid items. Move them apart first.')
       else if (step.refused === 'locked') hint('Unlock the affected track first.')
-      return
+      return false
     }
     history.current = step.history
     dirty.current = true
     show(step.doc)
     bump(value => value + 1)
     setNotice(shown => shown && shown === hintRef.current ? '' : shown)
+    return true
   }, [show, hint])
   const endRun = useCallback(() => { history.current = closeRun(history.current) }, [])
 
@@ -85,7 +86,8 @@ export function useEditSession({ hint, hintRef, setNotice, onList, fresh }: {
     if (!current || !dirty.current) return
     dirty.current = false
     const written = lastSaved.current
-    if (written && written.id === current.id && sameContent(written, current)) { saved('Saved'); return }
+    // A newer save still on its way would leave the disk behind what is shown.
+    if (written && written.id === current.id && !unsaved.current.has(current.id) && sameContent(written, current)) { saved('Saved'); return }
     unsaved.current.set(current.id,current)
     saved('Saving…')
     void store.save(current).then(() => {

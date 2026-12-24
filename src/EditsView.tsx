@@ -37,7 +37,7 @@ import { usePreviewChanges } from './edits/usePreviewChanges.ts'
 import { useAssistantRequests } from './edits/useAssistantRequests.ts'
 import { useEditMedia, useMediaPeaks, useMissingMedia } from './edits/useEditMedia.ts'
 import { mediaMenu, openEditMenu, type EditMenuContext } from './edits/edit-menus'
-import { useFollowPlayhead, useReveal } from './edits/usePlayheadView'
+import { useFollowPlayhead, useReveal, useStalePick } from './edits/usePlayheadView'
 import { EditInspectorPane } from './edits/EditInspectorPane'
 import { EditToolbar, ShortcutsHelp } from './edits/EditToolbar'
 import { markerMenu } from './edits/marker-menu'
@@ -152,8 +152,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
       return false
     }
     if (route === 'amend') return director.amend(next, label)
-    commit(next, runKey)
-    return true
+    return commit(next, runKey)
     // director.run/review are read fresh through refs below via re-render closures;
     // this callback is recreated when they change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -215,8 +214,9 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const top = screenDoc ? topVisualAt(screenDoc, time) : undefined
   /** The track new things go onto: the selected item's, else the one showing the picture, else the top one. */
   const targetTrack = (current: EditDocument) => (findItem(current,selected)?.track ?? topVisualAt(current,time)?.track ?? current.tracks[current.tracks.length - 1].id)
-  const wordTrack = screenDoc ? (item?.track ?? top?.track ?? screenDoc.tracks.find(track => trackHasWords(screenDoc, track.id))?.id ?? screenDoc.tracks[screenDoc.tracks.length - 1].id) : ''
+  const wordTrack = screenDoc ? (item?.track ?? screenDoc.tracks.find(track => track.id === wordSelection?.track)?.id ?? top?.track ?? screenDoc.tracks.find(track => trackHasWords(screenDoc, track.id))?.id ?? screenDoc.tracks[screenDoc.tracks.length - 1].id) : ''
   const words = useMemo(() => screenDoc && wordTrack ? trackWords(screenDoc, wordTrack) : [], [screenDoc, wordTrack])
+  useStalePick(words, wordTrack, setWordSelection)
   const picked = wordSelection && wordSelection.track === wordTrack ? wordSelection : null
 
   /** The words picked, as the AI sees them: lines of one video's transcript, in that video's own time. */

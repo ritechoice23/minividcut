@@ -268,7 +268,7 @@ export const ACTIONS: readonly ActionDef[] = [
   },
   {
     id: 'set-speed', label: 'Set the speed', group: 'Timing', needs: 'clip', keywords: 'slow fast rate retime',
-    description: 'Play a clip faster or slower. The clip gets shorter or longer to match and the items after it follow.', params: [...itemParams, { name: 'rate', type: 'number', hint: 'Speed from 0.25 (quarter) to 4 (four times)', min: 0.25, max: 2 }],
+    description: 'Play a clip faster or slower. The clip gets shorter or longer to match and the items after it follow.', params: [...itemParams, { name: 'rate', type: 'number', hint: 'Speed from 0.25 (quarter) to 4 (four times)', min: 0.25, max: 4 }],
     run: (ctx, args) => {
       const item = clipTarget(ctx, args)
       const rate = num(args, 'rate')
@@ -358,7 +358,7 @@ export const ACTIONS: readonly ActionDef[] = [
   {
     id: 'set-enhance', label: 'Clean up the sound', group: 'Sound', needs: 'item', keywords: 'noise reduction dialogue',
     description: 'Reduce background noise when exporting.', params: [...itemParams, { name: 'on', type: 'flag', hint: 'true to turn on (default)', optional: true }, { name: 'strength', type: 'number', hint: 'Noise taken out in dB: 6 light, 10 normal, 20 strong. Strong can make a voice sound hollow', optional: true, min: 3, max: 30 }],
-    run: (ctx, args) => setProps(ctx.doc, targetItem(ctx, args).id, { enhance: flag(args, 'on', true), ...(args.strength !== undefined ? { noise: num(args, 'strength') } : {}) }),
+    run: (ctx, args) => args.strength !== undefined && !(num(args, 'strength') >= 3 && num(args, 'strength') <= 30) ? fail('Noise clean-up goes from 3 to 30 dB.') : setProps(ctx.doc, targetItem(ctx, args).id, { enhance: flag(args, 'on', true), ...(args.strength !== undefined ? { noise: num(args, 'strength') } : {}) }),
   },
   {
     id: 'add-text', label: 'Add text', group: 'Text', keys: ['t'], keywords: 'title caption lower third',

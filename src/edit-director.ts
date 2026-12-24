@@ -219,6 +219,9 @@ export function matchedTime(a: Doc, b: Doc, time: number) {
     // The same occurrence, wherever it moved or was trimmed to.
     if (dest && isClip(dest)) {
       const rate = dest.props?.rate ?? 1
+      // A held picture is the same moment all the way, so the place within it is kept.
+      if (shot.props?.freeze || dest.props?.freeze) return dest.start + ((time - shot.start) * dest.length) / shot.length
+      if (dest.props?.reverse) return dest.start + Math.min(dest.length, Math.max(0, dest.length - (source - dest.sourceStart) / rate))
       const destEnd = dest.sourceStart + dest.length * rate
       if (source >= dest.sourceStart && source < destEnd) return dest.start + (source - dest.sourceStart) / rate
       if (source >= destEnd) return dest.start + dest.length

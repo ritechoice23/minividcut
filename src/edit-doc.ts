@@ -252,10 +252,14 @@ export function pieceSource(item: Timed, from: number, length: number) {
 export function sourceToTimeline(doc: EditDocument, mediaId: string, range: Range): Range[] {
   const found: Range[] = []
   for (const clip of doc.items.filter(isClip)) {
-    if (clip.media !== mediaId) continue
+    // A held picture shows one moment, and no stretch of its media.
+    if (clip.media !== mediaId || clip.props?.freeze) continue
     const from = Math.max(range.start, clip.sourceStart)
     const to = Math.min(range.end, clip.sourceStart + clip.length * (clip.props?.rate ?? 1))
-    if (to - from > 1e-6) found.push({ start: clip.start + (from - clip.sourceStart) / (clip.props?.rate ?? 1), end: clip.start + (to - clip.sourceStart) / (clip.props?.rate ?? 1) })
+    if (to - from <= 1e-6) continue
+    const [start, finish] = [(from - clip.sourceStart) / (clip.props?.rate ?? 1), (to - clip.sourceStart) / (clip.props?.rate ?? 1)]
+    // Played backwards, what comes last in the media is shown first.
+    found.push(clip.props?.reverse ? { start: end(clip) - finish, end: end(clip) - start } : { start: clip.start + start, end: clip.start + finish })
   }
   return found.sort((a, b) => a.start - b.start)
 }
@@ -379,6 +383,10 @@ export function addText(doc: EditDocument, where: { track: string; start: number
 
 // ----------------------------------------------------------------- cutting
 
+/** The movement of a piece that begins `cut` seconds into an item: it goes on from where it was. */
+const laterMotion = (props: Props, cut: number): Props =>
+  ({ ...props, motion: [{ ...position(props, cut), at: 0 }, ...(props.motion ?? []).filter(k => k.at > cut).map(k => ({ ...k, at: k.at - cut }))] })
+
 /** Cuts one item in two at `time`. Footage keeps its effects; the second half has no transition. */
 export function splitAt(doc: EditDocument, id: string, time: number): EditDocument {
   const item = findItem(doc, id)
@@ -386,9 +394,7 @@ export function splitAt(doc: EditDocument, id: string, time: number): EditDocume
   const cut = round(time - item.start)
   const second = { ...item, id: freshId(doc), start: round(item.start + cut), length: round(item.length - cut) } as Item
   if (isTimed(item) && isTimed(second)) second.sourceStart = pieceSource(item, time, round(item.length - cut))
-  if (item.props?.motion?.length) {
-    second.props = { ...item.props, motion:[{...position(item.props,cut),at:0}, ...item.props.motion.filter(k=>k.at>cut).map(k=>({...k,at:k.at-cut}))] }
-  }
+  if (item.props?.motion?.length) second.props = laterMotion(item.props, cut)
   if (isVisual(second)) delete second.transition
   const first: Item = { ...item, length: cut }
   if (isTimed(item) && isTimed(first) && (item.props?.reverse || item.props?.freeze)) first.sourceStart = pieceSource(item, item.start, cut)
@@ -429,6 +435,7 @@ export function rippleDelete(doc: EditDocument, range: Range, tracks?: readonly 
         const part = { ...item, id: before > MIN_ITEM ? nextId() : item.id, start: round(from), length: round(after), sourceStart: pieceSource(item, to, after) }
         // A transition belongs to the start of a clip, and this piece no longer starts where the clip did.
         if (isClip(part)) delete part.transition
+        if (item.props?.motion?.length) part.props = laterMotion(item.props, round(to - item.start))
         items.push(part)
       }
     } else {

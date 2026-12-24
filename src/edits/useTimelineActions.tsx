@@ -98,8 +98,7 @@ export function useTimelineActions({ targetDoc, applyEdit, time, item, top, pick
     if (!current) return
     const added = addText(current, { track: targetTrack(current), start: time })
     if (!added) return
-    applyEdit(added.doc, 'Text')
-    
+    if (!applyEdit(added.doc, 'Text')) return
     setSelected(added.id)
   }
   const place = (mediaId: string) => {
@@ -107,7 +106,7 @@ export function useTimelineActions({ targetDoc, applyEdit, time, item, top, pick
     if (!current) return
     const placed = placeMedia(current, mediaId, { track: targetTrack(current), start: time })
     if (!placed) { setNotice('There is no room for that at the playhead. Move the playhead to a gap, unlock the track, or drop it on another track.'); return }
-    applyEdit(placed.doc, 'Place media')
+    if (!applyEdit(placed.doc, 'Place media')) return
     setSelected(placed.id)
     // Say where it went: the playhead inside footage pushes it after that footage.
     const at = placed.doc.items.find(entry => entry.id === placed.id)

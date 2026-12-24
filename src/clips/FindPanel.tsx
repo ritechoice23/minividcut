@@ -26,7 +26,7 @@ export type FindTab = 'find' | 'time'
 export type FindPanelProps = {
   open: boolean
   onClose: () => void
-  askInput: RefObject<HTMLInputElement | null>
+  askInput: RefObject<HTMLTextAreaElement | null>
   tab: FindTab
   onTab: (tab: FindTab) => void
   /** A folder project with more than one video can search all of them. */
@@ -90,6 +90,13 @@ export function FindPanel(props: FindPanelProps) {
     return () => document.removeEventListener('pointerdown', close)
   }, [presetMenu])
   const searchFolder = folder.multiple && folder.whole
+  const search = () => {
+    const text = askInput.current?.value.trim() ?? ''
+    if (text.startsWith('/') && presetMatches[0]) { choosePreset(presetMatches[0]); return }
+    setPresetMenu(false)
+    props.onSearch(text.replace(/^\/.*$/, '') || DEFAULT_MOMENT_QUERY)
+  }
+  const resting = !searchFolder && !props.running && !props.moments.length
 
   return <section hidden={!props.open} className="find-panel" id="find-panel" aria-label="Find clips" onKeyDown={event => {
     if (event.key !== 'Escape') return
@@ -107,22 +114,18 @@ export function FindPanel(props: FindPanelProps) {
         options={[{ value: 'folder', label: `All ${folder.count} videos` }, { value: 'current', label: 'Current video' }]}
         onChange={value => folder.onWhole(value === 'folder')} />}
       <div className="find-ask-wrap">
-        <form className="find-ask" role="search" onSubmit={event => {
-          event.preventDefault()
-          const text = askInput.current?.value.trim() ?? ''
-          if (text.startsWith('/')) {
-            if (presetMatches[0]) choosePreset(presetMatches[0])
-            return
-          }
-          setPresetMenu(false)
-          props.onSearch(text || DEFAULT_MOMENT_QUERY)
-        }}>
+        <form className="find-ask" role="search" onSubmit={event => { event.preventDefault(); search() }}>
           <button type="button" className="find-menu-button" aria-label="Quick searches" aria-haspopup="menu" aria-expanded={presetMenu}
             title="Quick searches (or type / in the box)" onClick={() => { setPresetFilter(''); setPresetMenu(open => !open) }}>
             {props.running ? <LoaderCircle size={15} className="spin" aria-label="Finding clips" /> : <Sparkles size={15} />}
           </button>
-          <input ref={askInput} name="prompt" maxLength={240} aria-label="Describe the clips to find"
-            autoComplete="off" defaultValue={props.query} disabled={folder.searching || !props.canAsk || props.loading} placeholder="Describe the clips. Add “from 5:00:00” or “between 20 and 40 minutes” to search only part of the video"
+          <textarea ref={askInput} name="prompt" rows={3} maxLength={240} aria-label="Describe the clips to find"
+            autoComplete="off" defaultValue={props.query} disabled={folder.searching || !props.canAsk || props.loading} placeholder="What should the clips or shorts be about? For example: the funniest moments between 20 and 40 minutes"
+            onKeyDown={event => {
+              if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+              event.preventDefault()
+              if (!props.running && !props.loading && !folder.searching) search()
+            }}
             onChange={event => {
               const text = event.target.value
               if (text.startsWith('/')) { setPresetMenu(true); setPresetFilter(text.slice(1).trim().toLowerCase()) }
@@ -139,9 +142,13 @@ export function FindPanel(props: FindPanelProps) {
       {props.agentIssue && !props.running && <div className="agent-fix">
         <AgentSetup only={props.agentIssue} preferences={props.preferences} onPreferences={props.onPreferences} onDone={props.onAgentFixed} />
       </div>}
+      {resting && <div className="find-ideas" role="group" aria-label="Ideas">
+        {MOMENT_PRESETS.map(preset => <button key={preset.id} type="button" title={preset.request} disabled={props.loading || !props.canAsk}
+          onClick={() => choosePreset(preset)}>{PRESET_ICONS[preset.id]}{preset.label}</button>)}
+      </div>}
       <div className="find-options">
         <div className="find-row">
-          <span>Length</span>
+          <span>Up to</span>
           <div className="seg" role="group" aria-label="Maximum clip length">
             {[15, 30, 60].map(seconds => <button key={seconds} type="button" aria-pressed={props.length === seconds} onClick={() => props.onLength(seconds)}>{seconds}s</button>)}
             <label className="seg-custom"><input type="number" min={1} max={120} aria-label="Custom maximum seconds" value={props.length}
@@ -149,15 +156,15 @@ export function FindPanel(props: FindPanelProps) {
           </div>
         </div>
         <div className="find-row">
-          <span>Count</span>
+          <span>How many</span>
           <div className="seg" role="group" aria-label="Number of suggestions">
             {[3, 5, 10].map(count => <button key={count} type="button" aria-pressed={props.count === count} onClick={() => props.onCount(count)}>{count}</button>)}
             <label className="seg-custom"><input type="number" min={1} max={MAX_CLIPS} aria-label="Custom number of suggestions" value={props.count}
               onChange={event => { const value = event.target.valueAsNumber; if (Number.isFinite(value)) props.onCount(Math.max(1, Math.min(MAX_CLIPS, Math.round(value)))) }} /></label>
           </div>
-          <button className="button primary small" disabled={props.running || props.loading || folder.searching}
-            onClick={() => props.onSearch(askInput.current?.value.trim().replace(/^\/.*$/, '') || DEFAULT_MOMENT_QUERY)}><Sparkles size={14} /> Find</button>
         </div>
+        <button type="button" className="button primary find-go" disabled={props.running || props.loading || folder.searching}
+          onClick={search}><Sparkles size={14} /> {props.moments.length ? 'Find again' : 'Find clips'}</button>
       </div>
       {!searchFolder && <>
       {props.running ? <div className="find-progress">
@@ -165,7 +172,7 @@ export function FindPanel(props: FindPanelProps) {
         <button className="button outline small" onClick={props.onStop} disabled={props.stopping}>{props.stopping ? 'Stopping…' : 'Stop'}</button>
         <div className="thin-bar"><i style={{ width: `${Math.round((props.progress ?? 0) * 100)}%` }} /></div>
       </div> : props.message ? <p className="find-status" role="status">{props.message}</p>
-        : !props.moments.length && <p className="find-status">Describe what you want in plain words, like “the funniest moments”, or type / for ideas. {props.preferences.aiProvider === 'local'
+        : !props.moments.length && <p className="find-status">{props.preferences.aiProvider === 'local'
           ? <>The transcript is searched on this device. <button type="button" className="link-button" onClick={props.onOpenAiSettings}>Use Claude Code, Codex or OpenCode instead</button></>
           : `The transcript text is sent to ${agentMeta(props.preferences.aiProvider).name} to pick the clips.`}</p>}
       {props.moments.length > 0 && <ol className="find-results">{props.moments.map((moment, index) => {
@@ -174,12 +181,14 @@ export function FindPanel(props: FindPanelProps) {
         return <li key={key} className={props.picks.has(key) && !added ? 'picked' : ''}>
           <input type="checkbox" className="check" checked={added || props.picks.has(key)} disabled={added}
             aria-label={`Select suggestion ${index + 1}`} onChange={() => props.onTogglePick(key)} />
-          <span className="find-thumb" style={{ aspectRatio: props.aspect }}>{props.pictures[moment.start] && <img alt="" src={props.pictures[moment.start]} />}</span>
-          <span className="find-text"><q title={moment.text}>{moment.text}</q>
-            <small><span className="duration-chip">{clipDuration(moment.end - moment.start)}</span> {stamp(moment.start)} · <button className="link-button" disabled={!props.canPreview}
-              onClick={() => props.onPreview(moment)}><Play size={11} /> preview</button></small>
-            {moment.reason && <small className="find-reason">{moment.reason}</small>}</span>
-          <span className="find-rank" title="Order the AI ranked this suggestion">{added ? <><Check size={13} /> Added</> : `#${index + 1}`}</span>
+          <button type="button" className="find-thumb" style={{ aspectRatio: props.aspect }} disabled={!props.canPreview}
+            aria-label={`Preview suggestion ${index + 1}`} title="Preview" onClick={() => props.onPreview(moment)}>
+            {props.pictures[moment.start] && <img alt="" src={props.pictures[moment.start]} />}<Play size={16} aria-hidden="true" /></button>
+          <span className="find-text">
+            <small><span className="duration-chip">{clipDuration(moment.end - moment.start)}</span> {stamp(moment.start)}
+              <span className="find-rank" title="Order the AI ranked this suggestion">{added ? <><Check size={13} /> Added</> : `#${index + 1}`}</span></small>
+            <q title={moment.text}>{moment.text}</q>
+            {moment.reason && <small className="find-reason" title={moment.reason}>{moment.reason}</small>}</span>
         </li>
       })}</ol>}
       {props.moments.length > 0 && <div className="find-footer">
@@ -192,19 +201,18 @@ export function FindPanel(props: FindPanelProps) {
     </>}
     {folder.multiple && <div ref={folder.results} className="folder-search" hidden={!searchFolder || props.tab !== 'find'} />}
     {props.tab === 'time' && <div className="find-time">
-      <div className="find-time-head">
-        <span>Split the range into equal parts</span>
-        <div className="seg split-mode" role="group" aria-label="Split behavior">
-          <button type="button" aria-pressed={split.mode === 'mark'} onClick={() => split.onMode('mark')}>Mark only</button>
-          <button type="button" aria-pressed={split.mode === 'add'} onClick={() => split.onMode('add')}>Split &amp; add</button>
-        </div>
+      <div className="field-label">Parts of the trim range</div>
+      <div className="seg wide split-mode" role="group" aria-label="Split behavior">
+        <button type="button" aria-pressed={split.mode === 'mark'} onClick={() => split.onMode('mark')}>Only mark them</button>
+        <button type="button" aria-pressed={split.mode === 'add'} onClick={() => split.onMode('add')}>Add as clips</button>
       </div>
       <p className="find-status" id="split-outcome">{split.detail}</p>
+      <div className="field-label">Split every</div>
       <div className="find-presets" role="group" aria-label="Split the trim range" aria-describedby="split-outcome">
-        <button type="button" className="find-preset" disabled={split.disabled} onClick={split.atPlayhead}><Split size={13} /> At playhead</button>
         {[15, 30, 60, 120, 300].map(seconds => <button key={seconds} type="button" className="find-preset" disabled={split.disabled}
-          onClick={() => split.every(seconds)}><Split size={13} /> {seconds < 60 ? `Every ${seconds}s` : `Every ${seconds / 60} min`}</button>)}
+          aria-label={seconds < 60 ? `Every ${seconds} seconds` : `Every ${seconds / 60} min`} onClick={() => split.every(seconds)}>{seconds < 60 ? `${seconds}s` : `${seconds / 60} min`}</button>)}
       </div>
+      <button type="button" className="button outline small" disabled={split.disabled} onClick={split.atPlayhead}><Split size={13} /> Split in two at the playhead</button>
     </div>}
   </section>
 }

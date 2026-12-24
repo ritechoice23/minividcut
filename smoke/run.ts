@@ -117,7 +117,7 @@ export async function runSmoke() {
     ask.dispatchEvent(new Event('input', { bubbles: true }))
   }
   await wait(200)
-  if (find) button('Find', find)?.click()
+  if (find) button('Find clips', find)?.click()
   const found = await until(() => /Add \d clips?/.test(find?.innerText ?? ''), 12000)
   check('finds clips', found, found)
   if (find) startsWith('Add ', find)?.click()

@@ -79,7 +79,7 @@ export function usePickedCount() {
 /** The search running now. */
 export const momentJob: { current: MomentJob | null } = { current: null }
 /** The Find Clips request box, focused when the panel opens. */
-export const askInput: { current: HTMLInputElement | null } = { current: null }
+export const askInput: { current: HTMLTextAreaElement | null } = { current: null }
 
 /** Stops the running search: its speech request, its assistant request and any step waiting its turn. */
 export function stopMomentSearch() {

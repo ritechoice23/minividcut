@@ -1374,11 +1374,7 @@ button.ask kbd { color: var(--mute); }
 
 .find-ask { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 14px; border: 1px solid var(--edge); border-radius: 999px; background: #1a1814; color: var(--lime); }
 .find-ask:focus-within { border-color: #cefa7299; box-shadow: 0 0 0 3px #cefa7214; }
-.find-ask input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font-size: var(--type-base); }
-.find-ask input::placeholder { color: var(--dim); }
 .find-time { display: grid; gap: 8px; margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--hair); }
-.find-time-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--dim); font-size: var(--type-xs); font-weight: 600; letter-spacing: .12em; text-transform: uppercase; }
-.find-time-head .split-mode { margin: 0; text-transform: none; letter-spacing: 0; }
 
 /* ==== Polish: flat full-width layout, calmer sizes, no crowding ================ */
 
@@ -1400,7 +1396,6 @@ button.ask kbd { color: var(--mute); }
 .find-tabs button { gap: 6px; }
 .find-ask-wrap { position: relative; flex: none; }
 .find-ask { padding: 0 12px 0 5px; min-height: 38px; }
-.find-ask input { font-size: var(--type-base); }
 .find-menu-button { flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--lime); }
 .find-menu-button:hover { background: #26231f; }
 .find-menu { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; right: 0; max-height: min(340px, 50vh); overflow: auto; padding: 6px; border: 1px solid var(--edge); border-radius: var(--radius-lg); background: #1b1916; box-shadow: 0 14px 34px #000b; }
@@ -1410,16 +1405,12 @@ button.ask kbd { color: var(--mute); }
 .find-menu-empty { padding: 8px 10px; color: var(--mute); font-size: var(--type-base); line-height: 1.5; }
 .find-options { display: grid; gap: 10px; padding: 0 2px; border: 0; }
 .find-row { display: flex; align-items: center; gap: 10px; }
-.find-row > span { width: 42px; flex: none; color: var(--mute); font-size: var(--type-sm); }
-.find-row .button { margin-left: auto; }
-@media (max-width: 1180px) { .find-row { gap: 6px; } .find-row > span { width: 38px; } .find-row .button { padding-inline: 8px; } }
 .find-status, .find-progress { padding: 0 2px; }
 .find-results { gap: 2px; }
 .find-results li { gap: 10px; padding: 8px 6px; }
 .find-text q { font-size: var(--type-base); }
 .find-footer { position: sticky; bottom: 0; margin-top: auto; padding: 10px 2px 2px; background: linear-gradient(transparent, #0f0d0b 30%); }
 .find-time { margin-top: 0; padding-top: 0; border-top: 0; }
-.find-time-head { flex-wrap: wrap; text-transform: none; letter-spacing: 0; font-size: var(--type-base); font-weight: 400; color: var(--mute); }
 .find-presets { padding: 0; border: 0; }
 
 /* Sizes: headings stay in proportion with the rest of the interface. */

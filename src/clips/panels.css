@@ -1,6 +1,6 @@
 /* What is inside the tool panels of Clips. Every tab follows the same few rules: sections are parted by a
    line and a plain title, a label reads as a label, and a number sits on the right of its row. */
-.workspace.docked .sheet.right .field-label { margin: 14px 0 8px; padding-top: 12px; border-top: 1px solid var(--hair); color: var(--ink); font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.workspace.docked :is(.sheet.right, .find-panel) .field-label { margin: 14px 0 8px; padding-top: 12px; border-top: 1px solid var(--hair); color: var(--ink); font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; }
 .workspace.docked .sheet.right .sheet-body > .field-label:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .workspace.docked :is(.sheet.right, .editor-media-panel, .find-panel) .ui-tabs.wide button { flex: 1; }
 .workspace.docked .editor-media-panel label, .workspace.docked .sheet.right .caption-style label { display: grid; align-content: start; gap: 5px; min-width: 0; color: var(--ui-soft); font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; }
@@ -15,6 +15,34 @@
 .workspace.docked .percent-input .ui-figure { display: flex; width: 100%; height: 30px; padding: 0 5px 0 9px; border-color: var(--ui-edge); border-radius: 7px; background: var(--ui-field); }
 .workspace.docked .percent-input .ui-figure:focus-within { border-color: var(--ui-focus); }
 .workspace.docked.docked :is(.editor-media-panel, .sheet.right) .percent-input input { flex: 1; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+
+/* Find Clips: say it, or start from an idea; then how long, how many, and go. */
+.workspace.docked .find-ask { align-items: flex-start; gap: 4px; padding: 5px 8px 5px 4px; border-radius: 10px; background: var(--ui-field); }
+.find-ask textarea { flex: 1; min-width: 0; field-sizing: content; min-height: 58px; max-height: 130px; padding: 5px 0; border: 0; outline: 0; resize: none; background: none; color: var(--ink); font: inherit; font-size: 13px; line-height: 1.45; }
+.find-ask textarea::placeholder { color: var(--dim); }
+.find-ideas { display: flex; flex-wrap: wrap; gap: 6px; }
+.find-ideas button { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 1px solid var(--ui-line); border-radius: 999px; background: none; color: var(--ui-soft); font: inherit; font-size: 11.5px; cursor: pointer; }
+.find-ideas button svg { width: 12px; height: 12px; color: var(--lime); }
+.find-ideas button:hover:not(:disabled) { border-color: var(--ui-edge); background: var(--ui-hover); color: var(--ink); }
+.find-ideas button:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 1px; }
+.workspace.docked .find-options { flex: none; gap: 8px; padding: 12px 0 0; border-top: 1px solid var(--hair); }
+.workspace.docked .find-row { justify-content: space-between; gap: 8px; }
+.workspace.docked .find-row > span { width: auto; color: var(--ui-soft); font-size: 12px; white-space: nowrap; }
+.workspace.docked .find-go { width: 100%; min-height: 34px; margin: 4px 0 0; justify-content: center; }
+.workspace.docked .find-results li { align-items: flex-start; gap: 9px; padding: 9px 6px; border-radius: 8px; }
+.find-results .check { flex: none; margin-top: 2px; }
+.workspace.docked .find-thumb { position: relative; height: 64px; padding: 0; border: 0; cursor: pointer; }
+.find-thumb svg { position: absolute; inset: 0; margin: auto; padding: 5px; box-sizing: content-box; border-radius: 50%; background: #000a; color: #fff; opacity: 0; transition: opacity .12s; }
+.find-thumb:is(:hover, :focus-visible):not(:disabled) svg { opacity: 1; }
+.find-text small:first-child { display: flex; align-items: center; gap: 6px; }
+.workspace.docked .find-rank { margin-left: auto; font-size: 11px; }
+.find-text .find-reason { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-family: inherit; }
+.workspace.docked .find-footer { margin: auto -12px 0; padding: 10px 12px; background: #151411; }
+.workspace.docked .find-time { gap: 8px; }
+.workspace.docked .find-time .field-label:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.workspace.docked .find-time .field-label { margin-bottom: 0; }
+.workspace.docked .find-time .find-presets { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
+.workspace.docked .find-time .find-preset { justify-content: center; padding: 0 4px; font-size: 12px; }
 
 /* Captions */
 .workspace.docked .caption-style-panel.embedded { margin: 0; border: 0; }

@@ -7,7 +7,8 @@
       "has": [{ "type": "host", "value": "minividcut.vercel.app" }],
       "destination": "https://minividcut.zionstack.com/$1",
       "statusCode": 301
-    }
+    },
+    { "source": "/llm.txt", "destination": "/llms.txt", "statusCode": 301 }
   ],
   "rewrites": [
     { "source": "/googlec2cf9942e37f64a5.html", "destination": "/gv/google.txt" }

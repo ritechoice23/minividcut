@@ -64,6 +64,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en">
       <body>
+        <link rel="describedby" type="text/plain" href={abs("/llms.txt")} />
         <a className="skip" href="#main">Skip to content</a>
         <Header />
         <main id="main">{children}</main>

@@ -51,6 +51,10 @@ pub(crate) fn install(app: &AppHandle) {
     app.manage(engine);
 }
 
+pub(crate) fn busy(app: &tauri::AppHandle) -> bool {
+    app.state::<Arc<Engine>>().busy()
+}
+
 /// Keeps the window open while a take is running. The Record tab then asks what to do.
 pub(crate) fn guard(window: &tauri::Window, event: &tauri::WindowEvent) {
     if let tauri::WindowEvent::CloseRequested { api, .. } = event {

@@ -84,14 +84,14 @@ pub struct TitleEngine(Arc<Mutex<Option<Server>>>);
 /// (see `command`). macOS has no such switch, so there the engine is ended
 /// when the app closes it normally.
 #[cfg(not(windows))]
-mod job {
+pub(crate) mod job {
     pub fn adopt(_child: &std::process::Child) {}
 }
 
 /// Windows ends every process in a job object when the last handle to it
 /// closes, and that handle closes with MiniVidCut.
 #[cfg(windows)]
-mod job {
+pub(crate) mod job {
     use std::{
         ffi::c_void,
         os::windows::io::AsRawHandle,

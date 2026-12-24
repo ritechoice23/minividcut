@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
-import { isTauri } from '@tauri-apps/api/core'
+import { invoke, isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { check as checkTauri, type Update as TauriUpdate } from '@tauri-apps/plugin-updater'
 import { canStartUpdate, createDownloadTracker, createPendingInstall, describeUpdateError, parseReleaseNotes, updateReducer,
@@ -24,6 +24,9 @@ const infoFrom = (update: TauriUpdate): UpdateInfo => ({
   version: update.version,
   notes: parseReleaseNotes(update.body),
 })
+
+/** True while a recording, a live stream or an export would be lost if the app ended. */
+const appBusy = () => invoke<string | null>('app_busy').then(Boolean, () => false)
 
 const detailFrom = (error: unknown) => error instanceof Error ? error.message : String(error)
 
@@ -126,8 +129,13 @@ export function useAppUpdate(): AppUpdate {
     if (!found || busy.current || !canStartUpdate(statusRef.current.phase, failedStage.current, 'install')) return
     busy.current = true
     failedStage.current = 'install'
-    dispatch({ type: 'installing' })
     try {
+      if (await appBusy()) {
+        dispatch({ type: 'error', message: 'A recording, live stream or export is still running. Finish it, then restart to update.', detail: '' })
+        setDetailsOpen(true)
+        return
+      }
+      dispatch({ type: 'installing' })
       // On Windows this exits the app and launches the installer; the installer
       // relaunches MiniVidCut on the new version when it finishes.
       window.dispatchEvent(new Event('pagehide'))
@@ -166,6 +174,8 @@ export function useAppUpdate(): AppUpdate {
     let stop: (() => void) | undefined
     let disposed = false
     void getCurrentWindow().onCloseRequested(async event => {
+      // The app asks about unfinished work itself, and only then closes.
+      if (await appBusy()) return event.preventDefault()
       const found = updateRef.current
       if (!found || busy.current) return
       event.preventDefault()

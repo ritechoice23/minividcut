@@ -6,6 +6,7 @@ mod bookends;
 mod caption_overlay;
 mod caption_render;
 mod captions;
+mod closing;
 mod clip_color;
 mod edit_assets;
 mod edit_render;
@@ -67,8 +68,10 @@ pub fn run() {
         })
         .on_window_event(|_window, _event| {
             recording::commands::guard(_window, _event);
+            closing::guard(_window, _event);
         })
         .invoke_handler(tauri::generate_handler![
+            closing::app_busy,
             recording::studio_media::studio_tracks,
             recording::studio_media::studio_compare,
             recording::studio_media::studio_render,

@@ -463,12 +463,17 @@ pub struct ExportOptions {
     position: FramePosition,
     quality: Quality,
     /// Evens out the loudness of every clip. Off for files from older drafts.
-    #[serde(default)]
+    #[serde(default, rename = "levelAudio")]
     level_audio: bool,
 }
 
 /// Social platforms play at about -14 LUFS, so clips are brought to that.
-const LOUDNESS_FILTER: &str = "loudnorm=I=-14:TP=-1.5:LRA=11";
+/// The leveling works at 192 kHz inside, so the sound is brought back to the usual rate after it.
+const LOUDNESS_FILTER: &str = "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000";
+
+/// The most times one export opens its source. Windows limits how long a command may be, and
+/// every opening repeats the whole path, so a clip with more cuts shares each opening.
+const MAX_PART_INPUTS: usize = 64;
 
 pub(crate) fn command(tool: &str) -> Command {
     let executable = std::env::current_exe().expect("Could not locate the MiniVidCut executable");
@@ -583,12 +588,14 @@ fn probe_with_formats(path: PathBuf, formats: Option<&str>) -> Result<VideoInfo>
     let stream = &data["streams"][0];
     let mut width = stream["width"].as_u64().unwrap_or_default();
     let mut height = stream["height"].as_u64().unwrap_or_default();
-    if stream["side_data_list"][0]["rotation"]
-        .as_i64()
-        .unwrap_or_default()
-        % 180
-        != 0
-    {
+    // Phones can list other things (such as Dolby Vision) before the rotation.
+    let rotation = stream["side_data_list"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find_map(|item| item["rotation"].as_i64())
+        .unwrap_or_default();
+    if rotation % 180 != 0 {
         std::mem::swap(&mut width, &mut height);
     }
     let duration = [&stream["duration"], &data["format"]["duration"]]
@@ -947,11 +954,21 @@ pub struct VideoIdentity {
 
 impl VideoIdentity {
     fn matches(&self, video: &VideoInfo) -> bool {
+        // Older drafts of some phone videos were saved with the two sides swapped.
         self.duration == video.duration
-            && self.width == video.width
-            && self.height == video.height
+            && ((self.width, self.height) == (video.width, video.height)
+                || (self.height, self.width) == (video.width, video.height))
             && self.bytes == video.bytes
     }
+}
+
+#[cfg(test)]
+#[test]
+fn the_loudness_setting_arrives_from_the_interface() {
+    let sent = r#"{"format":"portrait","framing":"fit","position":{"x":50,"y":50},"quality":"compact","levelAudio":true}"#;
+    assert!(serde_json::from_str::<ExportOptions>(sent).unwrap().level_audio);
+    let older = sent.replace(r#","levelAudio":true"#, "");
+    assert!(!serde_json::from_str::<ExportOptions>(&older).unwrap().level_audio);
 }
 
 #[cfg(test)]
@@ -1827,16 +1844,21 @@ fn encode_with_threads(
         Some(_) => audio_stream(path, None)?,
         None => true,
     };
+    // How many parts share one opening of the file. Parts are read in order, so sharing needs them sorted.
+    let shared = parts
+        .filter(|parts| parts.windows(2).all(|pair| pair[0].end <= pair[1].start))
+        .map_or(1, |parts| parts.len().div_ceil(MAX_PART_INPUTS));
     match parts {
         // Each range is opened and seeked on its own, so only the footage that
         // is kept is ever decoded.
         Some(parts) => {
-            for part in parts {
+            for group in parts.chunks(shared) {
+                let (start, end) = (group[0].start, group[group.len() - 1].end);
                 cmd.args([
                     "-ss",
-                    &format!("{:.6}", part.start.max(0.0)),
+                    &format!("{:.6}", start.max(0.0)),
                     "-t",
-                    &format!("{:.6}", (part.end - part.start).max(0.0)),
+                    &format!("{:.6}", (end - start).max(0.0)),
                 ]);
                 input(&mut cmd, path);
             }
@@ -1847,7 +1869,7 @@ fn encode_with_threads(
         }
     }
     let mut graph = Vec::new();
-    let mut next_input = parts.map_or(1, <[Clip]>::len);
+    let mut next_input = parts.map_or(1, |parts| parts.len().div_ceil(shared));
     // Where the main picture and sound come from: the source file itself, or
     // the joined kept ranges.
     // The joined sound only goes where it is used; a filter output that nothing
@@ -1859,9 +1881,26 @@ fn encode_with_threads(
     };
     let (main_video_label, main_audio_label) = if let Some(parts) = parts {
         let mut order = String::new();
+        if shared > 1 {
+            for (input, group) in parts.chunks(shared).enumerate() {
+                let outputs = |kind: &str| (0..group.len()).map(|at| format!("[cut_{kind}{}]", input * shared + at)).collect::<String>();
+                graph.push(format!("[{input}:V:0]split={}{}", group.len(), outputs("v")));
+                if source_audio {
+                    graph.push(format!("[{input}:a:0]aresample=48000:async=1:first_pts=0,asplit={}{}", group.len(), outputs("a")));
+                }
+            }
+        }
         for (index, part) in parts.iter().enumerate() {
-            graph.push(format!("[{index}:V:0]setpts=PTS-STARTPTS[part_v{index}]"));
-            if source_audio {
+            let from = part.start - parts[index / shared * shared].start;
+            let length = part.end - part.start;
+            if shared > 1 {
+                graph.push(format!("[cut_v{index}]trim=start={from:.6}:duration={length:.6},setpts=PTS-STARTPTS[part_v{index}]"));
+            } else {
+                graph.push(format!("[{index}:V:0]setpts=PTS-STARTPTS[part_v{index}]"));
+            }
+            if source_audio && shared > 1 {
+                graph.push(format!("[cut_a{index}]atrim=start={from:.6}:duration={length:.6},asetpts=PTS-STARTPTS[part_a{index}]"));
+            } else if source_audio {
                 graph.push(format!("[{index}:a:0]aresample=48000:async=1:first_pts=0,asetpts=PTS-STARTPTS[part_a{index}]"));
             } else {
                 graph.push(format!(
@@ -1982,13 +2021,15 @@ fn encode_with_threads(
         }
         other => other,
     };
+    // The graph goes in a file, because it can be longer than a command may be on Windows.
+    let mut graph_file = tempfile::NamedTempFile::new().map_err(|error| error.to_string())?;
     if !graph.is_empty() {
-        cmd.args([
-            "-filter_complex_threads",
-            &side_threads,
-            "-filter_complex",
-            &graph.join(";"),
-        ]);
+        use std::io::Write;
+        graph_file
+            .write_all(graph.join(";").as_bytes())
+            .map_err(|error| error.to_string())?;
+        cmd.args(["-filter_complex_threads", &side_threads, "-/filter_complex"])
+            .arg(graph_file.path());
     }
     if let Some((_, preview_scale)) = assembly {
         cmd.args([
@@ -2050,6 +2091,7 @@ fn encode_with_threads(
         .stderr(log)
         .spawn()
         .map_err(|error| launch_error("ffmpeg", error))?;
+    crate::titles::job::adopt(&child);
     let stdout = BufReader::new(child.stdout.take().expect("FFmpeg stdout was piped"));
     let status = std::thread::scope(|scope| {
         let (send, receive) = std::sync::mpsc::channel();
@@ -2686,6 +2728,21 @@ pub fn cancel_export(app: AppHandle, job_id: String, indices: Option<Vec<usize>>
         stop_clips(job, indices.as_deref());
     }
     Ok(())
+}
+
+impl Exports {
+    pub(crate) fn running(&self) -> bool {
+        self.batch.lock().is_ok_and(|active| active.is_some())
+    }
+
+    /// Stops every clip that is being made.
+    pub(crate) fn stop(&self) {
+        if let Ok(active) = self.batch.lock() {
+            if let Some(job) = active.as_ref() {
+                stop_clips(job, None);
+            }
+        }
+    }
 }
 
 fn stop_clips(job: &ActiveExport, indices: Option<&[usize]>) {
@@ -3795,6 +3852,40 @@ mod tests {
             assert_eq!((info.width, info.height), (320, 180));
             assert!(audio_stream(&destination, None).unwrap(), "the export always has a sound track after a join");
         }
+    }
+
+    /// Hundreds of cuts once made a command longer than Windows allows.
+    #[test]
+    fn a_clip_with_hundreds_of_cuts_keeps_its_length_sound_and_pictures() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = joined_test_source(folder.path(), "320x180", 30, true);
+        // Two frames kept out of every three, for 300 parts.
+        let parts: Vec<Clip> = (0..300).map(|at| Clip { start: at as f64 * 0.1, end: at as f64 * 0.1 + 2.0 / 30.0 }).collect();
+        let destination = folder.path().join("cuts.mp4");
+        encode_with_threads(
+            &source, Clip { start: 0.0, end: 20.0 }, Some(&parts), "scale=320:180", Quality::Compact.args(), &destination,
+            CaptionLayers::default(), None, None, &AtomicBool::new(false), DEFAULT_JOB_THREADS, false, true, 1.0, |_| {},
+        ).unwrap();
+        let info = probe(destination.clone()).unwrap();
+        assert!((info.duration - 20.0).abs() < 0.2, "got {}", info.duration);
+        let mut read = ffprobe_rate(&destination);
+        read.retain(|c| !c.is_whitespace());
+        assert_eq!(read, "48000", "leveling the loudness keeps the usual sample rate");
+        // The picture at 10 s of the clip is the one at 15 s of the source.
+        let still = |path: &Path, at: &str| {
+            let mut cmd = ffmpeg();
+            cmd.args(["-ss", at]);
+            output(input(&mut cmd, path).args(["-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1"]), "ffmpeg", "Could not read a frame").unwrap().stdout
+        };
+        let apart = |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| f64::from(a.abs_diff(*b))).sum::<f64>() / a.len() as f64;
+        let made = still(&destination, "10.01");
+        let (right, wrong) = (apart(&made, &still(&source, "15.01")), apart(&made, &still(&source, "10.01")));
+        assert!(right * 2.0 < wrong, "right {right}, wrong {wrong}");
+    }
+
+    fn ffprobe_rate(path: &Path) -> String {
+        let made = output(command("ffprobe").args(["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=sample_rate", "-of", "csv=p=0"]).arg(path), "ffprobe", "Could not read the sound").unwrap();
+        String::from_utf8_lossy(&made.stdout).into_owned()
     }
 
     #[test]

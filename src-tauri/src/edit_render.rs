@@ -107,11 +107,14 @@ fn duck_filters(regions: &[[f64; 2]], level: f64, fade: f64) -> String {
 struct Render {
     fps: u32,
     child: Child,
-    file: NamedTempFile,
+    /// Taken out when it is put where the person asked for it.
+    file: Option<NamedTempFile>,
     destination: PathBuf,
     frames: u32,
     expected: u32,
     _filter: NamedTempFile,
+    /// Sounds mixed ahead of time, read by the encoder until it ends.
+    _mixed: Vec<NamedTempFile>,
 }
 
 impl Drop for Render {
@@ -123,6 +126,160 @@ impl Drop for Render {
 
 #[derive(Default)]
 pub struct EditRender(Mutex<Option<Render>>);
+
+impl EditRender {
+    pub(crate) fn running(&self) -> bool {
+        // The slot is locked for as long as an export takes to start.
+        self.0.try_lock().map_or(true, |slot| slot.is_some())
+    }
+
+    /// Stops the encoder and removes its temporary file.
+    pub(crate) fn stop(&self) {
+        if let Ok(mut slot) = self.0.lock() {
+            drop(slot.take());
+        }
+    }
+}
+
+/// The most sounds one command mixes. Windows limits how long a command may be, and each sound
+/// repeats the whole path of its file, so an edit with more is mixed in groups first.
+const MAX_SOUNDS: usize = 64;
+
+/// Checks every sound and leaves out those whose file has none.
+fn audible(sounds: Vec<Sound>) -> Result<Vec<Sound>, String> {
+    // Whether a file has sound is asked once per file.
+    let mut has_audio: HashMap<PathBuf, bool> = HashMap::new();
+    let mut kept = Vec::with_capacity(sounds.len());
+    for s in sounds {
+        if [s.start, s.source_start, s.length, s.fade_in, s.fade_out]
+            .iter()
+            .any(|n| !(0.0..=172800.).contains(n))
+            || !(0.0..=4.).contains(&s.gain)
+            || !(0.25..=4.).contains(&s.rate)
+            || s.length <= 0.
+            || s.duck.len() > 1000
+            || !(0.001..=1.).contains(&s.duck_level)
+            || !(0.01..=5.).contains(&s.duck_fade)
+        {
+            return Err("Invalid audio envelope.".into());
+        }
+        if s.duck.iter().any(|[a, b]| !a.is_finite() || !b.is_finite() || b <= a) {
+            return Err("Invalid ducking region".into());
+        }
+        if !has_audio.contains_key(&s.path) {
+            video::peak_source(&s.path)?;
+            let found = video::audio_stream(&s.path, None)?;
+            has_audio.insert(s.path.clone(), found);
+        }
+        if has_audio[&s.path] {
+            kept.push(s);
+        }
+    }
+    Ok(kept)
+}
+
+/// Mixes groups of sounds into files until few enough are left for one command. Each file
+/// covers only the time its own sounds play in.
+fn premix(mut sounds: Vec<Sound>, files: &mut Vec<NamedTempFile>) -> Result<Vec<Sound>, String> {
+    while sounds.len() > MAX_SOUNDS {
+        sounds.sort_by(|a, b| a.start.total_cmp(&b.start));
+        let mut groups = Vec::new();
+        for group in sounds.chunks(MAX_SOUNDS) {
+            let origin = group[0].start;
+            let end = group.iter().map(|s| s.start + s.length).fold(origin, f64::max);
+            let file = tempfile::Builder::new()
+                .suffix(".wav")
+                .tempfile()
+                .map_err(|e| e.to_string())?;
+            let mut cmd = video::ffmpeg();
+            let graph = mix_inputs(&mut cmd, group, 0, origin)? + "[mix]";
+            let mut filter = NamedTempFile::new().map_err(|e| e.to_string())?;
+            filter.write_all(graph.as_bytes()).map_err(|e| e.to_string())?;
+            // Unrounded samples, so nothing is lost or clipped before the final mix.
+            let done = cmd
+                .arg("-/filter_complex")
+                .arg(filter.path())
+                .args(["-map", "[mix]", "-c:a", "pcm_f32le", "-rf64", "auto", "-y"])
+                .arg(file.path())
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .status()
+                .map_err(|e| e.to_string())?;
+            if !done.success() {
+                return Err("Could not mix the sound of this edit.".into());
+            }
+            groups.push(Sound {
+                path: file.path().to_owned(),
+                start: origin,
+                source_start: 0.,
+                length: end - origin,
+                gain: 1.,
+                fade_in: 0.,
+                fade_out: 0.,
+                rate: 1.,
+                reverse: false,
+                enhance: false,
+                noise: default_noise(),
+                repeats: 0,
+                duck: Vec::new(),
+                duck_level: default_duck_level(),
+                duck_fade: default_duck_fade(),
+            });
+            files.push(file);
+        }
+        sounds = groups;
+    }
+    Ok(sounds)
+}
+
+/// Adds every sound to the command and returns the filters that place and mix them, with time
+/// counted from `origin`. `opened` is how many inputs the command already has.
+///
+/// Each sound gets its own input: two sounds read from one input (a clip split in two) make
+/// ffmpeg wait on each other and the encode never finishes.
+fn mix_inputs(cmd: &mut std::process::Command, sounds: &[Sound], opened: usize, origin: f64) -> Result<String, String> {
+    let mut graph = String::new();
+    let mut labels = String::new();
+    for (k, s) in sounds.iter().enumerate() {
+        if s.repeats > 0 {
+            cmd.args(["-stream_loop", &s.repeats.to_string()]);
+        }
+        video::input(cmd, &s.path);
+        let input = opened + k;
+        let duration = s.length * s.rate;
+        graph += &format!(
+            "[{input}:a:0]atrim=start={}:duration={duration},asetpts=PTS-STARTPTS,aresample=48000",
+            s.source_start
+        );
+        if s.reverse {
+            graph += ",areverse"
+        }
+        graph += &tempo_filters(s.rate);
+        if s.enhance {
+            graph += &format!(",{}", crate::edit_assets::noise_filter(s.noise))
+        }
+        graph += &format!(",volume={}", s.gain);
+        if s.fade_in > 0. {
+            graph += &format!(",afade=t=in:d={}", s.fade_in.min(s.length))
+        }
+        if s.fade_out > 0. {
+            graph += &format!(
+                ",afade=t=out:st={}:d={}",
+                (s.length - s.fade_out).max(0.),
+                s.fade_out.min(s.length)
+            )
+        }
+        if !s.duck.is_empty() {
+            graph += &format!(",{}", duck_filters(&s.duck, s.duck_level, s.duck_fade));
+        }
+        graph += &format!(
+            ",adelay={}S:all=1[a{k}];",
+            ((s.start - origin) * 48000.).round() as u64
+        );
+        labels += &format!("[a{k}]");
+    }
+    Ok(format!("{graph}{labels}amix=inputs={}:normalize=0", sounds.len()))
+}
 
 fn begin(destination: PathBuf, expected: u32, sounds: Vec<Sound>) -> Result<Render, String> {
     begin_at(destination, expected, 30, None, sounds)
@@ -177,82 +334,13 @@ fn begin_at(
         "-i",
         "pipe:0",
     ]);
-    // Whether a file has sound is asked once per file. Each sound still gets its own
-    // input: two sounds read from one input (a clip split in two) make ffmpeg wait on
-    // each other and the encode never finishes.
-    let mut has_audio: HashMap<PathBuf, bool> = HashMap::new();
-    let mut opened = 0usize;
-    let mut graph = String::new();
-    let mut labels = String::new();
-    for (k, s) in sounds.iter().enumerate() {
-        if [s.start, s.source_start, s.length, s.fade_in, s.fade_out]
-            .iter()
-            .any(|n| !(0.0..=172800.).contains(n))
-            || !(0.0..=4.).contains(&s.gain)
-            || !(0.25..=4.).contains(&s.rate)
-            || s.length <= 0.
-            || s.duck.len() > 1000
-            || !(0.001..=1.).contains(&s.duck_level)
-            || !(0.01..=5.).contains(&s.duck_fade)
-        {
-            return Err("Invalid audio envelope.".into());
-        }
-        if !has_audio.contains_key(&s.path) {
-            video::peak_source(&s.path)?;
-            let found = video::audio_stream(&s.path, None)?;
-            has_audio.insert(s.path.clone(), found);
-        }
-        if !has_audio[&s.path] {
-            continue;
-        }
-        if s.repeats > 0 {
-            cmd.args(["-stream_loop", &s.repeats.to_string()]);
-        }
-        video::input(&mut cmd, &s.path);
-        opened += 1;
-        let input = opened;
-        let duration = s.length * s.rate;
-        graph += &format!(
-            "[{input}:a:0]atrim=start={}:duration={duration},asetpts=PTS-STARTPTS,aresample=48000",
-            s.source_start
-        );
-        if s.reverse {
-            graph += ",areverse"
-        }
-        graph += &tempo_filters(s.rate);
-        if s.enhance {
-            graph += &format!(",{}", crate::edit_assets::noise_filter(s.noise))
-        }
-        graph += &format!(",volume={}", s.gain);
-        if s.fade_in > 0. {
-            graph += &format!(",afade=t=in:d={}", s.fade_in.min(s.length))
-        }
-        if s.fade_out > 0. {
-            graph += &format!(
-                ",afade=t=out:st={}:d={}",
-                (s.length - s.fade_out).max(0.),
-                s.fade_out.min(s.length)
-            )
-        }
-        if !s.duck.is_empty() {
-            for [a, b] in &s.duck {
-                if !a.is_finite() || !b.is_finite() || b <= a {
-                    return Err("Invalid ducking region".into());
-                }
-            }
-            graph += &format!(",{}", duck_filters(&s.duck, s.duck_level, s.duck_fade));
-        }
-        graph += &format!(
-            ",adelay={}S:all=1[a{k}];",
-            (s.start * 48000.).round() as u64
-        );
-        labels += &format!("[a{k}]");
-    }
+    let mut mixed = Vec::new();
+    let sounds = premix(audible(sounds)?, &mut mixed)?;
     let mut filter = NamedTempFile::new().map_err(|e| e.to_string())?;
     let length = expected as f64 / fps as f64;
-    if !labels.is_empty() {
-        let count = labels.matches('[').count();
-        graph+=&format!("{labels}amix=inputs={count}:normalize=0,{master},apad,atrim=duration={length}[mix]");
+    if !sounds.is_empty() {
+        let mut graph = mix_inputs(&mut cmd, &sounds, 1, 0.)?;
+        graph += &format!(",{master},apad,atrim=duration={length}[mix]");
         filter
             .write_all(graph.as_bytes())
             .map_err(|e| e.to_string())?;
@@ -280,14 +368,16 @@ fn begin_at(
         .stdout(Stdio::null())
         .spawn()
         .map_err(|e| e.to_string())?;
+    crate::titles::job::adopt(&child);
     Ok(Render {
         fps,
         child,
-        file,
+        file: Some(file),
         destination,
         frames: 0,
         expected,
         _filter: filter,
+        _mixed: mixed,
     })
 }
 
@@ -314,16 +404,19 @@ impl Render {
         drop(self.child.stdin.take());
     }
     /// Checks a finished encode and puts the file where the person asked for it.
-    fn conclude(self, status: std::process::ExitStatus) -> Result<(), String> {
+    fn conclude(mut self, status: std::process::ExitStatus) -> Result<(), String> {
         if self.frames != self.expected || !status.success() {
             return Err("Could not finish encoding the edit.".into());
         }
-        let info = video::probe(self.file.path().to_owned())?;
+        let file = self.file.take().ok_or("Export stopped")?;
+        let info = video::probe(file.path().to_owned())?;
         if (info.duration - self.frames as f64 / self.fps as f64).abs() > 0.05 {
             return Err("The exported duration does not match the edit.".into());
         }
-        std::fs::hard_link(self.file.path(), &self.destination)
-            .map_err(|e| format!("Could not finalize MP4: {e}"))
+        // Never replaces a file, and works on drives that have no links, such as USB sticks.
+        file.persist_noclobber(&self.destination)
+            .map(drop)
+            .map_err(|e| format!("Could not finalize MP4: {}", e.error))
     }
     #[cfg(test)]
     fn finish(mut self) -> Result<(), String> {
@@ -600,6 +693,51 @@ mod tests {
             .expect("the encode did not finish in a minute");
         result.unwrap();
         assert!(path.exists());
+    }
+
+    /// An edit with hundreds of cuts once made a command longer than Windows allows.
+    #[test]
+    fn hundreds_of_sounds_are_mixed_in_their_places() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("a folder with quite a long name, as real ones often have, to fill the command".repeat(2));
+        std::fs::create_dir(&folder).unwrap();
+        let tone = folder.join("tone.wav");
+        assert!(video::ffmpeg().args(["-f", "lavfi", "-i", "sine=frequency=440:duration=1"]).arg(&tone).status().unwrap().success());
+        let frame = video::ffmpeg()
+            .args(["-f", "lavfi", "-i", "color=c=black:size=160x90", "-frames:v", "1", "-c:v", "mjpeg", "-f", "image2pipe", "-"])
+            .output().unwrap().stdout;
+        // Four hundred 10 ms sounds, one every 25 ms, all in the first and last quarter.
+        let sounds: Vec<Sound> = (0..400).map(|at| Sound {
+            path: tone.clone(),
+            start: if at < 200 { at as f64 * 0.025 } else { 10. + at as f64 * 0.025 },
+            source_start: 0.1, length: 0.01, gain: 1., fade_in: 0., fade_out: 0., rate: 1., reverse: false,
+            enhance: false, noise: 10., repeats: 0, duck: vec![], duck_level: 0.251189, duck_fade: 0.2,
+        }).collect();
+        let path = dir.path().join("many.mp4");
+        let mut render = begin(path.clone(), 600, sounds).unwrap();
+        for _ in 0..600 { render.push(&frame).unwrap(); }
+        render.finish().unwrap();
+        let pcm = video::ffmpeg().arg("-i").arg(&path)
+            .args(["-vn", "-ar", "48000", "-ac", "1", "-f", "s16le", "-"]).output().unwrap().stdout;
+        let loud = |from: f64, to: f64| pcm.chunks_exact(2).skip((from * 48000.) as usize).take(((to - from) * 48000.) as usize)
+            .any(|s| i16::from_le_bytes([s[0], s[1]]).abs() > 500);
+        assert!(loud(0., 0.05) && loud(4.9, 5.0) && loud(15.0, 15.05) && loud(19.9, 20.0));
+        assert!(!loud(5.2, 14.8), "the gap in the middle stays silent");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_finished_file_is_not_marked_temporary() {
+        use std::os::windows::fs::MetadataExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kept.mp4");
+        let frame = video::ffmpeg()
+            .args(["-f", "lavfi", "-i", "color=c=black:size=160x90", "-frames:v", "1", "-c:v", "mjpeg", "-f", "image2pipe", "-"])
+            .output().unwrap().stdout;
+        let mut render = begin(path.clone(), 3, vec![]).unwrap();
+        for _ in 0..3 { render.push(&frame).unwrap(); }
+        render.finish().unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().file_attributes() & 0x100, 0);
     }
 
     /// E12 — what the person saw in the preview is what the file holds. The

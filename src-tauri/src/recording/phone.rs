@@ -498,6 +498,15 @@ fn shape(data:&[u8])->Option<&[u8]>{
     Some(&rest[..end])
 }
 
+impl Link {
+    /// How late a picture captured then is ready: up at once, and down slowly.
+    pub fn measure(&self,capture:i64){
+        let latency=(now()-capture).clamp(0,SLOWEST);
+        let old=self.latency.load(Relaxed);
+        self.latency.store(latency.max(old-old/100),Relaxed);
+    }
+}
+
 /// The phone's decoder thread. It owns every decoder object, so none crosses a thread.
 fn decode(link:&Link,queue:Receiver<(Arc<[u8]>,i64)>,opened:SyncSender<Result<()>>){
     let started=super::platform::decode::Session::start().map_err(|_|VIDEO)
@@ -521,9 +530,7 @@ fn decode(link:&Link,queue:Receiver<(Arc<[u8]>,i64)>,opened:SyncSender<Result<()
         // Returning drops the queue, and the network loop sees the decoder has gone.
         if timed(Stage::Decode,||decoder.give(&data,capture,&link.feed)).is_err(){return}
         // Measured once decoded, because the frame is only ready to compose from then.
-        let latency=(now()-capture).clamp(0,SLOWEST);
-        let old=link.latency.load(Relaxed);
-        link.latency.store(latency.max(old-old/100),Relaxed);
+        link.measure(capture);
     }
 }
 

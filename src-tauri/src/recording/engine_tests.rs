@@ -500,11 +500,13 @@ fn a_very_slow_phone_stays_with_the_sound() {
     let link = super::super::phone::Link::fake(VideoFeed::new(true), &studio.engine.snapshot().output);
     let late = SECOND * 7 / 10;
     link.latency.store(late, Relaxed);
-    let (feed, run, origin) = (link.feed.clone(), studio.running.clone(), studio.origin);
+    let (phone, feed, run, origin) = (link.clone(), link.feed.clone(), studio.running.clone(), studio.origin);
     std::thread::spawn(move || {
         for number in ((now() - origin) * 30 / SECOND) as u64.. {
             let captured = tick(origin, number, 30);
-            std::thread::sleep(Duration::from_nanos((captured + late - now()).max(0) as u64 * 100));
+            // A few in every second take longer still, the ones that flash among them.
+            let extra = if number * 7 % 30 < 6 { SECOND / 10 } else { 0 };
+            std::thread::sleep(Duration::from_nanos((captured + late + extra - now()).max(0) as u64 * 100));
             if !run.load(Relaxed) || feed.line.stopping() {
                 return;
             }
@@ -512,14 +514,20 @@ fn a_very_slow_phone_stays_with_the_sound() {
             data.resize(frame_bytes(640, 360), 0);
             render(&mut data, 640, 360, number as u32);
             feed.push(Frame { width: 640, height: 360, data, time: captured, bt709: true, full_range: false });
+            // Measured as a real one is, so the frame waits for the late ones too.
+            phone.measure(captured);
         }
     });
     studio.engine.add(Origin::Phone(link), "Phone".into(), "room".into(), "Phone".into()).unwrap();
     studio.scene(vec![Tile::new("s2")]);
     until(|| studio.engine.snapshot().sources.iter().all(|source| source.status == Status::Live));
     let saved = studio.record(Duration::from_secs(7));
+    let (seen, heard) = markers(&saved.path, 30.0);
     let (markers, worst) = worst_sync(&saved.path, 30.0);
-    eprintln!("{:.2} s, {markers} markers, worst offset {:.1} ms", saved.duration, worst * 1000.0);
+    eprintln!(
+        "{:.2} s, {markers} markers, worst offset {:.1} ms, flashes at {seen:.2?}, clicks at {heard:.2?}, {} frames late",
+        saved.duration, worst * 1000.0, studio.engine.snapshot().progress.late
+    );
     assert!(markers >= 3 && worst < 0.05, "{markers} markers, {worst}");
 }
 

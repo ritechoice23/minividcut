@@ -503,6 +503,138 @@ export const LANDING: ContentPage[] = [
     ],
     related: ["free-screen-recorder", "free-video-clipper", "free"],
   },
+  {
+    slug: "sermon-clip-maker",
+    kind: "landing",
+    h1: "Free sermon clip maker for churches",
+    title: "Free Sermon Clip Maker for Churches, No Watermark | MiniVidCut",
+    description:
+      "Turn Sunday's message into short captioned clips on your own computer. Search the sermon by what was said, add captions and publish to YouTube. Free, with no watermark.",
+    keywords: ["sermon clip maker", "free sermon clips", "sermon to shorts", "church video editor", "ai sermon clips"],
+    intro:
+      "Sunday's message, ready to share this week. Open the recording, describe the moments you want, and MiniVidCut finds them in the transcript. There is no monthly fee and no watermark.",
+    sections: [
+      {
+        h: "From the service to short clips",
+        steps: [
+          { t: "Open or record the message", d: "Use the file from your church camera, or record up to four cameras, screens or phones in MiniVidCut." },
+          { t: "Describe the moments", d: "Type something like “the story about forgiveness” or “the closing prayer”. Each suggestion comes with a short reason." },
+          { t: "Check the words", d: "Captions are written on your computer. Read them before you post, especially names and Bible references." },
+          { t: "Post or export", d: "Publish or schedule on YouTube, or export tall and wide files for your other pages." },
+        ],
+      },
+      {
+        h: "Let AI do the first cut, and keep the final say",
+        p: [
+          "Connect an AI assistant and ask for an edit in your own words. You see each change before you keep it, and nothing is exported or posted until you choose. The Sunday message style in Edits gives a calm pace, soft transitions and lower-third titles.",
+          "No assistant? Finding clips, captions, cutting and export work without one, and offline after a one-time download.",
+        ],
+      },
+      {
+        h: "Easy for volunteers, kind to the budget",
+        bullets: [
+          "Free for every volunteer's computer, on Windows, macOS and Linux.",
+          "No account to share and no credits that run out before Easter.",
+          "The recording stays on your computer unless you publish it or stream it.",
+        ],
+      },
+    ],
+    faqs: [
+      { q: "Can it handle a full service?", a: "Yes, you can open long recordings. Transcribing takes longer on an older computer, and it only has to be done once for each video." },
+      { q: "Can we post to Facebook and Instagram?", a: "Export the clips and upload them there yourself. Direct publishing works with YouTube. New Facebook, Instagram and TikTok connections are paused." },
+      { q: "Is it free for churches?", a: "Yes. It is [100% free](/free/) for everyone, including organizations. An external AI assistant is optional and uses your own plan with that provider." },
+    ],
+    related: ["podcast-clip-maker", "long-video-to-shorts", "free-auto-captions"],
+  },
+  {
+    slug: "video-editor-for-teachers",
+    kind: "landing",
+    h1: "Free video editor for teachers and coaches",
+    title: "Free Video Editor for Teachers and Coaches | MiniVidCut",
+    description:
+      "Record a lesson with your screen and camera, remove the pauses, add captions and share it in parts. Free, runs on your computer, with no watermark and no account.",
+    keywords: ["free video editor for teachers", "lesson recorder", "record lessons free", "video editor for coaches", "course video editor"],
+    intro:
+      "Record the lesson once. Share it in parts. MiniVidCut records your screen and camera together, tidies the talking and turns one lesson into short videos.",
+    sections: [
+      {
+        h: "Record the lesson",
+        bullets: [
+          "Your screen and your camera in one picture, in six live layouts.",
+          "Your phone as an extra camera over Wi-Fi, handy for a desk or a whiteboard.",
+          "On Windows, share only the windows you choose, so messages stay out of the lesson.",
+        ],
+      },
+      {
+        h: "Clean it up without starting again",
+        p: [
+          "Tighten the talking takes out long pauses and filler words like “um”. You can also cut the video by selecting words in the transcript. Both work without an assistant.",
+          "With an AI assistant connected, ask for what you need in your own words, such as removing the part where you started again. Then take control: keep the changes you like and untick the rest.",
+        ],
+      },
+      {
+        h: "Share it in parts",
+        p: [
+          "Describe the parts you want, such as “each worked example”, and export them together. Captions can be drawn on the picture or saved as a separate SRT file for your course platform.",
+        ],
+      },
+    ],
+    faqs: [
+      { q: "Do my students' details leave my computer?", a: "Recording, captions and editing happen on your computer. If you connect an external assistant, it gets text such as the transcript, and in Edits it can get small still pictures, which you can turn off. See the [privacy policy](/privacy/)." },
+      { q: "Is there a time limit?", a: "MiniVidCut sets no limit on recording length. You need enough free disk space." },
+      { q: "Does it work on a school computer?", a: "It runs on Windows 10 and 11, macOS and Linux. You may need permission to install it, and Windows may show a warning because the installer is not code-signed yet." },
+    ],
+    related: ["free-screen-recorder", "use-phone-as-camera", "free-auto-captions"],
+  },
+  {
+    slug: "ai-video-editor-for-professionals",
+    kind: "landing",
+    h1: "AI video editor for professionals",
+    title: "Free AI Video Editor for Professionals | MiniVidCut",
+    description:
+      "Ask AI for a first cut, then finish it yourself with multitrack editing, keyframes, masks, green screen and color. Free, on your computer, with no watermark.",
+    keywords: ["ai video editor for professionals", "ai rough cut", "ai first cut", "free multitrack video editor", "ai video editor for Linux"],
+    intro:
+      "AI makes the first cut. You take control of every frame. The assistant works on a real timeline that you can pause, lock, compare and change at any point.",
+    sections: [
+      {
+        h: "You stay in charge of the edit",
+        bullets: [
+          "Ask for a plan first, then approve it or change it.",
+          "Lock a title, the music, the color, the captions or a scene, and the assistant leaves it alone.",
+          "Pause while it works and grab the timeline yourself.",
+          "Compare with the earlier version, then keep or discard. Changes build on each other, so unticking one also unticks those after it.",
+        ],
+      },
+      {
+        h: "Tools to finish by hand",
+        bullets: [
+          "Several video and audio tracks, with snapping, markers and linked items.",
+          "Keyframes with curves for position, scale, rotation and opacity.",
+          "Masks, green screen, speed changes, reverse and freeze frames.",
+          "Color looks and effects, with a divider to compare before and after.",
+          "SRT, VTT, ASS and SSA subtitles in, SRT and ASS out.",
+        ],
+      },
+      {
+        h: "Your footage stays where it is",
+        p: [
+          "MiniVidCut edits files on your own drives and exports with your graphics card when it can. An assistant gets text and, if you allow it, small still pictures. It never gets your video or audio files.",
+        ],
+      },
+      {
+        h: "Good to know before you switch",
+        p: [
+          "MiniVidCut suits talking videos, interviews, lessons and social cuts. It does not have shared team projects, and the Windows installer is not code-signed yet.",
+        ],
+      },
+    ],
+    faqs: [
+      { q: "Do I need an AI assistant?", a: "Only to ask for open-ended edits in your own words. The whole timeline works without one. Claude Code, Codex and OpenCode are supported today." },
+      { q: "Can I use it for client work?", a: "Yes. You keep all rights to your videos, and nothing is added to your exports." },
+    ],
+    related: ["free-ai-clip-maker", "free-screen-recorder", "free-auto-captions"],
+  },
 ];
 
 export const GUIDES: ContentPage[] = [

@@ -621,7 +621,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
             <span title={selection.text}>“{selection.text.length > 24 ? `${selection.text.slice(0, 21)}…` : selection.text}”</span>
           </span>}
           <Choice inline label="AI assistant" value={provider} onChange={chooseProvider}
-            options={[{ value: 'local', label: 'On-device model' },
+            options={[{ value: 'local', label: 'Built-in commands' },
               ...AGENTS.filter(agent => preferences.aiConsent[agent.id]).map(agent => ({ value: agent.id as string, label: agent.name })),
               { value: SETUP as string, label: 'Set up an assistant…' }]} />
           {agentId && <AgentChoice inline id={agentId} preferences={preferences} onPreferences={onPreferences} />}

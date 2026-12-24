@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased
+
+A check of every part of MiniVidCut. These are the mistakes it found, now fixed.
+
+**Exports**
+
+- **Even out loudness** now really does. The setting had no effect in Clips.
+- Videos with hundreds of cuts or sounds export, and exports can be saved to USB drives.
+- Closing MiniVidCut during an export or a live stream asks first, and an update waits until they are done.
+
+**Record**
+
+- A phone keeps its place when you cancel connecting it again, and separate tracks go on after it reconnects.
+- Leaving the Record tab no longer cuts off a live stream, and the computer stays awake while live.
+- The picture from a phone on weak Wi-Fi recovers sooner. On Windows, the computer's sound is still recorded when you switch to other speakers or headphones.
+- A take whose last part could not be written still opens with what came before.
+
+**Edits**
+
+- Replaced words stay in time, and taking out a whole caption line no longer stops a translated edit from saving.
+- Movement goes on where it was after a cut inside a shot, and the playhead stays put when you change a reversed or frozen one.
+- Words under another shot can be cut, and picked words are let go when the words change.
+- “Added” only shows when something was added. Closing the gap of a title leaves the footage alone.
+- The assistant can speed a shot up to 4×, and keeps the volumes you set when it matches recordings.
+
+**Clips and publishing**
+
+- Undo also brings back replaced words. Splitting a clip keeps its speed, color and removed pauses.
+- **Generate captions** works as soon as a project opens, and the same words no longer show on top of each other on the timeline.
+- Very large projects keep saving. A file dropped on Edits or Record no longer changes Clips.
+- A new export asks before giving up on uploads that were not sent. If a publish time has passed, you can move the schedule to the next free day.
+- Titles you typed for one project no longer show up in the next.
+
 ## 1.50.0
 
 - **One recording, many finished videos.** Ask for “five shorts from this”. The AI plans them, makes each one from the whole recording, checks it and saves it as an edit of its own. **Export all** puts them in one folder.

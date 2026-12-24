@@ -252,13 +252,21 @@ export function mergeHeard(heard: readonly CaptionCue[], edited: readonly Captio
     if (!last || last.end - cue.start <= (cue.end - cue.start) / 2) kept.push(cue)
   }
   let from = 0
+  const repeats = new Set<CaptionCue>()
   const rest = heard.filter(cue => {
     while (from < kept.length && kept[from].end <= cue.start) from++
     let covered = 0
-    for (let at = from; at < kept.length && kept[at].start < cue.end; at++) covered += Math.min(kept[at].end, cue.end) - Math.max(kept[at].start, cue.start)
-    return covered <= (cue.end - cue.start) / 2
+    const over: CaptionCue[] = []
+    for (let at = from; at < kept.length && kept[at].start < cue.end; at++) {
+      covered += Math.min(kept[at].end, cue.end) - Math.max(kept[at].start, cue.start)
+      over.push(kept[at])
+    }
+    if (covered > (cue.end - cue.start) / 2) return false
+    // The heard line stays. Where a clip's edge runs through it, the clip has a piece saying the same.
+    for (const piece of over) if (piece.start >= cue.start && piece.end <= cue.end && cue.text.includes(piece.text.trim())) repeats.add(piece)
+    return true
   })
-  return [...rest, ...kept].sort(byStart)
+  return [...rest, ...kept.filter(cue => !repeats.has(cue))].sort(byStart)
 }
 
 /** Every word heard in the open video, with captions the user edited in place of the heard words. */

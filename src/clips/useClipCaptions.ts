@@ -2,7 +2,7 @@
 // captions, editing and styling them, and caption files.
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { confirm, open, save } from '@tauri-apps/plugin-dialog'
-import { useCallback } from 'react'
+import { useCallback, useEffect } from 'react'
 import { captionSlice, DEFAULT_CAPTION_STYLE, restyleCaptionedClip, type CaptionStyle, type CaptionTrack } from '../captions'
 import type { Clip } from '../clip'
 import { captionFileName, exportedCues, placeCues } from '../clip-subtitles'
@@ -10,7 +10,7 @@ import { parseSubtitles, toAss, toSrt, toVtt } from '../subtitles'
 import { runCaptionJob as runCaptionJobFor, type CaptionAction, type CaptionTarget } from './caption-job'
 import { message, setClips, setDraftCaptions } from './editor-shared'
 import { importLock, selectDuration, sourceRequest, useSession } from './session-store'
-import { setCaptionsOpen, setEditStatus, setRenaming } from './ui-store'
+import { selectCaptionsOpen, setCaptionsOpen, setEditStatus, setRenaming, useUi } from './ui-store'
 import { exportLock, selectBusy, useExportState } from './export-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
 import { useApp } from '../app-store'
@@ -49,6 +49,11 @@ export function useClipCaptions(context: ClipCaptionsContext) {
   const currentCaptions = useCurrentCaptions()
   const activeCaptions = useActiveCaptions()
   const captionsRunning = captionProgress !== null
+
+  // The panel can be showing without anyone opening it, as when a project opens. Until the answer is in, nothing can be generated.
+  const showing = useUi(selectCaptionsOpen)
+  const asks = showing && !!source && !captionModel
+  useEffect(() => { if (asks) void refreshCaptionModel().catch(() => {}) }, [asks])
 
   const openCaptions = (key = captionKey) => {
     setRenaming(null)

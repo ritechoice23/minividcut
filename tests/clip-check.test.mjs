@@ -39,7 +39,8 @@ test('undo gives back the words that were heard, and keeps what was heard since'
 
 test('edited captions take the place of the same words heard at slightly different times', () => {
   assert.deepEqual(mergeHeard([cue(0, 2, 'a'), cue(2, 4, 'b')], [cue(0.1, 2.1, 'A')]).map(item => item.text), ['A', 'b'])
-  assert.deepEqual(mergeHeard([cue(0, 4, 'long line')], [cue(3.5, 4, 'line')]).map(item => item.text), ['long line', 'line'], 'words only partly covered are not lost')
+  assert.deepEqual(mergeHeard([cue(0, 4, 'long line')], [cue(3.5, 4, 'line')]).map(item => item.text), ['long line'], 'words only partly covered are not lost, nor said twice')
+  assert.deepEqual(mergeHeard([cue(0, 4, 'long line')], [cue(3.5, 4, 'corrected')]).map(item => item.text), ['long line', 'corrected'])
   assert.deepEqual(mergeHeard([], [cue(0, 2, 'one'), cue(0.2, 2.2, 'two')]).map(item => item.text), ['one'])
 })
 

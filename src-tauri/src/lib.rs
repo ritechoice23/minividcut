@@ -8,6 +8,7 @@ mod caption_render;
 mod captions;
 mod closing;
 mod clip_color;
+mod dictation;
 mod edit_assets;
 mod edit_render;
 mod export_batch;
@@ -51,6 +52,7 @@ pub fn run() {
         .manage(edit_render::EditRender::default())
         .manage(video::Exports::default())
         .manage(captions::CaptionEngine::default())
+        .manage(dictation::Dictation::default())
         .manage(titles::TitleEngine::default())
         .manage(speaker::SpeakerSearch::default())
         .manage(agents::AgentEngine::default())
@@ -142,7 +144,9 @@ pub fn run() {
             captions::folder_transcript,
             captions::cancel_captions,
             captions::download_speech_model,
-            captions::dictate,
+            dictation::dictation_start,
+            dictation::dictation_finish,
+            dictation::dictation_cancel,
             captions::set_speech_gpu,
             transcripts::transcript_cache_bytes,
             transcripts::clear_transcript_cache,

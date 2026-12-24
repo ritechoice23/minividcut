@@ -17,6 +17,7 @@ MiniVidCut is a free desktop app for turning long videos into short clips. It ru
 - **Sign-in tokens** for the YouTube channels, TikTok accounts, Facebook Pages and Instagram accounts you connect. They are kept in your system’s secure credential store (Windows Credential Manager, the macOS Keychain, or the Linux Secret Service keyring), not in a plain file. MiniVidCut never sees your Google, TikTok or Facebook password, because you sign in on the official Google, TikTok or Facebook page in your browser.
 - **Your account's public details** (channel or profile name, picture and ID), so the app can show which account is connected.
 - **A list of the clips you have uploaded** (title, link, account and which part of which video), so MiniVidCut can warn you before you upload one twice.
+- **Spoken requests are not stored.** When you press the microphone in the AI chat, the sound is held in memory, turned into text on your computer and then let go.
 - **The state of each upload** (its address at the platform, title and time), so one that was interrupted goes on where it stopped and is not posted twice.
 - **Temporary copies of clips** made only to be uploaded. They are deleted once the platform has received them, or when you cancel.
 

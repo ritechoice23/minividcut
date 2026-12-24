@@ -75,6 +75,13 @@ impl Line {
     pub fn failure(&self) -> Option<Failure> {
         lock(&self.failure).clone()
     }
+    pub fn closed(&self) -> bool {
+        self.closed.load(Relaxed)
+    }
+    /// When something last arrived.
+    pub fn latest(&self) -> i64 {
+        self.last.load(Relaxed)
+    }
     pub fn arrived(&self) {
         self.last.store(now(), Relaxed);
     }

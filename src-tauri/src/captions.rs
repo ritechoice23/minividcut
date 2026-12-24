@@ -1,5 +1,6 @@
 use crate::{
     caption_render::{Cue, TimedWord},
+    dictation::Writing,
     video::{background, caption_audio, Clip},
 };
 use serde::{Deserialize, Serialize};
@@ -73,11 +74,14 @@ fn lock<T>(mutex: &Mutex<T>) -> Result<MutexGuard<'_, T>> {
 
 impl CaptionEngine {
     fn begin(&self) -> Result<Job<'_>> {
+        self.begin_with(CancelToken::new())
+    }
+
+    fn begin_with(&self, cancel: CancelToken) -> Result<Job<'_>> {
         let mut active = lock(&self.job)?;
         if active.is_some() {
             return Err("Caption generation is already running.".into());
         }
-        let cancel = CancelToken::new();
         *active = Some(cancel.clone());
         Ok(Job {
             active: &self.job,
@@ -418,7 +422,7 @@ fn append_cues(cues: &mut Vec<Cue>, words: Vec<Word>, offset: f64, duration: f64
 
 fn transcribe_audio(
     session: &mut Session,
-    mut pcm: File,
+    mut pcm: impl Read,
     duration: f64,
     cancel: &CancelToken,
     report: &impl Fn(CaptionProgress),
@@ -547,6 +551,12 @@ fn transcribe_stretch(
     if !installed(model) {
         tauri::async_runtime::block_on(download_model(model, cancel, report))?;
     }
+    let cues = run_model(engine, model, || File::open(&pcm_path).map_err(|error| error.to_string()), duration, cancel, report)?;
+    Ok((cues, duration))
+}
+
+/// The speech model, loaded where the settings want it.
+fn ready<'a>(engine: &'a CaptionEngine, model: &Path, report: &impl Fn(CaptionProgress)) -> Result<MutexGuard<'a, Option<Loaded>>> {
     let mut loaded = lock(&engine.session)?;
     let gpu = wants_gpu(engine);
     if loaded.as_ref().is_some_and(|loaded| {
@@ -558,23 +568,42 @@ fn transcribe_stretch(
         report(CaptionProgress::Loading);
         *loaded = Some(load_session(model, gpu)?);
     }
+    Ok(loaded)
+}
+
+/// Gets the model ready while someone is still speaking. Nothing depends on it working.
+pub(crate) fn warm(engine: &CaptionEngine, model: &Path) {
+    if installed(model) && engine.job.lock().is_ok_and(|job| job.is_none()) {
+        drop(ready(engine, model, &|_| {}));
+    }
+}
+
+fn run_model<R: Read>(
+    engine: &CaptionEngine,
+    model: &Path,
+    sound: impl Fn() -> Result<R>,
+    duration: f64,
+    cancel: &CancelToken,
+    report: &impl Fn(CaptionProgress),
+) -> Result<Vec<Cue>> {
+    let mut loaded = ready(engine, model, report)?;
+    check_cancel(cancel)?;
     report(CaptionProgress::Transcribing { fraction: 0.0 });
     let current = loaded.as_mut().unwrap();
-    let mut result = transcribe_audio(&mut current.session, pcm, duration, cancel, report);
+    let mut result = transcribe_audio(&mut current.session, sound()?, duration, cancel, report);
     current.session.clear_cancel_token();
     if result.is_err() && current.gpu && !cancel.is_cancelled() {
         // The graphics card failed part-way. Do this stretch again on the processor.
         GPU_FAILED.store(true, Ordering::Relaxed);
         report(CaptionProgress::Loading);
         *loaded = Some(load_session(model, false)?);
-        let pcm = File::open(&pcm_path).map_err(|error| error.to_string())?;
         report(CaptionProgress::Transcribing { fraction: 0.0 });
         let current = loaded.as_mut().unwrap();
-        result = transcribe_audio(&mut current.session, pcm, duration, cancel, report);
+        result = transcribe_audio(&mut current.session, sound()?, duration, cancel, report);
         current.session.clear_cancel_token();
     }
     check_cancel(cancel)?;
-    result.map(|cues| (cues, duration))
+    result
 }
 
 /// Read the saved transcript without claiming the active speech engine.
@@ -680,43 +709,31 @@ pub async fn download_speech_model(app: AppHandle, progress: Channel<CaptionProg
     .await
 }
 
-const DICTATION_BYTES: usize = 16 * 1024 * 1024;
-
-/// The words in a short microphone recording. The sound only exists in a temporary
-/// folder that is removed before this returns, and is never added to saved transcripts.
-#[tauri::command]
-pub async fn dictate(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<String> {
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("Expected microphone audio.".into());
-    };
-    if bytes.is_empty() || bytes.len() > DICTATION_BYTES {
-        return Err("That recording is too long. Try a shorter one.".into());
+/// The words in sound that is already 16 kHz and one channel. Captions being made with the
+/// same model finish first. Nothing is saved.
+pub(crate) fn spoken_words(engine: &CaptionEngine, model: &Path, sound: &[f32], cancel: &CancelToken, report: &impl Fn(Writing)) -> Result<String> {
+    if !installed(model) {
+        return Err("The speech model is not on this computer any more. Press the microphone to download it.".into());
     }
-    let bytes = bytes.clone();
-    let model = model_path(&app)?;
-    background(move || {
-        let engine = app.state::<CaptionEngine>();
-        let job = engine.begin().map_err(|_| {
-            "Captions are being made right now. Try again when they are done.".to_string()
-        })?;
-        if !installed(&model) {
-            return Err("Download the speech model first.".into());
+    let mut told = false;
+    let job = loop {
+        check_cancel(cancel)?;
+        if let Ok(job) = engine.begin_with(cancel.clone()) {
+            break job;
         }
-        spoken_words(&engine, &model, &bytes, &job.cancel)
-    })
-    .await
-}
-
-fn spoken_words(engine: &CaptionEngine, model: &Path, audio: &[u8], cancel: &CancelToken) -> Result<String> {
-    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
-    let path = crate::edit_assets::write_voice(folder.path().to_path_buf(), audio)?;
-    let bytes = std::fs::metadata(&path).map_err(|error| error.to_string())?.len();
-    let duration = bytes.saturating_sub(44) as f64 / 96_000.0;
-    if duration < 0.2 {
-        return Ok(String::new());
-    }
-    let range = Clip { start: 0.0, end: duration };
-    let (cues, _) = transcribe_stretch(engine, model, &path, duration, range, cancel, &|_| {})?;
+        if !told {
+            told = true;
+            report(Writing::Waiting);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let bytes: Vec<u8> = sound.iter().flat_map(|sample| sample.to_le_bytes()).collect();
+    let duration = sound.len() as f64 / SAMPLE_RATE as f64;
+    let cues = run_model(engine, model, || Ok(bytes.as_slice()), duration, &job.cancel, &|stage| match stage {
+        CaptionProgress::Loading => report(Writing::Loading),
+        CaptionProgress::Transcribing { .. } => report(Writing::Listening),
+        _ => {}
+    })?;
     Ok(cues.iter().map(|cue| cue.text.trim()).collect::<Vec<_>>().join(" "))
 }
 
@@ -791,15 +808,47 @@ mod tests {
         );
     }
 
+    /// Sound the way a microphone hands it over: 48 kHz, one channel.
+    fn spoken(path: &Path) -> Vec<f32> {
+        let out = crate::video::command("ffmpeg").args(["-v", "error", "-i"]).arg(path).args(["-ac", "1", "-ar", "48000", "-f", "f32le", "pipe:1"]).output().unwrap();
+        out.stdout.chunks_exact(4).map(|bytes| f32::from_le_bytes(bytes.try_into().unwrap())).collect()
+    }
+
     #[test]
-    #[ignore = "uses the installed speech model and a spoken browser recording"]
-    fn a_dictated_request_becomes_words_and_leaves_no_file() {
+    #[ignore = "uses the installed speech model and a spoken sound file"]
+    fn a_spoken_request_becomes_words() {
         let model = PathBuf::from(std::env::var_os("MINIVIDCUT_CAPTION_TEST_MODEL").expect("set the model path"));
-        let audio = fs::read(std::env::var_os("MINIVIDCUT_DICTATION_FIXTURE").expect("set a spoken webm")).unwrap();
+        let take = spoken(Path::new(&std::env::var_os("MINIVIDCUT_DICTATION_FIXTURE").expect("set a spoken file")));
         let engine = CaptionEngine::default();
-        let words = spoken_words(&engine, &model, &audio, &CancelToken::new()).unwrap().to_lowercase();
-        assert!(words.contains("black and white"), "{words}");
-        assert!(spoken_words(&engine, &model, b"not audio", &CancelToken::new()).is_err());
+        warm(&engine, &model);
+        // As said, from across the room, with a hum under it, and too close to the microphone.
+        let hum = |at: usize| (at as f32 * std::f32::consts::TAU * 50.0 / 48_000.0).sin();
+        let versions: [(&str, Vec<f32>); 4] = [
+            ("plain", take.clone()),
+            ("far", take.iter().map(|sample| sample * 0.01).collect()),
+            ("hum", take.iter().enumerate().map(|(at, sample)| sample * 0.3 + hum(at) * 0.02).collect()),
+            ("loud", take.iter().map(|sample| (sample * 4.0).clamp(-1.0, 1.0)).collect()),
+        ];
+        for (name, sound) in versions {
+            let started = Instant::now();
+            let sound = crate::recording::ear::for_speech(&sound).unwrap();
+            let words = spoken_words(&engine, &model, &sound, &CancelToken::new(), &|_| {}).unwrap();
+            eprintln!("{name}: {words:?} in {:.1?}", started.elapsed());
+            assert!(words.to_lowercase().contains("black and white"), "{name}: {words}");
+        }
+        // An empty room, made as loud as a voice, must not become words.
+        let mut seed = 7u32;
+        let room: Vec<f32> = (0..48_000 * 4).map(|_| { seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); (seed >> 8) as f32 / 8_388_608.0 - 1.0 }).map(|noise| noise * 0.0035).collect();
+        let words = spoken_words(&engine, &model, &crate::recording::ear::for_speech(&room).unwrap(), &CancelToken::new(), &|_| {}).unwrap();
+        eprintln!("empty room: {words:?}");
+        assert!(words.is_empty(), "{words}");
+        // Captions being made with the same model come first, and waiting for them can be stopped.
+        let captions = engine.begin().unwrap();
+        let cancel = CancelToken::new();
+        let stages = Mutex::new(Vec::new());
+        let stopped = spoken_words(&engine, &model, &[0.1; 16_000], &cancel, &|stage| { stages.lock().unwrap().push(stage); cancel.cancel(); });
+        assert!(stopped.is_err() && *stages.lock().unwrap() == [Writing::Waiting]);
+        drop(captions);
     }
 
     #[test]

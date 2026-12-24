@@ -309,9 +309,17 @@ void *mvc_open(int kind, const char *key, int64_t screen, int resolution, int fp
             if (@available(macOS 12.3,*)) return (__bridge_retained void *)share(screen,fps,cursor,shield);
             return NULL;
         }
-        AVCaptureDevice *device = [AVCaptureDevice deviceWithUniqueID:[NSString stringWithUTF8String:key]];
-        if (!device) return NULL;
         AVMediaType media = kind ? AVMediaTypeAudio : AVMediaTypeVideo;
+        // Without a key it is the default device, opened by someone who just asked for it. They
+        // wait for the answer to the permission question instead of having to ask again.
+        bool usual = !key[0];
+        AVCaptureDevice *device = usual ? [AVCaptureDevice defaultDeviceWithMediaType:media] : [AVCaptureDevice deviceWithUniqueID:[NSString stringWithUTF8String:key]];
+        if (!device) return NULL;
+        if (usual && [AVCaptureDevice authorizationStatusForMediaType:media] == AVAuthorizationStatusNotDetermined) {
+            dispatch_semaphore_t answered = dispatch_semaphore_create(0);
+            [AVCaptureDevice requestAccessForMediaType:media completionHandler:^(BOOL allowed){ dispatch_semaphore_signal(answered); }];
+            dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC));
+        }
         if ([AVCaptureDevice authorizationStatusForMediaType:media] == AVAuthorizationStatusNotDetermined) {
             [AVCaptureDevice requestAccessForMediaType:media completionHandler:^(BOOL allowed){}];
             return NULL;

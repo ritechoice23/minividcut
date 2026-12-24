@@ -29,8 +29,10 @@ const unhandled = new Set<string>()
 // Set `window.smoke.accept = true` to answer Yes to every confirmation; by default they are declined.
 // Set `window.smoke.exportDelay` to a number of milliseconds to keep an export running that long,
 // and `window.smoke.speechDelay` to do the same for each transcription.
+// `window.smoke.voice` picks how the pretend microphone behaves.
 // `await window.smoke.run()` goes through the main Clips flows and reports each check (see run.ts).
-const smoke = { calls, unhandled, accept: false, exportDelay: 0, speechDelay: 0, run: runSmoke }
+const smoke = { calls, unhandled, accept: false, exportDelay: 0, speechDelay: 0, voice: 'fine' as 'fine' | 'muted' | 'unplugged' | 'missing' | 'failing', run: runSmoke }
+let hearing: ReturnType<typeof setInterval> | undefined
 Object.assign(window, { isTauri: true, smoke })
 
 /** Answers to the pretend assistant's tool calls, as the editor gives them. */
@@ -141,7 +143,27 @@ const answers: Record<string, (args: any) => unknown> = {
     ? JSON.stringify({ clips: [{ start: 2, end: 2, score: 9, reason: 'Names the one thing' }, { start: 3, end: 3, score: 8, reason: 'A clear benefit' }] })
     : task === 'titles' ? JSON.stringify({ titles: [{ title: 'One Thing That Saves An Hour', description: 'A quick tip.' }] }) : null,
   'plugin:dialog|message': ({ buttons }) => smoke.accept ? buttons?.OkCancelCustom?.[0] ?? buttons?.OkCustom ?? (buttons === 'YesNo' ? 'Yes' : 'Ok') : null,
-  dictate: () => 'make it black and white',
+  dictation_start: ({ microphone, events }) => {
+    clearInterval(hearing)
+    if (smoke.voice === 'missing') { events.onmessage({ event: 'ended', message: 'No microphone found. Connect one and try again.', kept: false }); return null }
+    const muted = smoke.voice === 'muted' && !microphone
+    let seconds = 0
+    hearing = setInterval(() => {
+      seconds += .1
+      events.onmessage({ event: 'sound', seconds, level: muted ? 0 : .1 + Math.abs(Math.sin(seconds * 4)) * .3 })
+      if (muted && Math.abs(seconds - 1.5) < .05) events.onmessage({ event: 'silent', name: 'Webcam', others: ['USB headset'] })
+      if (smoke.voice === 'unplugged' && seconds > 1.5) { clearInterval(hearing); events.onmessage({ event: 'ended', message: 'This microphone was disconnected.', kept: true }) }
+    }, 100)
+    return null
+  },
+  dictation_finish: async ({ progress }) => {
+    clearInterval(hearing)
+    progress.onmessage('listening')
+    await new Promise(resolve => setTimeout(resolve, 600))
+    if (smoke.voice === 'failing') { smoke.voice = 'fine'; throw 'Could not transcribe the audio: out of memory' }
+    return { words: 'make it black and white', silent: false }
+  },
+  dictation_cancel: () => { clearInterval(hearing); return null },
   agent_models: () => [{ id: 'smoke-model', name: 'Smoke model', efforts: ['low', 'high'] }],
   // No accounts connected, as on a fresh install.
   youtube_status: () => ({ configured: true, channels: [] }),

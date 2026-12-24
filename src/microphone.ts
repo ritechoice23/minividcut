@@ -1,4 +1,4 @@
-// The microphone, for voiceovers and for dictating a request. Nothing is kept or sent anywhere here.
+// The microphone, for voiceovers. Nothing is kept or sent anywhere here.
 
 export type Microphone = {
   /** Starts recording; listening for the level begins as soon as the microphone opens. */

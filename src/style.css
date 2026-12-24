@@ -1847,6 +1847,7 @@ button.ask kbd { color: var(--mute); }
 .edit-job-thought { margin: 0; padding-left: 9px; border-left: 2px solid var(--edge); color: var(--dim); font-size: var(--type-sm); line-height: 1.45; overflow-wrap: anywhere; }
 .dictation { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--mute); font-size: var(--type-sm); line-height: 1.4; }
 .dictation > [role='status'] { flex: 1 1 auto; }
+.dictation-time { font-variant-numeric: tabular-nums; }
 .dictation meter { width: 72px; height: 8px; }
 .compose-mic.on { color: var(--lime); }
 .compose-mic:disabled { opacity: .6; }

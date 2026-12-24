@@ -45,6 +45,12 @@ impl Ring {
         self.discard(extra);
     }
 
+    /// Everything that arrived since the last time, for someone who only wants to keep it.
+    pub fn take(&mut self) -> Vec<Sample> {
+        self.first += self.samples.len() as f64;
+        self.samples.drain(..).collect()
+    }
+
     /// The moment the newest sound ends.
     pub fn end(&self) -> Option<i64> {
         self.offset.map(|offset| ((self.first + self.samples.len() as f64 - offset) / PER_UNIT) as i64)

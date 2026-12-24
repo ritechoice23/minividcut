@@ -6,6 +6,7 @@ use platform::{audio,camera,monitor,screen};
 mod clock;
 pub(crate) mod commands;
 pub(crate) mod devices;
+pub(crate) mod ear;
 mod echo;
 mod engine;
 mod feed;

@@ -29,7 +29,7 @@ pub(in crate::recording) const FORMAT: WAVEFORMATEX = WAVEFORMATEX {
 };
 
 /// `path` names a device from the device list. With `played`, it records what that output
-/// plays instead of what it hears; `None` then means whichever output Windows is using.
+/// plays instead of what it hears. `None` means whichever output or microphone Windows is using.
 /// That is how system audio is recorded, and how the echo canceller hears what to remove.
 pub(in crate::recording) fn listen(path: Option<String>, played: bool) -> Arc<AudioFeed> {
     // A microphone always delivers. A speaker with nothing playing does not.
@@ -67,6 +67,12 @@ pub(in crate::recording) unsafe fn device(path: Option<&str>) -> Result<IMMDevic
     }
 }
 
+/// The one people talk to each other with, which is what a headset is chosen as.
+unsafe fn default_microphone() -> Result<IMMDevice> {
+    let list: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+    list.GetDefaultAudioEndpoint(eCapture, eConsole)
+}
+
 unsafe fn client(device: &IMMDevice, loopback: bool) -> Result<IAudioClient> {
     let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
     let convert = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
@@ -82,7 +88,7 @@ fn moved(feed: &AudioFeed) -> bool {
 }
 
 unsafe fn capture(path: Option<&str>, played: bool, feed: &AudioFeed) -> Result<()> {
-    let device = device(path)?;
+    let device = if path.is_none() && !played { default_microphone()? } else { device(path)? };
     *lock(&feed.device) = identity(&device)?;
     let client = client(&device, played)?;
     // A microphone wakes this thread the moment it has sound, because monitoring plays it

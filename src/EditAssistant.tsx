@@ -14,6 +14,7 @@ import { workOn, type Job as Work, type Stage } from './agent-tools/work'
 import { cutOffRun, forgetRun, saveDraft } from './agent-tools/keep.ts'
 import { asksForSeveral, asksToFinish, finishesAtOnce, FINISH_REQUEST, MARKER_REQUEST, REVIEW_REQUEST, saysGo, SERIES_REQUEST } from './agent-tools/prompt.ts'
 import type { MadeVideo } from './agent-tools/videos.ts'
+import { addWords } from './dictation'
 import { useDictation } from './useDictation'
 import { sampleFrames } from './edit-frames'
 import { AgentChoice } from './AgentChoice'
@@ -537,9 +538,15 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     passed.add(pass)
     if (agentId) ask(pass.text); else director.ask(pass.text)
   }, [director.pass])
-  const { button: microphone, notice: dictation } = useDictation(words => {
-    setText(now => `${now.trimEnd()}${now.trim() ? ' ' : ''}${words}`.slice(0, MAX_REQUEST))
-    input.current?.focus()
+  const { button: microphone, notice: dictation } = useDictation({
+    // The preview would be heard and written down too.
+    onStart: () => view.playback.pause(),
+    insert: words => {
+      const added = addWords(text, words, MAX_REQUEST)
+      setText(added.text)
+      if (added.cut) say('ai', 'That was more than one request can hold, so the end is missing. Send this part first, then say the rest.')
+      input.current?.focus()
+    },
   })
 
   const here = jobs.filter(job => job.edit === doc.id)

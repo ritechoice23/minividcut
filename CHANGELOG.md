@@ -2,6 +2,13 @@
 
 ## 2.0.0
 
+**Speak to the AI**
+
+- **Press the microphone, speak, press again.** Your words land in the request box to check before you send them. The app now listens to the microphone itself instead of through its window, and gets the speech model ready while you talk.
+- **What you said is not lost.** If the microphone is pulled out, you get the words up to then. If writing them down fails, **Try again** uses the same recording.
+- **It says what is wrong.** A muted microphone is named, with a button to use another one. If your usual microphone will not open, the next one is tried. A quiet or distant voice is made louder first.
+- Everything stays on your computer. The sound is never saved.
+
 **Timeline, uploads and phones**
 
 - **If a clip cannot show its frames, the timeline says why** and offers to try again, instead of leaving a blank bar.

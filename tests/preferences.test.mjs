@@ -76,7 +76,7 @@ test('clips are found on this device until an assistant is chosen and agreed to'
   const invalid = parsePreferences(JSON.stringify({ aiQuality: 'max', aiModel: '--auto now', aiConsent: 5 }))
   assert.deepEqual(invalid.aiModels, DEFAULT_PREFERENCES.aiModels)
   assert.deepEqual(invalid.aiThinking, DEFAULT_PREFERENCES.aiThinking)
-  assert.deepEqual(invalid.aiFrames, { claude: false, codex: false, opencode: false })
+  assert.deepEqual(invalid.aiFrames, DEFAULT_PREFERENCES.aiFrames)
   assert.deepEqual(invalid.aiConsent, DEFAULT_PREFERENCES.aiConsent)
 })
 
@@ -110,4 +110,23 @@ test('videos are transcribed automatically unless switched off', () => {
   assert.equal(parsePreferences(null).autoTranscribe, true)
   assert.equal(parsePreferences('{"autoTranscribe":false}').autoTranscribe, false)
   assert.equal(parsePreferences('{"autoTranscribe":"no"}').autoTranscribe, true)
+})
+
+test('the assistant sees the edit by default, but gets no picture before the person was told', async () => {
+  const { DEFAULT_PREFERENCES, parsePreferences, seesEdit } = await import('../src/preferences.ts')
+  const read = saved => parsePreferences(JSON.stringify(saved))
+  const off = { claude: false, codex: false, opencode: false }
+  // New here, or from before 2.0, when "off" was saved without anyone choosing it.
+  for (const start of [DEFAULT_PREFERENCES, read({}), read({ aiFrames: off })]) {
+    assert.equal(start.aiFrames.claude, true)
+    assert.equal(seesEdit(start, 'claude'), false)
+    // Restarting without having seen the notice changes nothing.
+    assert.equal(seesEdit(read(start), 'claude'), false)
+    assert.equal(seesEdit(read({ ...start, aiFramesTold: true }), 'claude'), true)
+    // Turned off stays off.
+    assert.equal(seesEdit(read({ ...start, aiFrames: off, aiFramesTold: true }), 'claude'), false)
+  }
+  // Someone who had picked for each assistant keeps exactly that.
+  const picked = read({ aiFrames: { claude: true, codex: false } })
+  assert.deepEqual([seesEdit(picked, 'claude'), seesEdit(picked, 'codex')], [true, false])
 })

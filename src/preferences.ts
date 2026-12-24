@@ -52,6 +52,8 @@ export type Preferences = {
   aiThinking: Record<AgentId, string>
   /** Assistants that may also receive small sample frames of an edit. Agreed to separately from transcript text. */
   aiFrames: Record<AgentId, boolean>
+  /** Whether the person was told about that. Until then no picture is sent. */
+  aiFramesTold: boolean
   /** Parts of the Edits workspace a build can withdraw one at a time. None of
    * them gates opening, editing or saving an edit. */
   editSwitches: EditSwitches
@@ -119,7 +121,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   aiConsent: { claude: false, codex: false, opencode: false },
   aiModels: { claude: 'claude-sonnet-5-6', codex: '', opencode: '' },
   aiThinking: { claude: 'low', codex: 'low', opencode: '' },
-  aiFrames: { claude: false, codex: false, opencode: false },
+  aiFrames: { claude: true, codex: true, opencode: true },
+  aiFramesTold: false,
   editSwitches: DEFAULT_SWITCHES,
   editResolution: 1080,
   editFps: 30,
@@ -187,6 +190,20 @@ function parseAgreed(value: unknown): Record<AgentId, boolean> {
   return { claude: agreed.claude === true, codex: agreed.codex === true, opencode: agreed.opencode === true }
 }
 
+/**
+ * Before 2.0 pictures were off until turned on, and "off" was saved for everyone. If any was on,
+ * these are the person's own choices and stay. Otherwise the new default applies, and they are told.
+ */
+function parseFrames(saved: Record<string, unknown>): Pick<Preferences, 'aiFrames' | 'aiFramesTold'> {
+  const aiFrames = parseAgreed(saved.aiFrames)
+  if (typeof saved.aiFramesTold === 'boolean') return { aiFrames, aiFramesTold: saved.aiFramesTold }
+  return Object.values(aiFrames).some(Boolean) ? { aiFrames, aiFramesTold: true } : { aiFrames: { ...DEFAULT_PREFERENCES.aiFrames }, aiFramesTold: false }
+}
+
+/** Whether this assistant may be sent pictures of the edit now. */
+export const seesEdit = (preferences: Pick<Preferences, 'aiFrames' | 'aiFramesTold'>, agent: AgentId): boolean =>
+  preferences.aiFramesTold && preferences.aiFrames[agent]
+
 /** The model and thinking level of each assistant. Before these existed there was one "Best" choice and a model for OpenCode only. */
 function parseChoices(saved: Record<string, unknown>): Pick<Preferences, 'aiModels' | 'aiThinking'> {
   const base = DEFAULT_PREFERENCES
@@ -220,7 +237,7 @@ export function parsePreferences(raw: string | null): Preferences {
     aiUseGpu: flag(saved.aiUseGpu, base.aiUseGpu),
     aiConsent,
     ...parseChoices(saved),
-    aiFrames: parseAgreed(saved.aiFrames),
+    ...parseFrames(saved),
     editSwitches: parseSwitches(saved.editSwitches),
     editResolution: pick(saved.editResolution, [720, 1080, 1440, 2160], base.editResolution),
     editFps: pick(saved.editFps, [24, 30, 60], base.editFps),

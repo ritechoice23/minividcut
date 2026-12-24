@@ -233,7 +233,7 @@ export default function Home() {
               choose it in Settings and click Sign in.
             </p>
             <ul className="ticks">
-              <li>Only text is sent, never your video or audio files. Letting it see small stills of an edit is a separate choice, off by default</li>
+              <li>Your video and audio files are never sent. It gets text, and in Edits small stills when it needs to look. You are told first and can turn the stills off</li>
               <li>It counts toward your own plan or key</li>
               <li>MiniVidCut never sees your password or token</li>
             </ul>

@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import type { MouseEvent, ReactNode } from 'react'
 import type { MenuItem, MenuState } from '../ContextMenu'
-import { findItem, isClip, isLayer, isShape, isText, isTimed, isVisual, mediaById, topVisualAt, trackHasWords, type EditDocument, type Item, type Media } from '../edit-doc.ts'
+import { findItem, isClip, isLayer, isShape, isText, isTimed, isVisual, mediaById, topVisualAt, trackHasWords, type EditDocument, type Item, type Media, type TrackSwitch } from '../edit-doc.ts'
 import type { Args } from '../edit-actions'
 import { itemTabs, type InspectorTab } from '../edit-workspace'
 import { setCaptionView } from './caption-scope'
@@ -45,7 +45,7 @@ export type EditMenuContext = {
   /** Puts a request in the chat box, ready to finish or send. */
   ask: (text: string) => void
   trackSettings: (id: string) => void
-  toggleTrack: (id: string, key: 'locked' | 'hidden' | 'muted') => void
+  toggleTrack: (id: string, key: TrackSwitch) => void
   removeTrack: (id: string) => void
   addTrack: () => void
   cutWords: () => void
@@ -180,13 +180,15 @@ function timelineMenu(at: number, c: EditMenuContext, track?: string): Built {
   ) }
 }
 
-function wordsMenu(c: EditMenuContext, at: number | null, text?: string): Built {
+function wordsMenu(c: EditMenuContext, at: number | null, track: string, text?: string): Built {
+  const unseen = !!c.doc?.tracks.find(entry => entry.id === track)?.captionsHidden
   return { title: text ? `“${titled(text)}”` : 'Captions', items: groups(
     [
       at !== null && { label: 'Move the playhead here', icon: <Play size={S} />, run: () => c.seek(at) },
       { label: 'Cut the picked words', icon: <Scissors size={S} />, shortcut: 'Del', danger: true, disabled: !c.picked, run: c.cutWords },
       c.assistant && c.picked && { label: 'Ask the AI about these words…', icon: <MessageCircle size={S} />, run: () => c.ask('') },
     ],
+    [{ label: unseen ? 'Show captions in the video' : 'Hide captions in the video', icon: unseen ? <Eye size={S} /> : <EyeOff size={S} />, run: () => c.toggleTrack(track, 'captionsHidden') }],
     [
       !!text && { label: 'Copy the word', icon: <Copy size={S} />, run: () => void navigator.clipboard.writeText(text) },
       { label: 'Find and replace words…', icon: <Search size={S} />, run: c.transcript },
@@ -250,7 +252,7 @@ function menuAt(target: HTMLElement, x: number, c: EditMenuContext): Built | nul
   const ruler = document.querySelector('.edits-view .et-ruler')?.getBoundingClientRect()
   const win = timelineWindow(c.axis, c.view.zoom, c.view.start)
   const at = ruler ? Math.max(0, Math.min(c.axis, win.start + win.span * (x - ruler.left) / Math.max(1, ruler.width))) : c.time
-  if (near('.et-lane.captions')) return trackHasWords(doc, near('.et-lane')!.dataset.track!) ? wordsMenu(c, at, near('.word')?.textContent ?? undefined) : timelineMenu(at, c)
+  if (near('.et-lane.captions')) return trackHasWords(doc, near('.et-lane')!.dataset.track!) ? wordsMenu(c, at, near('.et-lane')!.dataset.track!, near('.word')?.textContent ?? undefined) : timelineMenu(at, c)
   const track = near('.et-head, .et-lane')?.dataset.track
   if (near('.et-head')) return track ? trackMenu(doc, track, c) : null
   if (near('.et-lane')) return timelineMenu(at, c, track)

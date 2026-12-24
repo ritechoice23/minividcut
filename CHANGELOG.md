@@ -2,6 +2,15 @@
 
 ## 2.0.0
 
+**Hide captions without losing them**
+
+- The Captions track has an eye. Turn it off and the captions leave the preview and the exported video, but their words stay on the track to edit, search, cut by and use with the AI.
+
+**The AI can see your edit**
+
+- **Let it see your edit** is now on by default, so the AI can find shots and check its own work by looking. It gets small still pictures when it asks to look, never your video files.
+- A notice in the AI chat says so before the first picture is sent, with a button to turn it off. You can change it at any time in Settings → AI. If you had turned pictures on for some assistants and not others, that stays as it was.
+
 **Speak to the AI**
 
 - **Press the microphone, speak, press again.** Your words land in the request box to check before you send them. The app now listens to the microphone itself instead of through its window, and gets the speech model ready while you talk.

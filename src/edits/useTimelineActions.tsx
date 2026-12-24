@@ -1,5 +1,5 @@
 import { useCallback, type Dispatch, type SetStateAction } from 'react'
-import { addText, addTrack, deleteItem, editDuration, findItem, moveItem, placeMedia, removeTrack, rippleDelete, type EditDocument, type Item } from '../edit-doc.ts'
+import { addText, addTrack, deleteItem, editDuration, findItem, moveItem, placeMedia, removeTrack, rippleDelete, type EditDocument, type Item, type TrackSwitch } from '../edit-doc.ts'
 import { closeRun, type History } from '../edit-history.ts'
 import { ACTIONS, runAction, type Args } from '../edit-actions'
 import { placeTitle } from '../edit-workspace'
@@ -146,7 +146,7 @@ export function useTimelineActions({ targetDoc, applyEdit, time, item, top, pick
     const change=motion?.length?{motion:[...motion.filter(k=>Math.abs(k.at-at)>.015),{...position(item.props!,at),...patch}].sort((a,b)=>a.at-b.at)}:patch
     applyEdit(setProps(current,item.id,change),'Canvas','canvas-'+item.id)
   }
-  const toggleTrack=useCallback((id:string,key:'locked'|'hidden'|'muted')=>{
+  const toggleTrack=useCallback((id:string,key:TrackSwitch)=>{
     const current=targetDoc()
     if(current)applyEdit({...current,tracks:current.tracks.map(t=>t.id===id?{...t,[key]:!t[key]}:t)},'Track')
   },[applyEdit,targetDoc])

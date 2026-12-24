@@ -136,7 +136,7 @@ export function checkEdit(doc: EditDocument, sounds: Sounds = new Map(), target?
   }
 
   const texts = doc.items.filter(isText).filter(item => shown(item.track) && !item.props?.sticker)
-  const captions: Range[] = doc.tracks.filter(track => !track.hidden).flatMap(track => trackCaptions(doc, track.id).filter(cue =>
+  const captions: Range[] = doc.tracks.filter(track => !track.hidden && !track.captionsHidden).flatMap(track => trackCaptions(doc, track.id).filter(cue =>
     clips.some(clip => clip.track === track.id && clip.props?.caption !== 'Off' && cue.start >= clip.start - 0.01 && cue.start < clip.start + clip.length)))
   // Bigger captions wrap. Low ones grow upwards and high ones downwards from where a single line sits.
   const bands = clips.filter(clip => clip.props?.caption !== 'Off').map(clip => {

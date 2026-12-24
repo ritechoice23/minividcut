@@ -169,3 +169,25 @@ test('an assistant can ask for actions: valid ones become checklist items, impos
   assert.equal(sceneList(applyChanges(d, [result.changes[1]])).length, 4)
   assert.equal(sceneList(applyChanges(d, [result.changes[1]]))[0].props, undefined)
 })
+
+test('hidden captions leave the video, but their words stay on the track', async () => {
+  const { parseEdit, serializeEdit, trackWords } = await import('../src/edit-doc.ts')
+  const { captionMap } = await import('../src/edit-canvas.ts')
+  let d = newEdit({ id: 'talk', name: 'Talk', now: 1 })
+  assert.throws(() => runAction('hide-captions', ctx(d), {}), /no captions/)
+  const words = [{ start: 0, end: .5, text: 'Hello' }, { start: .5, end: 1, text: 'there' }]
+  const added = addMedia(d, { kind: 'video', name: 'Talk', path: 'talk.mp4', width: 640, height: 480, duration: 5, transcript: [{ start: 0, end: 1, text: 'Hello there', words }] })
+  d = placeMedia(added.doc, added.id, { track: 't1', start: 0 }).doc
+  assert.equal(captionMap(d).get('t1').length, 1)
+
+  const { doc: hidden } = runAction('hide-captions', ctx(d), {})
+  assert.equal(captionMap(hidden).get('t1'), undefined)
+  assert.equal(trackWords(hidden, 't1').length, 2)
+  assert.match(timelineSummary(ctx(hidden)), /captions hidden/)
+  assert.throws(() => runAction('hide-captions', ctx(hidden), {}), /already hidden/)
+  // It is still hidden after closing and opening the edit.
+  assert.equal(captionMap(parseEdit(serializeEdit(hidden))).get('t1'), undefined)
+
+  const { doc: shown } = runAction('show-captions', ctx(hidden), { track: '1' })
+  assert.equal(captionMap(shown).get('t1').length, 1)
+})

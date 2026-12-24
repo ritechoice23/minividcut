@@ -62,7 +62,9 @@ export type Media = {
   bytes?: number
   modified?: number
 }
-export type Track = { id: string; name: string; locked?:boolean; muted?:boolean; hidden?:boolean }
+/** `captionsHidden` leaves the captions out of the video. Their words stay on the track, to edit, search and cut by. */
+export type Track = { id: string; name: string; locked?:boolean; muted?:boolean; hidden?:boolean; captionsHidden?:boolean }
+export type TrackSwitch = 'locked' | 'hidden' | 'muted' | 'captionsHidden'
 export type Transition = { kind: TransitionKind; length: number }
 
 type Placed = { link?:string; props?:Props; id: string; track: string; start: number; length: number }
@@ -666,7 +668,7 @@ export function parseEditReport(raw: string | null): ParsedEdit {
     for (const entry of data.tracks.slice(0, MAX_EDIT_TRACKS)) {
       const track = entry as Record<string, unknown> | null
       if (track && typeof track.id === 'string' && /^t\d{1,9}$/.test(track.id) && !tracks.some(other => other.id === track.id)) {
-        tracks.push({ ...(track.locked === true && {locked:true}), ...(track.muted === true && {muted:true}), ...(track.hidden === true && {hidden:true}), id: track.id, name: cleanEditName(text(track.name, 200)) || `Track ${tracks.length + 1}` })
+        tracks.push({ ...(track.locked === true && {locked:true}), ...(track.muted === true && {muted:true}), ...(track.hidden === true && {hidden:true}), ...(track.captionsHidden === true && {captionsHidden:true}), id: track.id, name: cleanEditName(text(track.name, 200)) || `Track ${tracks.length + 1}` })
       }
     }
     if (!tracks.length) return { doc: null, dropped: 0 }

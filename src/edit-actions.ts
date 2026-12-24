@@ -7,7 +7,7 @@
 import { replaceWords } from './edit-words.ts'
 import { actionForKey as sharedActionForKey, type KeyMap } from './shared/keys.ts'
 import {
-  addText, addTrack, deleteItem, EFFECTS, editDuration, findItem, isClip, isLayer, isShape, isText, isVisual, laneOf, LAYER_EFFECTS, mediaById, SHAPES, moveItem, placeMedia, removeTrack,
+  addText, addTrack, deleteItem, EFFECTS, editDuration, findItem, isClip, isLayer, isShape, isText, isVisual, laneOf, LAYER_EFFECTS, mediaById, trackHasWords, SHAPES, moveItem, placeMedia, removeTrack,
   renameTrack, rippleDelete, setEditName, setFormat, setTransition, splitAt, toggleEffect, topVisualAt, TRANSITIONS, updateText, DEFAULT_TRANSITION,
   MAX_TRANSITION, MIN_TRANSITION,
   type EditDocument, type EffectKind, type Item, type LayerEffect, type Paint, type ShapeItem, type ShapeKind, type TransitionKind,
@@ -178,6 +178,18 @@ const trackFlag = (id: string, label: string, key: 'muted' | 'locked' | 'hidden'
     const track = targetTrack(doc, args) ?? fail('Say which track.')
     if (!!track![key] === on) fail(`${track!.name} is already ${on ? '' : 'not '}${key}.`)
     return { ...doc, updatedAt: Date.now(), tracks: doc.tracks.map(entry => entry === track ? { ...entry, [key]: on } : entry) }
+  },
+})
+
+const captionFlag = (id: string, label: string, hide: boolean): ActionDef => ({
+  id, label, group: 'Tracks', keywords: 'subtitles eye visibility', params: [{ name: 'track', type: 'text', hint: 'Track number or name; every track when left out', optional: true }],
+  description: hide ? 'Leave the captions out of the video. Their words stay on the track, to edit, search and cut by.' : 'Show the captions in the video again after hiding them.',
+  run: ({ doc }, args) => {
+    const only = args.track === undefined || args.track === '' ? undefined : targetTrack(doc, args) ?? fail('Say which track.')
+    const affected = doc.tracks.filter(track => (!only || track === only) && trackHasWords(doc, track.id))
+    if (!affected.length) fail('There are no captions there.')
+    if (affected.every(track => !!track.captionsHidden === hide)) fail(`The captions are already ${hide ? 'hidden' : 'showing'}.`)
+    return { ...doc, updatedAt: Date.now(), tracks: doc.tracks.map(track => affected.includes(track) ? { ...track, captionsHidden: hide } : track) }
   },
 })
 
@@ -511,6 +523,8 @@ export const ACTIONS: readonly ActionDef[] = [
   trackFlag('unlock-track', 'Unlock a track', 'locked', false),
   trackFlag('hide-track', 'Hide a track', 'hidden', true),
   trackFlag('show-track', 'Show a track', 'hidden', false),
+  captionFlag('hide-captions', 'Hide the captions', true),
+  captionFlag('show-captions', 'Show the captions', false),
   {
     id: 'set-format', label: 'Set the frame shape', group: 'Project', keywords: 'portrait landscape 9:16 16:9 aspect ratio reframe',
     description: 'Switch the video between portrait (9:16) and landscape (16:9).', params: [choose('format', 'portrait or landscape', ['portrait', 'landscape'])],
@@ -878,7 +892,7 @@ export function timelineSummary(ctx: ActionContext): string {
   const { doc } = ctx
   const lines = [`Edit "${doc.name}", ${doc.format}, ${sec(editDuration(doc))} long. Playhead at ${sec(ctx.time)}.`]
   doc.tracks.forEach((track, index) => {
-    const flags = [track.muted && 'muted', track.locked && 'locked', track.hidden && 'hidden'].filter(Boolean).join(', ')
+    const flags = [track.muted && 'muted', track.locked && 'locked', track.hidden && 'hidden', track.captionsHidden && 'captions hidden'].filter(Boolean).join(', ')
     lines.push(`Track ${index + 1} "${track.name}"${flags ? ` (${flags})` : ''}:`)
     for (const item of doc.items.filter(entry => entry.track === track.id).sort((a, b) => a.start - b.start)) {
       const media = 'media' in item ? mediaById(doc, item.media)?.name : undefined

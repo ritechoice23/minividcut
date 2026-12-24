@@ -15,6 +15,7 @@ import { cutOffRun, forgetRun, saveDraft } from './agent-tools/keep.ts'
 import { asksForSeveral, asksToFinish, finishesAtOnce, FINISH_REQUEST, MARKER_REQUEST, REVIEW_REQUEST, saysGo, SERIES_REQUEST } from './agent-tools/prompt.ts'
 import type { MadeVideo } from './agent-tools/videos.ts'
 import { addWords } from './dictation'
+import { PictureNotice } from './PictureNotice'
 import { useDictation } from './useDictation'
 import { sampleFrames } from './edit-frames'
 import { AgentChoice } from './AgentChoice'
@@ -37,6 +38,7 @@ import { JobQueue, type Job } from './edit-jobs.ts'
 import type { EditDocument } from './edit-doc.ts'
 import type { CaptionCue } from './captions'
 import type { Range } from './clip'
+import { seesEdit } from './preferences'
 import type { AgentId, Preferences } from './preferences'
 import { isTightenRequest } from './tighten'
 import { capabilityHint } from './edit-shotops'
@@ -203,7 +205,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
       try {
         const result = await workOn({
           line, request: [payload.request, explainMentions(base, payload.request)].filter(Boolean).join('\n'), stage: payload.stage, words: payload.context.selection?.text, time: payload.time, selection: payload.selection, pins,
-          locks: pins.map(pin => pinName(base, pin)), missing: [...latest.current.missing], pictures: latest.current.preferences.aiFrames[payload.agent], turns: turns.current, current, label: job.label,
+          locks: pins.map(pin => pinName(base, pin)), missing: [...latest.current.missing], pictures: seesEdit(latest.current.preferences, payload.agent), turns: turns.current, current, label: job.label,
           show: stage, save: async (draft, name) => { const made = await latest.current.onSaveVideo(draft, name); saved.push(made.name); return made }, transcribe, progress: state => setProgress(all => ({ ...all, [job.id]: state })),
         })
         if (line.stopped()) throw Error(AGENT_CANCELED)
@@ -220,7 +222,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     if (payload.stage?.job === 'several') throw Error('Making several videos needs an assistant that can work in the editor, and this one could not reach it. Update it, or choose another one, and try again.')
     const { lines, note } = assistLines(base, payload.near)
     const intro = assistIntro(lines, id => base.media.find(media => media.id === id)?.name ?? id)
-    const seen = latest.current.preferences.aiFrames[payload.agent]
+    const seen = seesEdit(latest.current.preferences, payload.agent)
     const look = async (doc: EditDocument) => seen ? sampleFrames(doc, line.stopped) : { times: [], images: [] }
     const turnFor = (doc: EditDocument, request: string, frames: number[]) => assistTurn({ frames,
       request, lines, context: payload.context, timeline: assistTimeline(doc, payload.time, payload.selection),
@@ -422,7 +424,15 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     setText('')
     ask(request)
   }
-  const ask = (request: string, stage?: Stage) => {
+  /** The notice about pictures shows until it is answered, or a request is sent with it on screen. */
+  const telling = !!agentId && preferences.aiFrames[agentId] && !preferences.aiFramesTold
+  /** `unasked` is work the app starts by itself, before anyone could have read the notice. */
+  const ask = (request: string, stage?: Stage, unasked = false) => {
+    if (telling && !unasked) {
+      const told = { ...preferences, aiFramesTold: true }
+      latest.current = { ...latest.current, preferences: told }
+      onPreferences(told)
+    }
     say('me', request)
     if (!doc.items.length) { say('ai', 'Add something to the timeline first. ' + capabilityHint); return }
     if (!needAgent()) return
@@ -536,7 +546,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     const pass = director.pass
     if (!pass || passed.has(pass)) return
     passed.add(pass)
-    if (agentId) ask(pass.text); else director.ask(pass.text)
+    if (agentId) ask(pass.text, undefined, true); else director.ask(pass.text)
   }, [director.pass])
   const { button: microphone, notice: dictation } = useDictation({
     // The preview would be heard and written down too.
@@ -593,6 +603,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
       </ul>}
       <div className="compose">
         {director.scope}
+        {telling && <PictureNotice preferences={preferences} onPreferences={onPreferences} />}
         {dictation}
         <textarea ref={input} rows={2} value={text} maxLength={MAX_REQUEST} aria-label="Ask the AI"
           aria-controls={menu ? owner + '-tools' : undefined} aria-activedescendant={menu?.length ? owner + '-tool-' + active : undefined}

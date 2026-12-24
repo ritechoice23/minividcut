@@ -6,7 +6,7 @@ import { MEDIA_DRAG, mediaUrl } from './edit-url.ts'
 import { MEDIA_DROP, type MediaDrop } from './media-drag.ts'
 import {
   editDuration, EFFECTS, isClip, isTimed, isOverlay, isText, isVisual, LAYER_EFFECTS, SHAPES, laneOf, mediaById, trackHasWords, trackWords, TRANSITIONS,
-  type EditDocument, type Item, type Lane, type Media, type Track,
+  type EditDocument, type Item, type Lane, type Media, type Track, type TrackSwitch,
 } from './edit-doc.ts'
 import { MAX_TIMELINE_ZOOM, panTimeline, snapTime, timelineWindow, zoomAround } from './timeline.ts'
 import { stripShots } from './edit-film.ts'
@@ -63,7 +63,7 @@ type Props = {
   /** The picked words as a time range on one track, shown selected on its captions lane. */
   picked?: { track: string; start: number; end: number } | null
   onDropMedia: (media: string, track: string, start: number, title?: string) => void
-  onToggle:(id:string,key:'locked'|'hidden'|'muted')=>void
+  onToggle:(id:string,key:TrackSwitch)=>void
   /** Off when the magnet in the toolbar is released, so an item lands exactly where it is dropped. */
   snap: boolean
   onAddTrack: () => void
@@ -314,6 +314,11 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     return <button key={key} className="et-x" title={key} aria-label={track.name + ' ' + key} aria-pressed={!!track[key]} onClick={() => props.onToggle(track.id, key)}><Icon size={13} /></button>
   })
 
+  const captionEye = (track: Track) => {
+    const label = track.captionsHidden ? 'Show the captions in the video' : 'Hide the captions in the video. They stay on the track'
+    return <button type="button" className="et-x" title={label} aria-label={label} onClick={() => props.onToggle(track.id, 'captionsHidden')}>{track.captionsHidden ? <EyeOff size={13} /> : <Eye size={13} />}</button>
+  }
+
   const rows = [...doc.tracks].reverse().flatMap(track => {
     const items = doc.items.filter(item => item.track === track.id)
     const visuals = items.filter(isVisual)
@@ -359,7 +364,7 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
         }} onListen={() => {
           const first = items.filter(isClip).map(item => mediaById(doc, item.media)).find(media => media && !media.transcript.length)
           if (first) onTranscribe(first.id)
-        }} />, <><span className="et-badge captions">CC</span><span className="et-lane-name">Captions</span><div className="titlebar-space" />{switches(track, ['locked'])}</>, trackHasWords(doc, track.id) ? '' : 'quiet') : []),
+        }} />, <><span className="et-badge captions">CC</span><span className="et-lane-name">Captions</span><div className="titlebar-space" />{switches(track, ['locked'])}{trackHasWords(doc, track.id) && captionEye(track)}</>, !trackHasWords(doc, track.id) ? 'quiet' : track.captionsHidden ? 'unseen' : '') : []),
     ]
   })
 

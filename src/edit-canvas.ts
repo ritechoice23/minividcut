@@ -218,8 +218,9 @@ function keyedPicture(img: Picture, width: number, height: number, key: NonNulla
 }
 export { captionLines } from './edit-caption-canvas.ts'
 
+/** The captions that show in the video. A track with hidden captions has none here. */
 export function captionMap(doc: EditDocument) {
-  return new Map(doc.tracks.map((t) => [t.id, trackCaptions(doc, t.id)]))
+  return new Map(doc.tracks.filter((t) => !t.captionsHidden).map((t) => [t.id, trackCaptions(doc, t.id)]))
 }
 export function paint(
   ctx: Context,

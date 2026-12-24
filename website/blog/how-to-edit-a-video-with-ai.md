@@ -91,7 +91,7 @@ If you would rather pick the moments yourself, use **Find Clips**. Describe what
 
 Yes, for a large part of the work. These run on your own computer, and work offline after the one-time model download:
 
-- **Tighten the talking** removes pauses and filler words.
+- **Tighten the talking** removes pauses and filler words. The steps are in [↗](/blog/how-to-remove-filler-words-from-a-video/) **removing filler words from a video**.
 - **Captions** are written from your speech, and you can correct every word.
 - **Cutting by words** lets you select a sentence in the transcript and remove it from the video.
 - **Find Clips** picks moments from a long recording.

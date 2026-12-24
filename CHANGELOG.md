@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.1.0
+
+**Much faster exports in Edits, on Windows**
+
+- Most edits export in a fraction of the time. Footage is read straight through and the video is encoded on your graphics card, with the same picture and sound.
+- If your graphics card cannot do it, or stops part way, the export goes on the old way by itself. Reversed and frozen clips and HDR footage still take longer.
+- Exported files are larger than before.
+- Colors are now saved as standard HD on every system, so players show them the same way. A frame is no longer shown twice now and then.
+
+**Names that say when**
+
+- New recordings, edits and shorts are named after what they are and when you started, such as **Record 2026-12-24 14.30**. Click the name to change it.
+- A name you type for a recording is for that recording. The next one gets the date and time again.
+- Shorts are no longer titled with the file name of the video. It is still shown under the title on Home, where long names now show in full.
+
 ## 2.0.0
 
 **Tightening that knows a song from a silence**

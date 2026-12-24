@@ -5,7 +5,7 @@ import type { LucideIcon } from 'lucide-react'
 import { captionSlice, type CaptionCue } from '../captions'
 import {
   clipSegments, deleteFromRanges, keptDuration, keptParts, MAX_CLIPS, MIN_RANGE, moveBoundary, stamp, validRange, withSegments,
-  type Clip, type Range,
+  type Clip, type Range, splitPieces,
 } from '../clip'
 import type { DesignLayer } from '../design-layers'
 import { activeTime } from '../editor-store'
@@ -205,11 +205,11 @@ export function useTimelineEditing(context: TimelineEditingContext) {
       setNotice(`This would exceed ${MAX_CLIPS} clips. Choose a longer interval or a smaller range.`)
       return
     }
-    const added = parts.map((part, index) => {
-      const original = clips[replaced]
-      const title = original?.title
-      return { ...part, segments: [{ ...part }], id: nextId.current++, title: title ? `${title} - Part ${index + 1}` : undefined,
-        captions: captionSlice(activeCaptions, part), design: localDesign, music: original?.music, bookends: original?.bookends }
+    const original = clips[replaced]
+    const title = original?.title
+    const added = splitPieces(original, parts, duration).map((piece, index) => {
+      return { ...piece, id: nextId.current++, title: title ? `${title} - Part ${index + 1}` : undefined,
+        captions: captionSlice(activeCaptions, piece), design: localDesign, music: original?.music, bookends: original?.bookends }
     })
     setClips(replaced < 0 ? [...clips, ...added] : [...clips.slice(0, replaced), ...added, ...clips.slice(replaced + 1)])
     if (replaced < 0) setDraftDesign([])

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { Channel, invoke } from '@tauri-apps/api/core'
+import { confirm } from '@tauri-apps/plugin-dialog'
 import { buildSchedule, publishAtIso, resizeTimes, scheduleProblem, tomorrow } from './schedule'
 import type { ScheduleSettings } from './schedule'
 import {
-  changeEdit, clipPublishStates, eligibleTargets, interruptedCount, nextUploads, postCaption, PUBLISH_STORAGE_KEY, publishBusy, publishCounts, publishCountsFor, publishReducer, resolveClipText,
-  restorableBatch, targetKey, serializeBatch, unitsOfClip, uploadMetadata, withoutMissingFiles,
+  changeEdit, clipPublishStates, eligibleTargets, interruptedCount, nextUploads, overdueUnits, postCaption, PUBLISH_STORAGE_KEY, publishBusy, publishCounts, publishCountsFor, publishReducer, resolveClipText,
+  restorableBatch, targetKey, serializeBatch, unitsOfClip, unsentCount, uploadMetadata, withoutMissingFiles,
 } from './publish'
 import type { ClipEdit, Privacy, PublishBatch, PublishTarget } from './publish'
 import type { Destination, Preferences } from './preferences'
@@ -35,8 +36,10 @@ export type PublishAccount = {
  * rules of the queue live in publish.ts; this connects them to the app.
  * `active` is true while the export window is open, so channels reload then.
  */
-export function usePublisher({ active, preferences, onPreferences }: {
+export function usePublisher({ active, project, preferences, onPreferences }: {
   active: boolean
+  /** The project open in Clips. */
+  project: string | null
   preferences: Preferences
   onPreferences: (preferences: Preferences) => void
 }) {
@@ -47,6 +50,7 @@ export function usePublisher({ active, preferences, onPreferences }: {
   const [madeForKids, setMadeForKids] = useState(false)
   /** Titles and descriptions the person wrote for single clips, by clip id. */
   const [edits, setEdits] = useState<Record<number, ClipEdit>>({})
+  useEffect(() => setEdits({}), [project])
   /** Publish straight away, or on a schedule. Not remembered: a date from last week would be wrong today. */
   const [when, setWhen] = useState<'now' | 'schedule'>('now')
   const [firstDate, setFirstDate] = useState(() => tomorrow(new Date()))
@@ -283,6 +287,7 @@ export function usePublisher({ active, preferences, onPreferences }: {
       type: 'begin',
       plan: {
         targets, privacy, madeForKids, owners: plan.owners, clipIds: plan.clipIds, staged: publishOnly,
+        project: project ?? undefined,
         episodeUrl: plan.episodeUrl,
         episodeProjectId: plan.episodeProjectId,
         clipTitles: text.map(item => item.title), clipDescriptions: text.map(item => item.description),
@@ -291,18 +296,28 @@ export function usePublisher({ active, preferences, onPreferences }: {
       },
     })
     return true
-  }, [batch, selectedKeys.join(','), description, edits, madeForKids, privacy, ready, scheduling, publishOnly, firstDate, perDay, shuffle, seed, preferences.youtubeTimes])
+  }, [batch, project, selectedKeys.join(','), description, edits, madeForKids, privacy, ready, scheduling, publishOnly, firstDate, perDay, shuffle, seed, preferences.youtubeTimes])
+
+  /** Asks before moving videos whose publish time went by. False when the person would rather leave them. */
+  const agreeToPostpone = useCallback(async (from: PublishBatch, indices: number[]) => {
+    const late = overdueUnits(from, indices, Date.now()).length
+    return !late || confirm(`The publish time of ${late === 1 ? 'a video' : `${late} videos`} has passed. Move the schedule to the next free day, at the same time of day?`,
+      { title: 'Move the schedule?', okLabel: 'Move and upload', cancelLabel: 'Not now' })
+  }, [])
 
   /** Carries on with the uploads left over from last time. */
-  const resume = useCallback(() => {
+  const resume = useCallback(async () => {
     if (!interrupted) return
+    const all = interrupted.units.map((_, index) => index)
+    if (!await agreeToPostpone(interrupted, all)) return
     files.current.clear()
     gone.current.clear()
     layout.current = interrupted.units.map(unit => unit.file)
     staged.current = interrupted.staged
     dispatch({ type: 'restore', batch: interrupted })
+    dispatch({ type: 'postpone', indices: all, now: Date.now() })
     setInterrupted(null)
-  }, [interrupted])
+  }, [interrupted, agreeToPostpone])
 
   /** Gives up on them, and deletes any temporary copies made only for uploading. */
   const discardInterrupted = useCallback(() => {
@@ -352,20 +367,26 @@ export function usePublisher({ active, preferences, onPreferences }: {
   /** Stops one clip's upload, leaving the others going. */
   const cancelClip = useCallback((clipId: number) => { if (batch) stop(unitsOfClip(batch, clipId)) }, [batch, stop])
 
+  const again = useCallback(async (indices: number[]) => {
+    if (!batch || !await agreeToPostpone(batch, indices)) return
+    dispatch({ type: 'postpone', indices, now: Date.now() })
+    dispatch({ type: 'retry', indices })
+  }, [batch, agreeToPostpone])
   /** Tries a clip's failed or canceled files again. */
-  const retry = useCallback((clipId: number) => {
-    if (!batch) return
-    const clip = batch.clipIds.indexOf(clipId)
-    dispatch({ type: 'retry', indices: batch.owners.flatMap((owner, index) => owner === clip ? [index] : []) })
-  }, [batch])
+  const retry = useCallback((clipId: number) => { if (batch) void again(unitsOfClip(batch, clipId)) }, [batch, again])
 
   /** Tries every failed or canceled upload again, for all clips and accounts at once. */
-  const retryAll = useCallback(() => {
-    if (!batch) return
-    dispatch({ type: 'retry', indices: batch.units.map((_, index) => index) })
-  }, [batch])
+  const retryAll = useCallback(() => { if (batch) void again(batch.units.map((_, index) => index)) }, [batch, again])
 
-  const byClip = useMemo(() => clipPublishStates(batch), [batch])
+  /** Uploads a new export would replace. */
+  const unsent = unsentCount(batch) + unsentCount(interrupted)
+  /** Gives up on them, and deletes temporary copies made only for uploading. */
+  const dropUnsent = useCallback(() => {
+    discardInterrupted()
+    if (batch?.staged) new Set(batch.units.flatMap(unit => unit.path && unit.state.status !== 'published' ? [unit.path] : [])).forEach(path => void invoke('youtube_discard_staged', { path }).catch(() => {}))
+  }, [batch, discardInterrupted])
+
+  const byClip = useMemo(() => clipPublishStates(batch?.project && batch.project !== project ? null : batch), [batch, project])
   const counts = publishCounts(batch)
   /** How each account's uploads are going, when the batch goes to several. */
   const targetCounts = (batch?.targets ?? []).map(target => ({ key: targetKey(target), counts: publishCountsFor(batch, target) }))
@@ -380,7 +401,7 @@ export function usePublisher({ active, preferences, onPreferences }: {
     setEnabled, setKeepCopy, toggleTarget, selectPrivacy, setDescription, setMadeForKids, editClip,
     setWhen, setFirstDate, changePerDay, changeTime, setShuffle, shuffleAgain: () => setSeed(current => current + 1), scheduleIssue,
     interrupted: interrupted ? { count: interruptedCount(interrupted), accounts: accountsOf(interrupted.targets) } : null,
-    resume, discardInterrupted,
+    resume, discardInterrupted, unsent, dropUnsent,
     begin, saved, streamReady, exportEnded, reset, cancel, cancelClip, retry, retryAll,
   }
 }

@@ -26,6 +26,8 @@ export function useVideoLink(context: VideoLinkContext) {
   const preview = useSession(state => state.preview)
   const source = useSession(state => state.source)
   const pendingLinkSource = useSession(state => state.pendingLinkSource)
+  // Opening a short in Edits holds the export lock too, so the full video is taken up when that ends.
+  const handoff = useExportState(state => state.handoff)
   const [swappingLinkSource, setSwappingLinkSource] = useState(false)
   const [cancelingLink, setCancelingLink] = useState(false)
   const [savingLinkedVideo, setSavingLinkedVideo] = useState(false)
@@ -117,7 +119,7 @@ export function useVideoLink(context: VideoLinkContext) {
       }
     }
     void confirmSource()
-  }, [pendingLinkSource, swappingLinkSource, busy, loading, preview, source])
+  }, [pendingLinkSource, swappingLinkSource, busy, handoff, loading, preview, source])
 
   const saveLinkedVideo = async () => {
     if (!source?.linked || source.partial || exportLock.current || importLock.current || fileDialog.current || preview === 'preparing') return

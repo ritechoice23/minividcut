@@ -101,8 +101,10 @@ export async function searchMoments(ctx: MomentSearchContext, request: string, m
   if (momentCache.current.revision !== revision) {
     momentCache.current = { revision, batches: [], matches: new Map() }
   }
-  const { batches: cache, matches } = momentCache.current
-  const known: typeof cache = []
+  const { matches } = momentCache.current
+  // Read each time: replacing words or undoing that during a search puts new batches in place.
+  const cache = () => momentCache.current.batches
+  const known: MomentCache['batches'] = []
   const addKnown = (range: Range, track?: CaptionTrack) => {
     if (!track?.cues.some(cue => cue.text.trim())) return
     // Edited captions can cover only part of a clip. Scan the rest for speech.
@@ -224,7 +226,7 @@ export async function searchMoments(ctx: MomentSearchContext, request: string, m
   }
   try {
     if (!active()) return
-    const missing = missingTranscriptRanges(videoRange, [...known, ...cache].map(batch => batch.range))
+    const missing = missingTranscriptRanges(videoRange, [...known, ...cache()].map(batch => batch.range))
     if (agentId ? !await confirmSpeechDownload(!missing.length) : !await confirmTitleDownload(false, !missing.length, true)) return
     if (!active()) return
     setMoments([])
@@ -269,7 +271,7 @@ export async function searchMoments(ctx: MomentSearchContext, request: string, m
               stopped.then(() => [] as CaptionCue[]),
             ])
             if (!active()) return
-            cache.push({ range: gap, cues: result.map(cue => offsetCaption(cue, gap.start)) })
+            cache().push({ range: gap, cues: result.map(cue => offsetCaption(cue, gap.start)) })
             setTranscriptRevision(revision => revision + 1)
           } finally {
             job.transcribing = --listening > 0
@@ -298,7 +300,7 @@ export async function searchMoments(ctx: MomentSearchContext, request: string, m
       await listenTo(focus)
       if (!active()) break
       if (!agentId && blockOf(start) + LISTEN_SECONDS < searchRange.end) void listenTo(blockOf(start) + LISTEN_SECONDS).catch(() => {})
-      for (const cached of cache) {
+      for (const cached of cache()) {
         if (rangesOverlap(cached.range, batch)) includeGenerated(cached.cues.filter(cue => cue.start >= batch.start && cue.start < batch.end))
       }
       if (!active()) break

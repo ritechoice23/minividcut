@@ -8,7 +8,7 @@ import { fileSize } from './export-progress'
 import type { ExportState } from './export-progress'
 import { fileNameExample, QUALITY_OPTIONS } from './preferences'
 import type { Destination, FileNameParts, Format, Quality } from './preferences'
-import { arrivedText, eligibleTargets, DESTINATION_NAME, PRIVACY_OPTIONS, resolveClipText, serviceNames } from './publish'
+import { arrivedText, eligibleTargets, fitDescription, DESTINATION_NAME, PRIVACY_OPTIONS, resolveClipText, serviceNames } from './publish'
 import type { ClipEdit, ClipPublish, Privacy } from './publish'
 import { buildSchedule, dateString, describeSchedule, formatWhen, MAX_PER_DAY, scheduleProblem, takenSlots, takenWarning } from './schedule'
 import type { ScheduleSettings } from './schedule'
@@ -463,7 +463,7 @@ export function ExportDialog({
                   <label>Description
                     <textarea rows={3} maxLength={5000} value={edit?.description ?? ''} spellCheck
                       placeholder={publish.description ? 'Leave empty to use the description for all clips' : item.publishDescription || 'Optional'}
-                      onChange={event => publish.onEdit(item.id, { description: event.target.value })} />
+                      onChange={event => publish.onEdit(item.id, { description: fitDescription(event.target.value) })} />
                   </label>
                   {custom && <button type="button" className="link-button" onClick={() => publish.onEdit(item.id, { title: '', description: '' })}>Reset to default</button>}
                 </div>}
@@ -577,7 +577,7 @@ export function ExportDialog({
                 {hasYouTube && <>
                 <label className="xd-field"><span className="xd-label">Description for all clips</span>
                   <textarea className="publish-description" rows={3} maxLength={5000} placeholder="Optional" value={publish.description}
-                    disabled={running || uploading} onChange={event => publish.onDescription(event.target.value)} />
+                    disabled={running || uploading} onChange={event => publish.onDescription(fitDescription(event.target.value))} />
                   <small>Titles come from your clip titles, and each clip’s description is written for it by your AI assistant unless you type one here. Use “YouTube title” on a clip to change its title or give it its own description.</small>
                 </label>
                 <label className="publish-kids"><input type="checkbox" className="check" checked={publish.madeForKids} disabled={running || uploading}

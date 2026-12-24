@@ -190,6 +190,30 @@ export function trimClips(
   return changed ? result : [...clips]
 }
 
+/**
+ * One piece of a clip that is being split, with its speed, color and removed pauses. The trim range may have
+ * been pulled out past the clip since, which adds that footage to the first or last piece. Null when all of
+ * the piece had been removed.
+ */
+export function pieceOfClip(clip: Clip, part: Range, duration: number): Clip | null {
+  const segments = clipSegments(clip)
+  const inside = segments.map((segment, index) => ({
+    start: Math.max(part.start, index ? segment.start : Math.min(segment.start, part.start)),
+    end: Math.min(part.end, index < segments.length - 1 ? segment.end : Math.max(segment.end, part.end)),
+  })).filter(segment => segment.end - segment.start >= MIN_CLIP)
+  return withSegments(clip, inside, duration)
+}
+
+/** What each piece starts from: its footage, speed and color. A piece whose footage had all been removed is left out. */
+export const splitPieces = (clip: Clip | undefined, parts: readonly Range[], duration: number) => parts.flatMap(part => {
+  if (!clip) return [{ ...part, segments: [{ ...part }] }]
+  const piece = pieceOfClip(clip, part, duration)
+  return piece ? [{
+    start: piece.start, end: piece.end, segments: piece.segments,
+    ...(piece.transcriptEdited ? { transcriptEdited: true } : {}), ...(piece.rate ? { rate: piece.rate } : {}), ...(piece.color ? { color: piece.color } : {}),
+  }] : []
+})
+
 export function resizeClipEdge(clip: Clip, side: 'start' | 'end', value: number, duration: number): Clip | null {
   const segments = clipSegments(clip)
   const mark = boundary(value, duration)

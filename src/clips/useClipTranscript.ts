@@ -108,7 +108,7 @@ export function useClipTranscript(context: ClipTranscriptContext) {
     if (transcriptLocked || exportLock.current || importLock.current || captionJob.current) return 0
     const count = replaceInCues(transcript, find, text, { ...options, at }).count
     if (!count) return 0
-    recordEdit()
+    recordEdit(false, true)
     const write = <T extends { cues: CaptionCue[] }>(track: T): T => {
       const done = replaceInCues(track.cues, find, text, { ...options, at })
       return done.count ? { ...track, cues: done.cues } : track

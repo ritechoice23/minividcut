@@ -409,7 +409,8 @@ impl Broker {
             if cancel.load(Ordering::SeqCst) {
                 break;
             }
-            let state = self.get(&video, &[("fields", "status"), ("access_token", token)]).await?;
+            // Facebook accepted the video. Failing on a question about it would make a second try post it twice.
+            let state = self.get(&video, &[("fields", "status"), ("access_token", token)]).await.unwrap_or(Value::Null);
             match state.pointer("/status/video_status").and_then(Value::as_str).unwrap_or_default() {
                 "ready" => break,
                 "error" => {
@@ -771,6 +772,8 @@ mod tests {
         let (_keep, path) = clip(b"video");
         let failed = runtime().block_on(connected(&facebook("error")).publish(&account(Kind::Facebook), &post(), &path, &Arc::new(AtomicBool::new(false)), quiet()));
         assert!(matches!(failed, Err(Failure::Failed(text)) if text.contains("Too short")));
+        // The quote makes every answer about the video unreadable, but Facebook accepted it.
+        assert!(runtime().block_on(connected(&facebook("\"")).publish(&account(Kind::Facebook), &post(), &path, &Arc::new(AtomicBool::new(false)), quiet())).is_ok());
         let working = facebook("processing");
         assert!(runtime().block_on(connected(&working).publish(&account(Kind::Facebook), &post(), &path, &Arc::new(AtomicBool::new(false)), quiet())).is_ok());
         assert_eq!(working.logged().iter().filter(|request| request.target.starts_with("/v/4242?")).count(), FACEBOOK_ROUNDS as usize, "it asked a limited number of times");

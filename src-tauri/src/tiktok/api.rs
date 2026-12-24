@@ -454,7 +454,9 @@ impl Broker {
                         .header("Content-Type", "application/json; charset=UTF-8")
                         .body(json!({ "publish_id": publish_id }).to_string()),
                 )
-                .await?;
+                .await
+                // TikTok already has the whole video. Failing here would make a second try send it twice.
+                .unwrap_or(Value::Null);
             match text(&value["data"], "status").as_str() {
                 "SEND_TO_USER_INBOX" | "PUBLISH_COMPLETE" => return Ok(()),
                 "FAILED" => {
@@ -631,6 +633,16 @@ mod tests {
         assert_eq!(joined, content, "the pieces add up to the file");
         assert_eq!(puts[0].header("content-type"), "video/mp4");
         assert_eq!(log.last().unwrap().target, "/status");
+    }
+
+    #[test]
+    fn a_video_tiktok_already_has_is_not_called_failed_when_it_cannot_be_asked_about() {
+        // The quote makes every answer about the video unreadable.
+        let server = tiktok("\"", 201);
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("clip.mp4");
+        std::fs::write(&path, b"video").unwrap();
+        assert!(runtime().block_on(connected(&server).upload("acct", &path, &AtomicBool::new(false), |_, _| {})).is_ok());
     }
 
     #[test]

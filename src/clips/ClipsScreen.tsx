@@ -35,7 +35,7 @@ import { useClipDocument } from './document-store'
 import { message, type Panel } from './editor-shared'
 import { useExportState } from './export-store'
 import { sequenceHandle, stopSequence } from './playback-actions'
-import { importLock, selectLinkPercent, setVoiceSource, sourceRequest, useSession, videoElement } from './session-store'
+import { activeProjectId, importLock, selectLinkPercent, setVoiceSource, sourceRequest, useSession, videoElement } from './session-store'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { setSpeakerProgress, speakerJob, useSpeech } from './speech-store'
 import { selectClip } from './timeline-actions'
@@ -155,7 +155,7 @@ export function ClipsScreen(props: ClipsScreenProps) {
   const titleError = useSpeech(state => state.titleError)
   const exportBatch = useExportState(state => state.exportBatch)
   // Uploads exported clips to YouTube while later clips are still encoding.
-  const publisher = usePublisher({ active: exportOpen, preferences, onPreferences: setPreferences })
+  const publisher = usePublisher({ active: exportOpen, project: source && activeProjectId.current, preferences, onPreferences: setPreferences })
   const interruptedUploads = publisher.interrupted?.count ?? 0
   useEffect(() => {
     if (interruptedUploads > 0) setNotice(`${interruptedUploads} upload${interruptedUploads === 1 ? '' : 's'} from last time didn’t finish. Open Export to resume ${interruptedUploads === 1 ? 'it' : 'them'}.`)

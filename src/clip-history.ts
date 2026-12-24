@@ -1,11 +1,13 @@
 import type { Bookends } from './bookends.ts'
-import type { CaptionTrack } from './captions.ts'
+import type { CaptionCue, CaptionTrack } from './captions.ts'
 import type { Clip, Range } from './clip.ts'
 import type { DesignLayer } from './design-layers.ts'
 import type { FramePosition, Framing } from './framing.ts'
 import type { Music } from './music.ts'
 import type { Format } from './preferences.ts'
 import type { Mark } from './shared/marks.ts'
+
+export type HeardBatch = { range: Range; cues: CaptionCue[] }
 
 /** One undo step in Clips: the edited state, not playback. */
 export type EditSnapshot = {
@@ -19,5 +21,7 @@ export type EditSnapshot = {
   projectBookends: Bookends
   selectedDesignId: string | null
   selectedId: number | null; reviewIndex: number | null; reviewClipId: number | null
+  /** What the speech engine heard, kept only when the edit changes its wording. */
+  heard?: HeardBatch[]
   frame?: { framing: Framing; positions: Record<Format, FramePosition> }
 }

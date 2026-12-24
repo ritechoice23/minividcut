@@ -240,6 +240,27 @@ export function useHeardCues() {
   }, [transcriptRevision, source])
 }
 
+/**
+ * What was heard, with edited captions in place of it. A heard line mostly covered by edited ones goes even when
+ * their times differ a little, so the same words never show twice. Of two clips that share footage, the first wins.
+ */
+export function mergeHeard(heard: readonly CaptionCue[], edited: readonly CaptionCue[]): CaptionCue[] {
+  const byStart = (a: CaptionCue, b: CaptionCue) => a.start - b.start
+  const kept: CaptionCue[] = []
+  for (const cue of [...edited].sort(byStart)) {
+    const last = kept.at(-1)
+    if (!last || last.end - cue.start <= (cue.end - cue.start) / 2) kept.push(cue)
+  }
+  let from = 0
+  const rest = heard.filter(cue => {
+    while (from < kept.length && kept[from].end <= cue.start) from++
+    let covered = 0
+    for (let at = from; at < kept.length && kept[at].start < cue.end; at++) covered += Math.min(kept[at].end, cue.end) - Math.max(kept[at].start, cue.start)
+    return covered <= (cue.end - cue.start) / 2
+  })
+  return [...rest, ...kept].sort(byStart)
+}
+
 /** Every word heard in the open video, with captions the user edited in place of the heard words. */
 export function useHeardTranscript() {
   const heardCues = useHeardCues()
@@ -253,9 +274,6 @@ export function useHeardTranscript() {
     Object.values(draftCaptions).forEach(track => add(track?.cues))
     clips.forEach(clip => add(clip.captions?.cues))
     if (!edited.size) return heardCues
-    // Edited captions win over the same words heard by the engine.
-    const merged = heardCues.filter(cue => !edited.has(`${cue.start}:${cue.end}`))
-    merged.push(...edited.values())
-    return merged.sort((a, b) => a.start - b.start)
+    return mergeHeard(heardCues, [...edited.values()])
   }, [clips, draftCaptions, heardCues])
 }

@@ -4,6 +4,7 @@ import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { useEffect, type RefObject } from 'react'
 import type { Clip } from '../clip'
 import type { Draft } from '../clip-draft'
+import { useApp } from '../app-store'
 import { clipDocument, selectSelectedClip } from './document-store'
 import { exportLock } from './export-store'
 import { setDragging } from './session-store'
@@ -17,11 +18,13 @@ export type FileDropContext = {
 export function useFileDrop(context: FileDropContext) {
   const { importMusicRef, loadVideo } = context
   const panel = useUi(state => state.panel)
+  const tab = useApp(state => state.appTab)
   useEffect(() => {
     if (!isTauri()) return
     let disposed = false
     const listener = getCurrentWebview().onDragDropEvent(({ payload }) => {
-      if (disposed || exportLock.current) return
+      // Edits and Record have the window to themselves: a file dropped there must not change the project in Clips.
+      if (disposed || exportLock.current || tab === 'edits' || tab === 'record') return
       setDragging(payload.type === 'enter' || payload.type === 'over')
       if (payload.type === 'drop') {
         if (panel === 'music') {
@@ -37,5 +40,5 @@ export function useFileDrop(context: FileDropContext) {
       disposed = true
       void listener.then(unlisten => unlisten())
     }
-  }, [loadVideo, panel])
+  }, [loadVideo, panel, tab])
 }

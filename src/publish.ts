@@ -81,6 +81,8 @@ export type PublishUnit = {
 export type PublishBatch = {
   episodeUrl?: string
   episodeProjectId?: string
+  /** The project the clips belong to. Clip numbers start again in every project. */
+  project?: string
   /** Every account the files go to. */
   targets: PublishTarget[]
   privacy: Privacy
@@ -101,6 +103,7 @@ export type PublishBatch = {
 export type PublishPlan = {
   episodeUrl?: string
   episodeProjectId?: string
+  project?: string
   targets: PublishTarget[]
   privacy: Privacy
   madeForKids: boolean
@@ -125,6 +128,8 @@ export type PublishAction =
   /** The file started being written in a form that can be uploaded as it goes. */
   | { type: 'streamReady'; index: number; id: string }
   | { type: 'exportEnded' }
+  /** The publish times of these uploads went by before they were sent. */
+  | { type: 'postpone'; indices: number[]; now: number }
   | { type: 'start'; index: number }
   | { type: 'progress'; index: number; fraction: number }
   | { type: 'finished'; index: number; videoId: string; url: string }
@@ -155,8 +160,24 @@ export function cleanTitle(text: string, room = TITLE_LIMIT): string {
   return Array.from(clean).slice(0, Math.max(1, room)).join('').trim()
 }
 
+/** The most a description may hold. YouTube counts bytes, so accents and other scripts fill it sooner. */
+const MAX_DESCRIPTION_BYTES = 5000
+/** As much of a description as fits. */
+export function fitDescription(text: string): string {
+  if (text.length * 3 <= MAX_DESCRIPTION_BYTES) return text
+  let bytes = 0
+  let end = 0
+  for (const letter of text) {
+    const code = letter.codePointAt(0)!
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4
+    if (bytes > MAX_DESCRIPTION_BYTES) break
+    end += letter.length
+  }
+  return text.slice(0, end)
+}
+
 export function cleanDescription(text: string): string {
-  return text.replace(/[<>]/g, '').trim()
+  return fitDescription(text.replace(/[<>]/g, '').trim())
 }
 
 /** One title per exported file: the clip's, with "(part 2 of 3)" when a clip made several files. */
@@ -233,6 +254,7 @@ export function beginBatch(plan: PublishPlan): PublishBatch {
   return {
     targets: targets.map(target => ({ ...target })), privacy: plan.privacy, madeForKids: plan.madeForKids,
     ...(plan.episodeUrl ? { episodeUrl: plan.episodeUrl, episodeProjectId: plan.episodeProjectId } : {}),
+    ...(plan.project ? { project: plan.project } : {}),
     units, active: [], exportDone: false, staged: plan.staged, pauses: {}, owners, clipIds: [...plan.clipIds],
   }
 }
@@ -307,6 +329,7 @@ export function publishReducer(batch: PublishBatch | null, action: PublishAction
         }),
       }
     }
+    case 'postpone': return postponeUnits(batch, action.indices, action.now)
     case 'retry': {
       const retry = new Set(action.indices)
       return {
@@ -572,7 +595,33 @@ export function restorableBatch(raw: string | null): PublishBatch | null {
     batch.episodeUrl = episodeUrl
     if (typeof saved.episodeProjectId === 'string' && SAFE_ID.test(saved.episodeProjectId)) batch.episodeProjectId = saved.episodeProjectId
   }
+  if (typeof saved.project === 'string' && SAFE_ID.test(saved.project)) batch.project = saved.project
   return interruptedCount(batch) > 0 ? batch : null
+}
+
+/** Uploads that never arrived though their file is there: held back, failed, or left over from last time. */
+export const unsentCount = (batch: PublishBatch | null): number =>
+  batch ? batch.units.filter(unit => unit.path && (unit.state.status === 'waiting' || unit.state.status === 'failed')).length : 0
+
+/** YouTube needs a moment to take a video in before it can go public. */
+const LEAD_MS = 15 * 60_000
+/** Uploads among these that wait for a publish time already gone by, which YouTube refuses. */
+export const overdueUnits = (batch: PublishBatch, indices: readonly number[], now: number): number[] => indices.filter(index => {
+  const unit = batch.units[index]
+  return unit?.path && unit.publishAt && unit.state.status !== 'published' && unit.state.status !== 'uploading' && Date.parse(unit.publishAt) < now + LEAD_MS
+})
+
+/** Moves the unsent uploads among these later by whole days, all alike, until none is overdue. Times of day stay. */
+export function postponeUnits(batch: PublishBatch, indices: readonly number[], now: number): PublishBatch {
+  const late = overdueUnits(batch, indices, now)
+  if (!late.length) return batch
+  const later = (time: string, days: number) => { const date = new Date(time); date.setDate(date.getDate() + days); return date }
+  const earliest = late.map(index => batch.units[index].publishAt!).sort()[0]
+  let days = Math.max(1, Math.floor((now - Date.parse(earliest)) / 86_400_000))
+  while (later(earliest, days).getTime() < now + LEAD_MS) days++
+  const moving = new Set(indices)
+  return { ...batch, units: batch.units.map((unit, index) => moving.has(index) && unit.publishAt && unit.state.status !== 'published' && unit.state.status !== 'uploading'
+    ? { ...unit, publishAt: later(unit.publishAt, days).toISOString() } : unit) }
 }
 
 /** Uploads that were interrupted and are waiting to be resumed. */

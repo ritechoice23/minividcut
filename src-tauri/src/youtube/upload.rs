@@ -23,6 +23,7 @@ const MAX_BYTES: u64 = 256 * 1024 * 1024 * 1024;
 /// Chunks must be a multiple of 256 KiB.
 pub const CHUNK: u64 = 8 * 1024 * 1024;
 const LOST: &str = "The connection to YouTube kept dropping. Try again.";
+const UNNAMED: &str = "YouTube finished the upload but didn’t say which video it is. Check YouTube Studio.";
 const EXPIRED: &str = "The upload session expired. Try uploading again.";
 const SESSION_HOSTS: [&str; 3] = [".googleapis.com", ".google.com", ".youtube.com"];
 
@@ -468,7 +469,7 @@ impl Uploader {
                         video_id: id.to_owned(),
                     })),
                     None => Err(Failure::Failed(
-                        "YouTube finished the upload but didn’t say which video it is. Check YouTube Studio.".into(),
+                        UNNAMED.into(),
                     )
                     .into()),
                 }
@@ -611,8 +612,8 @@ impl Uploader {
                         return Err(Failure::Failed(LOST.into()));
                     }
                 }
-                // The earlier upload is gone (it expired). Start this one over.
-                Err(Attempt::Fatal(Failure::Failed(reason))) if resumed && reason == EXPIRED => {
+                // The earlier upload is gone (it expired), or YouTube refuses to go on with it. Start this one over.
+                Err(Attempt::Fatal(Failure::Failed(reason))) if resumed && (reason == EXPIRED || (asking && reason != UNNAMED)) => {
                     session = self.open_session(tokens, file, metadata, cancel).await?;
                     remember(&session);
                     resumed = false;
@@ -885,6 +886,30 @@ mod tests {
         assert_eq!(ranges, ["bytes */10", "bytes 4-7/10", "bytes 8-9/10"], "it asked first, then sent only the missing part");
         assert!(remembered.lock().unwrap().is_empty(), "the address it already had is not announced again");
         assert!(seen.lock().unwrap().contains(&4), "progress jumps to what was already there");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_saved_upload_that_youtube_refuses_is_started_again_but_a_finished_one_is_not() {
+        for (status, answer, posts) in [(400, "{}", 1), (200, "{}", 0)] {
+            let received = Arc::new(AtomicU64::new(0));
+            let base = Arc::new(Mutex::new(String::new()));
+            let shared = base.clone();
+            let server = serve(move |request: &Request| {
+                if request.method == "POST" {
+                    return Response::new(200, "").header("Location", &format!("{}/session/new", shared.lock().unwrap()));
+                }
+                if request.target.contains("/session/earlier") {
+                    return Response::new(status, answer);
+                }
+                resumable_put(&received, request)
+            });
+            *base.lock().unwrap() = server.url.clone();
+            let (_folder, file) = video(10);
+            let saved = format!("{}/session/earlier", server.url);
+            let result = uploader(&server, 4).upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), Some(saved), |_| {}, |_, _| {}).await;
+            assert_eq!(result.is_ok(), posts == 1, "{status}");
+            assert_eq!(server.logged().iter().filter(|request| request.method == "POST").count(), posts, "{status}: a video YouTube already has is never sent again");
+        }
     }
 
     #[tokio::test(flavor = "current_thread")]

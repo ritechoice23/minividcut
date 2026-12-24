@@ -10,12 +10,12 @@ import { CENTER } from '../framing.ts'
 import type { FramePosition, Framing } from '../framing.ts'
 import { restoreMusic } from '../music.ts'
 import type { Format } from '../preferences.ts'
-import type { EditSnapshot } from '../clip-history.ts'
+import type { EditSnapshot, HeardBatch } from '../clip-history.ts'
 import type { Clip } from '../clip.ts'
 import type { Draft } from '../clip-draft.ts'
 import { normalizeDesignLayers } from '../design-layers.ts'
 
-export type ClipDocument = Omit<EditSnapshot, 'frame'> & {
+export type ClipDocument = Omit<EditSnapshot, 'frame' | 'heard'> & {
   framing: Framing
   positions: Record<Format, FramePosition>
 }
@@ -100,19 +100,20 @@ export const documentSetters = {
 }
 
 /** The undo step for the state as it is now. The frame is only kept for edits that move the picture. */
-export function snapshot(state: ClipDocument, includeFrame: boolean): EditSnapshot {
+export function snapshot(state: ClipDocument, includeFrame: boolean, heard?: HeardBatch[]): EditSnapshot {
   return {
     range: state.range, clips: state.clips, sections: state.sections, keptRanges: state.keptRanges,
     draftCaptions: state.draftCaptions, draftDesign: state.draftDesign, sharedDesign: state.sharedDesign, marks: state.marks,
     projectMusic: state.projectMusic, projectBookends: state.projectBookends,
     selectedDesignId: state.selectedDesignId, selectedId: state.selectedId, reviewIndex: state.reviewIndex, reviewClipId: state.reviewClipId,
     frame: includeFrame ? { framing: state.framing, positions: state.positions } : undefined,
+    ...(heard ? { heard } : {}),
   }
 }
 
 /** What applying an undo step changes. Music volume, start and fade stay while the track is the same. */
 export function restored(state: ClipDocument, step: EditSnapshot): Partial<ClipDocument> {
-  const { frame, ...rest } = step
+  const { frame, heard: _heard, ...rest } = step
   return {
     ...rest,
     projectMusic: restoreMusic(state.projectMusic, step.projectMusic),
@@ -121,33 +122,34 @@ export function restored(state: ClipDocument, step: EditSnapshot): Partial<ClipD
 }
 
 /** Call before a change, so undo goes back to the state before it. */
-export function recordStep(includeFrame = false) {
+export function recordStep(includeFrame = false, heard?: HeardBatch[]) {
   clipDocument.setState(state => ({
-    past: [...state.past, snapshot(state, includeFrame)].slice(-HISTORY_LIMIT),
+    past: [...state.past, snapshot(state, includeFrame, heard)].slice(-HISTORY_LIMIT),
     future: [],
   }))
 }
 
-export function undoStep() {
+/** `heard` is what the speech engine heard as it is now, so a step that changed its wording can be redone. */
+export function undoStep(heard?: HeardBatch[]) {
   const state = clipDocument.getState()
   const previous = state.past.at(-1)
   if (!previous) return false
   clipDocument.setState({
     ...restored(state, previous),
     past: state.past.slice(0, -1),
-    future: [...state.future, snapshot(state, Boolean(previous.frame))],
+    future: [...state.future, snapshot(state, Boolean(previous.frame), previous.heard && heard)],
   })
   return true
 }
 
-export function redoStep() {
+export function redoStep(heard?: HeardBatch[]) {
   const state = clipDocument.getState()
   const next = state.future.at(-1)
   if (!next) return false
   clipDocument.setState({
     ...restored(state, next),
     future: state.future.slice(0, -1),
-    past: [...state.past, snapshot(state, Boolean(next.frame))],
+    past: [...state.past, snapshot(state, Boolean(next.frame), next.heard && heard)],
   })
   return true
 }

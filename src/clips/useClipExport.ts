@@ -1,7 +1,7 @@
 // Exporting clips: running the export, canceling all or part of it, and which clips the
 // export window offers and has checked.
 import { Channel, invoke } from '@tauri-apps/api/core'
-import { open } from '@tauri-apps/plugin-dialog'
+import { confirm, open } from '@tauri-apps/plugin-dialog'
 import { effectiveBookends } from '../bookends'
 import { prepareCaptionOverlay, prepareDesignOverlay } from '../caption-export'
 import { captionSlice, clipsNeedingCaptions } from '../captions'
@@ -87,6 +87,11 @@ export function useClipExport(context: ClipExportContext) {
       const folder = publisher.publishOnly ? await invoke<string>('youtube_stage_folder')
         : exportFolder || await open({ directory: true, title: 'Choose where to save your clips' })
       if (!folder) return
+      if (publisher.unsent) {
+        if (!await confirm(`${publisher.unsent === 1 ? 'An upload from an earlier export has' : `${publisher.unsent} uploads from an earlier export have`} not been sent. A new export gives up on ${publisher.unsent === 1 ? 'it' : 'them'}.`,
+          { title: 'Give up on the unsent uploads?', kind: 'warning', okLabel: 'Export anyway', cancelLabel: 'Go back' })) return
+        publisher.dropUnsent()
+      }
       started = true
       // Each source segment becomes one FFmpeg file, but the UI keeps one
       // status and one lock per clip (see groupExportStates).

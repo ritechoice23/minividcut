@@ -37,6 +37,8 @@ export function useClipsDraft(context: ClipsDraftContext) {
   const draftTimer = useRef<number | null>(null)
   const draftRef = useRef<Draft | null>(null)
   const diskTimer = useRef<number | null>(null)
+  /** The project no longer fits in the working draft, so only its own file is up to date. */
+  const outgrown = useRef(false)
   useEffect(() => {
     if (!source || !activeProjectId.current) return
     draftRef.current = {
@@ -53,23 +55,27 @@ export function useClipsDraft(context: ClipsDraftContext) {
     if (draftTimer.current !== null) window.clearTimeout(draftTimer.current)
     draftTimer.current = window.setTimeout(() => {
       draftTimer.current = null
+      const draft = draftRef.current
+      if (!draft) return
       try {
-        const draft = draftRef.current
-        if (draft) {
-          const playhead = playbackClock.get()
-          localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...draft, playhead }))
-          draft.playhead = playhead
-          touchProject(draftProject(draft, draft.projectId!))
-          // The project's own file is written a little less often than the working draft.
-          if (diskTimer.current !== null) window.clearTimeout(diskTimer.current)
-          diskTimer.current = window.setTimeout(() => {
-            diskTimer.current = null
-            if (draftRef.current) void saveProjectFile({ ...draftRef.current, playhead: playbackClock.get() })
-          }, 3000)
-        }
-      } catch {
-        setNotice('Draft recovery could not save your latest edits.')
-      }
+        const playhead = playbackClock.get()
+        localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...draft, playhead }))
+        draft.playhead = playhead
+        outgrown.current = false
+      } catch { outgrown.current = true }
+      try { touchProject(draftProject(draft, draft.projectId!)) } catch { /* the list on Home catches up with a later edit */ }
+      // The project's own file is written a little less often than the working draft.
+      if (diskTimer.current !== null) window.clearTimeout(diskTimer.current)
+      diskTimer.current = window.setTimeout(() => {
+        diskTimer.current = null
+        if (!draftRef.current) return
+        void saveProjectFile({ ...draftRef.current, playhead: playbackClock.get() }).then(kept => {
+          if (!outgrown.current) return
+          // The working draft is now behind the project's file, and would replace it when the app next opens.
+          if (kept) localStorage.removeItem(DRAFT_KEY)
+          else setNotice('Draft recovery could not save your latest edits.')
+        })
+      }, 3000)
     }, 400)
   }, [source, range, clips, sections, keptRanges, draftFormat, draftQuality, draftFraming, positions, draftCaptions, draftDesign, sharedDesign, marks, projectMusic, projectBookends, transcriptRevision, reviewClipId])
   useEffect(() => {

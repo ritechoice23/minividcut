@@ -77,7 +77,10 @@ let speech = false
 const said = ['Hello and welcome back.', 'Um, let me start that again.', 'Today I want to show you one thing.', 'It saves me an hour every week.', 'Thanks for watching.']
 const added = addMedia(newEdit({ id: 'smoke-edit', name: 'Smoke edit', now: Date.now() }), {
   kind: 'video', path: source.path, name: source.name, duration: source.duration, width: source.width, height: source.height,
-  transcript: said.map((text, at) => ({ start: at * 10 + 1, end: at * 10 + 8, text })),
+  // `?long` gives it as many caption lines as a long recording has.
+  transcript: location.search.includes('long')
+    ? Array.from({ length: 842 }, (_, at) => ({ start: at * .07, end: at * .07 + .07, text: `${said[at % said.length]} (${at + 1})` }))
+    : said.map((text, at) => ({ start: at * 10 + 1, end: at * 10 + 8, text })),
 })
 const placed = placeMedia(added.doc, added.id, { track: 't1', start: 0 }).doc
 /** With `?files` in the address the edit holds files of every kind and shape, to look at the Media panel. */

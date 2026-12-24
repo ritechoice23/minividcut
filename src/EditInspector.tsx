@@ -1,10 +1,11 @@
-import { inspectorTabs, lookOf, looks, type InspectorTab } from './edit-workspace'
+import { itemTabs, lookOf, looks, type InspectorTab } from './edit-workspace'
 import { useId, useState, type ReactNode } from 'react'
 import { Choice, Slider, Toggle } from './ui/controls'
 import { DiamondPlus } from 'lucide-react'
 import { isTimed, isVisual, type Item } from './edit-doc'
 import { SPEED_PRESETS } from './edit-retime'
 import { EditCurve } from './EditCurve'
+import { titleLetters } from './edit-title-styles'
 import { ALIGNS, FONTS, MASK_SHAPES, WEIGHTS, position, ranges, titles, type Chroma, type Mask, type Numeric, type Props } from './edit-properties'
 
 /** The tab stays the same from one item to the next, wherever that item has it. */
@@ -14,7 +15,7 @@ export function InspectorTabs({ item, wanted, choose, footer, children }: {
   footer: (tab: InspectorTab) => ReactNode
   children: (tab: InspectorTab) => ReactNode
 }) {
-  const tabs = inspectorTabs(item.kind)
+  const tabs = itemTabs(item)
   const active = wanted && tabs.includes(wanted) ? wanted : tabs[0]
   const id = useId()
   return <>
@@ -81,6 +82,7 @@ export function EditInspector({
       setListening(false)
     }
   }
+  const own = titleLetters(p.title)
   const at = Math.min(item.length, Math.max(0, time - item.start))
   const current = position(p, at)
   const motion = p.motion ?? []
@@ -117,10 +119,10 @@ export function EditInspector({
     <Slider label={label} shown={String(Math.round(p.chroma![name]))} min={0} max={100} step={1} value={p.chroma![name]} onCommit={finish}
       onChange={value => update({ chroma: { ...p.chroma!, [name]: value } }, item.id + 'chroma' + name)} />
   )
-  const choice = (name: keyof Props, label: string, options: string[]) => (
+  const choice = (name: keyof Props, label: string, options: string[], unset = options[0]) => (
     <Choice
       label={label}
-      value={String(p[name] ?? options[0])}
+      value={String(p[name] ?? unset)}
       options={options.map((o) => ({ value: o, label: o || 'None' }))}
       onChange={(value) => update({ [name]: value || undefined })}
     />
@@ -167,23 +169,24 @@ export function EditInspector({
       {tab === 'Text' && item.kind === 'text' && (
         <>
           {!p.sticker && choice('title', 'Style', titles)}
-          {choice('font', 'Font', FONTS)}
+          {choice('font', 'Font', FONTS, own.font)}
           {slider('size', 'Size')}
-          {!p.sticker && <details open={!!(p.weight || p.align || p.italic || p.tracking || p.outline || p.boxOpacity)}>
-            <summary>Typography and box</summary>
-            {choice('weight', 'Weight', WEIGHTS)}
-            {choice('align', 'Alignment', ALIGNS)}
-            <Toggle label="Italic" on={!!p.italic} onChange={on => update({ italic: on || undefined }, item.id + 'italic')} />
-            {slider('tracking', 'Letter spacing')}
-            {slider('outline', 'Outline')}
-            {!!p.outline && <label className="studio-choice">Outline color<input type="color" value={p.outlineColor ?? '#000000'} onChange={e => update({ outlineColor: e.target.value }, item.id + 'outlinecolor')} /></label>}
-            {slider('boxOpacity', 'Box behind text')}
-            {!!p.boxOpacity && <label className="studio-choice">Box color<input type="color" value={p.boxColor ?? '#000000'} onChange={e => update({ boxColor: e.target.value }, item.id + 'boxcolor')} /></label>}
-          </details>}
           <label className="studio-choice">
             Text color
             <input type="color" value={p.color ?? '#ffffff'} onChange={(e) => update({ color: e.target.value })} />
           </label>
+          {!p.sticker && <fieldset><legend>Letters</legend>
+            {choice('weight', 'Weight', WEIGHTS, own.weight)}
+            {choice('align', 'Alignment', ALIGNS, 'Center')}
+            <Toggle label="Italic" on={p.italic ?? own.italic} onChange={on => update({ italic: on === own.italic ? undefined : on }, item.id + 'italic')} />
+            {slider('tracking', 'Spacing')}
+          </fieldset>}
+          {!p.sticker && <fieldset><legend>Outline and box</legend>
+            {slider('outline', 'Outline')}
+            {!!p.outline && <label className="studio-choice">Outline color<input type="color" value={p.outlineColor ?? '#000000'} onChange={e => update({ outlineColor: e.target.value }, item.id + 'outlinecolor')} /></label>}
+            {slider('boxOpacity', 'Box')}
+            {!!p.boxOpacity && <label className="studio-choice">Box color<input type="color" value={p.boxColor ?? '#000000'} onChange={e => update({ boxColor: e.target.value }, item.id + 'boxcolor')} /></label>}
+          </fieldset>}
         </>
       )}
       {tab === 'Colors' && isVisual(item) && (
@@ -197,9 +200,8 @@ export function EditInspector({
         </>
       )}
       {tab === 'Layout' && isVisual(item) && check('fit', 'Fit whole frame')}
-      {tab === 'Effects' && isVisual(item) && (
-        <details open={!!p.mask}>
-          <summary>Mask</summary>
+      {tab === 'Cutout' && isVisual(item) && (
+        <fieldset><legend>Mask</legend>
           <Choice label="Shape" value={p.mask?.shape ?? 'none'} options={[{ value: 'none', label: 'None' }, ...MASK_SHAPES.map(shape => ({ value: shape as string, label: shape === 'bars' ? 'Cinematic bars' : shape[0].toUpperCase() + shape.slice(1) }))]}
             onChange={shape => update({ mask: shape === 'none' ? undefined : { ...maskBase, ...p.mask, shape: shape as Mask['shape'], ...(shape === 'bars' && !p.mask ? { size: 70 } : {}) } }, item.id + 'mask')} />
           {p.mask && <>
@@ -211,11 +213,10 @@ export function EditInspector({
             <Toggle label="Show the outside instead" on={p.mask.invert} onChange={invert => update({ mask: { ...p.mask!, invert } }, item.id + 'mask')} />
             {p.mask.shape === 'text' && <label>Letters<input type="text" maxLength={40} value={p.mask.text ?? ''} placeholder="TEXT" onChange={event => update({ mask: { ...p.mask!, text: event.target.value || undefined } }, item.id + 'masktext')} /></label>}
           </>}
-        </details>
+        </fieldset>
       )}
-      {tab === 'Effects' && isVisual(item) && (
-        <details open={!!p.chroma}>
-          <summary>Green screen</summary>
+      {tab === 'Cutout' && isVisual(item) && (
+        <fieldset><legend>Green screen</legend>
           <Toggle label="Remove a color" on={!!p.chroma} onChange={on => update({ chroma: on ? chromaBase : undefined }, item.id + 'chroma')} />
           {p.chroma && <>
             <label className="studio-choice">Color<input type="color" value={p.chroma.color} onChange={event => update({ chroma: { ...p.chroma!, color: event.target.value } }, item.id + 'chroma')} /></label>
@@ -223,7 +224,7 @@ export function EditInspector({
             {chromaSlider('softness', 'Soft edge')}
             <p className="edit-hint">Keyed in the preview and in the export. Works best on an evenly lit green or blue screen.</p>
           </>}
-        </details>
+        </fieldset>
       )}
       {tab === 'Motion' && isVisual(item) && item.transition?.kind === 'swipe' && choice('direction', 'Swipe', ['Left', 'Right', 'Up', 'Down'])}
       {tab === 'Timing' && isTimed(item) && (

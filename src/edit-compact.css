@@ -248,8 +248,29 @@
 
 /* Caption settings, in the Inspector and in the style maker. */
 .caption-panel, .caption-settings, .style-builder { display: grid; gap: 12px; min-width: 0; }
-.caption-panel { padding-bottom: 12px; }
-.edits-view .caption-group { display: grid; gap: 9px; min-width: 0; margin: 0; padding: 10px; border: 1px solid var(--ui-line); border-radius: 9px; background: var(--ui-raise); }
+.caption-panel { grid-template-columns: minmax(0, 1fr); padding-bottom: 12px; }
+/* What the captions say. The tabs and the find box stay put while the lines scroll by. */
+.caption-text { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+.caption-views { position: sticky; top: -8px; z-index: 4; margin: -8px 0 -4px; padding: 8px 0 4px; background: var(--ui-panel); }
+.caption-find { position: sticky; top: 32px; z-index: 3; display: flex; align-items: flex-start; gap: 6px; padding: 4px 0 8px; border-bottom: 1px solid var(--hair); background: var(--ui-panel); }
+.caption-find .find-replace { flex: 1; min-width: 0; }
+.caption-find .find-field { flex: 1 1 100%; }
+.caption-find .find-with { flex: 1 1 100%; }
+.caption-find .find-replace small:empty { display: none; }
+.caption-find .ui-menu { flex: none; }
+.caption-find .ui-menu > .icon-button { width: 28px; height: 28px; }
+.caption-lines { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.caption-lines li { display: grid; gap: 3px; min-width: 0; padding: 4px 6px 6px; border-radius: 8px; content-visibility: auto; contain-intrinsic-size: auto 78px; scroll-margin: 120px 0 12px; }
+.caption-lines li.here { background: #cefa7212; }
+.caption-line-head { display: flex; align-items: center; justify-content: space-between; min-height: 22px; color: var(--ui-soft); font-size: 11px; }
+.caption-line-head > button:first-child { padding: 0 4px; margin-left: -4px; border: 0; border-radius: 5px; background: none; color: var(--ui-soft); font: 11px var(--mono); cursor: pointer; }
+.caption-line-head > button:first-child:hover, .caption-lines li.here .caption-line-head > button:first-child { color: var(--lime); }
+.caption-line-head .icon-button { width: 22px; height: 22px; opacity: 0; }
+.caption-lines li:is(:hover, :focus-within) .icon-button { opacity: 1; }
+.edits-view .caption-lines textarea { width: 100%; padding: 6px 8px; field-sizing: content; resize: none; border-color: transparent; background: var(--ui-field); font-size: 12.5px; line-height: 1.4; }
+.edits-view .caption-lines textarea:hover { border-color: var(--ui-edge); }
+.edits-view .caption-lines textarea:focus { border-color: var(--ui-focus); outline: none; }
+.edits-view .caption-group.caption-group.caption-group { display: grid; gap: 9px; min-width: 0; margin: 0; padding: 10px; border: 1px solid var(--ui-line); border-radius: 9px; background: var(--ui-raise); }
 .edits-view .caption-group > legend { float: left; width: 100%; margin: 0; padding: 0; color: var(--ink); font-size: 12px; font-weight: 650; }
 .edits-view .caption-group > * { margin-top: 0; }
 .edits-view .caption-group :is(.ui-field, .ui-slider) { margin-top: 0; }

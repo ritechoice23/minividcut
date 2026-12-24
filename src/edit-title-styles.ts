@@ -62,3 +62,9 @@ const byName = new Map(TITLE_LOOKS.map(look => [look.name, look]))
 export const titleLook = (name?: string): TitleLook => byName.get(name ?? '') ?? TITLE_LOOKS[0]
 /** How far below the middle a title style sits, in hundredths of the height. */
 export const titleDrop = (name?: string) => (name ? titleLook(name).lower ?? 0 : 0) * 100
+
+/** The letters a title style brings, named as the settings name them: what a title shows until it is set. */
+export function titleLetters(name?: string) {
+  const { font = 'Arial', weight = 900, italic = false } = titleLook(name)
+  return { font: font as string, italic: !!italic, weight: +weight < 350 ? 'Light' : +weight < 550 ? 'Regular' : +weight < 800 ? 'Bold' : 'Black' }
+}

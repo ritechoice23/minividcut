@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { newEdit, placeMedia, addMedia, addText, addTrack, parseEdit, serializeEdit, rippleDelete, sourceToTimeline, splitAt } from '../src/edit-doc.ts'
-import { replaceWords } from '../src/edit-words.ts'
+import { dropLine, replaceWords, writeLine } from '../src/edit-words.ts'
 import { replaceInCues } from '../src/replace-words.ts'
 import { matchedTime } from '../src/edit-director.ts'
 import { matchVolume } from '../src/agent-tools/moves.ts'
@@ -10,6 +10,7 @@ import { saveDraft, cutOffRun } from '../src/agent-tools/keep.ts'
 import { rippleRemove } from '../src/edit-markers.ts'
 import { runAction } from '../src/edit-actions.ts'
 import { setProps } from '../src/edit-render.ts'
+import { titleLetters } from '../src/edit-title-styles.ts'
 
 const footage = (duration = 20, name = 'Talk') => ({ kind: 'video', name, path: `${name}.mp4`, width: 640, height: 360, duration })
 function edit(...files) {
@@ -108,4 +109,28 @@ test('a faster shot moves staggered pictures up only as far as there is room', (
 test('noise clean-up out of range is refused instead of making an edit that cannot be saved', () => {
   const doc = edit(footage())
   assert.throws(() => runAction('set-enhance', { doc, time: 0, selection: [doc.items[0].id] }, { strength: 50 }), /3 to 30/)
+})
+
+test('one caption line is written or taken out in the language in use, and the edit still saves', () => {
+  const said = { transcript: [cue(0, 1, 'um'), cue(2, 3, 'hello there')], translations: [{ language: 'French', cues: [cue(0, 1, 'euh'), cue(2, 3, 'bonjour')] }] }
+  const heard = spoken(edit(footage()), said)
+  const id = heard.media[0].id
+  const fixed = writeLine(heard, id, 1, '  hello  John ')
+  assert.equal(fixed.media[0].transcript[1].text, 'hello John')
+  assert.deepEqual([fixed.media[0].transcript[1].start, fixed.media[0].transcript[1].end], [2, 3])
+  assert.equal(fixed.media[0].translations[0].cues[1].text, 'bonjour')
+  assert.equal(writeLine(heard, id, 1, '  '), heard, 'emptying a line by mistake loses nothing')
+  assert.equal(writeLine(heard, id, 9, 'x'), heard)
+  const french = { ...heard, media: heard.media.map(media => ({ ...media, language: 'French' })) }
+  const salut = writeLine(french, id, 1, 'salut')
+  assert.deepEqual([salut.media[0].transcript[1].text, salut.media[0].translations[0].cues[1].text], ['hello there', 'salut'])
+  const less = dropLine(french, id, 0)
+  assert.deepEqual([less.media[0].transcript.length, less.media[0].translations[0].cues.length], [1, 1])
+  assert.ok(parseEdit(serializeEdit(less)))
+})
+
+test('a title shows the letters its style brings until they are set', () => {
+  assert.deepEqual(titleLetters(), { font: 'Arial', italic: false, weight: 'Black' })
+  assert.deepEqual(titleLetters('Journal'), { font: 'Georgia', italic: true, weight: 'Black' })
+  assert.deepEqual(titleLetters('Light and wide'), { font: 'Segoe UI', italic: false, weight: 'Light' })
 })

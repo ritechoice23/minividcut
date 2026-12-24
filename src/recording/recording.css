@@ -275,6 +275,9 @@
 /* Keep tool groups reachable even on compact windows. */
 .rec-panel-nav { position: sticky; top: 0; z-index: 5; padding: 12px 10px; background: #151411; border-bottom: 1px solid var(--line); }
 .rec-panel-nav .ui-tabs button { flex: 1; padding: 6px 4px; font-size: 12px; }
+/* A camera with settings of its own has five tabs, which need every pixel of the panel. */
+.rec-panel-nav .ui-tabs:has(button:nth-child(5)) { gap: 0; }
+.rec-panel-nav .ui-tabs:has(button:nth-child(5)) button { flex: 1 0 auto; padding-inline: 2px; font-size: 11px; }
 .rec-side { overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #4d493e transparent; }
 .rec-side section { padding: 14px; }
 .rec-side .ui-field, .rec-side .ui-slider { margin-top: 12px; }

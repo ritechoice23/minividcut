@@ -1,11 +1,13 @@
 import { Choice, Figure } from './ui/controls'
-import { memo, useState } from 'react'
+import { memo, useState, type ReactNode } from 'react'
 import { Clock3, Copy, Plus, Subtitles, Trash2, X } from 'lucide-react'
 import { parseTime, stamp } from './clip'
 import type { Range } from './clip'
 import { CAPTION_ACCENT, CAPTION_FONTS, CAPTION_STROKE, DEFAULT_CAPTION_STYLE, captionStroke, fitCaptionTiming } from './captions'
 import type { CaptionFormat, CaptionProgress, CaptionStyle, CaptionTrack } from './captions'
 import { progressLabel } from './captions'
+import { FindReplace, type Finder } from './FindReplace'
+import { findWords, replaceInCues } from './replace-words'
 
 export type { CaptionProgress } from './captions'
 
@@ -49,17 +51,26 @@ const STYLE_OPTIONS = {
 
 export const CaptionEditor = memo(function CaptionEditor({
   label, range, track, model, progress, status, editing, canGenerate, defaultStyle,
-  onChange, onGenerate, onCancel, onSeek, getTime,
+  onChange, onGenerate, onCancel, onSeek, getTime, tools,
 }: {
   label: string; range: Range; track?: CaptionTrack; model: CaptionModel | null; progress: CaptionProgress | null
   status: string; editing: boolean; onChange: (track: CaptionTrack) => void
   canGenerate: boolean; defaultStyle?: CaptionStyle
   onGenerate: () => void; onCancel: () => void
   onSeek: (time: number) => void; getTime: () => number
+  /** More to do with these captions, beside the button that adds one. */
+  tools?: ReactNode
 }) {
+  const [finder, setFinder] = useState<Finder>({ find: '', options: { whole: false } })
   const [feedback, setFeedback] = useState('')
   const [openCue, setOpenCue] = useState<number | null>(null)
   const { style, cues } = track ?? { style: defaultStyle ?? DEFAULT_CAPTION_STYLE, cues: [] }
+  const spoken = (cue: CaptionTrack['cues'][number]) => cue.words?.length ? cue.words : cue.text.split(/\s+/).map(text => ({ text }))
+  const searching = !!finder.find.trim()
+  // A phrase can run over two captions, so the words of all of them are searched together.
+  const found = searching ? findWords(cues.flatMap(spoken), finder.find, finder.options) : []
+  const owner = searching ? cues.flatMap((cue, row) => spoken(cue).map(() => row)) : []
+  const matching = new Set(found.flatMap(({ from, to }) => owner.slice(from, to + 1)))
   const update = (next: CaptionTrack) => { setFeedback(''); onChange(next) }
   const setTime = (index: number, edge: keyof Range, value: number) => {
     const cue = fitCaptionTiming(cues, index, edge, value, range)
@@ -90,13 +101,20 @@ export const CaptionEditor = memo(function CaptionEditor({
         </button>
         <div className="caption-tools">
         <button className="icon-button compact" title="Add caption at playhead" aria-label="Add caption at playhead" onClick={add}><Plus size={16} /></button>
+        {tools}
         </div>
     </div>
     {(feedback || status) && <p className="caption-feedback" role="status">{feedback || status}</p>}
     {model && !model.installed && !progress && !status && <p className="caption-feedback">One-time download. Transcription runs on this device.</p>}
     {cues.length > 0 && <>
+      <FindReplace finder={finder} onFinder={setFinder} found={found.length} disabled={editing}
+        onReplace={text => {
+          const done = replaceInCues(cues, finder.find, text, finder.options)
+          if (done.count) { setOpenCue(null); update({ style, cues: done.cues }) }
+          return done.count
+        }} />
       <ol className="caption-cues">
-        {cues.map((cue, index) => <li key={index}>
+        {cues.map((cue, index) => (!searching || matching.has(index)) && <li key={index}>
           <fieldset disabled={editing} aria-label={`Caption ${index + 1}`}>
           <div className="caption-cue-row">
           <textarea aria-label={`Caption ${index + 1} text`} rows={2} maxLength={180} value={cue.text}

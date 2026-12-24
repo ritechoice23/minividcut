@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 
 import { newEdit, addMedia, addTrack, placeMedia, trackWords, parseEdit, serializeEdit } from '../src/edit-doc.ts'
 import { setProps } from '../src/edit-render.ts'
-import { importedSpeech, attachSpeech, placeTitle, inspectorTabs, lookOf, looks, resetItem, resetTab, setLook, stackEffects } from '../src/edit-workspace.ts'
+import { importedSpeech, attachSpeech, placeTitle, inspectorTabs, itemTabs, lookOf, looks, resetItem, resetTab, setLook, stackEffects } from '../src/edit-workspace.ts'
 
 const view = readFileSync(new URL('../src/EditsView.tsx', import.meta.url), 'utf8')
 
@@ -61,6 +61,8 @@ test('inspector tabs fit the selected item', () => {
   assert.ok(!inspectorTabs('image').includes('Audio'))
   assert.equal(inspectorTabs('text')[0], 'Text')
   assert.ok(!inspectorTabs('audio').includes('Layout'))
+  assert.ok(!itemTabs({ kind: 'clip' }).includes('Design'))
+  assert.ok(itemTabs({ kind: 'clip', design: [{}] }).includes('Design'))
 })
 
 function clipOnTimeline() {

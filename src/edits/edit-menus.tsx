@@ -9,7 +9,8 @@ import type { MouseEvent, ReactNode } from 'react'
 import type { MenuItem, MenuState } from '../ContextMenu'
 import { findItem, isClip, isLayer, isShape, isText, isTimed, isVisual, mediaById, topVisualAt, trackHasWords, type EditDocument, type Item, type Media } from '../edit-doc.ts'
 import type { Args } from '../edit-actions'
-import { inspectorTabs, type InspectorTab } from '../edit-workspace'
+import { itemTabs, type InspectorTab } from '../edit-workspace'
+import { setCaptionView } from './caption-scope'
 import { timelineWindow } from '../timeline.ts'
 import type { TimelineView } from '../EditTimeline'
 import type { Shelf } from '../EditShelf'
@@ -89,7 +90,7 @@ export function itemMenu(doc: EditDocument, item: Item, c: EditMenuContext): Bui
   const inside = c.time > item.start + 1e-6 && c.time < item.start + item.length - 1e-6
   const on: Args = { item: item.id }
   const tab = (name: InspectorTab, label: string, icon: ReactNode): MenuItem | false =>
-    inspectorTabs(item.kind).includes(name) && { label, icon, run: () => { c.select(item.id); c.inspect(name) } }
+    itemTabs(item).includes(name) && { label, icon, run: () => { c.select(item.id); c.inspect(name) } }
   const media = 'media' in item ? mediaById(doc, item.media) : undefined
   const held = isClip(item) && !!item.props?.freeze
   const muted = !!item.props?.muted
@@ -108,6 +109,8 @@ export function itemMenu(doc: EditDocument, item: Item, c: EditMenuContext): Bui
     isVisual(item) ? [
       tab('Colors', 'Colors…', <Palette size={S} />),
       tab('Effects', 'Effects…', <WandSparkles size={S} />),
+      tab('Cutout', 'Mask and green screen…', <Shapes size={S} />),
+      tab('Design', 'Design layers…', <Pencil size={S} />),
       item.start > 0 && { label: 'Transition…', icon: <Blend size={S} />, run: () => { c.select(item.id); c.shelf('Transitions') } },
       tab('Layout', 'Position and size…', <AlignCenterHorizontal size={S} />),
     ] : [tab('Motion', 'Animation…', <Diamond size={S} />)],
@@ -187,7 +190,8 @@ function wordsMenu(c: EditMenuContext, at: number | null, text?: string): Built 
     [
       !!text && { label: 'Copy the word', icon: <Copy size={S} />, run: () => void navigator.clipboard.writeText(text) },
       { label: 'Find and replace words…', icon: <Search size={S} />, run: c.transcript },
-      { label: 'Caption styles…', icon: <Captions size={S} />, run: () => c.shelf('Captions') },
+      { label: 'All caption lines…', icon: <Pencil size={S} />, run: () => { setCaptionView('text'); c.shelf('Captions') } },
+      { label: 'Caption styles…', icon: <Captions size={S} />, run: () => { setCaptionView('style'); c.shelf('Captions') } },
     ],
   ) }
 }

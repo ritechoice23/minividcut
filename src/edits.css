@@ -545,9 +545,6 @@
 .reference-editor input[type=range]{width:100%;accent-color:var(--lime)}
 .studio-review input[type=number]{width:74px}
 
-.studio-cues{max-height:280px;overflow:auto;scrollbar-width:thin}
-.studio-cues label{font-size:11px;color:var(--mute)}
-.studio-cues :is(textarea,input,select){display:block;width:100%;margin:7px 0;background:var(--ui-hover);color:var(--ink);border:1px solid var(--hair);border-radius:6px;padding:7px;font-size:12px}
 .studio-track{min-width:0;flex:1;padding:0;background:none;border:0;font-size:11px;color:var(--ink);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:left}
 .edits-view .edit-toolbar{overflow:auto;white-space:nowrap}
 .edits-view .edit-toolbar>*{flex-shrink:0}

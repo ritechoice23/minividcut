@@ -3,7 +3,10 @@ import type { Session, Source } from '../src/recording/types'
 // With `?record` in the address, the Record tab has a phone with its microphone, a camera and a screen.
 const look = { exposure: 0, brightness: 0, contrast: 0, warmth: 0, saturation: 0, tint: 0, shadows: 0, highlights: 0, balance: [[0, 0], [0, 0], [0, 0]] }
 const one = (id: string, kind: Source['kind'], label: string, more: Partial<Source> = {}) => ({
-  id, kind, label, device: label, deviceId: id, status: 'live', failure: null, strained: false, mode: '1080p 30', controls: [], look,
+  id, kind, label, device: label, deviceId: id, status: 'live', failure: null, strained: false, mode: '1080p 30', controls: kind === 'camera' ? [
+    { id: 'exposure', value: -5, min: -11, max: 1, step: 1, auto: true, canAuto: true, canManual: true },
+    { id: 'focus', value: 40, min: 0, max: 250, step: 5, auto: false, canAuto: true, canManual: true },
+  ] : [], look,
   cutout: { mode: 'off', backdrop: { kind: 'blur' }, model: '', edge: 0, softness: 0, key: [0, 1, 0], tolerance: .3 }, cutoutStatus: null, gain: 0, boost: 0, leveling: false, levelNote: null, muted: false, clean: false, cancel: false, heard: false, cursor: true,
   width: 1920, height: 1080, turn: 0, ...more,
 }) as unknown as Source

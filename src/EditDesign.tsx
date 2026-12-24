@@ -33,10 +33,8 @@ export function EditDesign({
     }
   }
   return (
-    <details className="edit-design" onBlur={finish}>
-      <summary>
-        Design layers ({layers.length}){missing.size ? ' · Image missing' : ''}
-      </summary>
+    <div className="edit-design" onBlur={finish}>
+      <p className="edit-hint">Text, images and shapes that came with this short. The top one covers the others.{missing.size ? ' An image is missing.' : ''}</p>
       <input
         hidden
         type="file"
@@ -106,6 +104,6 @@ export function EditDesign({
           </div>
         )
       })}
-    </details>
+    </div>
   )
 }

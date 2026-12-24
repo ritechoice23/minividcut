@@ -49,7 +49,7 @@ export function EditInspectorPane({ doc, screenDoc, item, currentTrack, trackInd
   const show = useRef(inspect)
   show.current = inspect
   useEffect(() => { if (captioning && clip) show.current('Captions') }, [captioning, clip])
-  const captions = <CaptionPanel doc={screenDoc ?? doc} item={item} targetDoc={targetDoc} applyEdit={applyEdit} endRun={endRun} />
+  const captions = <CaptionPanel doc={screenDoc ?? doc} item={item} time={time} targetDoc={targetDoc} applyEdit={applyEdit} endRun={endRun} seek={seek} />
   const moveTrack=(dir:number)=>{
     const current = targetDoc()
     if(!current||!currentTrack)return
@@ -86,7 +86,7 @@ export function EditInspectorPane({ doc, screenDoc, item, currentTrack, trackInd
       {(time < item.start || time >= item.start + item.length) && <p className="edit-hint" role="status">
         The playhead is outside this {itemKind(item).toLowerCase()}, but changes here still go to it.{' '}
         <button type="button" className="text-button" onClick={() => seek(item.start)}>Go to its start</button></p>}
-        {tab === 'Effects' && item.kind === 'clip' && !!item.design?.length && <EditDesign key={doc.id+':'+item.id} layers={item.design} finish={endRun}
+        {tab === 'Design' && item.kind === 'clip' && !!item.design?.length && <EditDesign key={doc.id+':'+item.id} layers={item.design} finish={endRun}
           change={(design,key) => {
             const current=targetDoc(); if(current)applyEdit({...current,updatedAt:Date.now(),items:current.items.map(i=>i.id===item.id?{...i,design}:i)},'Design',key)
           }} />}

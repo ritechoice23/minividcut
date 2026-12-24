@@ -21,7 +21,7 @@ export function ItemHead({ doc, item, count }: { doc: EditDocument; item: Item; 
   return <Head icon={ICON[item.kind]} title={itemName(doc, item)} detail={`${itemKind(item)} · ${span}${count > 1 ? ` · one of ${count} selected` : ''}`} />
 }
 export const TrackHead = ({ track, items }: { track: Track; items: number }) => <Head icon={Rows3} title={track.name} detail={`Track · ${items} ${items === 1 ? 'item' : 'items'}`} />
-export const CaptionsHead = () => <Head icon={Captions} title="Captions" detail="How they look on every clip" />
+export const CaptionsHead = () => <Head icon={Captions} title="Captions" detail="How they look and what they say" />
 
 /** Nothing is selected: the settings of the whole edit, and how to get to the rest. */
 export function WholeEdit({ doc, onFormat }: { doc: EditDocument; onFormat: (format: EditDocument['format']) => void }) {

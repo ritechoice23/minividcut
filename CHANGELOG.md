@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**Panels**
+
+- **Captions have two tabs in Edits.** **Style** sets how they look. **Text** lists every line with its time, to correct, remove, find and replace, or import and save. The line being said is marked as the video plays.
+- **Nothing hidden under a long list.** Masks and the green screen have their own **Cutout** tab, and design layers from Clips a **Design** tab. In Record, camera settings moved out from under the colors into a **Camera** tab.
+- **Title settings show what you see.** The font, weight and alignment of a title are those of its style until you change them, and a slanted style can be made straight.
+- **Find and replace in the captions of a clip.** In Clips it sits above the lines, and importing or saving a file is in the menu beside **+** instead of below the last line.
+
 A check of every part of MiniVidCut. These are the mistakes it found, now fixed.
 
 **Exports**

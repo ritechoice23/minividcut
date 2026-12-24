@@ -2,7 +2,7 @@ import { useCapture } from './capabilities'
 import { useEffect, useState } from 'react'
 import { ChevronRight, Crop, Ellipsis, Expand, HardDrive, Lock, Monitor, Move, Pencil, RotateCw, Settings2, ShieldCheck, SlidersHorizontal, Trash2, Video } from 'lucide-react'
 import { Background } from './Background'
-import { Colour } from './Colour'
+import { cameraControls, CameraSettings, Colour } from './Colour'
 import { canPan, defaultFraming, framingSlack, isFull, turnBy, type Framing, type Slack } from './layout'
 import { Choice, Menu, PanelTabs, NameInput, Slider, Switch } from './parts'
 import { adjustmentLabel, hourlySize, megabits, QUALITY_LABEL, type SavedLook } from './studio'
@@ -21,9 +21,10 @@ export type InspectorActions = {
   saved: SavedLook[]; saveLook: (label: string, look: Look) => void; deleteLook: (id: string) => void
 }
 
-function SourcePanel({ source, spare, visible, framing, slack, naming, setNaming, showColour, actions }: {
+function SourcePanel({ source, spare, visible, framing, slack, naming, setNaming, showCamera, actions }: {
   source: Source; spare: Input[]; visible: boolean; framing: Framing; slack: Slack
-  naming: boolean; setNaming: (id: string | null) => void; showColour: () => void; actions: InspectorActions
+  naming: boolean; setNaming: (id: string | null) => void; /** Left out when the camera has nothing of its own to set. */
+  showCamera?: () => void; actions: InspectorActions
 }) {
   const capture = useCapture()!
   const { id } = source
@@ -38,7 +39,7 @@ function SourcePanel({ source, spare, visible, framing, slack, naming, setNaming
           : <strong title={source.mode ? `${source.label} · ${source.mode}` : source.label}>{source.label}</strong>}<i />
         <Menu label={`More for ${source.label}`} className="ui-icon" items={[
           { label: 'Rename', icon: <Pencil size={15} />, run: () => setNaming(id) },
-          ...screen ? [] : [{ label: 'Camera settings', icon: <SlidersHorizontal size={15} />, run: showColour }],
+          ...showCamera ? [{ label: 'Camera settings', icon: <SlidersHorizontal size={15} />, run: showCamera }] : [],
           { label: 'Reconnect', icon: <RotateCw size={15} />, run: () => actions.reconnect(id) },
           ...source.kind !== 'camera' || !capture.privacySettings ? [] : [{ label: 'Camera privacy settings', icon: <ShieldCheck size={15} />, run: actions.privacy }],
           { label: 'Remove', icon: <Trash2 size={15} />, danger: true, run: () => actions.remove(id) },
@@ -98,7 +99,8 @@ export function Inspector({ session, source, inputs, visible, framing, minimize,
   const [panel, setPanel] = useState('Source')
   useEffect(() => { setPanel('Source') }, [source?.id])
   useEffect(() => { if (naming && naming === source?.id) setPanel('Source') }, [naming, source?.id])
-  const tabs = source?.kind === 'camera' || source?.kind === 'phone' ? ['Source', 'Color', 'Background', 'Output'] : ['Source', 'Output']
+  const ownControls = !!source && !isScreen(source.kind) && cameraControls(source).length > 0
+  const tabs = source?.kind === 'camera' || source?.kind === 'phone' ? ['Source', 'Color', ...ownControls ? ['Camera'] : [], 'Background', 'Output'] : ['Source', 'Output']
   const current = !source ? 'Output' : tabs.includes(panel) ? panel : 'Source'
   const codec = output.resolution === 4320 ? 'HEVC' : 'H.264'
   const locked = session.phase !== 'setup'
@@ -120,9 +122,10 @@ export function Inspector({ session, source, inputs, visible, framing, minimize,
   return <aside className="rec-side right" aria-label="Source and recording settings">
     {source && <PanelTabs label="Inspector tools" tabs={tabs} value={current} onSelect={setPanel} />}
     {source && current === 'Color' && <Colour source={source} saved={actions.saved} onSave={actions.saveLook} onDelete={actions.deleteLook} onLook={look => actions.look(source.id, look)} onAuto={() => actions.auto(source.id)} onControl={(control, value) => actions.control(source.id, control, value)} />}
+    {source && current === 'Camera' && <CameraSettings source={source} onControl={(control, value) => actions.control(source.id, control, value)} />}
     {source && current === 'Background' && <Background source={source} onCutout={cutout => actions.cutout(source.id, cutout)} onControl={(control, value) => actions.control(source.id, control, value)} />}
     {source && current === 'Source' && <SourcePanel key={source.id} source={source} spare={spare} visible={visible} framing={framing} slack={slack}
-      naming={naming === source.id} setNaming={setNaming} showColour={() => setPanel('Color')} actions={actions} />}
+      naming={naming === source.id} setNaming={setNaming} showCamera={ownControls ? () => setPanel('Camera') : undefined} actions={actions} />}
     <section data-menu="settings" hidden={current !== 'Output'}>
       <div className="rec-row"><strong>Recording settings</strong><i />
         {locked ? <span className="ui-icon" role="img" aria-label="Locked while recording" title="Locked while recording"><Lock size={16} /></span>

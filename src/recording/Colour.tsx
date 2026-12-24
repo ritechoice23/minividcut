@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
-import { Bookmark, ChevronRight, Palette, SlidersHorizontal, Trash2, WandSparkles } from 'lucide-react'
+import { Bookmark, ChevronRight, Palette, Trash2, WandSparkles } from 'lucide-react'
 import { Choice, NameInput, Slider } from './parts'
 import { adjustmentLabel, balanceLabel, exposureLabel, LOOKS, NEUTRAL, sameLook, type SavedLook } from './studio'
 import type { Control, Look, Point, Source } from './types'
@@ -10,21 +10,25 @@ const WHEELS = ['Shadows', 'Midtones', 'Highlights'] as const
 const CONTROL_LABEL = { exposure: 'Camera exposure', whiteBalance: 'White balance', focus: 'Focus' } as const
 const controlValue = (control: Control) => control.auto ? 'Auto' : control.id === 'whiteBalance' ? `${control.value} K` : String(control.value)
 
+export const cameraControls = (source: Source) => source.controls.filter(control => control.id !== 'whiteBalance')
+
 /**
  * What the camera itself offers, apart from the corrections made to the picture. White
- * balance has its own control above, so it is not repeated here.
+ * balance is with the colors, so it is not repeated here.
  */
-function CameraSettings({ source, onControl }: { source: Source; onControl: (control: string, value: number | null) => void }) {
-  const controls = source.controls.filter(control => control.id !== 'whiteBalance')
-  if (!controls.length) return <p className="rec-hint">This camera has no other settings that MiniVidCut can change.</p>
-  return <>{controls.map(control => <div key={control.id}>
-    <Slider label={CONTROL_LABEL[control.id]} shown={controlValue(control)} note={control.auto ? 'Auto' : undefined}
+export function CameraSettings({ source, onControl }: { source: Source; onControl: (control: string, value: number | null) => void }) {
+  return <section data-menu={`colour:${source.id}`}>
+    <div className="rec-row"><strong>Camera settings</strong></div>
+    {cameraControls(source).map(control => <div key={control.id}>
+    <Slider label={CONTROL_LABEL[control.id]} shown={controlValue(control)}
       value={control.value} min={control.min} max={control.max} step={control.step} disabled={!control.canManual}
       edit={control.auto ? undefined : { value: control.value, min: control.min, max: control.max, step: control.step, onChange: value => onControl(control.id, value) }}
       onChange={value => onControl(control.id, value)} />
     {control.canAuto && <label className="rec-auto"><input type="checkbox" checked={control.auto} disabled={!control.canManual}
       onChange={event => onControl(control.id, event.target.checked ? null : control.value)} /> Automatic</label>}
-  </div>)}</>
+  </div>)}
+    <p className="rec-hint">These change the camera itself. Color changes only the picture.</p>
+  </section>
 }
 
 /** Pushes one part of the tones towards a colour. The middle changes nothing. */
@@ -65,7 +69,6 @@ export function Colour({ source, saved, onSave, onDelete, onLook, onAuto, onCont
   source: Source; saved: SavedLook[]; onSave: (label: string, look: Look) => void; onDelete: (id: string) => void; onLook: (look: Look) => void; onAuto: () => void; onControl: (control: string, value: number | null) => void
 }) {
   const [open, setOpen] = useState(false)
-  const [cameraOpen, setCameraOpen] = useState(false)
   const [naming, setNaming] = useState(false)
   const { look } = source
   const camera = source.controls.find(control => control.id === 'whiteBalance' && control.canManual)
@@ -96,11 +99,11 @@ export function Colour({ source, saved, onSave, onDelete, onLook, onAuto, onCont
     {naming && <div className="rec-row rec-save-look"><NameInput value="My look" onDone={name => { setNaming(false); if (name) onSave(name, look) }} /><small>Enter to save</small></div>}
     <Slider label="Exposure" shown={exposureLabel(look.exposure)} value={look.exposure} min={-2} max={2} step={.1}
       edit={{ value: look.exposure, unit: 'EV', decimals: 1, min: -2, max: 2, step: .1, onChange: exposure => change({ exposure }) }}
-      title="Adjusts the picture. The camera’s own exposure is under Camera settings." onChange={exposure => change({ exposure })} onReset={() => change({ exposure: 0 })} />
+      title="Adjusts the picture. The camera’s own exposure is under Camera." onChange={exposure => change({ exposure })} onReset={() => change({ exposure: 0 })} />
     {adjust('Brightness', 'brightness')}
     {adjust('Contrast', 'contrast')}
     {camera
-      ? <Slider label="Temperature" shown={value(camera)} note={camera.auto ? 'Auto' : undefined} value={camera.value} min={camera.min} max={camera.max} step={camera.step}
+      ? <Slider label="Temperature" shown={value(camera)} value={camera.value} min={camera.min} max={camera.max} step={camera.step}
         title="Sets the camera’s own white balance"
         edit={camera.auto ? undefined : { value: camera.value, unit: 'K', min: camera.min, max: camera.max, step: camera.step, onChange: next => onControl('whiteBalance', next) }}
         onChange={next => onControl('whiteBalance', next)} onReset={() => { if (camera.canAuto) onControl('whiteBalance', null) }} />
@@ -115,8 +118,5 @@ export function Colour({ source, saved, onSave, onDelete, onLook, onAuto, onCont
       {adjust('Shadows', 'shadows', 'Brightens or darkens only the dark parts')}
       {adjust('Highlights', 'highlights', 'Brightens or darkens only the bright parts')}
     </div>}
-    <button type="button" className="rec-row rec-disclose" aria-expanded={cameraOpen} onClick={() => setCameraOpen(!cameraOpen)}>
-      <SlidersHorizontal size={16} /> Camera settings<i /><ChevronRight size={16} /></button>
-    {cameraOpen && <div className="rec-panel"><CameraSettings source={source} onControl={onControl} /></div>}
   </section>
 }

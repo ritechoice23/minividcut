@@ -7,7 +7,7 @@ title: Editing in MiniVidCut
 To edit one short, open **Clips**, choose the short’s **…** menu and select **Open in Edits**. MiniVidCut saves just the kept footage, framing and original audio as a local MP4. The new edit uses the clip’s settings, including any overrides of shared project settings.
 
 - **Captions** follow the short, including when an intro moves its start. Edits uses the closest caption preset and can regroup words. If the clip has no caption track, it uses the available transcript for that range.
-- **Design layers** stay attached to the short when you move or split it. Select the short on the timeline and open **Design layers** in the panel on the right to edit text, change shapes, replace an image, reorder layers or remove one.
+- **Design layers** stay attached to the short when you move or split it. Select the short on the timeline and open **Design** in the panel on the right to edit text, change shapes, replace an image, reorder layers or remove one.
 - **Music** appears on the audio lane beneath the short. Select it to adjust the start offset, volume and fades. Short tracks repeat to cover the footage.
 - **Intro and outro** appear on separate tracks. Select a picture to change its duration or a video to trim it. Transition controls are on the incoming item.
 
@@ -87,7 +87,9 @@ Clips on the timeline show their frames. Zoom in to see more of them, closer tog
 
 ### Captions
 
-Choose a style in the **Captions** shelf. While it is open, the panel on the right shows the caption settings: capitals, typeface, weight, size, place, words at a time, how they arrive, the colour of the spoken word, outline, shadow and the box behind. Changes go to every clip, or to one if you select it and choose **This clip**. A new style keeps your capitals, size and height. **Back to the style** clears your own settings. **Caption text** below them corrects what the captions say.
+Choose a style in the **Captions** shelf. While it is open, the panel on the right shows the caption settings: capitals, typeface, weight, size, place, words at a time, how they arrive, the colour of the spoken word, outline, shadow and the box behind. Changes go to every clip, or to one if you select it and choose **This clip**. A new style keeps your capitals, size and height. **Back to the style** clears your own settings. 
+
+The **Text** tab beside **Style** lists every caption line. Click a time to go there, type to correct a line, or remove it. You can find and replace words, and the menu beside the box imports or saves SRT and ASS files. The line being said is marked as the video plays.
 
 You can also ask the AI, for example “make all captions uppercase and yellow”.
 
@@ -134,7 +136,7 @@ Finish or dismiss the draft preview, then choose **Export** and a new MP4 filena
 
 ## Find and replace words
 
-Speech recognition mishears names. In Edits, open **Transcript** beside **Timeline** and type the word under **Find**, then what it should say, and choose **Replace** or **Replace all**. You can match capital letters or whole words only. The captions change everywhere, the sound does not, and Undo brings the old words back. In Clips, the same box is in the **Transcript** panel. You can also ask the AI, for example "replace Jon with John in the captions".
+Speech recognition mishears names. In Edits, open **Transcript** beside **Timeline** and type the word under **Find**, then what it should say, and choose **Replace** or **Replace all**. You can match capital letters or whole words only. The captions change everywhere, the sound does not, and Undo brings the old words back. The same box is under **Captions**, in the **Text** tab. In Clips, use it in the **Transcript** panel for the whole video, or in **Captions** for one clip. You can also ask the AI, for example "replace Jon with John in the captions".
 
 ## Right-click
 

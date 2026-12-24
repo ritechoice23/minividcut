@@ -1,9 +1,10 @@
 /** The Captions panel: edit the cues of the clip or range, import or save caption files, and style them. */
 import type { ComponentProps } from 'react'
-import { Copy, SlidersHorizontal, Subtitles, X } from 'lucide-react'
+import { Copy, Ellipsis, FileDown, FileUp, SlidersHorizontal, Subtitles, X } from 'lucide-react'
 import { CaptionEditor, CaptionStylePanel } from '../CaptionEditor'
 import { PercentInput } from '../PercentInput'
 import { activeLook, applyLook, CAPTION_LOOKS } from '../caption-looks'
+import { Menu } from '../ui/controls'
 import type { CaptionStyle } from '../captions'
 import type { Format } from '../preferences'
 
@@ -37,6 +38,7 @@ export function CaptionsSheet(props: CaptionsSheetProps) {
   const { editor, tab, onTab, onStyle } = props
   const track = editor.track
   const style = track?.style
+  const written = Boolean(track?.cues.length)
   const currentLook = style ? activeLook(style) : undefined
   const scale = Math.round((style?.scale ?? (style?.size === 'small' ? 0.81 : style?.size === 'large' ? 1.25 : 1)) * 100)
   return <section className="sheet right captions-sheet" id="captions-panel" aria-labelledby="captions-title" onKeyDown={event => {
@@ -52,14 +54,16 @@ export function CaptionsSheet(props: CaptionsSheetProps) {
         <button type="button" role="tab" aria-selected={tab === 'style'} aria-pressed={tab === 'style'} onClick={() => onTab('style')}><SlidersHorizontal size={13} /> Style</button>
       </div>
       <div className="sheet-body">
-        {tab === 'captions' && <CaptionEditor key={props.editorKey} {...editor} />}
-        {tab === 'captions' && !editor.editing && props.canUseFiles && <div className="caption-files" role="group" aria-label="Caption files">
+        {tab === 'captions' && <CaptionEditor key={props.editorKey} {...editor} tools={written && props.canUseFiles && !props.busy && <Menu label="Import or save captions" className="icon-button compact" items={[
+          { label: 'Import captions…', detail: props.clipSelected ? 'Times start at the beginning of this clip' : 'Times are seconds into the video', icon: <FileUp size={15} />, run: () => props.onImport(props.clipSelected ? 'clip' : 'video') },
+          ...props.clipSelected ? [{ label: 'Import captions (video time)…', detail: 'Times are seconds into the whole video', icon: <FileUp size={15} />, run: () => props.onImport('video') }] : [],
+          ...(['srt', 'vtt', 'ass'] as const).map(format => ({ label: `Save as ${format.toUpperCase()}…`, icon: <FileDown size={15} />, run: () => props.onSave(format) })),
+        ]}><Ellipsis size={16} /></Menu>} />}
+        {tab === 'captions' && !written && !editor.editing && props.canUseFiles && <div className="caption-files" role="group" aria-label="Caption files">
           <button type="button" className="button outline small" disabled={props.busy} onClick={() => props.onImport(props.clipSelected ? 'clip' : 'video')}
             title={props.clipSelected ? 'Times in the file start at the beginning of this clip' : 'Times in the file are seconds into the video'}>Import captions…</button>
           {props.clipSelected && <button type="button" className="button outline small" disabled={props.busy} onClick={() => props.onImport('video')}
             title="Times in the file are seconds into the whole video">Import (video time)…</button>}
-          {Boolean(track?.cues.length) && (['srt', 'vtt', 'ass'] as const).map(format =>
-            <button key={format} type="button" className="button outline small" disabled={props.busy} onClick={() => props.onSave(format)}>Save as {format.toUpperCase()}</button>)}
         </div>}
         {tab === 'style' && (style && track && track.cues.length > 0 && !editor.editing ? <>
           <div className="field-label">Look</div>

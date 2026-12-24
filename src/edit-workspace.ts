@@ -26,22 +26,27 @@ export function placeTitle(doc: EditDocument, style: string, where: { track: str
 }
 
 const panels = {
-  clip: ['Layout', 'Colors', 'Captions', 'Effects', 'Motion', 'Audio', 'Timing'],
-  image: ['Layout', 'Colors', 'Effects', 'Motion', 'Timing'],
+  clip: ['Layout', 'Colors', 'Captions', 'Effects', 'Cutout', 'Motion', 'Audio', 'Timing'],
+  image: ['Layout', 'Colors', 'Effects', 'Cutout', 'Motion', 'Timing'],
   audio: ['Audio', 'Timing'],
   text: ['Text', 'Layout', 'Motion', 'Timing'],
   shape: ['Shape', 'Layout', 'Motion', 'Timing'],
   layer: ['Effects', 'Layout', 'Motion', 'Timing'],
 } as const
-export type InspectorTab = typeof panels[keyof typeof panels][number]
+export type InspectorTab = typeof panels[keyof typeof panels][number] | 'Design'
 export const inspectorTabs = (kind: Item['kind']): readonly InspectorTab[] => panels[kind]
+/** The tabs of one item. A short from Clips that brought its design along has a tab for it. */
+export const itemTabs = (item: Item): readonly InspectorTab[] =>
+  item.kind === 'clip' && item.design?.length ? [...panels.clip, 'Design'] : panels[item.kind]
 
 /** The properties each tab holds, so a tab can be reset without touching the others. */
 const tabProps: Record<InspectorTab, readonly (keyof Props)[]> = {
   Layout: ['scale', 'x', 'y', 'rotation', 'opacity', 'crop', 'blend', 'fit'],
   Colors: ['filter', 'intensity', 'warmth', 'contrast', 'saturation', 'brightness'],
   Captions: ['caption', ...CAPTION_SETTINGS],
-  Effects: ['mask', 'chroma', 'fx', 'fxOff'],
+  Effects: ['fx', 'fxOff'],
+  Cutout: ['mask', 'chroma'],
+  Design: [],
   Motion: ['animation', 'motion', 'easing', 'direction'],
   Audio: ['gain', 'fadeIn', 'fadeOut', 'muted', 'duck', 'duckLevel', 'enhance'],
   Timing: ['reverse'],

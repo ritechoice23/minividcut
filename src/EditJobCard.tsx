@@ -46,12 +46,15 @@ function Behind({ log, seconds }: { log?: readonly LogEntry[]; seconds?: number 
 const Length = ({ length }: { length?: readonly [number, number] }) => length && durationText(length[0]) !== durationText(length[1])
   ? <p className="edit-job-length"><span>{durationText(length[0])}</span> → <b>{durationText(length[1])}</b></p> : null
 
+/** Who a reply is from. Which assistant it was is only named when there is something to do about it. */
+const speaker = (agent: string) => agent ? 'AI assistant' : 'MiniVidCut'
+
 export const failureText = (error: string | undefined, who: string) => error === AGENT_SIGNED_OUT ? `Sign in to ${who || 'the assistant'} again in Settings, AI.` : agentMessage(error, who || 'The assistant') || error || 'Something went wrong.'
 
 /** A request from before the app was closed, or one that was cleared from the queue. */
 export function PastJobCard({ card }: { card: PastCard }) {
   return <div className={`edit-job ${card.status}`} data-message>
-    <header><span className="edit-job-title"><Sparkles size={13} aria-hidden="true" />{card.who || 'MiniVidCut'}</span>
+    <header><span className="edit-job-title"><Sparkles size={13} aria-hidden="true" />{speaker(card.who)}</span>
       {card.status !== 'done' && <span className="edit-job-state">{card.status === 'failed' ? 'Could not finish' : 'Stopped'}</span>}</header>
     <Behind log={card.log} seconds={card.seconds} />
     {card.error && <p className="edit-job-error">{card.error}</p>}
@@ -84,7 +87,7 @@ export function EditJobCard({ job, agentName, progress, picks, editable, onToggl
   const [live] = useState(job.status === 'queued' || job.status === 'running')
   const active = job.status === 'queued' || job.status === 'running'
   const { result } = job
-  const who = agentName || 'MiniVidCut'
+  const who = speaker(agentName)
   const log = result?.log ?? progress?.log ?? []
   const { before, saying } = splitLog(log)
   const checking = !!progress?.thinking && progress.steps.length > 0

@@ -2,6 +2,10 @@
 
 ## 2.0.0
 
+**A plainer chat**
+
+- Replies in the AI chat come from **AI assistant**, whichever one you use.
+
 **Hide captions without losing them**
 
 - The Captions track has an eye. Turn it off and the captions leave the preview and the exported video, but their words stay on the track to edit, search, cut by and use with the AI.

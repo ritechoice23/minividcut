@@ -71,8 +71,8 @@ export function FramePanel(props: FramePanelProps) {
         <p className="sheet-note" id="center-speaker-outcome">{CENTER_OUTCOME} You can also drag the picture in the preview.</p>
       </> : <p className="sheet-note">The whole picture already fits this frame, so there is nothing to move.</p>}
       {props.selectedClip && <ClipSpeedField clip={props.selectedClip} disabled={locked} joinedPreview={props.joinedPreview} onChange={props.onSpeed} />}
-      <div className="field-label">Guides</div>
-      <Choice label="Picture guides" value={props.guide} options={GUIDES.map(value => ({ value, label: GUIDE_LABELS[value] }))} onChange={value => props.onGuide(value as Guide)} />
+      <div className="field-label">Picture guides</div>
+      <Choice bare label="Picture guides" value={props.guide} options={GUIDES.map(value => ({ value, label: GUIDE_LABELS[value] }))} onChange={value => props.onGuide(value as Guide)} />
       <p className="sheet-note">Guides show on the preview only. They are never in an exported clip.</p>
       <p className="sheet-note mono">{props.sizeLabel}</p>
     </div>

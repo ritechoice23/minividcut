@@ -9,6 +9,7 @@ import { LookShelf } from './edits/LookShelf'
 import { StyleShelf } from './StyleShelf'
 import { type EditDocument, type Item, isVisual, type Media } from './edit-doc'
 import { mediaUrl } from './edit-url'
+import { ToolRail } from './ui/ToolRail'
 
 const tabs = {
   Media: FolderOpen,
@@ -28,20 +29,11 @@ const about: Partial<Record<Shelf, string>> = {
 }
 export type PickAsset = (tab: Shelf, label: string) => void
 export function EditRail({ tab, choose, hide = [], chat }: { chat?:()=>void; tab?: Shelf; choose: (name: Shelf) => void; hide?: readonly Shelf[] }) {
-  return (
-    <nav className="studio-rail" aria-label="Edit library">
-      {chat&&<button type="button" aria-pressed={!tab} onClick={chat}><Sparkles size={20}/>AI</button>}
-      {(Object.keys(tabs) as Shelf[]).filter((name) => !hide.includes(name)).map((name) => {
-        const Icon = tabs[name]
-        return (
-          <button type="button" key={name} aria-pressed={name === tab} onClick={() => choose(name)}>
-            <Icon size={20} />
-            {name}
-          </button>
-        )
-      })}
-    </nav>
-  )
+  const shelves = (Object.keys(tabs) as Shelf[]).filter(name => !hide.includes(name))
+  return <ToolRail label="Edit library" first="AI" items={[
+    ...(chat ? [{ id: 'AI', label: 'AI', icon: Sparkles, on: !tab, onClick: chat }] : []),
+    ...shelves.map(name => ({ id: name, label: name, icon: tabs[name], on: name === tab, onClick: () => choose(name) })),
+  ]} />
 }
 export function EditShelf({
   tab,

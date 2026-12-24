@@ -97,9 +97,10 @@ export function FindPanel(props: FindPanelProps) {
     if (presetMenu) { setPresetMenu(false); return }
     props.onClose()
   }}>
+    <header className="sheet-head"><div><h2 className="display-title">Find Clips</h2></div></header>
     <div className="seg wide find-tabs" role="tablist" aria-label="Find Clips mode">
-      <button type="button" role="tab" aria-selected={props.tab === 'find'} aria-pressed={props.tab === 'find'} onClick={() => props.onTab('find')}><Sparkles size={13} /> Find Clips</button>
-      <button type="button" role="tab" aria-selected={props.tab === 'time'} aria-pressed={props.tab === 'time'} onClick={() => props.onTab('time')}><Split size={13} /> Split by Time</button>
+      <button type="button" role="tab" aria-selected={props.tab === 'find'} aria-pressed={props.tab === 'find'} onClick={() => props.onTab('find')}><Sparkles size={13} /> With AI</button>
+      <button type="button" role="tab" aria-selected={props.tab === 'time'} aria-pressed={props.tab === 'time'} onClick={() => props.onTab('time')}><Split size={13} /> By time</button>
     </div>
     {props.tab === 'find' && <>
       {folder.multiple && <Choice label="Search" value={folder.whole ? 'folder' : 'current'} disabled={folder.searching || props.running}

@@ -6,11 +6,6 @@
   min-width: 0;
 }
 .edits-view.cut-mode-on > * { min-width: 0; min-height: 0; }
-.cut-mode-on > .studio-rail { grid-column: 1; grid-row: 1 / -1; padding: 6px 4px; gap: 3px; border-right: 1px solid var(--hair); scrollbar-width: none !important; overflow-x: hidden; }
-.cut-mode-on > .studio-rail::-webkit-scrollbar { display: none; width: 0; }
-.cut-mode-on > .studio-rail button { height: clamp(40px, 6.4vh, 52px); flex: none; padding: 0; font-size: 10px; letter-spacing: -.02em; overflow: hidden; gap: 2px; border-radius: 6px; }
-.cut-mode-on > .studio-rail button svg { width: 18px; height: 18px; }
-.cut-mode-on > .studio-rail button:first-child { margin-bottom: 4px; }
 .edits-view.cut-mode-on > .edit-side { grid-column: 2; grid-row: 1 / -1; }
 .edits-view.cut-mode-on > .edit-viewer { grid-column: 3; grid-row: 1; padding: 0 10px; display: flex; flex-direction: column; }
 .edits-view.cut-mode-on > .edit-inspect { grid-column: 4; grid-row: 1; }

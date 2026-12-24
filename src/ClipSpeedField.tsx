@@ -8,8 +8,8 @@ export function ClipSpeedField({ clip, disabled, joinedPreview, onChange }: {
 }) {
   const rate = clipRate(clip)
   return <>
-    <div className="field-label">Speed of this clip</div>
-    <Choice label="Clip speed" value={rate} disabled={disabled}
+    <div className="field-label">Clip speed</div>
+    <Choice bare label="Clip speed" value={rate} disabled={disabled}
       options={CLIP_SPEEDS.map(value => ({ value, label: value === 1 ? 'Normal' : rateLabel(value) }))} onChange={onChange} />
     <p className="sheet-note">{rate === 1
       ? 'Speeds up or slows down the picture and its sound together. Music stays at its own speed.'

@@ -1,4 +1,4 @@
-import { Choice } from './ui/controls'
+import { Choice, Segmented } from './ui/controls'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronDown, Copy, Image as ImageIcon, Layers, Square, Trash2, Type, X } from 'lucide-react'
 import { DESIGN_IMAGE_ACCEPT } from './design-assets'
@@ -90,11 +90,9 @@ export function DesignMenu({
       <button type="button" className="icon-button compact" aria-label="Close Design" onClick={onClose}><X size={16} /></button>
     </header>
     <div className="design-toolbar">
-      <div className="design-scope">
-        <span aria-live="polite">Add to <strong>{shared ? 'All clips' : localLabel}</strong></span>
-        <button type="button" className="button outline small" aria-pressed={shared} disabled={disabled}
-          title="New layers go on every clip. This doesn’t change layers you already added: open one and use Apply to all clips." onClick={onScope}><Layers size={14} /> Apply to all</button>
-      </div>
+      <Segmented label="New layers go on" wide value={shared ? 'all' : 'local'}
+        options={[{ value: 'local', label: localLabel }, { value: 'all', label: 'All clips' }]}
+        onChange={value => { if (!disabled && (value === 'all') !== shared) onScope() }} />
       <div className="design-tools" aria-label="Add design layer">
         <button type="button" className="button outline" disabled={!canAdd} onClick={() => {
           focusText.current = onAdd('text') ?? ''
@@ -153,8 +151,6 @@ export function DesignMenu({
           </button>
           {selected && <div className="design-properties">
             {scope === 'shared' && <small>Edits update every clip.</small>}
-            {scope === 'local' && <button type="button" className="button outline small" disabled={disabled || pending}
-              title="Show this layer on every clip. Later edits to it update them all." onClick={() => onShare(entry)}><Layers size={14} /> Apply to all clips</button>}
             <LayerProperties layer={layer} disabled={disabled || pending} onChange={next => onChange(entry, next)}
               onReplace={() => { if (layer.kind === 'image') chooseImage(layer) }} missing={unavailable} />
             <div className="design-layer-actions">
@@ -166,6 +162,8 @@ export function DesignMenu({
                 <button type="button" className="icon-button compact boxed" title="Copy text to existing clips and the current range"
                   aria-label="Copy text to existing clips" disabled={disabled || !layer.text.trim()}
                   onClick={() => onCopyText(entry)}><Copy size={14} /></button>}
+              {scope === 'local' && <button type="button" className="button outline small" disabled={disabled || pending}
+                title="Show this layer on every clip. Later edits to it update them all." onClick={() => onShare(entry)}><Layers size={14} /> Apply to all clips</button>}
               <button type="button" className="icon-button compact design-remove" title="Remove layer" aria-label="Remove layer"
                 disabled={disabled} onClick={() => onRemove(entry)}><Trash2 size={14} /></button>
             </div>

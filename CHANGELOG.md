@@ -5,6 +5,13 @@
 **A plainer chat**
 
 - Replies in the AI chat come from **AI assistant**, whichever one you use.
+- Press **Up** in the message box to bring back what you sent before, and **Down** to return to what you were writing.
+
+**Clips looks like Edits**
+
+- Both have the same slim tool rail, with a line beside it. The rail and its panel now run from top to bottom in Clips too, and the preview, clip list and timeline share the rest.
+- Every Clips tab is tidier: one-line headings, plain section titles, and the same **This clip / All clips** switch in Music, Intro/Outro, Design and Color.
+- In **Color**, the sliders stay in view while you scroll the looks. In **Design**, fields no longer cover each other's labels.
 
 **Hide captions without losing them**
 

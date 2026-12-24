@@ -1,4 +1,4 @@
-import { Choice } from './ui/controls'
+import { Segmented } from './ui/controls'
 import { memo, useEffect, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
@@ -155,9 +155,9 @@ export const MusicMenu = memo(function MusicMenu({ project, clip, disabled, canP
         <button type="button" className="icon-button compact" aria-label="Close background music" onClick={onClose}><X size={16} /></button>
       </header>
       <div className="editor-media-fields">
-      {clip && <Choice label="Apply to" value={target} disabled={pending}
-        options={[{ value: 'project', label: 'All clips' }, { value: 'clip', label: clip.title }]}
-        onChange={value => { setScope(value === 'clip' ? 'clip' : 'project'); setError('') }} />}
+      {clip && <Segmented label="Music applies to" wide value={target}
+        options={[{ value: 'clip', label: 'This clip' }, { value: 'project', label: 'All clips' }]}
+        onChange={value => { if (!pending) { setScope(value); setError('') } }} />}
       <div className={`music-track-card${track ? '' : ' empty'}`}>
         <div className="music-track-card-head">
           <span className="music-track-name">{trackName || 'No background music'}</span>
@@ -184,7 +184,7 @@ export const MusicMenu = memo(function MusicMenu({ project, clip, disabled, canP
             onCommit={value => onMixChange(target, { ...current, volume: value })} />
         </label>}
         {current && <div className="music-tuning">
-          <label>Begin track at (seconds)
+          <label title="Skips this far into the song. Past its end it starts over.">Start at (seconds)
             <input type="number" aria-label="Where in the track the music begins, in seconds" min={0} max={MAX_MUSIC_START} step={0.1}
               value={current.start ?? 0} disabled={busy}
               onChange={event => {
@@ -192,13 +192,13 @@ export const MusicMenu = memo(function MusicMenu({ project, clip, disabled, canP
                 setStartNote(capped ? `Limited to ${MAX_MUSIC_START} s.` : '')
                 onMixChange(target, { ...current, start })
               }} />
-            <small className="edit-hint" role="status">{startNote || 'Skips this far into the song. Past its end it starts over.'}</small>
           </label>
+          {startNote && <small role="status">{startNote}</small>}
           <label className="music-fade">
+            Fade in and out
             <input type="checkbox" aria-label="Fade music in and out" checked={current.fade ?? false}
               disabled={busy}
               onChange={event => onMixChange(target, { ...current, fade: event.target.checked })} />
-            Soft fade
           </label>
         </div>}
         {canAudition && <button type="button" className="button outline small" disabled={!canPreview || busy}

@@ -1,4 +1,4 @@
-import { Choice } from './ui/controls'
+import { Choice, Segmented } from './ui/controls'
 import { memo, useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
@@ -65,9 +65,9 @@ export const BookendsMenu = memo(function BookendsMenu({ project, clip, disabled
         <button type="button" className="icon-button compact" aria-label="Close intro and outro" onClick={onClose}><X size={16} /></button>
       </header>
       {visible && <div className="editor-media-fields">
-      {clip && <Choice label="Apply to" value={target} disabled={disabled || pending}
-        options={[{ value: 'project', label: 'All clips' }, { value: 'clip', label: clip.title }]}
-        onChange={value => setScope(value === 'clip' ? 'clip' : 'project')} />}
+      {clip && <Segmented label="Intro and outro apply to" wide value={target}
+        options={[{ value: 'clip', label: 'This clip' }, { value: 'project', label: 'All clips' }]}
+        onChange={value => { if (!pending) setScope(value) }} />}
       {(['intro', 'outro'] as const).map(end => {
         const selected = current?.[end]
         const label = end === 'intro' ? 'Intro' : 'Outro'
@@ -93,7 +93,6 @@ export const BookendsMenu = memo(function BookendsMenu({ project, clip, disabled
       <div className="bookend-actions">
         <button type="button" className="button outline small" disabled={!canPreview || disabled || pending}
           onClick={onPreview}><Play size={14} /> Preview full clip</button>
-        <button type="button" className="button primary small" onClick={onClose}>Done</button>
       </div>
       {pending && <small role="status">Opening media…</small>}
       {error && <small role="alert">{error}</small>}

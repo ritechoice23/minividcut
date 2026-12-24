@@ -1,0 +1,59 @@
+/* What is inside the tool panels of Clips. Every tab follows the same few rules: sections are parted by a
+   line and a plain title, a label reads as a label, and a number sits on the right of its row. */
+.workspace.docked .sheet.right .field-label { margin: 14px 0 8px; padding-top: 12px; border-top: 1px solid var(--hair); color: var(--ink); font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.workspace.docked .sheet.right .sheet-body > .field-label:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.workspace.docked :is(.sheet.right, .editor-media-panel, .find-panel) .ui-tabs.wide button { flex: 1; }
+.workspace.docked .editor-media-panel label, .workspace.docked .sheet.right .caption-style label { display: grid; align-content: start; gap: 5px; min-width: 0; color: var(--ui-soft); font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+.workspace.docked :is(.editor-media-panel, .sheet.right) .ui-field > span:first-child { font-size: 12px; line-height: 16px; }
+.workspace.docked :is(.editor-media-panel, .sheet.right) .ui-select { margin-top: 5px; }
+.workspace.docked :is(.editor-media-panel, .sheet.right) .ui-select > button { height: 30px; font-size: 12.5px; }
+.workspace.docked :is(.editor-media-panel, .sheet.right) .ui-select:is(.bare, .inline) { margin-top: 0; }
+.workspace.docked :is(.editor-media-panel, .sheet.right) input[type="color"] { width: 100%; height: 30px; min-height: 0; padding: 2px; border: 1px solid var(--ui-edge); border-radius: 7px; background: var(--ui-field); cursor: pointer; }
+
+/* A number field is one box: the field draws it, not the input in it. */
+.workspace.docked .percent-input { display: block; width: 92px; }
+.workspace.docked .percent-input .ui-figure { display: flex; width: 100%; height: 30px; padding: 0 5px 0 9px; border-color: var(--ui-edge); border-radius: 7px; background: var(--ui-field); }
+.workspace.docked .percent-input .ui-figure:focus-within { border-color: var(--ui-focus); }
+.workspace.docked.docked :is(.editor-media-panel, .sheet.right) .percent-input input { flex: 1; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+
+/* Captions */
+.workspace.docked .caption-style-panel.embedded { margin: 0; border: 0; }
+.workspace.docked .caption-style-panel.embedded .caption-style { gap: 12px 10px; padding: 0 0 12px; }
+.caption-style-footer[hidden] { display: none; }
+.workspace.docked .caption-style .percent-input { width: 100%; }
+.workspace.docked .captions-sheet .caption-cues textarea { field-sizing: content; min-height: 0; resize: none; }
+.workspace.docked .captions-sheet .caption-cue-tools { display: flex; align-items: center; min-height: 30px; }
+.workspace.docked .captions-sheet .sheet-actions { grid-template-columns: 1fr; margin-inline: -14px; padding: 10px 14px; background: #151411; }
+
+/* Transcript: what to do with the words gets a row of its own. */
+.workspace.docked .sheet.right .find-field { flex: 1 1 100%; }
+.workspace.docked .transcript-actions .ui-select.inline { flex: 1 0 100%; }
+.transcript-actions .ui-select.inline > button { border-color: var(--ui-edge); }
+.transcript-actions > div .button { flex: 1; justify-content: center; }
+
+/* Music */
+.workspace.docked .music-track-card { gap: 10px; }
+.workspace.docked .music-track-actions { justify-content: flex-start; gap: 2px; margin-inline: -6px; }
+.workspace.docked .music-track-actions .text-button { padding-inline: 6px; font-size: 12px; white-space: nowrap; }
+.workspace.docked :is(.kaino-heading strong, .kaino-section-label) { color: var(--ink); font-size: 12px; letter-spacing: 0; text-transform: none; }
+.workspace.docked .music-track-card label { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; padding: 0; }
+.workspace.docked .music-tuning { grid-template-columns: minmax(0, 1fr); align-items: center; gap: 10px; }
+.workspace.docked .music-tuning input[type="number"] { flex: none; width: 92px; min-height: 30px; }
+.workspace.docked .music-fade input { width: 16px; height: 16px; }
+
+.workspace.docked .kaino-tabs { display: grid; grid-template-columns: auto auto auto; }
+.workspace.docked .kaino-tabs button { padding-inline: 4px; white-space: nowrap; }
+
+/* Intro and outro */
+.workspace.docked .bookend-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.workspace.docked .bookend-actions .button { flex: 1; justify-content: center; }
+
+/* Design */
+.workspace.docked .design-panel .design-properties { gap: 12px; padding: 10px; }
+.workspace.docked .design-panel :is(.design-properties-main, .design-properties-extra) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }
+.workspace.docked .design-panel .design-properties-main > .ui-field { grid-column: 1 / -1; }
+.workspace.docked .design-panel .percent-input { width: 100%; }
+.workspace.docked .design-layer-actions { flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--hair); }
+
+/* Color: the looks scroll, so the sliders are always in view. */
+.workspace.docked .color-sheet .sheet-body { gap: 12px; }

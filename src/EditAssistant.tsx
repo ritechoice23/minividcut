@@ -15,6 +15,7 @@ import { cutOffRun, forgetRun, saveDraft } from './agent-tools/keep.ts'
 import { asksForSeveral, asksToFinish, finishesAtOnce, FINISH_REQUEST, MARKER_REQUEST, REVIEW_REQUEST, saysGo, SERIES_REQUEST } from './agent-tools/prompt.ts'
 import type { MadeVideo } from './agent-tools/videos.ts'
 import { addWords } from './dictation'
+import { recallMessage, sentMessages, type Recall } from './sent-messages'
 import { PictureNotice } from './PictureNotice'
 import { useDictation } from './useDictation'
 import { sampleFrames } from './edit-frames'
@@ -541,6 +542,19 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey) { menu[active].pick(); return true }
     return false
   }
+  /** Up and Down bring back what was sent, ready to change or send again. */
+  const recalled = useRef<Recall | null>(null)
+  const recallKeys = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if ((event.key !== 'ArrowUp' && event.key !== 'ArrowDown') || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return false
+    const { selectionStart: start, selectionEnd: end } = event.currentTarget
+    const next = recallMessage(sentMessages(chat.feed), recalled.current, text, { start, end }, event.key === 'ArrowUp' ? 'up' : 'down')
+    if (!next) return false
+    recalled.current = next
+    setText(next.text)
+    dismiss(next.text)
+    requestAnimationFrame(() => { input.current?.setSelectionRange(next.text.length, next.text.length); if (input.current) input.current.scrollTop = input.current.scrollHeight })
+    return true
+  }
   // The first pass of a new edit, from what the person said about it before it opened.
   useEffect(() => {
     const pass = director.pass
@@ -607,12 +621,12 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
         {dictation}
         <textarea ref={input} rows={2} value={text} maxLength={MAX_REQUEST} aria-label="Ask the AI"
           aria-controls={menu ? owner + '-tools' : undefined} aria-activedescendant={menu?.length ? owner + '-tool-' + active : undefined}
-          placeholder={selection ? 'What should I do with the selected words?' : working ? 'Add to it, or ask for the next thing' : 'Ask for an edit. / for tools, @ to point at something'}
+          placeholder={selection ? 'What should I do with the selected words?' : working ? 'Add to it, or ask for the next thing' : chat.feed.length ? 'Ask for an edit. / for tools, @ to point, ↑ for past messages' : 'Ask for an edit. / for tools, @ to point at something'}
           onChange={event => { setText(event.target.value); setCaret(event.target.selectionStart); point(0); dismiss('') }}
           onSelect={event => setCaret(event.currentTarget.selectionStart)}
           onKeyDown={event => {
             if (event.nativeEvent.isComposing) return
-            if (menuKeys(event)) { event.preventDefault(); event.stopPropagation(); return }
+            if (menuKeys(event) || recallKeys(event)) { event.preventDefault(); event.stopPropagation(); return }
             if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send() }
           }} />
         <div className="compose-row">

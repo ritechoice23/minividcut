@@ -24,18 +24,6 @@
   border-right: 1px solid var(--hair);
   border-left: 0;
 }
-.cut-mode-on > .studio-rail {
-  grid-column: 1;
-  grid-row: 1/-1;
-  background: var(--panel);
-  min-height: 0;
-}
-.cut-mode-on > .studio-rail button {
-  height: clamp(42px, calc((100vh - 134px) / 10), 55px);
-}
-.cut-mode-on > .studio-rail button:first-child {
-  margin-bottom: 6px;
-}
 .cut-mode-on .cut-panel {
   display: flex;
   flex: 1;

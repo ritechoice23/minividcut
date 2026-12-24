@@ -171,7 +171,7 @@ export function useClipMenus(context: ClipMenusContext) {
       return
     }
     // The side panels and their controls have nothing to offer here.
-    if (target.closest('.sheet, .rail, .topbar, dialog, [role="dialog"], button')) return
+    if (target.closest('.sheet, .tool-rail, .topbar, dialog, [role="dialog"], button')) return
     setContextMenu({ ...at, items: [
       { label: 'New project…', icon: <FolderPlus size={14} />, shortcut: ck('open'), disabled: busy || loading, run: () => void chooseVideo() },
       ...(hasSource ? [

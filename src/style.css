@@ -167,14 +167,6 @@ input[type="range"] { accent-color: var(--lime); }
 /* Workspace: rail + stage over a full-width timeline ---------------------- */
 .workspace { position: relative; flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; grid-template-columns: 74px minmax(0, 1fr); }
 .workspace[hidden], .settings-page[hidden] { display: none; }
-.rail { grid-column: 1; grid-row: 1; align-self: start; justify-self: center; display: flex; flex-direction: column; max-height: calc(100% - 24px); overflow-y: auto; scrollbar-width: none; border: 1px solid var(--hair); background: #12100eaa; margin-top: 8px; padding: 5px; gap: 2px; border-radius: var(--radius-lg); z-index: 36; }
-.rail-button { position: relative; display: flex; flex-direction: column; align-items: center; border: 0; border-radius: var(--radius-lg); background: transparent; color: var(--ink); gap: 3px; width: 58px; padding: 6px 0 4px; }
-.rail-button span { color: var(--mute); font-size: var(--type-xs); }
-.rail-button:hover:not(:disabled) { background: #1f1c18; }
-.rail-button[aria-pressed="true"] { background: #26231f; }
-.rail-button[aria-pressed="true"] svg { color: var(--lime); }
-.rail-button[aria-pressed="true"] span { color: var(--ink); }
-.rail-badge { position: absolute; top: 4px; right: 6px; min-width: 17px; padding: 0 5px; border-radius: 999px; background: var(--lime); color: var(--lime-ink); font: 700 10px/16px var(--mono); font-style: normal; text-align: center; }
 
 .viewer { grid-column: 2; grid-row: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 6px 14px 2px; }
 .stage { --ratio: 1.7777778; position: relative; isolation: isolate; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; container-type: size; }
@@ -1076,12 +1068,12 @@ input[type="date"].publish-select, input[type="time"].publish-select { color-sch
 .workspace:not(.docked) .sheet, .workspace:not(.docked) > .editor-media-panel { display: none; }
 /* Three flat columns: tools (with Find clips) on the left, the player in the
    middle, clips on the right. Full-height lines divide them and stop at the timeline. */
-.workspace.docked { grid-template-columns: 84px clamp(300px, 23vw, 360px) minmax(0, 1fr) clamp(300px, 23vw, 360px); }
-.workspace.docked > .rail { align-self: stretch; justify-self: stretch; align-items: center; max-height: none; margin: 0; padding: 12px 0; border: 0; border-radius: 0; background: transparent; }
+.workspace.docked { grid-template-columns: 64px clamp(300px, 23vw, 360px) minmax(0, 1fr) clamp(300px, 23vw, 360px); }
 .workspace.docked .viewer { grid-column: 3; padding: 6px 14px 2px; }
-.workspace.docked .sheet, .workspace.docked > .editor-media-panel, .workspace.docked > .find-panel { grid-column: 2; grid-row: 1; justify-self: stretch; align-self: stretch; width: auto; max-height: none; margin: 0; z-index: 1; border: 0; border-right: 1px solid var(--edge); border-radius: 0; background: transparent; box-shadow: none; backdrop-filter: none; }
-.workspace.docked .sheet.left { grid-column: 4; border-right: 0; border-left: 1px solid var(--edge); margin-right: 16px; }
-.workspace.docked > .find-panel { position: static; top: auto; left: auto; padding: 16px 16px 12px; overflow: auto; }
+.workspace.docked .sheet, .workspace.docked > .editor-media-panel, .workspace.docked > .find-panel { grid-column: 2; grid-row: 1 / -1; justify-self: stretch; align-self: stretch; width: auto; max-height: none; margin: 0; z-index: 1; border: 0; border-right: 1px solid var(--edge); border-radius: 0; background: transparent; box-shadow: none; backdrop-filter: none; }
+.workspace.docked .sheet.left { grid-column: 4; grid-row: 1; border-right: 0; border-left: 1px solid var(--edge); margin-right: 16px; }
+.workspace.docked > .find-panel { position: static; top: auto; left: auto; padding: 0 12px 12px; overflow: auto; }
+.workspace.docked > .find-panel > .sheet-head { margin: 0 -12px; }
 .workspace.docked.finding > .sheet.right, .workspace.docked.finding > .editor-media-panel { display: none; }
 .workspace.docked > .editor-media-panel[hidden] { display: none; }
 .workspace.docked .sheet-head, .workspace.docked > .editor-media-panel > .caption-style-heading { padding: 12px 14px 6px; }
@@ -1114,13 +1106,11 @@ input[type="date"].publish-select, input[type="time"].publish-select { color-sch
 /* The panels are permanent, so they have no close button. */
 .workspace.docked [aria-label="Close captions"], .workspace.docked [aria-label="Close frame"], .workspace.docked [aria-label="Close intro and outro"],
 .workspace.docked [aria-label="Close background music"], .workspace.docked [aria-label="Close text menu"] { display: none; }
-@media (max-width: 900px) { .workspace.docked { grid-template-columns: 72px 260px minmax(0, 1fr) 260px; } }
+@media (max-width: 900px) { .workspace.docked { grid-template-columns: 64px 260px minmax(0, 1fr) 260px; } }
 
 /* Tool panels (Text, Music, Intro/Outro) share the look of Frame and Captions:
-   warm cards, 13px text, uppercase field labels and rounded controls. */
+   warm cards, 13px text and rounded controls. Labels and spacing: clips/panels.css. */
 .workspace.docked > .editor-media-panel .editor-media-fields { gap: 14px; padding-block: 4px 18px; font-size: var(--type-base); }
-.workspace.docked > .editor-media-panel label { gap: 6px; color: var(--dim); font-size: var(--type-xs); font-weight: 600; letter-spacing: .12em; text-transform: uppercase; }
-.workspace.docked > .editor-media-panel label > :is(input, select, textarea) { letter-spacing: 0; text-transform: none; font-weight: 400; }
 .workspace.docked > .editor-media-panel :is(select, textarea, input[type="text"], input[type="search"], input[type="number"]) { min-height: 36px; padding: 6px 12px; border: 1px solid var(--edge); border-radius: var(--radius-md); background: #171511; color: var(--ink); font-size: var(--type-base); }
 .workspace.docked > .editor-media-panel textarea { min-height: 72px; line-height: 1.45; resize: vertical; }
 .workspace.docked > .editor-media-panel :is(select, textarea, input):focus-visible { outline: 0; border-color: var(--lime); box-shadow: 0 0 0 3px #cefa7214; }
@@ -1151,7 +1141,6 @@ input[type="date"].publish-select, input[type="time"].publish-select { color-sch
 .workspace.docked .kaino-tabs { padding: 3px; border: 1px solid var(--hair); border-radius: 999px; background: #12100f; }
 .workspace.docked .kaino-tabs button { min-height: 28px; border-radius: 999px; font-size: var(--type-sm); }
 .workspace.docked .kaino-tabs button[aria-selected="true"] { background: #2a2621; color: var(--ink); }
-.workspace.docked .kaino-heading strong, .workspace.docked .kaino-section-label { color: var(--dim); font-size: var(--type-xs); font-weight: 600; letter-spacing: .12em; text-transform: uppercase; }
 .workspace.docked .kaino-waveform { border-radius: var(--radius-md); background: #0f0d0b; }
 
 /* Quick searches in Find clips ------------------------------------------- */
@@ -1293,7 +1282,6 @@ h2 { font-size: var(--type-base); }
 .looks { gap: 6px; }
 .look { min-height: 42px; font-size: var(--type-base); border-radius: var(--radius-md); }
 .workspace.docked > .editor-media-panel .editor-media-fields { gap: 10px; font-size: var(--type-base); }
-.workspace.docked > .editor-media-panel label { font-size: var(--type-xs); gap: 5px; letter-spacing: .1em; }
 .workspace.docked > .editor-media-panel :is(select, textarea, input[type="text"], input[type="search"], input[type="number"]) { min-height: 32px; padding: 4px 10px; border-radius: var(--radius-md); font-size: var(--type-base); }
 .workspace.docked > .editor-media-panel small { font-size: var(--type-sm); }
 .workspace.docked > .editor-media-panel .button { min-height: 30px; }
@@ -1323,8 +1311,7 @@ h2 { font-size: var(--type-base); }
 /* Captions panel: "More options" collapsed to zero height because the panel
    has overflow:auto and was shrunk by the column flex layout. */
 .caption-style-panel.embedded { flex: none; overflow: visible; margin-top: 8px; }
-.caption-style label { font-size: var(--type-xs); color: var(--dim); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; gap: 4px; }
-.caption-style label :is(input, select) { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.caption-style label { font-size: var(--type-xs); color: var(--ui-soft); gap: 4px; }
 .caption-style-panel.embedded :is(input, select) { min-height: 30px; font-size: var(--type-base); border-radius: var(--radius-md); background: #171511; border-color: var(--edge); color: var(--ink); }
 .caption-style-panel.embedded input[type="color"] { width: 100%; height: 30px; padding: 2px; cursor: pointer; }
 .caption-number > span { color: var(--mute); font-size: var(--type-sm); }
@@ -1396,7 +1383,7 @@ button.ask kbd { color: var(--mute); }
 /* ==== Polish: flat full-width layout, calmer sizes, no crowding ================ */
 
 /* The timeline runs edge to edge under the three columns. */
-.workspace.docked .timeline { margin: 0; border: 0; border-top: 1px solid var(--edge); border-radius: 0; }
+.workspace.docked .timeline { grid-column: 3 / -1; margin: 0; border: 0; border-top: 1px solid var(--edge); border-radius: 0; }
 
 /* Timeline labels are exactly as wide as their clip, so they never cover a neighbour. */
 
@@ -1423,8 +1410,9 @@ button.ask kbd { color: var(--mute); }
 .find-menu-empty { padding: 8px 10px; color: var(--mute); font-size: var(--type-base); line-height: 1.5; }
 .find-options { display: grid; gap: 10px; padding: 0 2px; border: 0; }
 .find-row { display: flex; align-items: center; gap: 10px; }
-.find-row > span { width: 46px; flex: none; color: var(--mute); font-size: var(--type-sm); }
+.find-row > span { width: 42px; flex: none; color: var(--mute); font-size: var(--type-sm); }
 .find-row .button { margin-left: auto; }
+@media (max-width: 1180px) { .find-row { gap: 6px; } .find-row > span { width: 38px; } .find-row .button { padding-inline: 8px; } }
 .find-status, .find-progress { padding: 0 2px; }
 .find-results { gap: 2px; }
 .find-results li { gap: 10px; padding: 8px 6px; }
@@ -1466,11 +1454,6 @@ button.ask kbd { color: var(--mute); }
 
 /* The In/Out bar is centred under the player, in line with the player controls. */
 .workspace.docked .timeline-heading { position: relative; min-height: 46px; }
-.workspace.docked .trim-bar { position: absolute; top: 0; bottom: 0; left: calc(84px + clamp(300px, 23vw, 360px)); right: clamp(300px, 23vw, 360px); justify-content: center; margin: 0; pointer-events: none; }
-.workspace.docked .trim-bar > * { pointer-events: auto; }
-@media (max-width: 1180px) {
-  .workspace.docked .trim-bar { position: static; margin: 0 auto; pointer-events: auto; }
-}
 
 /* Update failures show what the updater reported, in small type. */
 /* The pinned "Apply to all clips" reads as a footer bar, not a button floating over the controls. */
@@ -1482,9 +1465,7 @@ button.ask kbd { color: var(--mute); }
 
 .design-toolbar, .design-list-heading, .design-scroll { padding-inline: 14px; }
 .design-toolbar { display: grid; gap: 9px; flex: 0 0 auto; }
-.design-scope, .design-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.design-scope > span { color: var(--mute); font-size: var(--type-sm); }
-.design-scope strong { color: var(--ink); margin-inline-start: 4px; }
+.design-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .design-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .workspace.docked .design-tools .button { flex-direction: column; gap: 4px; padding: 6px 3px; font-size: var(--type-sm); }
 .design-list-heading { padding-block: 8px 4px; }
@@ -1500,8 +1481,6 @@ button.ask kbd { color: var(--mute); }
 .design-panel .design-chip { flex: 0 1 auto; max-width: 40%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 1px 5px; border-radius: var(--radius-sm); background: #2a2722; font-size: var(--type-xs); }
 .design-properties { display: grid; gap: 6px; padding: 7px; border-top: 1px solid var(--edge); }
 .design-properties-main, .design-properties-extra { display: grid; gap: 5px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.design-properties-main { grid-template-columns: minmax(0, .85fr) minmax(0, .9fr) minmax(0, 2fr); }
-.design-properties-extra.shape { grid-template-columns: minmax(0, .7fr) minmax(0, 1.5fr) minmax(0, 1fr); }
 .workspace.docked > .design-panel .design-properties label { min-width: 0; gap: 3px; text-transform: none; letter-spacing: 0; color: var(--mute); }
 .workspace.docked > .design-panel .design-properties :is(select, textarea, input[type="number"], input[type="color"]) { min-width: 0; min-height: 28px; padding: 3px 5px; font-size: var(--type-sm); }
 .workspace.docked > .design-panel .design-properties textarea { min-height: 48px; width: 100%; }
@@ -1509,10 +1488,6 @@ button.ask kbd { color: var(--mute); }
 .design-properties input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
 .design-properties input[type="color"]::-webkit-color-swatch { border: 1px solid var(--edge); border-radius: 3px; }
 .design-properties select { text-overflow: ellipsis; }
-.design-properties .percent-input { position: relative; min-width: 0; }
-.workspace.docked > .design-panel .design-properties .percent-input input { width: 100%; text-align: start; padding-inline-end: 13px; appearance: textfield; }
-.design-properties .percent-input input::-webkit-inner-spin-button { appearance: none; }
-.design-properties .percent-input span { position: absolute; inset-inline-end: 4px; pointer-events: none; font-size: var(--type-xs); }
 .design-layer-actions { display: flex; align-items: center; gap: 4px; }
 .design-layer-actions .design-remove { margin-inline-start: auto; }
 .design-panel .design-warning { color: var(--warn); }
@@ -1704,8 +1679,6 @@ button.ask kbd { color: var(--mute); }
 
 /* Folder tools use the left tool panel. Keep the queue mounted while switching tools. */
 .workspace.docked .folder-dock[hidden] { display: none; }
-.rail-button:is(#rail-videos, #rail-smart-split) { flex-shrink: 0; width: 100%; }
-.rail-button:is(#rail-videos, #rail-smart-split) span { white-space: nowrap; }
 .folder-dock, .folder-browser { flex: 1; min-height: 0; height: 100%; overflow: hidden; }
 .video-browser { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; padding: 10px; }
 .video-heading, .video-heading form, .video-footer > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
@@ -1929,21 +1902,27 @@ button.ask kbd { color: var(--mute); }
 .topbar { height: 52px; padding-left: 18px; border-bottom: 1px solid #322f29; background: #141310; }
 .app-tabs { padding: 3px; border-color: #322f29; border-radius: 9px; background: #100f0d; }
 .app-tabs button { padding: 5px 15px; font-size: var(--type-base); line-height: 18px; }
-.workspace.docked > :is(.rail, .sheet, .editor-media-panel, .find-panel) { background: #151411; border-color: #322f29; }
+.workspace.docked > :is(.sheet, .editor-media-panel, .find-panel) { background: #151411; border-color: #322f29; }
 .workspace.docked .sheet.left { margin-right: 0; }
 .seg, .workspace.docked :is(.music-tabs, .kaino-tabs) { border-color: #322f29; border-radius: 9px; background: #100f0d; }
 .seg button, .workspace.docked :is(.music-tab, .kaino-tabs button) { border-radius: var(--radius-sm); font-weight: 600; }
 .seg button[aria-pressed="true"], .workspace.docked :is(.music-tab, .kaino-tabs button)[aria-selected="true"] { background: #cefa7218; color: var(--lime); }
 .captions-sheet .caption-tabs { margin-inline: 14px; }
-.rail-button:is(#rail-videos, #rail-smart-split) { width: 66px; }
 
 .slim-range { appearance: none; height: 14px; background: none; cursor: pointer; }
 .slim-range::-webkit-slider-runnable-track { height: 4px; border-radius: 5px; background: linear-gradient(90deg, var(--lime) calc(6px + var(--fill) * (100% - 12px)), #444039 0); }
 .slim-range::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: var(--lime); }
 .slim-range:disabled { cursor: default; opacity: .45; }
 
+/* Every panel has the same slim heading, as in Edits: its name, then what it is about, on one line. */
+.workspace.docked .sheet-head, .workspace.docked > .editor-media-panel > .caption-style-heading { flex: none; align-items: center; min-height: 38px; margin-bottom: 10px; padding: 0 12px; border-bottom: 1px solid var(--hair); }
+.workspace.docked .sheet-head > div { display: flex; align-items: baseline; gap: 8px; }
+.workspace.docked .sheet-head h2.display-title, .workspace.docked > .editor-media-panel > .caption-style-heading h2 { flex: none; font-size: 13px; font-weight: 600; letter-spacing: 0; }
+.workspace.docked .sheet-head p { flex: 1; min-width: 0; margin: 0; font-size: 11px; }
+.workspace.docked .sheet-head .button { min-height: 26px; padding: 0 8px; font-size: 11px; }
+
 /* The panels are permanent, so none has a close button. */
-.workspace.docked :is([aria-label="Close transcript"], [aria-label="Close Design"]) { display: none; }
+.workspace.docked :is([aria-label="Close transcript"], [aria-label="Close color"], [aria-label="Close Design"]) { display: none; }
 .workspace.docked.docked > :is(.editor-media-panel, .sheet) select { appearance: none; padding-right: 30px; text-overflow: ellipsis; background: #1d1a16 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%23bdb7ab' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center; }
 .percent-input input { min-height: 30px; padding: 0 8px; border: 1px solid var(--edge); border-radius: var(--radius-md); background: #0f0d0b; color: var(--ink); }
 .percent-input input:focus-visible { outline: 0; border-color: var(--lime); box-shadow: 0 0 0 3px #cefa7214; }

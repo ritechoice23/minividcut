@@ -144,6 +144,13 @@
 .prose li {
   margin-bottom: 12px;
 }
+.prose table {
+  min-width: 0;
+  margin-bottom: 24px;
+}
+.prose td {
+  overflow-wrap: anywhere;
+}
 .prose blockquote {
   border: 1px solid var(--line-2);
   border-radius: var(--radius);

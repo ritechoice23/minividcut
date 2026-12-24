@@ -17,6 +17,15 @@ md.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
   return renderer.renderToken(tokens, index, options);
 };
 
+const image = md.renderer.rules.image!;
+md.renderer.rules.image = (tokens, index, options, env, renderer) => {
+  const picture = tokens[index];
+  const src = String(picture.attrGet("src") ?? "");
+  if (src.startsWith("/")) picture.attrSet("src", BASE_PATH + src);
+  picture.attrSet("loading", "lazy");
+  return image(tokens, index, options, env, renderer);
+};
+
 export function posts() {
   return fs
     .readdirSync(directory)

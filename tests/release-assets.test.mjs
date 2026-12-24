@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import test from 'node:test'
 import { buildUpdateManifest, mergeManifest } from '../scripts/create-update-manifest.mjs'
-import { versionProblems } from '../scripts/check-release-version.mjs'
+import { followsNumbering, versionProblems } from '../scripts/check-release-version.mjs'
 import {
   findUpdaterAssets, isPublishedAsset, missingManualInstallers, releaseName, REQUIRED_PLATFORMS, stableAliases,
 } from '../scripts/release-assets.mjs'
@@ -117,4 +117,9 @@ test('version files, lock files, changelog and tag must agree', () => {
   assert.match(versionProblems({ ...inputs, cargoLock: inputs.cargoLock.replace('1.33.0', '1.32.0') }).join('\n'), /Cargo\.lock says 1\.32\.0/)
   assert.match(versionProblems(inputs, 'v1.34.0').join('\n'), /does not match/)
   assert.match(versionProblems({ ...inputs, changelog: '# Changelog\n' }).join('\n'), /no "## 1\.33\.0"/)
+})
+
+test('after 2.9 comes 3.0, never 2.10', () => {
+  for (const version of ['1.50.0', '2.0.0', '2.9.0', '2.9.9', '3.0.0', '10.0.0']) assert.ok(followsNumbering(version), version)
+  for (const version of ['2.10.0', '2.0.10', '3.11.2', '2.0', 'v2.0.0', '', undefined]) assert.ok(!followsNumbering(version), String(version))
 })

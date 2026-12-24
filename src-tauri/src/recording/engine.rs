@@ -1788,7 +1788,7 @@ impl Engine {
         }).collect();
         let delay = phones.iter().filter(|link| link.feed.line.status(true) == Status::Live)
             .map(|link| link.latency.load(Relaxed)).max()
-            .map_or(DELAY, |latency| (latency + SECOND / 20).clamp(DELAY, SECOND * 4 / 10));
+            .map_or(DELAY, |latency| (latency + SECOND / 20).clamp(DELAY, super::phone::SLOWEST + SECOND / 20));
         let layers = state.scene.tiles.iter().filter_map(|tile| {
             let source = state.sources.iter().find(|source| source.id == tile.source)?;
             match &source.input {

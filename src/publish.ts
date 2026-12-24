@@ -50,11 +50,14 @@ export const PRIVACY_OPTIONS: { value: Privacy; label: string; detail: string }[
   { value: 'public', label: 'Public', detail: 'Anyone can find and watch it.' },
 ]
 
+/** Why a failed upload is worth sending again without being asked. */
+export type RetryLater = 'connection' | 'limit'
+
 export type PublishState =
   | { status: 'waiting' }
   | { status: 'uploading'; fraction: number }
   | { status: 'published'; videoId: string; url: string }
-  | { status: 'failed'; error: string; reconnect: boolean }
+  | { status: 'failed'; error: string; reconnect: boolean; later?: RetryLater }
   | { status: 'canceled' }
   /** The file was never made (the export failed or was canceled), so nothing was uploaded. */
   | { status: 'skipped' }
@@ -312,7 +315,10 @@ export function publishReducer(batch: PublishBatch | null, action: PublishAction
         return { ...patch(batch, action.index, { state: { status: 'waiting' }, stream: undefined }), active: without(batch.active, action.index) }
       }
       const state: PublishState = failure.kind === 'canceled' ? { status: 'canceled' }
-        : { status: 'failed', error: failure.message, reconnect: failure.kind === 'reconnect' }
+        : {
+          status: 'failed', error: failure.message, reconnect: failure.kind === 'reconnect',
+          ...(failure.kind === 'offline' ? { later: 'connection' as const } : failure.kind === 'quota' ? { later: 'limit' as const } : {}),
+        }
       // A copy made only for uploading is deleted when its upload is canceled, so it cannot be retried.
       const dropFile = failure.kind === 'canceled' && batch.staged ? { path: undefined } : {}
       const next = { ...patch(batch, action.index, { state, stream: undefined, ...dropFile }), active: without(batch.active, action.index) }
@@ -395,7 +401,7 @@ export type ClipPublish =
   /** `live` is true while a file is uploading although it is still being made. `files` and `filesDone` count exported files, not accounts. */
   | { status: 'uploading'; fraction: number; files: number; filesDone: number; live: boolean }
   | { status: 'published'; places: { destination: Destination; channelId: string; id: string; url: string }[]; files: number; publishAt: string | null }
-  | { status: 'failed'; error: string; reconnect: boolean }
+  | { status: 'failed'; error: string; reconnect: boolean; later?: RetryLater }
   | { status: 'canceled'; retryable: boolean }
   | { status: 'skipped' }
 
@@ -530,7 +536,7 @@ export function episodeLink(value: unknown): string | undefined {
 
 /**
  * Reads a kept queue back. Uploads that were going or waiting become "waiting"
- * again, to be resumed on request; clips that never got a file are dropped.
+ * again; clips that never got a file are dropped.
  * Returns null for anything damaged or with nothing left to resume. Stored text
  * is checked strictly, because it is read back from disk.
  */
@@ -570,7 +576,8 @@ export function restorableBatch(raw: string | null): PublishBatch | null {
     } else if (!path) {
       restored.push({ ...base, state: { status: 'skipped' } })
     } else if (state.status === 'failed' && text(state.error, 400)) {
-      restored.push({ ...base, state: { status: 'failed', error: state.error, reconnect: state.reconnect === true } })
+      const later = state.later === 'connection' || state.later === 'limit' ? { later: state.later as RetryLater } : {}
+      restored.push({ ...base, state: { status: 'failed', error: state.error, reconnect: state.reconnect === true, ...later } })
     } else if (state.status === 'canceled') {
       restored.push({ ...base, state: { status: 'canceled' } })
     } else if (state.status === 'waiting' || state.status === 'uploading') {

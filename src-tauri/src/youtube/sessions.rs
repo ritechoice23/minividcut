@@ -17,10 +17,15 @@ use std::{
 type Result<T> = std::result::Result<T, String>;
 
 const FILE: &str = "youtube-uploads.json";
+/// The same for Facebook, Instagram and TikTok, which name an upload instead of giving it an address.
+pub(crate) const OTHERS: &str = "other-uploads.json";
 /// YouTube keeps an upload address for a week; stop trusting one a little sooner.
 pub const MAX_AGE: u64 = 6 * 24 * 60 * 60;
+/// How long an upload stays known. An address that is too old to use still says that this
+/// file was sent before, so its channel is looked at before it is sent again.
+const REMEMBERED: u64 = 60 * 24 * 60 * 60;
 /// Old entries are dropped so the file can never grow without limit.
-const MAX_ENTRIES: usize = 100;
+const MAX_ENTRIES: usize = 500;
 
 /// Reads and rewrites the file one at a time.
 static FILE_LOCK: Mutex<()> = Mutex::new(());
@@ -30,15 +35,35 @@ struct Entry {
     key: String,
     session: String,
     saved_at: u64,
+    /// The title, description and so on it went up with.
+    #[serde(default)]
+    details: String,
+    /// When this file was first sent.
+    #[serde(default)]
+    begun: u64,
+    /// The video it became, once it had arrived.
+    #[serde(default)]
+    video: Option<String>,
+}
+
+/// An earlier try at the same upload.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attempt {
+    pub session: String,
+    pub details: String,
+    pub begun: u64,
+    /// The address may still work.
+    pub fresh: bool,
+    pub video: Option<String>,
 }
 
 pub struct Sessions {
     file: PathBuf,
 }
 
-/// Identifies one upload: the same channel, the same file (path, size and last
-/// change) and the same video details. If any of them differ, a saved address
-/// must not be reused, because YouTube would receive the wrong bytes or details.
+/// Identifies one upload: the same channel and the same file (path, size and last change).
+/// The video's details are kept beside it, since a file whose title or publish time changed
+/// may have arrived already. Only versions before 2.0 made `details` part of the key.
 pub fn upload_key(channel: &str, path: &Path, size: u64, modified: u64, details: &str) -> String {
     let mut hash = Sha256::new();
     for part in [channel, &path.to_string_lossy(), &size.to_string(), &modified.to_string(), details] {
@@ -50,8 +75,12 @@ pub fn upload_key(channel: &str, path: &Path, size: u64, modified: u64, details:
 
 impl Sessions {
     pub fn new(dir: impl AsRef<Path>) -> Self {
+        Self::named(dir, FILE)
+    }
+
+    pub fn named(dir: impl AsRef<Path>, file: &str) -> Self {
         Self {
-            file: dir.as_ref().join(FILE),
+            file: dir.as_ref().join(file),
         }
     }
 
@@ -74,26 +103,40 @@ impl Sessions {
     }
 
     /// The saved address for this upload, if there is one that is still fresh.
-    pub fn get(&self, key: &str, now: u64) -> Option<String> {
-        let _lock = FILE_LOCK.lock().ok()?;
-        self.read()
-            .into_iter()
-            .find(|entry| entry.key == key && now.saturating_sub(entry.saved_at) < MAX_AGE)
-            .map(|entry| entry.session)
+    #[cfg(test)]
+    fn get(&self, key: &str, now: u64) -> Option<String> {
+        self.find(key, now).filter(|attempt| attempt.fresh).map(|attempt| attempt.session)
     }
 
-    pub fn put(&self, key: &str, session: &str, now: u64) -> Result<()> {
+    /// The earlier try at this upload, if there was one.
+    pub fn find(&self, key: &str, now: u64) -> Option<Attempt> {
+        let _lock = FILE_LOCK.lock().ok()?;
+        let entry = self.read().into_iter().find(|entry| entry.key == key && now.saturating_sub(entry.saved_at) < REMEMBERED)?;
+        Some(Attempt {
+            fresh: now.saturating_sub(entry.saved_at) < MAX_AGE,
+            // Versions before 2.0 only kept the last time.
+            begun: if entry.begun == 0 { entry.saved_at } else { entry.begun },
+            session: entry.session,
+            details: entry.details,
+            video: entry.video,
+        })
+    }
+
+    pub fn put(&self, key: &str, session: &str, details: &str, now: u64) -> Result<()> {
+        self.save(key, session, details, None, now)
+    }
+
+    /// Notes that the upload arrived, in case the app closes before anything else knows.
+    pub fn arrived(&self, key: &str, video: &str, now: u64) -> Result<()> {
+        self.save(key, "", "", Some(video.into()), now)
+    }
+
+    fn save(&self, key: &str, session: &str, details: &str, video: Option<String>, now: u64) -> Result<()> {
         let _lock = FILE_LOCK.lock().map_err(|error| error.to_string())?;
-        let mut entries: Vec<Entry> = self
-            .read()
-            .into_iter()
-            .filter(|entry| entry.key != key && now.saturating_sub(entry.saved_at) < MAX_AGE)
-            .collect();
-        entries.push(Entry {
-            key: key.into(),
-            session: session.into(),
-            saved_at: now,
-        });
+        let mut entries = self.read();
+        let begun = entries.iter().find(|entry| entry.key == key).map(|entry| entry.begun).filter(|begun| *begun > 0).unwrap_or(now);
+        entries.retain(|entry| entry.key != key && now.saturating_sub(entry.saved_at) < REMEMBERED);
+        entries.push(Entry { key: key.into(), session: session.into(), saved_at: now, details: details.into(), begun, video });
         let excess = entries.len().saturating_sub(MAX_ENTRIES);
         entries.drain(..excess);
         self.write(&entries)
@@ -111,6 +154,39 @@ impl Sessions {
     }
 }
 
+/// The record of one upload to a service that names its uploads (Facebook, Instagram, TikTok).
+/// The name is kept from just before the last step until the video is known to have arrived, so
+/// a second try asks about it instead of posting it twice.
+pub(crate) struct Receipt {
+    sessions: Sessions,
+    key: String,
+}
+
+impl Receipt {
+    pub fn open(dir: &Path, account: &str, path: &Path) -> Self {
+        let info = path.metadata().ok();
+        let modified = info.as_ref().and_then(|info| info.modified().ok()).and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok());
+        let key = upload_key(account, path, info.map_or(0, |info| info.len()), modified.map_or(0, |time| time.as_secs()), "");
+        Self { sessions: Sessions::named(dir, OTHERS), key }
+    }
+
+    pub fn earlier(&self) -> Option<Attempt> {
+        self.sessions.find(&self.key, super::unix_now())
+    }
+
+    /// Keeps the name of the upload, or forgets it when it can no longer become a post.
+    pub fn note(&self, name: Option<&str>) {
+        match name {
+            Some(name) => drop(self.sessions.put(&self.key, name, "", super::unix_now())),
+            None => self.sessions.remove(&self.key),
+        }
+    }
+
+    pub fn arrived(&self, id: &str) {
+        let _ = self.sessions.arrived(&self.key, id, super::unix_now());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,7 +198,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let sessions = Sessions::new(dir.path());
         assert_eq!(sessions.get("k", NOW), None);
-        sessions.put("k", "https://www.googleapis.com/upload?id=1", NOW).unwrap();
+        sessions.put("k", "https://www.googleapis.com/upload?id=1", "", NOW).unwrap();
         // A new Sessions on the same folder is what a restarted app sees.
         let after_restart = Sessions::new(dir.path());
         assert_eq!(after_restart.get("k", NOW + 60).as_deref(), Some("https://www.googleapis.com/upload?id=1"));
@@ -135,9 +211,9 @@ mod tests {
     fn saving_again_replaces_the_address_instead_of_adding_a_second_one() {
         let dir = tempfile::tempdir().unwrap();
         let sessions = Sessions::new(dir.path());
-        sessions.put("k", "one", NOW).unwrap();
-        sessions.put("k", "two", NOW + 1).unwrap();
-        sessions.put("other", "three", NOW + 2).unwrap();
+        sessions.put("k", "one", "", NOW).unwrap();
+        sessions.put("k", "two", "", NOW + 1).unwrap();
+        sessions.put("other", "three", "", NOW + 2).unwrap();
         assert_eq!(sessions.get("k", NOW + 3).as_deref(), Some("two"));
         assert_eq!(sessions.get("other", NOW + 3).as_deref(), Some("three"));
         assert_eq!(sessions.read().len(), 2);
@@ -147,11 +223,27 @@ mod tests {
     fn an_address_older_than_the_trusted_age_is_not_used_and_is_cleared_on_the_next_save() {
         let dir = tempfile::tempdir().unwrap();
         let sessions = Sessions::new(dir.path());
-        sessions.put("old", "stale", NOW).unwrap();
+        sessions.put("old", "stale", "", NOW).unwrap();
         assert!(sessions.get("old", NOW + MAX_AGE - 1).is_some());
         assert_eq!(sessions.get("old", NOW + MAX_AGE), None);
-        sessions.put("new", "fresh", NOW + MAX_AGE + 10).unwrap();
+        assert_eq!(sessions.find("old", NOW + MAX_AGE).map(|found| (found.fresh, found.begun)), Some((false, NOW)), "but it is known to have been sent");
+        sessions.put("new", "fresh", "", NOW + REMEMBERED + 10).unwrap();
         assert_eq!(sessions.read().iter().map(|entry| entry.key.as_str()).collect::<Vec<_>>(), ["new"]);
+    }
+
+    #[test]
+    fn an_upload_keeps_when_it_began_and_what_it_became() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = Sessions::new(dir.path());
+        sessions.put("k", "one", "details", NOW).unwrap();
+        sessions.put("k", "two", "others", NOW + 50).unwrap();
+        let found = sessions.find("k", NOW + 60).unwrap();
+        assert_eq!((found.begun, found.details.as_str(), found.video), (NOW, "others", None));
+        sessions.arrived("k", "vid", NOW + 70).unwrap();
+        assert_eq!(sessions.find("k", NOW + 80).unwrap().video.as_deref(), Some("vid"));
+        // What 1.50 wrote is still understood.
+        fs::write(dir.path().join(FILE), format!(r#"[{{"key":"old","session":"s","saved_at":{NOW}}}]"#)).unwrap();
+        assert_eq!(sessions.find("old", NOW + 1).map(|found| (found.begun, found.fresh)), Some((NOW, true)));
     }
 
     #[test]
@@ -159,14 +251,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let sessions = Sessions::new(dir.path());
         for number in 0..(MAX_ENTRIES + 20) {
-            sessions.put(&format!("k{number}"), "s", NOW + number as u64).unwrap();
+            sessions.put(&format!("k{number}"), "s", "", NOW + number as u64).unwrap();
         }
         assert_eq!(sessions.read().len(), MAX_ENTRIES);
         assert!(sessions.get("k0", NOW + 500).is_none(), "the oldest were dropped");
         assert!(sessions.get(&format!("k{}", MAX_ENTRIES + 19), NOW + 500).is_some());
         fs::write(dir.path().join(FILE), b"{ not json").unwrap();
         assert_eq!(sessions.get("k5", NOW + 500), None);
-        sessions.put("k", "after damage", NOW + 600).unwrap();
+        sessions.put("k", "after damage", "", NOW + 600).unwrap();
         assert_eq!(sessions.get("k", NOW + 601).as_deref(), Some("after damage"));
     }
 

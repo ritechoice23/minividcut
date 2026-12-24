@@ -87,5 +87,5 @@ test('hitting the daily limit is its own kind of failure', async () => {
   const { uploadFailure, youtubeMessage } = await import('../src/youtube.ts')
   assert.equal(uploadFailure('quota').kind, 'quota')
   assert.match(uploadFailure('quota').message, /daily upload limit/)
-  assert.match(youtubeMessage('quota'), /Try again tomorrow/)
+  assert.match(youtubeMessage('quota'), /by themselves/)
 })

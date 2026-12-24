@@ -1,13 +1,13 @@
 # Changelog
 
-## Unreleased
+## 2.0.0
 
 **Timeline, uploads and phones**
 
 - **If a clip cannot show its frames, the timeline says why** and offers to try again, instead of leaving a blank bar.
-- **Failed uploads are offered again after a restart**, together with the ones that were interrupted. Uploads you canceled are not.
-- **A clip uploaded to YouTube while it exports is not posted twice.** If YouTube's last answer is lost, trying again first asks whether the video arrived.
-- **Picture and sound stay together with a slow phone at 4K and 60 frames.** The picture could run up to 0.13 seconds ahead.
+- **Uploads finish by themselves.** One that fails because the connection dropped is sent again when it is back. Uploads left over when MiniVidCut closed, failed ones included, go on when it opens. You are only asked when a publish time has passed. Uploads you canceled stay canceled.
+- **Nothing is posted twice.** Before a file is sent a second time, MiniVidCut asks YouTube, Facebook, Instagram or TikTok whether it arrived. On YouTube it also looks on the channel when the upload can no longer be asked about, even if you changed the title or the schedule. If nobody can tell, it says so instead of sending.
+- **Picture and sound stay together with a slow phone, up to 4K at 60 frames.** A phone may now be a whole second behind, twice as much as before.
 - Development builds put FFmpeg, yt-dlp and Deno beside the app, where it looks for them. Without them no frames, sound waves or exports worked.
 
 **Panels**

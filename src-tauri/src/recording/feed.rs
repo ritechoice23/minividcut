@@ -121,8 +121,8 @@ pub(crate) struct Control {
 pub(super) const HELD: i64 = SECOND / 5;
 /// Never fewer, so a source that delivers slowly still has something to show.
 const LEAST: usize = 3;
-/// Nor more memory than this per source: 4K at 60 frames for as long as the slowest phone
-/// makes everything wait. Only that much is ever held; a shorter wait holds less.
+/// Nor more memory than this per source: 4K at 60 frames, while a slow phone makes every other
+/// camera wait. The phone itself holds far less, because its pictures arrive when they are due.
 const HOARD: usize = 352 * 1024 * 1024;
 
 #[derive(Default)]
@@ -131,6 +131,8 @@ pub(super) struct VideoFeed {
     pub steady: bool,
     frames: Mutex<VecDeque<Arc<Frame>>>,
     held: AtomicI64,
+    /// How long after it was captured the quickest recent picture got here.
+    late: AtomicI64,
     spare: Mutex<Vec<Vec<u8>>>,
     pub mode: Mutex<String>,
     pub controls: Mutex<Vec<Control>>,
@@ -183,10 +185,16 @@ impl VideoFeed {
 
     pub fn push(&self, frame: Frame) {
         let frame = self.upright(frame);
-        let held = self.held.load(Relaxed).max(HELD);
         let most = (HOARD / frame.data.len().max(1)).clamp(LEAST, 64);
         let newest = frame.time;
         let mut frames = lock(&self.frames);
+        // A picture that took long to get here is needed that much sooner, so what is left of the
+        // wait is all that has to be held. Made-up times count as no delay at all.
+        let late = Some(now() - newest).filter(|late| (0..=SECOND).contains(late)).unwrap_or(0);
+        let quickest = self.late.load(Relaxed);
+        let late = if frames.is_empty() || late < quickest { late } else { quickest + (late - quickest) / 64 };
+        self.late.store(late, Relaxed);
+        let held = (self.held.load(Relaxed) - late).max(HELD);
         frames.push_back(Arc::new(frame));
         // Everything older than the delay goes. Over the memory they are allowed, the frames
         // are thinned out instead: losing the oldest would let the picture run ahead of the sound.
@@ -317,6 +325,30 @@ mod tests {
             // 8K has to be thinned out to fit. Up to 4K, not a frame is missing.
             assert!(height > 2160 || wanted - found < SECOND / fps, "{width}x{height} at {fps}: frames are missing");
             assert!(lock(&feed.frames).len() * width * height * 3 / 2 <= HOARD);
+        }
+    }
+
+    #[test]
+    fn a_slow_phone_holds_no_more_4k_than_a_quick_one() {
+        let (width, height, fps) = (3840, 2160, 60);
+        let bytes = width * height * 3 / 2;
+        for late in [SECOND / 10, SECOND * 45 / 100, SECOND * 85 / 100] {
+            let feed = VideoFeed::new(true);
+            let delay = late + SECOND / 20;
+            feed.hold(delay);
+            for _ in 0..40 {
+                let mut data = feed.buffer();
+                data.resize(bytes, 0);
+                feed.push(Frame { width, height, data, ..frame(now() - late) });
+                std::thread::sleep(Duration::from_nanos((SECOND / fps * 100) as u64));
+            }
+            // What the frame loop asks for next, and what it asks for when it is a bit behind.
+            for behind in [0, SECOND / 20] {
+                let wanted = now() - delay - behind;
+                assert!(feed.frame(Some(wanted)).unwrap().time <= wanted, "{late}: the picture runs ahead of the sound");
+            }
+            let held = lock(&feed.frames).len() * bytes;
+            assert!(held <= 192 * 1024 * 1024, "{late}: held {} MB", held / 1_000_000);
         }
     }
 

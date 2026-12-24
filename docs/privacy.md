@@ -4,7 +4,7 @@ title: MiniVidCut Privacy Policy
 
 # MiniVidCut Privacy Policy
 
-_Last updated: 22 December 2026_
+_Last updated: 24 December 2026_
 
 MiniVidCut is a free desktop app for turning long videos into short clips. It runs on your own computer. This page explains what it does with your information.
 
@@ -22,6 +22,7 @@ Edits stores media references, timeline changes, caption text, accepted micropho
 - **Sign-in tokens** for the YouTube channels, TikTok accounts, Facebook Pages and Instagram accounts you connect. They are kept in your system’s secure credential store (Windows Credential Manager, the macOS Keychain, or the Linux Secret Service keyring), not in a plain file. MiniVidCut never sees your Google, TikTok or Facebook password, because you sign in on the official Google, TikTok or Facebook page in your browser.
 - **Your account's public details** (channel or profile name, picture and ID), so the app can show which account is connected.
 - **A list of the clips you have uploaded** (title, link, account and which part of which video), so MiniVidCut can warn you before you upload one twice.
+- **The state of each upload** (its address at the platform, title and time), so one that was interrupted goes on where it stopped and is not posted twice.
 - **Temporary copies of clips** made only to be uploaded. They are deleted once the platform has received them, or when you cancel.
 
 You can remove all of this: disconnect an account in **Settings**, or uninstall the app.
@@ -47,7 +48,7 @@ Nothing else is sent anywhere.
 
 ## YouTube API Services
 
-MiniVidCut uses YouTube API Services to upload videos to channels you connect. By using this feature you agree to be bound by the [YouTube Terms of Service](https://www.youtube.com/t/terms). Google's handling of your data is described in the [Google Privacy Policy](https://policies.google.com/privacy). MiniVidCut uses your Google authorization only to upload videos to the channel you connect, to show its name and picture, and to read the list of its videos (titles, lengths and scheduled times) so it can warn you about a time that is already taken or a video you may already have uploaded. That list is not saved. It does not share that information with anyone else. You can revoke MiniVidCut's access at any time at <https://security.google.com/settings/security/permissions>, or by disconnecting the channel in the app.
+MiniVidCut uses YouTube API Services to upload videos to channels you connect. By using this feature you agree to be bound by the [YouTube Terms of Service](https://www.youtube.com/t/terms). Google's handling of your data is described in the [Google Privacy Policy](https://policies.google.com/privacy). MiniVidCut uses your Google authorization only to upload videos to the channel you connect, to show its name and picture, and to read the list of its videos (titles, lengths, dates, file sizes and scheduled times) so it can warn you about a time that is already taken or a video you may already have uploaded, and find out whether an interrupted upload arrived. That list is not saved. It does not share that information with anyone else. You can revoke MiniVidCut's access at any time at <https://security.google.com/settings/security/permissions>, or by disconnecting the channel in the app.
 
 ## TikTok
 

@@ -15,6 +15,15 @@ export function hasChangelogEntry(changelog, version) {
   return changelog.split(/^##[ \t]+/m).slice(1).some(section => section.split(/\s+/, 1)[0] === version)
 }
 
+/**
+ * Versions count like an odometer: after X.9 comes the next whole number, never X.10. The last
+ * number does the same. Releases before 2.0 did not follow this.
+ */
+export function followsNumbering(version) {
+  const parts = /^(\d+)\.(\d+)\.(\d+)$/.exec(version ?? '')?.slice(1).map(Number)
+  return Boolean(parts) && (parts[0] < 2 || (parts[1] <= 9 && parts[2] <= 9))
+}
+
 /** `files` holds the text of package.json, tauri.conf.json, Cargo.toml and CHANGELOG.md. */
 export function lockVersion(lock) {
   return /\[\[package\]\]\s*name = "minividcut"\s*version = "([^"]+)"/.exec(lock)?.[1]
@@ -35,6 +44,7 @@ export function versionProblems({ packageJson, packageLock, tauriConf, cargoToml
     else if (version !== first) problems.push(`${file} says ${version} but package.json says ${first}.`)
   }
   if (tag && tag.replace(/^v/, '') !== first) problems.push(`The tag ${tag} does not match version ${first}.`)
+  if (first && !followsNumbering(first)) problems.push(`${first} breaks the numbering: after X.9 comes the next whole number (2.9 → 3.0), and after X.Y.9 comes X.Y+1.`)
   if (first && !hasChangelogEntry(changelog, first)) problems.push(`CHANGELOG.md has no "## ${first}" section; the update card would show generic notes.`)
   return problems
 }

@@ -20,6 +20,8 @@ pub const QUOTA: &str = "quota";
 /// A clip being uploaded while it was made stopped being usable (the encode started over
 /// or failed), so it has to be uploaded again from the finished file.
 pub const STREAM_LOST: &str = "stream-lost";
+/// The connection failed, so sending the same thing again later is all that is needed.
+pub const OFFLINE: &str = "offline";
 pub const NOT_CONFIGURED: &str = "YouTube publishing isn’t set up in this build of MiniVidCut.";
 
 const NETWORK: &str = "Could not reach Google. Check your connection and try again.";
@@ -37,6 +39,10 @@ pub enum Failure {
     Quota,
     /// The file being uploaded as it was made could not be completed.
     StreamLost,
+    /// Nobody answered. The text says who.
+    Offline(&'static str),
+    /// The upload address no longer works, so only the channel can say whether the video arrived.
+    Gone,
     Failed(String),
 }
 
@@ -47,7 +53,17 @@ impl Failure {
             Failure::Canceled => CANCELED.into(),
             Failure::Quota => QUOTA.into(),
             Failure::StreamLost => STREAM_LOST.into(),
+            Failure::Offline(text) => text.into(),
+            Failure::Gone => "The upload session expired. Try uploading again.".into(),
             Failure::Failed(text) => text,
+        }
+    }
+
+    /// `message` for an upload, which is sent again by itself when only the connection failed.
+    pub fn upload_message(self) -> String {
+        match self {
+            Failure::Offline(_) => OFFLINE.into(),
+            other => other.message(),
         }
     }
 }
@@ -201,7 +217,7 @@ pub struct Uploads {
 }
 
 /// A channel's uploads are the playlist with the same id, "UC" swapped for "UU".
-fn uploads_suffix(channel: &str) -> Option<&str> {
+pub(super) fn uploads_suffix(channel: &str) -> Option<&str> {
     channel.strip_prefix("UC").filter(|_| super::store::valid_channel_id(channel))
 }
 
@@ -322,12 +338,12 @@ impl Broker {
             .body(form(pairs))
             .send()
             .await
-            .map_err(|_| Failure::Failed(NETWORK.into()))?;
+            .map_err(|_| Failure::Offline(NETWORK))?;
         let status = response.status().as_u16();
         let body = response
             .bytes()
             .await
-            .map_err(|_| Failure::Failed(NETWORK.into()))?;
+            .map_err(|_| Failure::Offline(NETWORK))?;
         Ok((status, body.to_vec()))
     }
 
@@ -435,12 +451,12 @@ impl Broker {
             .bearer_auth(access)
             .send()
             .await
-            .map_err(|_| Failure::Failed(NETWORK.into()))?;
+            .map_err(|_| Failure::Offline(NETWORK))?;
         let status = response.status().as_u16();
         let body = response
             .bytes()
             .await
-            .map_err(|_| Failure::Failed(NETWORK.into()))?;
+            .map_err(|_| Failure::Offline(NETWORK))?;
         if status != 200 {
             return Err(classify_error(status, &body));
         }
@@ -474,7 +490,7 @@ impl Broker {
     }
 
     /// One page of the channel's uploads, newest first: the video ids, and where the next page starts.
-    async fn upload_ids(&self, access: &str, rest: &str, page: &str) -> Result<(Vec<String>, Option<String>), Failure> {
+    pub(super) async fn upload_ids(&self, access: &str, rest: &str, page: &str) -> Result<(Vec<String>, Option<String>), Failure> {
         let mut url = format!(
             "{}/youtube/v3/playlistItems?part=contentDetails&maxResults=50&playlistId=UU{rest}",
             self.endpoints.api
@@ -495,7 +511,7 @@ impl Broker {
         Ok((ids, next))
     }
 
-    async fn videos(&self, access: &str, parts: &str, ids: &[String]) -> Result<Vec<Value>, Failure> {
+    pub(super) async fn videos(&self, access: &str, parts: &str, ids: &[String]) -> Result<Vec<Value>, Failure> {
         let videos = self
             .get_json(
                 access,
@@ -572,9 +588,9 @@ impl Broker {
             .bearer_auth(access)
             .send()
             .await
-            .map_err(|_| Failure::Failed(NETWORK.into()))?;
+            .map_err(|_| Failure::Offline(NETWORK))?;
         let status = response.status().as_u16();
-        let body = response.bytes().await.map_err(|_| Failure::Failed(NETWORK.into()))?;
+        let body = response.bytes().await.map_err(|_| Failure::Offline(NETWORK))?;
         if status == 404 {
             return Ok(None);
         }

@@ -10,7 +10,10 @@ mod api;
 mod oauth;
 mod store;
 
-use crate::{video::background, youtube::api::Failure};
+use crate::{
+    video::background,
+    youtube::{api::Failure, sessions::Receipt},
+};
 use api::{Broker, Credentials, Endpoints, NOT_CONFIGURED};
 use serde::Serialize;
 use std::{
@@ -208,13 +211,27 @@ pub async fn tiktok_upload(
     }
     let _done = JobDone { jobs: state.uploads.clone(), id: job_id };
 
-    let publish_id = state
-        .broker
-        .upload(&account_id, &path, &cancel, |sent, total| {
-            let _ = progress.send(UploadProgress { sent, total });
-        })
-        .await
-        .map_err(Failure::message)?;
+    let data = app.path().app_local_data_dir().map_err(|_| "Could not find the app’s data folder.".to_string())?;
+    let receipt = Receipt::open(&data, &account_id, &path);
+    let earlier = receipt.earlier();
+    let publish_id = match earlier.as_ref().and_then(|earlier| earlier.video.clone()) {
+        Some(id) => id,
+        None => state
+            .broker
+            .upload_once(
+                &account_id,
+                &path,
+                &cancel,
+                |sent, total| {
+                    let _ = progress.send(UploadProgress { sent, total });
+                },
+                earlier.as_ref().map(|earlier| earlier.session.as_str()),
+                |name| receipt.note(name),
+            )
+            .await
+            .map_err(Failure::upload_message)?,
+    };
+    receipt.arrived(&publish_id);
     Ok(Published {
         video_id: publish_id,
         url: "https://www.tiktok.com/tiktokstudio/content".into(),

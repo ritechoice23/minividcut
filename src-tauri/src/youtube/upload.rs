@@ -24,7 +24,6 @@ const MAX_BYTES: u64 = 256 * 1024 * 1024 * 1024;
 pub const CHUNK: u64 = 8 * 1024 * 1024;
 const LOST: &str = "The connection to YouTube kept dropping. Try again.";
 const UNNAMED: &str = "YouTube finished the upload but didn’t say which video it is. Check YouTube Studio.";
-const EXPIRED: &str = "The upload session expired. Try uploading again.";
 const SESSION_HOSTS: [&str; 3] = [".googleapis.com", ".google.com", ".youtube.com"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -297,6 +296,16 @@ pub struct Uploaded {
     pub video_id: String,
 }
 
+/// What YouTube says about an earlier upload.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Asked {
+    Arrived(Uploaded),
+    /// It has this many bytes and wants the rest.
+    Waiting(u64),
+    /// It no longer knows that upload.
+    Gone,
+}
+
 enum Step {
     Done(Uploaded),
     /// YouTube has this many bytes and wants the rest.
@@ -378,7 +387,7 @@ impl Uploader {
         }
     }
 
-    async fn pause(&self, attempt: u32) {
+    pub(super) async fn pause(&self, attempt: u32) {
         tokio::time::sleep(self.backoff * 2u32.saturating_pow(attempt.min(6))).await;
     }
 
@@ -485,7 +494,7 @@ impl Uploader {
                 }
             }
             500 | 502 | 503 | 504 => Err(Attempt::Retry),
-            404 | 410 => Err(Failure::Failed(EXPIRED.into()).into()),
+            404 | 410 => Err(Failure::Gone.into()),
             _ => {
                 let body = response.bytes().await.unwrap_or_default();
                 Err(classify_error(status, &body).into())
@@ -513,7 +522,41 @@ impl Uploader {
                     self.pause(attempt).await;
                     attempt += 1;
                 }
-                Err(Attempt::Retry) => return Err(Failure::Failed(LOST.into())),
+                Err(Attempt::Retry) => return Err(Failure::Offline(LOST)),
+            }
+        }
+    }
+
+    /// An address from disk is only trusted if it points at Google, like a fresh one.
+    fn trusted(&self, address: &str) -> bool {
+        Url::parse(address)
+            .ok()
+            .zip(Url::parse(&self.endpoint).ok())
+            .is_some_and(|(session, endpoint)| session_allowed(&session, &endpoint))
+    }
+
+    /// Asks what became of an earlier upload of this file, without sending any of it.
+    pub async fn ask(&self, tokens: &impl AccessTokens, session: &str, file: &VideoFile, cancel: &AtomicBool) -> Result<Asked, Failure> {
+        if !self.trusted(session) {
+            return Ok(Asked::Gone);
+        }
+        let mut attempt = 0;
+        loop {
+            if cancel.load(Ordering::SeqCst) {
+                return Err(Failure::Canceled);
+            }
+            match self.put(session, &tokens.token().await?, file, 0, 0, file.total()).await {
+                Ok(Step::Done(video)) => return Ok(Asked::Arrived(video)),
+                Ok(Step::Next(have)) => return Ok(Asked::Waiting(have)),
+                Err(Attempt::Retry) if attempt < self.retries => {
+                    self.pause(attempt).await;
+                    attempt += 1;
+                }
+                Err(Attempt::Retry) => return Err(Failure::Offline(LOST)),
+                // It arrived, though YouTube does not name it. Sending it again would post it twice.
+                Err(Attempt::Fatal(Failure::Failed(reason))) if reason != UNNAMED => return Ok(Asked::Gone),
+                Err(Attempt::Fatal(Failure::Gone)) => return Ok(Asked::Gone),
+                Err(Attempt::Fatal(failure)) => return Err(failure),
             }
         }
     }
@@ -522,7 +565,7 @@ impl Uploader {
     ///
     /// `saved` is the address of an earlier, unfinished upload of this same file.
     /// When it is given, YouTube is asked how much it already has and only the rest
-    /// is sent; if that upload has expired, a new one starts from the beginning.
+    /// is sent. If an upload address stops working the answer is `Failure::Gone`.
     /// `remember` is told about every new upload address so it can be kept, and once more when a
     /// clip sent as it is made is finished, before its last piece goes.
     pub async fn upload(
@@ -542,15 +585,8 @@ impl Uploader {
                 Ok(())
             }
         };
-        // An address from disk is only trusted if it points at Google, like a fresh one.
-        let trusted = |address: &str| {
-            Url::parse(address)
-                .ok()
-                .zip(Url::parse(&self.endpoint).ok())
-                .is_some_and(|(session, endpoint)| session_allowed(&session, &endpoint))
-        };
-        let mut resumed = saved.as_deref().is_some_and(trusted);
-        let mut session = match saved.filter(|_| resumed) {
+        let resumed = saved.as_deref().is_some_and(|address| self.trusted(address));
+        let session = match saved.filter(|_| resumed) {
             Some(address) => address,
             None => {
                 let fresh = self.open_session(tokens, file, metadata, cancel).await?;
@@ -615,23 +651,18 @@ impl Uploader {
                         failures += 1;
                     }
                     if failures > self.retries {
-                        return Err(Failure::Failed(LOST.into()));
+                        return Err(Failure::Offline(LOST));
                     }
                 }
-                // The earlier upload is gone (it expired), or YouTube refuses to go on with it. Start this one over.
-                Err(Attempt::Fatal(Failure::Failed(reason))) if resumed && (reason == EXPIRED || (asking && reason != UNNAMED)) => {
-                    session = self.open_session(tokens, file, metadata, cancel).await?;
-                    remember(&session);
-                    resumed = false;
-                    (offset, failures, asking) = (0, 0, false);
-                    report(0);
-                }
+                // YouTube refuses to go on with the earlier upload. Whether it may be started over is
+                // for the caller to find out, because its video may be there already.
+                Err(Attempt::Fatal(Failure::Failed(reason))) if resumed && asking && reason != UNNAMED => return Err(Failure::Gone),
                 Err(Attempt::Fatal(failure)) => return Err(failure),
                 Err(Attempt::Retry) => {
                     failures += 1;
                     asking = true;
                     if failures > self.retries {
-                        return Err(Failure::Failed(LOST.into()));
+                        return Err(Failure::Offline(LOST));
                     }
                     self.pause(failures - 1).await;
                 }
@@ -786,7 +817,7 @@ mod tests {
             .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), None, |_| {}, |_, _| {})
             .await
             .unwrap_err();
-        assert_eq!(error, Failure::Failed(LOST.into()));
+        assert_eq!(error, Failure::Offline(LOST));
         assert_eq!(server.logged().len(), 4);
         assert!(started.elapsed() < Duration::from_secs(5));
     }
@@ -892,60 +923,6 @@ mod tests {
         assert_eq!(ranges, ["bytes */10", "bytes 4-7/10", "bytes 8-9/10"], "it asked first, then sent only the missing part");
         assert!(remembered.lock().unwrap().is_empty(), "the address it already had is not announced again");
         assert!(seen.lock().unwrap().contains(&4), "progress jumps to what was already there");
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn a_saved_upload_that_youtube_refuses_is_started_again_but_a_finished_one_is_not() {
-        for (status, answer, posts) in [(400, "{}", 1), (200, "{}", 0)] {
-            let received = Arc::new(AtomicU64::new(0));
-            let base = Arc::new(Mutex::new(String::new()));
-            let shared = base.clone();
-            let server = serve(move |request: &Request| {
-                if request.method == "POST" {
-                    return Response::new(200, "").header("Location", &format!("{}/session/new", shared.lock().unwrap()));
-                }
-                if request.target.contains("/session/earlier") {
-                    return Response::new(status, answer);
-                }
-                resumable_put(&received, request)
-            });
-            *base.lock().unwrap() = server.url.clone();
-            let (_folder, file) = video(10);
-            let saved = format!("{}/session/earlier", server.url);
-            let result = uploader(&server, 4).upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), Some(saved), |_| {}, |_, _| {}).await;
-            assert_eq!(result.is_ok(), posts == 1, "{status}");
-            assert_eq!(server.logged().iter().filter(|request| request.method == "POST").count(), posts, "{status}: a video YouTube already has is never sent again");
-        }
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn a_saved_upload_that_expired_is_started_again_from_the_beginning() {
-        let received = Arc::new(AtomicU64::new(0));
-        let base = Arc::new(Mutex::new(String::new()));
-        let shared = base.clone();
-        let server = serve(move |request: &Request| {
-            if request.method == "POST" {
-                return Response::new(200, "").header("Location", &format!("{}/session/new", shared.lock().unwrap()));
-            }
-            if request.target.contains("/session/earlier") {
-                return Response::new(404, "");
-            }
-            resumable_put(&received, request)
-        });
-        *base.lock().unwrap() = server.url.clone();
-        let (_folder, file) = video(10);
-        let remembered = Mutex::new(Vec::new());
-        let saved = format!("{}/session/earlier", server.url);
-        let uploaded = uploader(&server, 4)
-            .upload(&Fixed, &file, &metadata(), &AtomicBool::new(false), Some(saved), |address| remembered.lock().unwrap().push(address.to_owned()), |_, _| {})
-            .await
-            .unwrap();
-        assert_eq!(uploaded.video_id, "vid123");
-        let targets: Vec<_> = server.logged().iter().map(|request| format!("{} {}", request.method, request.target.split('?').next().unwrap())).collect();
-        assert_eq!(targets[0], "PUT /session/earlier", "it tried the old upload first");
-        assert_eq!(targets[1], "POST /upload", "then began a new one");
-        assert!(targets[2..].iter().all(|target| target == "PUT /session/new"));
-        assert_eq!(*remembered.lock().unwrap(), [format!("{}/session/new", server.url)], "the new address is passed on to be kept");
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -1091,7 +1068,7 @@ mod tests {
         let (up, cancel, details) = (uploader(&server, 4), AtomicBool::new(false), metadata());
         let upload = up.upload(&Fixed, &file, &details, &cancel, None, |address| noted.lock().unwrap().push((address.to_owned(), growth.saved())), |_, _| {});
         let (lost, ()) = tokio::join!(upload, encoder);
-        assert_eq!(lost, Err(Failure::Failed(LOST.into())));
+        assert_eq!(lost, Err(Failure::Offline(LOST)));
         let (address, saved) = noted.lock().unwrap().last().unwrap().clone();
         assert_eq!(saved.as_deref(), Some(done.as_path()), "the address is kept once the finished file has its name");
         // Trying again sends the finished file, and only asks.

@@ -118,6 +118,9 @@ fn client()->Result<Client>{
     Client::builder().redirect(reqwest::redirect::Policy::none()).connect_timeout(Duration::from_secs(6)).timeout(Duration::from_secs(30)).build().map_err(|_|OFFLINE)
 }
 
+/// The longest a picture may take from the phone and still be placed by when it was captured.
+pub(super) const SLOWEST:i64=SECOND;
+
 /// Held by the source, independent of whether the Record tab is visible.
 pub(super) struct Link {
     pub feed:Arc<VideoFeed>,
@@ -518,7 +521,7 @@ fn decode(link:&Link,queue:Receiver<(Arc<[u8]>,i64)>,opened:SyncSender<Result<()
         // Returning drops the queue, and the network loop sees the decoder has gone.
         if timed(Stage::Decode,||decoder.give(&data,capture,&link.feed)).is_err(){return}
         // Measured once decoded, because the frame is only ready to compose from then.
-        let latency=(now()-capture).clamp(0,SECOND/2);
+        let latency=(now()-capture).clamp(0,SLOWEST);
         let old=link.latency.load(Relaxed);
         link.latency.store(latency.max(old-old/100),Relaxed);
     }
@@ -555,7 +558,7 @@ impl SyncClock {
             let ts=i64::try_from(epoch.as_nanos()/100).ok()?;
             ts.checked_add(offset)?.checked_sub((t.clock_offset_secs().unwrap_or_default()*SECOND as f64) as i64)
         });
-        let valid=|t:&i64|(arrival-SECOND/2..=arrival).contains(t);
+        let valid=|t:&i64|(arrival-SLOWEST..=arrival).contains(t);
         if let Some(time)=absolute.filter(valid){anchor.at=Some((rtp,time));}
         let estimated=anchor.at.map(|(base,t)|t+rtp-base).filter(valid).unwrap_or_else(||{
             let transit=self.offset.map_or(0,|(rtt,..)|rtt/2);

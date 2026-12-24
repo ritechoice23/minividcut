@@ -13,7 +13,7 @@ mod store;
 use crate::{
     tiktok::{JobDone, Release},
     video::background,
-    youtube::api::Failure,
+    youtube::{api::Failure, sessions::Receipt},
 };
 use api::{Broker, Credentials, Endpoints, Post, NOT_CONFIGURED};
 use serde::Serialize;
@@ -254,13 +254,22 @@ pub async fn meta_upload(
     let _done = JobDone::new(state.uploads.clone(), job_id);
 
     let post = Post { caption: clip_text(&caption, CAPTION_LIMIT), title: clip_text(&title, TITLE_LIMIT), publish_at };
+    let data = app.path().app_local_data_dir().map_err(|_| "Could not find the app’s data folder.".to_string())?;
+    let receipt = Receipt::open(&data, &account.id, &path);
+    let earlier = receipt.earlier();
+    if let Some(id) = earlier.as_ref().and_then(|earlier| earlier.video.clone()) {
+        let url = if account.kind == Kind::Facebook { format!("https://www.facebook.com/reel/{id}") } else { "https://www.instagram.com/".into() };
+        return Ok(Published { video_id: id, url });
+    }
+    let sent: api::Progress = Arc::new(move |sent, total| {
+        let _ = progress.send(UploadProgress { sent, total });
+    });
     let published = state
         .broker
-        .publish(&account, &post, &path, &cancel, Arc::new(move |sent, total| {
-            let _ = progress.send(UploadProgress { sent, total });
-        }))
+        .publish_once(&account, &post, &path, &cancel, sent, earlier.as_ref().map(|earlier| earlier.session.as_str()), &|name| receipt.note(name))
         .await
-        .map_err(Failure::message)?;
+        .map_err(Failure::upload_message)?;
+    receipt.arrived(&published.id);
     Ok(Published { video_id: published.id, url: published.url })
 }
 

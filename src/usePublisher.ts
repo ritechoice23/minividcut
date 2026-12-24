@@ -7,6 +7,8 @@ import {
   changeEdit, clipPublishStates, eligibleTargets, interruptedCount, nextUploads, overdueUnits, postCaption, PUBLISH_STORAGE_KEY, publishBusy, publishCounts, publishCountsFor, publishReducer, resolveClipText,
   restorableBatch, targetKey, serializeBatch, unitsOfClip, unsentCount, uploadMetadata, withoutMissingFiles,
 } from './publish'
+import { resumesAlone } from './publish-retry'
+import { useUploadRetry } from './useUploadRetry'
 import type { ClipEdit, Privacy, PublishBatch, PublishTarget } from './publish'
 import type { Destination, Preferences } from './preferences'
 import { uploadFailure } from './youtube'
@@ -58,10 +60,14 @@ export function usePublisher({ active, project, preferences, onPreferences }: {
   const [shuffle, setShuffle] = useState(false)
   const [seed, setSeed] = useState(1)
   const [batch, dispatch] = useReducer(publishReducer, null as PublishBatch | null)
-  /** Uploads left over from the last run of the app, waiting for the person to resume or discard them. */
-  const [interrupted, setInterrupted] = useState<PublishBatch | null>(() => {
+  /** Uploads left over from the last run of the app. They go on by themselves, except when one needs a new publish time. */
+  const [leftOver] = useState<PublishBatch | null>(() => {
     try { return restorableBatch(localStorage.getItem(PUBLISH_STORAGE_KEY)) } catch { return null }
   })
+  const [interrupted, setInterrupted] = useState<PublishBatch | null>(null)
+  /** What to say about them when the app opens. */
+  const [leftOverNotice, setLeftOverNotice] = useState('')
+  useUploadRetry(batch, dispatch)
   /** The uploads in flight, by position in the queue, with the id each can be canceled by. */
   const running = useRef(new Map<number, string>())
   // Temporary copies made only for uploading are deleted once every upload of that file is over.
@@ -76,6 +82,8 @@ export function usePublisher({ active, project, preferences, onPreferences }: {
   const [history, setHistory] = useState<UploadRecord[]>(() => {
     try { return readHistory(localStorage.getItem(UPLOAD_HISTORY_KEY)) } catch { return [] }
   })
+  const sent = useRef(history)
+  sent.current = history
   const remember = useCallback((record: UploadRecord) => setHistory(current => {
     const next = addUpload(current, record)
     try { localStorage.setItem(UPLOAD_HISTORY_KEY, JSON.stringify(next)) } catch { /* storage is unavailable: only YouTube will be checked next time */ }
@@ -207,17 +215,40 @@ export function usePublisher({ active, project, preferences, onPreferences }: {
     } catch { /* storage is unavailable: resuming after a restart will not be offered */ }
   }, [batch])
 
-  // Only offer uploads whose clips are still on disk.
-  const checkedFiles = useRef(false)
+  /** Puts a queue from last time to work. */
+  const carryOn = useCallback((queue: PublishBatch) => {
+    files.current.clear()
+    gone.current.clear()
+    layout.current = queue.units.map(unit => unit.file)
+    staged.current = queue.staged
+    dispatch({ type: 'restore', batch: queue })
+    dispatch({ type: 'postpone', indices: queue.units.map((_, index) => index), now: Date.now() })
+    setInterrupted(null)
+  }, [])
+
+  // Uploads whose clips are still on disk go on where they were. Nothing is sent twice: the app
+  // asks each service about a file it has sent before.
+  const pickedUp = useRef(false)
   useEffect(() => {
-    if (!interrupted || checkedFiles.current) return
-    checkedFiles.current = true
-    void invoke<boolean[]>('youtube_files_exist', { paths: interrupted.units.map(unit => unit.path ?? '') }).then(exists => {
-      const left = withoutMissingFiles(interrupted, exists)
-      if (!left) { try { localStorage.removeItem(PUBLISH_STORAGE_KEY) } catch { /* ignore */ } }
-      setInterrupted(left)
-    }).catch(() => {})
-  }, [interrupted])
+    if (!leftOver || pickedUp.current) return
+    pickedUp.current = true
+    void invoke<boolean[]>('youtube_files_exist', { paths: leftOver.units.map(unit => unit.path ?? '') }).then(exists => {
+      const left = withoutMissingFiles(leftOver, exists)
+      if (!left) {
+        try { localStorage.removeItem(PUBLISH_STORAGE_KEY) } catch { /* ignore */ }
+        return
+      }
+      const count = interruptedCount(left)
+      const uploads = `${count} upload${count === 1 ? '' : 's'} from last time`
+      if (resumesAlone(left, Date.now())) {
+        carryOn(left)
+        setLeftOverNotice(`Going on with ${uploads}. Open Export to follow or cancel.`)
+      } else {
+        setInterrupted(left)
+        setLeftOverNotice(`${uploads} missed ${count === 1 ? 'its' : 'a'} publish time. Open Export to choose a new one.`)
+      }
+    }).catch(() => setInterrupted(leftOver))
+  }, [leftOver, carryOn])
 
   // Whenever a file is ready, every account that is free picks it up. Accounts do not wait for each other.
   useEffect(() => {
@@ -243,6 +274,7 @@ export function usePublisher({ active, project, preferences, onPreferences }: {
           })
           : invoke<Published>('youtube_upload', {
             channelId: unit.channelId, path: path ?? '', metadata: uploadMetadata(batch, index), progress, jobId, stream: stream ?? null,
+            known: sent.current.flatMap(item => item.destination === 'youtube' && item.channelId === unit.channelId ? [item.videoId] : []),
           })
       void request.then(
         result => {
@@ -310,14 +342,8 @@ export function usePublisher({ active, project, preferences, onPreferences }: {
     if (!interrupted) return
     const all = interrupted.units.map((_, index) => index)
     if (!await agreeToPostpone(interrupted, all)) return
-    files.current.clear()
-    gone.current.clear()
-    layout.current = interrupted.units.map(unit => unit.file)
-    staged.current = interrupted.staged
-    dispatch({ type: 'restore', batch: interrupted })
-    dispatch({ type: 'postpone', indices: all, now: Date.now() })
-    setInterrupted(null)
-  }, [interrupted, agreeToPostpone])
+    carryOn(interrupted)
+  }, [interrupted, agreeToPostpone, carryOn])
 
   /** Gives up on them, and deletes any temporary copies made only for uploading. */
   const discardInterrupted = useCallback(() => {
@@ -401,7 +427,7 @@ export function usePublisher({ active, project, preferences, onPreferences }: {
     setEnabled, setKeepCopy, toggleTarget, selectPrivacy, setDescription, setMadeForKids, editClip,
     setWhen, setFirstDate, changePerDay, changeTime, setShuffle, shuffleAgain: () => setSeed(current => current + 1), scheduleIssue,
     interrupted: interrupted ? { count: interruptedCount(interrupted), accounts: accountsOf(interrupted.targets) } : null,
-    resume, discardInterrupted, unsent, dropUnsent,
+    leftOverNotice, resume, discardInterrupted, unsent, dropUnsent,
     begin, saved, streamReady, exportEnded, reset, cancel, cancelClip, retry, retryAll,
   }
 }

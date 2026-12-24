@@ -9,6 +9,16 @@ MiniVidCut ships for **Windows (x64)**, **macOS (Apple Silicon and Intel)** and 
 | `mirror-build-dependencies.yml` | run by hand, and when `scripts/binaries.lock.json` changes | Copies the pinned third-party downloads to this repository (see below) |
 | `sign-windows.yml`, `sign-with-signpath.yml` | by hand | Optional Authenticode signing of an existing release's Windows installer |
 
+## Version numbers
+
+From 2.0 on, each number stops at 9 and then carries over to the one before it:
+
+- A normal release raises the middle number: `2.0`, `2.1`, `2.2` … `2.9`.
+- After `2.9` comes `3.0`. There is never a `2.10`.
+- A small fix to a release raises the last number, which stops at 9 as well: after `2.4.9` comes `2.5.0`.
+
+The files always hold all three numbers (`2.1.0`, tag `v2.1.0`), because the installers and the updater need them. `node scripts/check-release-version.mjs` refuses a number that breaks this, in CI and in the release.
+
 ## Cutting a release
 
 1. Bump the version in `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock` and `src-tauri/tauri.conf.json`, and add a `## X.Y.Z` section to `CHANGELOG.md`. `node scripts/check-release-version.mjs` checks all six agree; CI and the release run it.

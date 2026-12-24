@@ -196,6 +196,24 @@ localStorage.setItem('minividcut.draft', JSON.stringify({
   transcript: [{ range: { start: 0, end: source.duration }, cues: said.map((text, at) => ({ start: at * 10 + 1, end: at * 10 + 8, text })) }],
 }))
 
+// `?uploads`: three uploads were left over when the app closed. The first two tries at one find no connection.
+if (new URLSearchParams(location.search).has('uploads')) {
+  const unit = (file: number, state: object) => ({ title: `Upload ${file + 1}`, description: '', publishAt: null, file, destination: 'youtube', channelId: 'UCsmoke', path: `C:/smoke/out/${file}.mp4`, state })
+  localStorage.setItem('minividcut.publish-batch', JSON.stringify({
+    targets: [{ destination: 'youtube', channelId: 'UCsmoke' }], privacy: 'private', madeForKids: false, staged: false, active: [], pauses: {}, exportDone: true, owners: [0, 1, 2], clipIds: [1, 2, 3],
+    units: [unit(0, { status: 'failed', error: 'Nope', reconnect: false }), unit(1, { status: 'uploading', fraction: .5 }), unit(2, { status: 'waiting' })],
+  }))
+  let drops = 2
+  Object.assign(answers, {
+    youtube_status: () => ({ configured: true, channels: [{ id: 'UCsmoke', title: 'Smoke channel', handle: null, avatar: null }] }),
+    youtube_files_exist: ({ paths }: { paths: string[] }) => paths.map(() => true),
+    youtube_upload: ({ path }: { path: string }) => {
+      if (path.endsWith('1.mp4') && drops-- > 0) throw 'offline'
+      return { videoId: `v${path.slice(-5, -4)}`, url: 'https://youtu.be/v' }
+    },
+  })
+}
+
 localStorage.setItem('minividcut.preferences', JSON.stringify({ aiProvider: 'claude', aiConsent: { claude: true } }))
 
 // With `?keep` in the address, what the app saved is still there after a reload, as on a real computer.

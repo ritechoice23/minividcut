@@ -218,8 +218,8 @@ impl Broker {
             .body(form(pairs))
             .send()
             .await
-            .map_err(|_| Failure::Failed(NETWORK.into()))?;
-        Ok(response.bytes().await.map_err(|_| Failure::Failed(NETWORK.into()))?.to_vec())
+            .map_err(|_| Failure::Offline(NETWORK))?;
+        Ok(response.bytes().await.map_err(|_| Failure::Offline(NETWORK))?.to_vec())
     }
 
     pub async fn exchange_code(&self, code: &str, verifier: &str, redirect_uri: &str) -> Result<Tokens, Failure> {
@@ -290,11 +290,11 @@ impl Broker {
     }
 
     async fn call(&self, request: reqwest::RequestBuilder) -> Result<Value, Failure> {
-        let response = request.send().await.map_err(|_| Failure::Failed(NETWORK.into()))?;
+        let response = request.send().await.map_err(|_| Failure::Offline(NETWORK))?;
         let status = response.status();
-        let bytes = response.bytes().await.map_err(|_| Failure::Failed(NETWORK.into()))?;
+        let bytes = response.bytes().await.map_err(|_| Failure::Offline(NETWORK))?;
         let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
-            return Err(Failure::Failed(format!("TikTok returned an error ({}).", status.as_u16())));
+            return Err(if status.is_server_error() { Failure::Offline(NETWORK) } else { Failure::Failed(format!("TikTok returned an error ({}).", status.as_u16())) });
         };
         match api_error(&value) {
             Some(failure) => Err(failure),
@@ -344,9 +344,34 @@ impl Broker {
         })
     }
 
+    #[cfg(test)]
+    pub(super) async fn upload(&self, account: &str, path: &Path, cancel: &AtomicBool, progress: impl Fn(u64, u64)) -> Result<String, Failure> {
+        self.upload_once(account, path, cancel, progress, None, |_| {}).await
+    }
+
+    /// Whether a video an earlier try sent reached TikTok whole.
+    async fn has_all(&self, access: &str, publish_id: &str, size: u64) -> Result<bool, Failure> {
+        let asked = self
+            .client
+            .post(&self.endpoints.status)
+            .bearer_auth(access)
+            .header("Content-Type", "application/json; charset=UTF-8")
+            .body(json!({ "publish_id": publish_id }).to_string());
+        let data = self.call(asked).await?["data"].clone();
+        Ok(match text(&data, "status").as_str() {
+            "FAILED" => false,
+            "PROCESSING_UPLOAD" => data["uploaded_bytes"].as_u64().is_some_and(|bytes| bytes >= size),
+            _ => true,
+        })
+    }
+
     /// Sends a video to the account's TikTok inbox as a draft, and returns its id.
     /// `progress` is called with bytes sent and the total after every piece.
-    pub async fn upload(&self, account: &str, path: &Path, cancel: &AtomicBool, progress: impl Fn(u64, u64)) -> Result<String, Failure> {
+    ///
+    /// `note` is given that id just before the last piece goes, and `None` when it can no longer
+    /// become a draft. `earlier` is the id an earlier try noted, which TikTok is asked about
+    /// first, so a video is not sent twice.
+    pub async fn upload_once(&self, account: &str, path: &Path, cancel: &AtomicBool, progress: impl Fn(u64, u64), earlier: Option<&str>, note: impl Fn(Option<&str>)) -> Result<String, Failure> {
         let size = std::fs::metadata(path).map(|info| info.len()).map_err(|_| Failure::Failed("The clip can’t be read.".into()))?;
         if size == 0 {
             return Err(Failure::Failed("The clip is empty.".into()));
@@ -355,6 +380,18 @@ impl Broker {
             return Err(Failure::Canceled);
         }
         let access = self.access_token(account).await?;
+        if let Some(id) = earlier.filter(|id| !id.is_empty()) {
+            match self.has_all(&access, id, size).await {
+                Ok(true) => return Ok(id.into()),
+                Ok(false) => note(None),
+                // Nobody can say whether it arrived. The person looks, and trying again sends it anew.
+                Err(Failure::Failed(_)) => {
+                    note(None);
+                    return Err(Failure::Failed("This video may be in your TikTok inbox already. Look there, and try again only if it isn’t.".into()));
+                }
+                Err(other) => return Err(other),
+            }
+        }
         let (chunk, count) = plan_chunks(size, self.chunk);
         let body = json!({ "source_info": { "source": "FILE_UPLOAD", "video_size": size, "chunk_size": chunk, "total_chunk_count": count } });
         let started = self
@@ -382,10 +419,16 @@ impl Broker {
                     .map_err(|error| Failure::Failed(error.to_string()))?
                     .map_err(Failure::Failed)?
             };
+            if index + 1 == count {
+                note(Some(&publish_id));
+            }
             self.send_part(&upload_url, part, first, last, size, cancel).await?;
             progress(last + 1, size);
         }
-        self.confirm(&access, &publish_id).await?;
+        if let Err(refused) = self.confirm(&access, &publish_id).await {
+            note(None);
+            return Err(refused);
+        }
         Ok(publish_id)
     }
 
@@ -420,7 +463,7 @@ impl Broker {
                 Err(_) => true,
             };
             if retry && attempt >= ATTEMPTS {
-                return Err(Failure::Failed(NETWORK.into()));
+                return Err(Failure::Offline(NETWORK));
             }
             tokio::time::sleep(Duration::from_millis(500 * u64::from(attempt))).await;
         }
@@ -633,6 +676,41 @@ mod tests {
         assert_eq!(joined, content, "the pieces add up to the file");
         assert_eq!(puts[0].header("content-type"), "video/mp4");
         assert_eq!(log.last().unwrap().target, "/status");
+    }
+
+    #[test]
+    fn a_draft_that_arrived_is_not_sent_twice() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("clip.mp4");
+        std::fs::write(&path, [1; 35]).unwrap();
+        // (what TikTok says about the earlier try, whether the video is sent again)
+        for (answer, status, again) in [
+            (r#"{"data":{"status":"SEND_TO_USER_INBOX"},"error":{"code":"ok"}}"#, 200, false),
+            (r#"{"data":{"status":"PROCESSING_UPLOAD","uploaded_bytes":35},"error":{"code":"ok"}}"#, 200, false),
+            (r#"{"data":{"status":"PROCESSING_UPLOAD","uploaded_bytes":20},"error":{"code":"ok"}}"#, 200, true),
+            (r#"{"data":{"status":"FAILED","fail_reason":"x"},"error":{"code":"ok"}}"#, 200, true),
+            ("", 503, false),
+        ] {
+            let base: Arc<Mutex<String>> = Arc::default();
+            let shared = base.clone();
+            let server = serve(move |request| match request.target.as_str() {
+                "/status" if String::from_utf8_lossy(&request.body).contains("earlier") => Response::new(status, answer),
+                "/status" => Response::new(200, r#"{"data":{"status":"SEND_TO_USER_INBOX"},"error":{"code":"ok"}}"#),
+                "/init" => Response::new(200, &format!(r#"{{"data":{{"publish_id":"new","upload_url":"{}/put"}},"error":{{"code":"ok"}}}}"#, shared.lock().unwrap())),
+                _ => Response::new(201, ""),
+            });
+            *base.lock().unwrap() = server.url.clone();
+            let notes = Mutex::new(Vec::new());
+            let sent = runtime().block_on(connected(&server).upload_once("acct", &path, &AtomicBool::new(false), |_, _| {}, Some("earlier"), |note| notes.lock().unwrap().push(note.map(str::to_owned))));
+            assert_eq!(server.logged().iter().any(|request| request.method == "PUT"), again, "{answer}");
+            if status == 503 {
+                assert!(matches!(sent, Err(Failure::Offline(_))), "asked again later");
+                assert!(notes.lock().unwrap().is_empty(), "and still remembered");
+            } else {
+                assert_eq!(sent.unwrap(), if again { "new" } else { "earlier" });
+                assert_eq!(*notes.lock().unwrap(), if again { vec![None, Some("new".to_owned())] } else { vec![] });
+            }
+        }
     }
 
     #[test]

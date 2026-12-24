@@ -27,6 +27,9 @@ export const YOUTUBE_QUOTA = 'quota'
 /** The clip being uploaded while it was made can no longer be read that way (its export started over or failed). */
 export const YOUTUBE_STREAM_LOST = 'stream-lost'
 
+/** Nobody answered. The upload is sent again by itself. */
+export const UPLOAD_OFFLINE = 'offline'
+
 export const EMPTY_YOUTUBE: YouTubeStatus = { configured: false, channels: [] }
 
 const FALLBACK = 'Couldn’t reach YouTube. Check your connection and try again.'
@@ -36,7 +39,7 @@ export function youtubeMessage(error: unknown): string {
   if (typeof error !== 'string') return FALLBACK
   const text = error.trim()
   if (text === YOUTUBE_CANCELED) return ''
-  if (text === YOUTUBE_QUOTA) return 'YouTube’s daily upload limit for MiniVidCut has been reached. Uploads are on hold. Try again tomorrow.'
+  if (text === YOUTUBE_QUOTA) return 'YouTube’s daily upload limit for MiniVidCut has been reached. Uploads are on hold and go on by themselves when it lifts.'
   if (text === YOUTUBE_RECONNECT) return 'The sign-in for this channel stopped working. Connect it again.'
   return text ? text.slice(0, 300) : FALLBACK
 }
@@ -61,17 +64,21 @@ export function metaMessage(error: unknown, destination: 'facebook' | 'instagram
   if (typeof error !== 'string') return `Couldn’t reach ${name}. Check your connection and try again.`
   const text = error.trim()
   if (text === 'canceled') return ''
-  if (text === 'quota') return `${name} has reached the daily limit for posting from apps on this account. Uploads there are on hold. Try again tomorrow.`
+  if (text === 'quota') return `${name} has reached the daily limit for posting from apps on this account. Uploads there are on hold and go on by themselves when it lifts.`
   if (text === 'reconnect') return `The Facebook sign-in for this ${name} account stopped working. Connect it again in Settings.`
   return text ? text.slice(0, 300) : `Couldn’t reach ${name}. Check your connection and try again.`
 }
 
 /** How an upload ended badly: stopped by the user, needs a new sign-in, or failed with a reason. */
-export type UploadFailure = { kind: 'canceled' } | { kind: 'streamLost' } | { kind: 'reconnect'; message: string } | { kind: 'quota'; message: string } | { kind: 'failed'; message: string }
+export type UploadFailure = { kind: 'canceled' } | { kind: 'streamLost' } | { kind: 'reconnect'; message: string } | { kind: 'quota'; message: string } | { kind: 'offline'; message: string } | { kind: 'failed'; message: string }
 
 export function uploadFailure(error: unknown, destination: Destination = 'youtube'): UploadFailure {
   if (typeof error === 'string' && error.trim() === YOUTUBE_CANCELED) return { kind: 'canceled' }
   if (typeof error === 'string' && error.trim() === YOUTUBE_STREAM_LOST) return { kind: 'streamLost' }
+  if (typeof error === 'string' && error.trim() === UPLOAD_OFFLINE) {
+    const name = destination === 'youtube' ? 'YouTube' : destination === 'tiktok' ? 'TikTok' : META_NAME[destination]
+    return { kind: 'offline', message: `No connection to ${name}. It’s sent again by itself when the connection is back.` }
+  }
   const message = destination === 'tiktok' ? tiktokMessage(error)
     : destination === 'facebook' || destination === 'instagram' ? metaMessage(error, destination) : youtubeMessage(error)
   const code = typeof error === 'string' ? error.trim() : ''

@@ -21,6 +21,8 @@ struct Studio {
     muted: Arc<AtomicBool>,
     video: Vec<Arc<VideoFeed>>,
     revision: u64,
+    /// The moment every generated device counts from.
+    origin: i64,
     /// The app only ever has one session, and timing means little with several at once.
     _alone: std::sync::MutexGuard<'static, ()>,
 }
@@ -81,7 +83,7 @@ impl Studio {
             });
             engine.add(Origin::FakeAudio(feed), "Fixture".into(), format!("mic{index}"), format!("Mic {index}")).unwrap();
         }
-        let mut studio = Self { engine, folder, running, muted, video, revision: 0, _alone };
+        let mut studio = Self { engine, folder, running, muted, video, revision: 0, origin, _alone };
         studio.output(720, false, 30, Container::Mp4);
         studio.side_by_side();
         until(|| studio.engine.snapshot().sources.iter().all(|source| source.status == Status::Live));
@@ -489,6 +491,36 @@ fn the_frame_waits_for_the_slowest_phone_in_the_scene() {
     // Taking the slow one out of the scene lets the frame go back to the quick one.
     studio.scene(vec![half("s1", 0.0)]);
     assert_eq!(studio.engine.plan().unwrap().delay, DELAY);
+}
+
+/// A phone whose pictures take most of a second to arrive, beside a microphone that is quick.
+#[test]
+fn a_very_slow_phone_stays_with_the_sound() {
+    let mut studio = Studio::new(0, 1, (640, 360));
+    let link = super::super::phone::Link::fake(VideoFeed::new(true), &studio.engine.snapshot().output);
+    let late = SECOND * 7 / 10;
+    link.latency.store(late, Relaxed);
+    let (feed, run, origin) = (link.feed.clone(), studio.running.clone(), studio.origin);
+    std::thread::spawn(move || {
+        for number in ((now() - origin) * 30 / SECOND) as u64.. {
+            let captured = tick(origin, number, 30);
+            std::thread::sleep(Duration::from_nanos((captured + late - now()).max(0) as u64 * 100));
+            if !run.load(Relaxed) || feed.line.stopping() {
+                return;
+            }
+            let mut data = feed.buffer();
+            data.resize(frame_bytes(640, 360), 0);
+            render(&mut data, 640, 360, number as u32);
+            feed.push(Frame { width: 640, height: 360, data, time: captured, bt709: true, full_range: false });
+        }
+    });
+    studio.engine.add(Origin::Phone(link), "Phone".into(), "room".into(), "Phone".into()).unwrap();
+    studio.scene(vec![Tile::new("s2")]);
+    until(|| studio.engine.snapshot().sources.iter().all(|source| source.status == Status::Live));
+    let saved = studio.record(Duration::from_secs(7));
+    let (markers, worst) = worst_sync(&saved.path, 30.0);
+    eprintln!("{:.2} s, {markers} markers, worst offset {:.1} ms", saved.duration, worst * 1000.0);
+    assert!(markers >= 3 && worst < 0.05, "{markers} markers, {worst}");
 }
 
 #[test]

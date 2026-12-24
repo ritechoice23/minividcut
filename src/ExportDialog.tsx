@@ -370,8 +370,8 @@ export function ExportDialog({
         <div className="xd-main">
           {publish.interrupted && !running && !uploading && <div className="xd-resume" role="status">
             {publish.interrupted.accounts[0] && <ChannelAvatar channel={asChannel(publish.interrupted.accounts[0])} size={28} />}
-            <div className="xd-resume-text"><strong>{publish.interrupted.count} upload{publish.interrupted.count === 1 ? '' : 's'} didn’t finish last time</strong>
-              <small>Resuming sends only what hasn’t reached its account yet. A YouTube upload carries on from where it stopped.</small></div>
+            <div className="xd-resume-text"><strong>{publish.interrupted.count} upload{publish.interrupted.count === 1 ? '' : 's'} from last time missed a publish time</strong>
+              <small>Resuming asks before it moves the schedule, and sends only what hasn’t reached its account yet.</small></div>
             <button className="button primary small" onClick={publish.onResume}>Resume</button>
             <button className="button ghost small" onClick={publish.onDiscardInterrupted}>Discard</button>
           </div>}

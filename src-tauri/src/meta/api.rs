@@ -146,6 +146,12 @@ pub struct Published {
 
 /// Called with the bytes sent so far and the total.
 pub type Progress = Arc<dyn Fn(u64, u64) + Send + Sync>;
+/// Told the name of an upload that is about to become a post, or `None` when it can't.
+pub type Note<'a> = &'a (dyn Fn(Option<&str>) + Send + Sync);
+
+fn reel(video: &str) -> Published {
+    Published { url: format!("https://www.facebook.com/reel/{video}"), id: video.into() }
+}
 
 /// A Page with what it links to.
 pub struct PageInfo {
@@ -198,11 +204,11 @@ impl Broker {
     }
 
     async fn call(&self, request: reqwest::RequestBuilder) -> Result<Value, Failure> {
-        let response = request.send().await.map_err(|_| Failure::Failed(NETWORK.into()))?;
+        let response = request.send().await.map_err(|_| Failure::Offline(NETWORK))?;
         let status = response.status();
-        let bytes = response.bytes().await.map_err(|_| Failure::Failed(NETWORK.into()))?;
+        let bytes = response.bytes().await.map_err(|_| Failure::Offline(NETWORK))?;
         let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
-            return Err(Failure::Failed(format!("Facebook returned an error ({}).", status.as_u16())));
+            return Err(if status.is_server_error() { Failure::Offline(NETWORK) } else { Failure::Failed(format!("Facebook returned an error ({}).", status.as_u16())) });
         };
         match graph_error(&value) {
             Some(failure) => Err(failure),
@@ -319,8 +325,18 @@ impl Broker {
         })
     }
 
+    #[cfg(test)]
+    async fn publish(&self, account: &Account, post: &Post, path: &Path, cancel: &Arc<AtomicBool>, progress: Progress) -> Result<Published, Failure> {
+        self.publish_once(account, post, path, cancel, progress, None, &|_| {}).await
+    }
+
     /// Publishes one video as a Reel to the account and returns its id and address.
-    pub async fn publish(&self, account: &Account, post: &Post, path: &Path, cancel: &Arc<AtomicBool>, progress: Progress) -> Result<Published, Failure> {
+    ///
+    /// `note` is given the name of the upload just before the step that makes it public, and
+    /// `None` when that name can no longer become a post. `earlier` is the name an earlier try
+    /// noted: that upload is asked about, and finished if need be, so nothing is posted twice.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn publish_once(&self, account: &Account, post: &Post, path: &Path, cancel: &Arc<AtomicBool>, progress: Progress, earlier: Option<&str>, note: Note<'_>) -> Result<Published, Failure> {
         if post.publish_at.is_some() {
             return Err(Failure::Failed("Facebook and Instagram are available only for immediate publishing.".into()));
         }
@@ -332,14 +348,29 @@ impl Broker {
             return Err(Failure::Canceled);
         }
         let token = self.vault.load(&account.page_id)?.ok_or(Failure::Reconnect)?;
+        if let Some(name) = earlier.filter(|name| !name.is_empty() && name.chars().all(|c| c.is_ascii_digit())) {
+            let picked_up = match account.kind {
+                Kind::Instagram => self.finish_instagram(account, name, &token, cancel, note).await,
+                Kind::Facebook => self.pick_up_facebook(account, post, name, &token, cancel, note).await,
+            };
+            match picked_up {
+                Err(Failure::Gone) => note(None),
+                // Nobody can say whether it was posted. The person looks, and trying again sends it anew.
+                Err(Failure::Failed(_)) => {
+                    note(None);
+                    return Err(Failure::Failed("This video may have been posted already. Check the account, and try again only if it isn’t there.".into()));
+                }
+                settled => return settled,
+            }
+        }
         match account.kind {
-            Kind::Instagram => self.publish_instagram(account, post, path, size, &token, cancel, progress).await,
-            Kind::Facebook => self.publish_facebook(account, post, path, size, &token, cancel, progress).await,
+            Kind::Instagram => self.publish_instagram(account, post, path, size, &token, cancel, progress, note).await,
+            Kind::Facebook => self.publish_facebook(account, post, path, size, &token, cancel, progress, note).await,
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn publish_instagram(&self, account: &Account, post: &Post, path: &Path, size: u64, token: &str, cancel: &Arc<AtomicBool>, progress: Progress) -> Result<Published, Failure> {
+    async fn publish_instagram(&self, account: &Account, post: &Post, path: &Path, size: u64, token: &str, cancel: &Arc<AtomicBool>, progress: Progress, note: Note<'_>) -> Result<Published, Failure> {
         let started = self
             .post(
                 &format!("{}/media", account.id),
@@ -352,19 +383,32 @@ impl Broker {
             return Err(Failure::Failed("Instagram didn’t say where to send the video.".into()));
         }
         self.send_file(&uri, token, path, size, cancel, progress).await?;
+        match self.finish_instagram(account, &container, token, cancel, note).await {
+            Err(Failure::Gone) => Err(processing_failed("Instagram", "expired")),
+            settled => settled,
+        }
+    }
 
+    /// Waits until Instagram is ready with an uploaded video, then makes it public. One that is
+    /// public already is left alone. `Failure::Gone` when it never can be.
+    async fn finish_instagram(&self, account: &Account, container: &str, token: &str, cancel: &Arc<AtomicBool>, note: Note<'_>) -> Result<Published, Failure> {
         let mut finished = false;
         for round in 0..INSTAGRAM_ROUNDS {
             if cancel.load(Ordering::SeqCst) {
                 return Err(Failure::Canceled);
             }
-            let state = self.get(&container, &[("fields", "status_code,status"), ("access_token", token)]).await?;
+            let state = self.get(container, &[("fields", "status_code,status"), ("access_token", token)]).await?;
             match text(&state, "status_code").as_str() {
                 "FINISHED" => {
                     finished = true;
                     break;
                 }
-                "ERROR" | "EXPIRED" => return Err(processing_failed("Instagram", &text(&state, "status"))),
+                "PUBLISHED" => return Ok(Published { id: container.into(), url: "https://www.instagram.com/".into() }),
+                "EXPIRED" => return Err(Failure::Gone),
+                "ERROR" => {
+                    note(None);
+                    return Err(processing_failed("Instagram", &text(&state, "status")));
+                }
                 _ => {}
             }
             if round + 1 < INSTAGRAM_ROUNDS {
@@ -374,7 +418,8 @@ impl Broker {
         if !finished {
             return Err(Failure::Failed("Instagram is still processing the video. Try this clip again in a few minutes.".into()));
         }
-        let done = self.post(&format!("{}/media_publish", account.id), &[("creation_id", &container), ("access_token", token)]).await?;
+        note(Some(container));
+        let done = self.post(&format!("{}/media_publish", account.id), &[("creation_id", container), ("access_token", token)]).await?;
         let media = text(&done, "id");
         if media.is_empty() {
             return Err(Failure::Failed("Instagram didn’t confirm that the video was published.".into()));
@@ -386,7 +431,7 @@ impl Broker {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn publish_facebook(&self, account: &Account, post: &Post, path: &Path, size: u64, token: &str, cancel: &Arc<AtomicBool>, progress: Progress) -> Result<Published, Failure> {
+    async fn publish_facebook(&self, account: &Account, post: &Post, path: &Path, size: u64, token: &str, cancel: &Arc<AtomicBool>, progress: Progress, note: Note<'_>) -> Result<Published, Failure> {
         let endpoint = format!("{}/video_reels", account.page_id);
         let started = self.post(&endpoint, &[("upload_phase", "start"), ("access_token", token)]).await?;
         let video = text(&started, "video_id");
@@ -395,8 +440,28 @@ impl Broker {
             return Err(Failure::Failed("Facebook didn’t say where to send the video.".into()));
         }
         self.send_file(&upload_url, token, path, size, cancel, progress).await?;
+        self.finish_facebook(account, post, &video, token, cancel, note).await
+    }
 
-        let mut fields = vec![("upload_phase", "finish"), ("video_id", video.as_str()), ("video_state", "PUBLISHED"), ("description", post.caption.as_str()), ("access_token", token)];
+    /// Goes on with a video an earlier try had sent. `Failure::Gone` when it never became a post.
+    async fn pick_up_facebook(&self, account: &Account, post: &Post, video: &str, token: &str, cancel: &Arc<AtomicBool>, note: Note<'_>) -> Result<Published, Failure> {
+        let state = self.get(video, &[("fields", "status"), ("access_token", token)]).await?;
+        let at = |path: &str| state.pointer(path).and_then(Value::as_str).unwrap_or_default();
+        let (whole, publishing) = (at("/status/video_status"), at("/status/publishing_phase/status"));
+        if matches!(whole, "error" | "expired" | "upload_failed") {
+            return Err(Failure::Gone);
+        }
+        if whole == "ready" || matches!(publishing, "complete" | "completed" | "in_progress") {
+            return Ok(reel(video));
+        }
+        // It has the video and was never told to post it. Telling it again names the same video.
+        self.finish_facebook(account, post, video, token, cancel, note).await
+    }
+
+    async fn finish_facebook(&self, account: &Account, post: &Post, video: &str, token: &str, cancel: &Arc<AtomicBool>, note: Note<'_>) -> Result<Published, Failure> {
+        let endpoint = format!("{}/video_reels", account.page_id);
+        note(Some(video));
+        let mut fields = vec![("upload_phase", "finish"), ("video_id", video), ("video_state", "PUBLISHED"), ("description", post.caption.as_str()), ("access_token", token)];
         if !post.title.is_empty() {
             fields.push(("title", post.title.as_str()));
         }
@@ -410,11 +475,12 @@ impl Broker {
                 break;
             }
             // Facebook accepted the video. Failing on a question about it would make a second try post it twice.
-            let state = self.get(&video, &[("fields", "status"), ("access_token", token)]).await.unwrap_or(Value::Null);
+            let state = self.get(video, &[("fields", "status"), ("access_token", token)]).await.unwrap_or(Value::Null);
             match state.pointer("/status/video_status").and_then(Value::as_str).unwrap_or_default() {
                 "ready" => break,
                 "error" => {
                     let detail = state.pointer("/status/processing_phase/errors/0/message").and_then(Value::as_str).unwrap_or_default();
+                    note(None);
                     return Err(processing_failed("Facebook", detail));
                 }
                 _ => {}
@@ -423,7 +489,7 @@ impl Broker {
                 tokio::time::sleep(self.poll).await;
             }
         }
-        Ok(Published { url: format!("https://www.facebook.com/reel/{video}"), id: video })
+        Ok(reel(video))
     }
 
     /// Sends the whole file in one request, read a piece at a time so progress is
@@ -498,7 +564,7 @@ impl Broker {
                 Err(_) => true,
             };
             if retry && attempt >= ATTEMPTS {
-                return Err(Failure::Failed(NETWORK.into()));
+                return Err(Failure::Offline(NETWORK));
             }
             tokio::time::sleep(Duration::from_millis(500 * u64::from(attempt))).await;
         }
@@ -666,6 +732,40 @@ mod tests {
         });
         *base.lock().unwrap() = server.url.clone();
         server
+    }
+
+    #[test]
+    fn a_reel_whose_last_answer_was_lost_is_not_posted_twice() {
+        let (_keep, path) = clip(b"video");
+        let again = |server: &Server, kind: Kind| {
+            let notes = Mutex::new(Vec::new());
+            let sent = runtime().block_on(connected(server).publish_once(&account(kind), &post(), &path, &Arc::new(AtomicBool::new(false)), quiet(), Some("555"), &|note| notes.lock().unwrap().push(note.map(str::to_owned))));
+            let posts = server.logged().iter().filter(|request| request.method == "POST").map(|request| request.target.clone()).collect::<Vec<_>>();
+            (sent, posts, notes.into_inner().unwrap())
+        };
+        // Posted: nothing is sent. Ready but never posted: only the last step is done.
+        let (sent, posts, _) = again(&instagram(&["PUBLISHED"], 200), Kind::Instagram);
+        assert!(sent.is_ok() && posts.is_empty(), "{posts:?}");
+        let (sent, posts, notes) = again(&instagram(&["FINISHED"], 200), Kind::Instagram);
+        assert_eq!((sent.unwrap().id.as_str(), posts.as_slice(), notes.as_slice()), ("777", &["/v/900/media_publish".to_owned()][..], &[Some("555".to_owned())][..]));
+        // Expired unposted: sent anew.
+        let (sent, posts, _) = again(&instagram(&["EXPIRED", "FINISHED"], 200), Kind::Instagram);
+        assert!(sent.is_ok() && posts.first().is_some_and(|target| target == "/v/900/media"), "{posts:?}");
+
+        let status = |body: &'static str, code: u16| serve(move |request| if request.method == "GET" { Response::new(code, body) } else { Response::new(200, r#"{"success":true}"#) });
+        for posted in [r#"{"status":{"video_status":"ready"}}"#, r#"{"status":{"video_status":"processing","publishing_phase":{"status":"completed"}}}"#] {
+            let (sent, posts, _) = again(&status(posted, 200), Kind::Facebook);
+            assert!(sent.unwrap().url.ends_with("/reel/555") && posts.is_empty(), "{posts:?}");
+        }
+        let (sent, posts, _) = again(&status(r#"{"status":{"video_status":"upload_complete","publishing_phase":{"status":"not_started"}}}"#, 200), Kind::Facebook);
+        assert!(sent.is_ok() && posts == ["/v/100/video_reels"], "told to post the video it has: {posts:?}");
+        for kind in [Kind::Instagram, Kind::Facebook] {
+            // Nobody answers: asked again later. An answer that settles nothing: the person decides.
+            let (sent, posts, notes) = again(&status("", 503), kind);
+            assert!(matches!(sent, Err(Failure::Offline(_))) && posts.is_empty() && notes.is_empty());
+            let (sent, posts, notes) = again(&status(r#"{"error":{"code":100,"message":"gone"}}"#, 400), kind);
+            assert!(matches!(sent, Err(Failure::Failed(text)) if text.contains("posted already")) && posts.is_empty() && notes == [None]);
+        }
     }
 
     #[test]

@@ -7,7 +7,8 @@
 
 pub(crate) mod api;
 pub(crate) mod oauth;
-mod sessions;
+mod once;
+pub(crate) mod sessions;
 mod staging;
 pub(crate) mod store;
 mod upload;
@@ -216,7 +217,7 @@ pub struct UploadProgress {
     total: u64,
 }
 
-fn unix_now() -> u64 {
+pub(crate) fn unix_now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs())
@@ -232,9 +233,12 @@ fn data_dir(app: &AppHandle) -> Result<PathBuf> {
 /// `progress`; `job_id` is what `youtube_cancel_upload` stops.
 ///
 /// An upload that was interrupted (connection lost, app closed, PC restarted)
-/// is picked up where YouTube left off the next time the same file is uploaded
-/// with the same details, instead of starting again.
+/// is picked up where YouTube left off the next time the same file is uploaded,
+/// instead of starting again. A file that may have arrived already is never sent
+/// before YouTube has been asked about it; `known` are the videos of this channel that
+/// are other clips.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn youtube_upload(
     app: AppHandle,
     state: State<'_, YouTubeState>,
@@ -245,6 +249,7 @@ pub async fn youtube_upload(
     progress: Events<UploadProgress>,
     job_id: String,
     stream: Option<String>,
+    known: Option<Vec<String>>,
 ) -> Result<Published> {
     if !channel_store(&app)?.list().iter().any(|saved| saved.id == channel_id) {
         return Err("That channel isn’t connected. Connect it in Settings first.".into());
@@ -281,41 +286,52 @@ pub async fn youtube_upload(
         channel: channel_id,
     };
     // Fail early, with the sign-in message, if the saved sign-in no longer works.
-    tokens.token().await.map_err(Failure::message)?;
+    tokens.token().await.map_err(Failure::upload_message)?;
     let sessions = Arc::new(Sessions::new(data_dir(&app)?));
-    let key = sessions::upload_key(&tokens.channel, &file.path, file.len, file.modified, &metadata.fingerprint());
+    let details = metadata.fingerprint();
+    let key = |details: &str| sessions::upload_key(&tokens.channel, &file.path, file.len, file.modified, details);
     // A clip that is still being made has nothing to pick up. Once it is finished, its upload is
     // kept under the finished file, which is what a second try sends. So if YouTube takes the
     // whole video and its answer is lost, that try asks first instead of posting it twice.
-    let saved = if growing { None } else { sessions.get(&key, unix_now()) };
-    let kept = Arc::new(Mutex::new((!growing).then_some(key)));
+    let earlier = if growing {
+        None
+    } else {
+        let now = unix_now();
+        // Versions before 2.0 kept it under the details as well.
+        sessions.find(&key(""), now).or_else(|| sessions.find(&key(&details), now).map(|found| sessions::Attempt { details: details.clone(), ..found }))
+    };
+    let kept = Arc::new(Mutex::new((!growing).then(|| key(""))));
     let remember = {
         let (sessions, kept) = (sessions.clone(), kept.clone());
-        let (channel, details) = (tokens.channel.clone(), metadata.fingerprint());
+        let channel = tokens.channel.clone();
         let growth = file.growth.clone();
         move |address: &str| {
             let Ok(mut kept) = kept.lock() else { return };
             if kept.is_none() {
-                *kept = growth.as_ref().and_then(|growth| finished_key(&channel, growth, &details));
+                *kept = growth.as_ref().and_then(|growth| finished_key(&channel, growth));
             }
             if let Some(key) = kept.as_ref() {
-                let _ = sessions.put(key, address, unix_now());
+                let _ = sessions.put(key, address, &details, unix_now());
             }
         }
     };
-    let outcome = uploader
-        .upload(&tokens, &file, &metadata, &cancel, saved, remember, |sent, total| {
+    let job = once::Job { broker: &tokens.broker, channel: &tokens.channel, known: &known.unwrap_or_default(), uploader: &uploader };
+    let outcome = job
+        .send(&tokens, &file, &metadata, &cancel, earlier, remember, |sent, total| {
             let _ = progress.send(UploadProgress { sent, total });
         })
         .await;
-    // Done or deliberately stopped: nothing to pick up later. Anything else (a
-    // dropped connection, the daily limit, a sign-in problem) keeps its place.
-    if matches!(outcome, Ok(_) | Err(Failure::Canceled)) {
-        if let Some(key) = kept.lock().ok().and_then(|kept| kept.clone()) {
-            sessions.remove(&key);
+    // Deliberately stopped: nothing to pick up later. One that arrived is noted, in case the app
+    // closes before the queue is saved. Anything else (a dropped connection, the daily limit, a
+    // sign-in problem) keeps its place.
+    if let Some(key) = kept.lock().ok().and_then(|kept| kept.clone()) {
+        match &outcome {
+            Ok(uploaded) => drop(sessions.arrived(&key, &uploaded.video_id, unix_now())),
+            Err(Failure::Canceled) => sessions.remove(&key),
+            Err(_) => {}
         }
     }
-    let uploaded = outcome.map_err(Failure::message)?;
+    let uploaded = outcome.map_err(Failure::upload_message)?;
     Ok(Published {
         url: format!("https://youtu.be/{}", uploaded.video_id),
         video_id: uploaded.video_id,
@@ -324,9 +340,9 @@ pub async fn youtube_upload(
 
 /// What the upload of a clip sent as it was made is remembered by once the clip is finished:
 /// the same as uploading the finished file.
-fn finished_key(channel: &str, growth: &crate::streams::Growth, details: &str) -> Option<String> {
+fn finished_key(channel: &str, growth: &crate::streams::Growth) -> Option<String> {
     let file = VideoFile::open(&growth.saved()?).ok()?;
-    Some(sessions::upload_key(channel, &file.path, file.len, file.modified, details))
+    Some(sessions::upload_key(channel, &file.path, file.len, file.modified, ""))
 }
 
 struct JobDone {
@@ -700,6 +716,31 @@ mod live {
                     eprintln!("  {} | {:?}s | {}", video.id, video.seconds, video.title);
                 }
                 assert!(found.videos.iter().all(|video| !video.id.is_empty() && !video.title.is_empty()));
+            }
+        });
+    }
+    /// Checks that YouTube tells a channel's owner how many bytes each video had, which is how a
+    /// video whose upload address expired is recognised. Read-only, and prints no titles.
+    /// cargo test live_file_sizes_of_the_saved_channel -- --ignored --nocapture
+    #[test]
+    #[ignore = "reads the newest videos of the channel connected in the app"]
+    fn live_file_sizes_of_the_saved_channel() {
+        let credentials = Credentials::from_build().expect("build with the YouTube credentials");
+        let data = PathBuf::from(std::env::var("LOCALAPPDATA").expect("LOCALAPPDATA")).join("com.minividcut.editor");
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let broker = Broker::new(api::api_client(true).unwrap(), api::upload_client(true).unwrap(), Endpoints::google(), Some(credentials), Arc::new(KeyringVault));
+            for (number, channel) in ChannelStore::new(&data).list().iter().enumerate() {
+                let Ok(access) = broker.access_token(&channel.id).await else { eprintln!("channel {number}: needs connecting again"); continue };
+                let (ids, _) = broker.upload_ids(&access, api::uploads_suffix(&channel.id).unwrap(), "").await.unwrap();
+                match broker.videos(&access, once::PARTS, &ids).await {
+                    Ok(videos) => {
+                        let sized = videos.iter().filter(|video| once::size_of(video).is_some()).count();
+                        let dated = videos.iter().filter(|video| once::uploaded_at(video).is_some()).count();
+                        eprintln!("channel {number}: {} videos, {sized} with a size, {dated} with a date", videos.len());
+                    }
+                    Err(failure) => eprintln!("channel {number}: refused with {failure:?}"),
+                }
             }
         });
     }

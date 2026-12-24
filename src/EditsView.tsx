@@ -24,7 +24,7 @@ import {EditRail,type Shelf} from './EditShelf'
 import {selectionIds} from './edit-precision'
 import { useDirector } from './useDirector'
 import { Conversation, Scope, Strip } from './EditDirector'; import { ReviewBar } from './edits/ReviewBar'
-import { nameFromVideo } from './projects.ts'
+import { datedName } from './projects.ts'
 import type { CaptionCue } from './captions'
 import type { Preferences } from './preferences'
 import { useEditSession } from './edits/useEditSession.ts'
@@ -46,7 +46,7 @@ import { EditCrumbs, EditSaveState, ExportButton } from './edits/EditTitleBar'
 import { EditViewer } from './edits/EditViewer'
 import { StyleReview, type Proposal } from './edits/StyleReview'
 import { EditEmpty, NewEditDialog } from './edits/EditStart'
-import { fileName, MEDIA_TYPES, message } from './edits/edits-format.ts'
+import { MEDIA_TYPES, message } from './edits/edits-format.ts'
 import { assistSelection, nextMulti, pickedRangeOf, pickWordAt, zoomViewBy } from './edits/edit-selection.ts'
 
 /** A video open in Clips that Edits can bring in, with the words already heard there. */
@@ -198,7 +198,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     } catch (error) { setNotice(message(error)); return }
     const paths = chosen === null ? [] : Array.isArray(chosen) ? chosen : [chosen]
     if (!paths.length) return
-    const title = nameFromVideo(fileName(paths[0]) ?? '')
+    const title = datedName('Edit')
     startEdit(title, brief ? setFormat(newEdit({ id: crypto.randomUUID(), name: title, now: Date.now() }), brief.format) : undefined)
     await addPaths(paths, true)
     const started = docRef.current

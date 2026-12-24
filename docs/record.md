@@ -278,7 +278,9 @@ Windows and macOS (Apple silicon) use the graphics hardware when it works. Linux
 
 ## Afterwards
 
-The take lands in the folder shown at the bottom left, as one MP4 or MKV. Open it in Clips
+The take lands in the folder shown at the bottom left, as one MP4 or MKV. It is named after
+when it started, such as *Record 2026-12-24 14.30*. To call it something else, click the name at
+the top before you record. A name you type is for one take, and the next one is dated again. Open it in Clips
 to cut it, or find the marked moments already waiting as clips.
 
 ## Improve voice

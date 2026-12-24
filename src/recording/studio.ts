@@ -154,6 +154,7 @@ export const wouldEcho = (sources: Pick<Source, 'kind' | 'muted'>[], { device, o
 /** Remembered between visits. Never which devices were on, window titles or pictures. */
 export type Preferences = {
   version: 1
+  /** The name typed for the next recording. Empty gives it a dated one. */
   name: string; folder: string; portrait: boolean; resolution: Output['resolution']; fps: 30 | 60
   quality: Output['quality']; container: Output['container']; separateTracks: boolean; countdown: number
   presets: { landscape: Preset; portrait: Preset }
@@ -190,7 +191,7 @@ export type Preferences = {
 }
 
 export const DEFAULTS: Preferences = {
-  version: 1, name: 'Recording', folder: '', portrait: false, resolution: 1080, fps: 30, quality: 'high', container: 'mp4', separateTracks: false, countdown: 3,
+  version: 1, name: '', folder: '', portrait: false, resolution: 1080, fps: 30, quality: 'high', container: 'mp4', separateTracks: false, countdown: 3,
   presets: { landscape: 'side', portrait: 'stacked' }, looks: {}, turns: {}, cutouts: {}, saved: [], gains: {}, boosts: {}, clean: [], cancel: [], unheard: [], monitorDevice: '', hearDelays: {}, monitorLevel: 0, master: 0, shield: true, minimize: true,
 }
 
@@ -225,7 +226,7 @@ export function readPreferences(text: string | null): Preferences {
   }
   return {
     version: 1,
-    name: typeof data.name === 'string' && data.name.trim() ? data.name.slice(0, 80) : DEFAULTS.name,
+    name: typeof data.name === 'string' && data.name.trim() && data.name !== 'Recording' ? data.name.slice(0, 80) : DEFAULTS.name,
     folder: typeof data.folder === 'string' ? data.folder : '',
     portrait: data.portrait === true,
     resolution: pick(data.resolution, [720, 1080, 2160, 4320] as const, 1080),

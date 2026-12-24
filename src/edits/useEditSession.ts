@@ -4,7 +4,7 @@ import { cleanEditName, EDITS_KEY, metaOf, newEdit, parseEditList, removeEditMet
 import { closeRun, commitStep, emptyHistory, sameContent, stepBack, stepForward, type History } from '../edit-history.ts'
 import { forgetChat } from '../edit-chat.ts'
 import { forgetMissing } from '../edit-cache.ts'
-import { uniqueName } from '../projects.ts'
+import { datedName, uniqueName } from '../projects.ts'
 import { addToSet } from '../agent-tools/videos.ts'
 import { savedEditIds, store } from './edit-store.ts'
 
@@ -169,7 +169,7 @@ export function useEditSession({ hint, hintRef, setNotice, onList, fresh }: {
 
   const startEdit = (name?: string, draft?: EditDocument) => {
     flushPending()
-    const title = uniqueName(name || 'Untitled edit', list.map(item => item.name))
+    const title = uniqueName(name || datedName('Edit'), list.map(item => item.name))
     const created = draft ? { ...draft, name: title } : newEdit({ id: crypto.randomUUID(), name: title, now: Date.now() })
     loading.current++
     history.current = emptyHistory()

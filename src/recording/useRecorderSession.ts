@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { datedName } from '../projects.ts'
 import type { Capture } from '../workspace'
 import { connectPreview, onCloseRequest, onSession, recorder } from './client'
 import { reason } from './prompts'
@@ -71,7 +72,7 @@ export function useRecorderStartup({ recorder: { accept, run, setError, revision
       void refresh()
       if (adopted) return
       const { resolution, portrait, fps, quality, container, separateTracks, name } = preferences
-      await run(recorder.output({ resolution, portrait, fps, quality, container, separateTracks, name, folder: preferences.folder || current.output.folder }))
+      await run(recorder.output({ resolution, portrait, fps, quality, container, separateTracks, name: name || datedName('Record'), folder: preferences.folder || current.output.folder }))
       await run(recorder.shield(capture.screenControls && preferences.shield))
       await run(recorder.master(preferences.master))
       await run(recorder.monitorLevel(preferences.monitorLevel))

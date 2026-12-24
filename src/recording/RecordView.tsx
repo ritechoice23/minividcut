@@ -139,7 +139,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
 
   const canStart = !cropping && tiles.length > 0 && !(session?.encoderCheck && 'Err' in session.encoderCheck)
   const start = useStartTake({
-    session, canStart, shown, capture, preferences, exporting, run, ask: setQuestion,
+    session, canStart, shown, capture, preferences, remember, exporting, run, ask: setQuestion,
     onStart: () => { setArranging(false); setCropping(null) },
   })
 

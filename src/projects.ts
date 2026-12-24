@@ -27,9 +27,13 @@ export function cleanProjectName(value: string) {
   return value.replace(/\s+/g, ' ').trim().slice(0, MAX_PROJECT_NAME)
 }
 
-/** A name for a project made from a video: its file name without the extension. */
-export function nameFromVideo(fileName: string) {
-  return cleanProjectName(fileName.replace(/\.[^./\\]+$/, '')) || 'Untitled project'
+/**
+ * The name new work has until someone renames it: what it is and when it was started, such as
+ * "Edit 2026-12-24 14.30". It is also used as a file name, so the time has no colon.
+ */
+export function datedName(kind: 'Short' | 'Edit' | 'Record', at = new Date()) {
+  const two = (value: number) => String(value).padStart(2, '0')
+  return `${kind} ${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}.${two(at.getMinutes())}`
 }
 
 /** Keeps names distinct in the list: "Trip", then "Trip 2", "Trip 3". */

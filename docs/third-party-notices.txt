@@ -115,6 +115,9 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+Exports in Edits read footage with Mediabunny 1.66.8 (MPL-2.0, Vanilagy and contributors), unmodified.
+Source and license: https://github.com/Vanilagy/mediabunny/tree/v1.66.8
+
 The recording preview uses jpeg-encoder 0.6.1 (MIT or Apache-2.0, and IJG). This software is
 based in part on the work of the Independent JPEG Group.
 https://github.com/vstroebel/jpeg-encoder

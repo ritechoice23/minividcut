@@ -15,7 +15,7 @@ Keep the music and bookend files available. The edit references those files and 
 
 A new edit opens with a short brief: the shape (9:16 or 16:9), the pace, whether to cut dead air and add captions, and a few words about what you have in mind. Choose several videos, a rough cut in pieces, and the assistant makes a first pass as a preview you can change by hand or discard. Every part of the brief can be skipped.
 
-To start from scratch, choose **Edit a video** from Home or open **Edits** and start an empty timeline. Import local footage or use **Full source** in Media to bring in the entire Clips video and its transcript. On an empty timeline, the selected pictures and videos are placed in order (the first visual only when the assistant is off). Use **+** to add other media at the playhead.
+To start from scratch, choose **Edit a video** from Home or open **Edits** and start an empty timeline. A new edit is named after when you started it, such as *Edit 2026-12-24 14.30*. Click the name at the top to change it. Import local footage or use **Full source** in Media to bring in the entire Clips video and its transcript. On an empty timeline, the selected pictures and videos are placed in order (the first visual only when the assistant is off). Use **+** to add other media at the playhead.
 
 ## Edit by conversation
 
@@ -124,7 +124,7 @@ Everything below is also an action the assistant can run, so you can ask for it 
 
 Edits save locally. Keep source files accessible. Use **Relink media** when a source moves. Choose the matching file with enough duration for all its occurrences. If saving fails, keep the app open and choose **Retry save**. Newer edits may require the newer version of MiniVidCut.
 
-Finish or dismiss the draft preview, then choose **Export** and a new MP4 filename. The desktop renderer creates a 16:9 or 9:16 video. Choose its size (720p to 4K), frame rate (24, 30 or 60) and loudness (keep as mixed, or level to -14, -16 or -23 LUFS) under Settings → Editing, or pick an export preset such as TikTok, Reels and Shorts that sets all three; the default is 1080p at 30 fps. Captions shown in the composition are burned in. The source must decode in the desktop player. Export renders each frame and can take longer than playback. Cancel from the export button. Existing destinations are protected.
+Finish or dismiss the draft preview, then choose **Export** and a new MP4 filename. The desktop renderer creates a 16:9 or 9:16 video. Choose its size (720p to 4K), frame rate (24, 30 or 60) and loudness (keep as mixed, or level to -14, -16 or -23 LUFS) under Settings → Editing, or pick an export preset such as TikTok, Reels and Shorts that sets all three; the default is 1080p at 30 fps. Captions shown in the composition are burned in. The source must decode in the desktop player. On Windows, footage that plays forwards is read in order and the video is encoded on the graphics card when it can be, which is several times faster. Reversed clips, held frames, HDR footage and files the player cannot read in order take the slower way, and so does everything on macOS and Linux, where an export can take longer than playback. If the graphics card fails part way, the export starts again without it. Cancel from the export button. Existing destinations are protected.
 
 [↗](https://github.com/ritechoice23/minividcut/blob/main/docs/privacy.md) **Privacy** · [↗](https://github.com/ritechoice23/minividcut/blob/main/docs/record.md) **Recording**
 

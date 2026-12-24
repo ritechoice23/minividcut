@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { datedName } from '../projects.ts'
 import type { Capture } from '../workspace'
 import { recorder } from './client'
 import type { Question } from './parts'
@@ -11,21 +12,38 @@ type Run = (work: Promise<Session>) => Promise<Session | null>
 
 /**
  * Starts a take, or continues the last one in a longer copy, after saying what is unusual about it.
- * Recording a display is explained once.
+ * Recording a display is explained once. A take nobody named is called after the moment it starts,
+ * and a typed name is for one take: the next one is dated again.
  */
-export function useStartTake({ session, canStart, shown, capture, preferences, exporting, run, ask, onStart }: {
+export function useStartTake({ session, canStart, shown, capture, preferences, remember, exporting, run, ask, onStart }: {
   session: Session | null; canStart: boolean; shown: string[]; capture: Capture; preferences: Preferences
-  exporting: boolean; run: Run; ask: (question: Question) => void
+  remember: (change: Partial<Preferences>) => void; exporting: boolean; run: Run; ask: (question: Question) => void
   /** Puts away what cannot stay open while recording. */
   onStart: () => void
 }) {
   const displayExplained = useRef(false)
   const before = session?.sources ?? []
+  const rename = (name: string) => session ? run(recorder.output({ ...session.output, name })) : null
+  /** The last saved file: undefined before the session is known, null when there is none yet. */
+  const saved = session ? session.saved?.path ?? null : undefined
+  const last = useRef(saved)
+  useEffect(() => {
+    const finished = last.current !== undefined && Boolean(saved) && saved !== last.current
+    last.current = saved
+    if (!finished) return
+    remember({ name: '' })
+    void rename(datedName('Record'))
+    // Only a newly saved take starts a new name.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saved])
   return (continuing = false) => {
     if (!canStart) return
     const previous = continuing ? session?.saved : null
     if (continuing && !previous) return
-    const begin = (silent: boolean) => void run(recorder.start(preferences.countdown, silent, preferences.minimize, previous?.path))
+    const begin = async (silent: boolean) => {
+      if (!preferences.name && !await rename(datedName('Record'))) return
+      await run(recorder.start(preferences.countdown, silent, preferences.minimize, previous?.path))
+    }
     onStart()
     const silent = !before.some(source => !isPicture(source.kind) && !source.muted && !source.away)
     const display = before.some(source => source.kind === 'display' && shown.includes(source.id)) && !displayExplained.current
@@ -33,10 +51,10 @@ export function useStartTake({ session, canStart, shown, capture, preferences, e
       previous: previous ?? null, silent, display, globalKeys: capture.globalKeys, screenControls: capture.screenControls,
       shield: Boolean(session?.shield), minimize: preferences.minimize, exporting,
     })
-    if (!prompt) { begin(false); return }
+    if (!prompt) { void begin(false); return }
     ask({
       title: prompt.title, body: prompt.body,
-      actions: [{ label: 'Cancel', run: () => {} }, { label: prompt.confirm, primary: true, run: () => { displayExplained.current ||= display; begin(silent) } }],
+      actions: [{ label: 'Cancel', run: () => {} }, { label: prompt.confirm, primary: true, run: () => { displayExplained.current ||= display; void begin(silent) } }],
     })
   }
 }

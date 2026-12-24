@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  cleanProjectName, nameFromVideo, parseProjects, relativeTime, removeProject, uniqueName, upsertProject,
+  cleanProjectName, datedName, parseProjects, relativeTime, removeProject, uniqueName, upsertProject,
 } from '../src/projects.ts'
 
 const meta = (id, name, updatedAt) => ({ id, name, sourceName: 'a.mp4', sourcePath: 'C:/a.mp4', duration: 60, clips: 2, createdAt: 1, updatedAt })
 
-test('names come from the video file without its extension', () => {
-  assert.equal(nameFromVideo('Moon Tour.final.mp4'), 'Moon Tour.final')
-  assert.equal(nameFromVideo('.mp4'), 'Untitled project')
-  assert.equal(nameFromVideo('   '), 'Untitled project')
+test('new work is named after what it is and when it was started', () => {
+  assert.equal(datedName('Edit', new Date(2026, 0, 5, 9, 7)), 'Edit 2026-01-05 09.07')
+  assert.equal(datedName('Record', new Date(2026, 11, 24, 23, 59)), 'Record 2026-12-24 23.59')
+  assert.doesNotMatch(datedName('Short'), /[<>:"/\\|?*]/, 'it has to work as a file name')
+  assert.equal(uniqueName(datedName('Edit', new Date(2026, 0, 5, 9, 7)), ['Edit 2026-01-05 09.07']), 'Edit 2026-01-05 09.07 2')
 })
 
 test('names are collapsed, trimmed and limited', () => {

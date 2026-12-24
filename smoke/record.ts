@@ -37,4 +37,6 @@ export const recording: Record<string, (args: any) => unknown> = {
   // The rest only have to answer with the session.
   ...Object.fromEntries(['cancel_pairing', 'shield', 'focus', 'monitor', 'monitor_level', 'master', 'clean', 'cancel', 'boost', 'cutout', 'control', 'cursor', 'hear', 'level', 'rename', 'balance', 'remove', 'dismiss', 'live_quality', 'monitor_delay', 'mark'].map(name => [`recording_${name}`, () => next()])),
   recording_output: ({ output }) => next({ output }),
+  // A take is over as soon as it starts, saved under the name it was given.
+  recording_start: () => next({ saved: { fps: 30, path: `C:/Videos/${session.output.name}.mp4`, name: `${session.output.name}.mp4`, duration: 5, bytes: 1e6, width: 1920, height: 1080, note: null, marks: [], trackSources: [] } }),
 }

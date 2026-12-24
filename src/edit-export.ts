@@ -1,10 +1,13 @@
 import { invoke } from '@tauri-apps/api/core'
 import { save } from '@tauri-apps/plugin-dialog'
-import { captionMap, paint } from './edit-canvas.ts'
+import { captionMap, paint, type Picture } from './edit-canvas.ts'
+import type { Props } from './edit-properties.ts'
 import { loadDesignImage } from './design-assets.ts'
 import { mediaById, timelineToSource, type EditDocument } from './edit-doc.ts'
 import { frameLayers, renderSpec, type ExportOptions } from './edit-render.ts'
 import { mediaUrl } from './edit-url.ts'
+import { FastExportError, FrameEncoder, planEncoder, type EncoderPlan } from './edit-encoder.ts'
+import { Footage, FrameReader, SAME_MOMENT } from './edit-reader.ts'
 import { renderingPercent, type ExportStage } from './export-state.ts'
 
 function waitFor(el: HTMLVideoElement, event: string, signal: AbortSignal) {
@@ -31,9 +34,12 @@ function waitFor(el: HTMLVideoElement, event: string, signal: AbortSignal) {
 }
 
 /** The decoded pictures and videos behind the frame being drawn, by item. */
-export type Pictures = Map<string, HTMLVideoElement | HTMLImageElement>
+export type Pictures = Map<string, HTMLVideoElement | HTMLImageElement | FrameReader>
+/** The picture each item shows in the frame being drawn. */
+export type Shown = Map<string, Picture>
 function release(pool: Pictures, id: string) {
   const el = pool.get(id)
+  if (el instanceof FrameReader) el.close()
   if (el instanceof HTMLVideoElement) {
     el.removeAttribute('src')
     el.load()
@@ -44,14 +50,39 @@ export function releasePictures(pool: Pictures) {
   for (const id of pool.keys()) release(pool, id)
 }
 
-/** Loads and seeks every picture the frame at `t` needs, and lets go of the ones it does not. */
-export async function syncPictures(pool: Pictures, doc: EditDocument, t: number, signal: AbortSignal) {
+/** Footage that plays forwards can be read in order; a held frame or one played backwards cannot. */
+const inOrder = (item: { props?: Props }) => !item.props?.freeze && !item.props?.reverse
+
+/**
+ * Loads every picture the frame at `t` needs, and lets go of the ones it does not. With `footage`,
+ * clips that play forwards are read in order; the rest, and files that cannot be read so, are seeked.
+ */
+export async function syncPictures(pool: Pictures, doc: EditDocument, t: number, signal: AbortSignal, footage?: Footage): Promise<Shown> {
   const layers = frameLayers(doc, t)
+  const shown: Shown = new Map()
   for (const id of pool.keys()) if (!layers.some((l) => l.item.id === id)) release(pool, id)
   for (const { item } of layers) {
+    signal.throwIfAborted()
+    const source = mediaById(doc, item.media)!
     let el = pool.get(item.id)
+    if (footage && item.kind === 'clip' && inOrder(item) && (!el || el instanceof FrameReader)) {
+      const url = mediaUrl(source.path)
+      const reader = el ?? (await footage.reader(url))
+      if (reader) {
+        pool.set(item.id, reader)
+        try {
+          shown.set(item.id, await reader.at(timelineToSource(item, Math.min(t, item.start + item.length - 0.001))))
+          continue
+        } catch {
+          // The rest of the export asks a video element for this file.
+          release(pool, item.id)
+          footage.distrust(url)
+          el = undefined
+        }
+      }
+    }
+    if (el instanceof FrameReader) continue
     if (!el) {
-      const source = mediaById(doc, item.media)!
       el = item.kind === 'clip' ? document.createElement('video') : new Image()
       pool.set(item.id, el)
       el.crossOrigin = 'anonymous'
@@ -65,7 +96,8 @@ export async function syncPictures(pool: Pictures, doc: EditDocument, t: number,
     if (item.kind === 'clip' && el instanceof HTMLVideoElement) {
       const at = Math.max(
         0,
-        Math.min(el.duration - 0.001, timelineToSource(item, Math.min(t, item.start + item.length - 0.001))),
+        // A hair past the moment: a time that rounds to just before a frame would show the one before it again.
+        Math.min(el.duration - 0.001, timelineToSource(item, Math.min(t, item.start + item.length - 0.001)) + SAME_MOMENT),
       )
       if (Math.abs(at - el.currentTime) > 0.0001) {
         const ready = waitFor(el, 'seeked', signal)
@@ -73,7 +105,9 @@ export async function syncPictures(pool: Pictures, doc: EditDocument, t: number,
         await ready
       }
     }
+    shown.set(item.id, el)
   }
+  return shown
 }
 
 const inFolder = (folder: string, name: string) => `${folder.replace(/[\\/]+$/, '')}${folder.includes('\\') ? '\\' : '/'}${name}.mp4`
@@ -95,10 +129,70 @@ export async function exportEdit(doc: EditDocument, signal: AbortSignal, report:
   const ctx = canvas.getContext('2d', { alpha: false })
   if (!ctx) throw Error('Canvas unavailable')
   const cues = captionMap(doc)
-  const pool: Pictures = new Map()
   await document.fonts.ready
   const artwork = new Map<string, ImageBitmap>()
-  let started = false
+  /** Draws and encodes the whole edit, on the graphics card when there is a plan for it. */
+  const render = async (plan: EncoderPlan | undefined) => {
+    let started = false
+    let encoder: FrameEncoder | undefined
+    const pool: Pictures = new Map()
+    const footage = new Footage()
+    try {
+      for (let copy = 2; ; copy++) {
+        try {
+          await invoke('edit_export_start', { destination, frames: spec.frames, fps: spec.fps, loudness: options?.loudness ?? null, sounds: spec.sounds, encoded: !!plan })
+          break
+        } catch (error) {
+          // Nobody chose this name, so a file that is already there gets a number after it instead.
+          if (!folder || copy > 99 || !String(error).includes('Existing files are protected')) throw error
+          destination = inFolder(folder, `${name} ${copy}`)
+        }
+      }
+      started = true
+      const send = (bytes: Uint8Array, frames: number) => invoke('edit_export_frame', bytes, { headers: { frames: String(frames) } })
+      if (plan) encoder = new FrameEncoder(plan, spec.fps, send)
+      // Report only when the integer percent moves: reporting every frame re-rendered the
+      // whole Edits tree at frame rate on top of the export loop.
+      let lastPercent = -1
+      for (let n = 0; n < spec.frames; n++) {
+        signal.throwIfAborted()
+        const t = n / spec.fps
+        const shown = await syncPictures(pool, doc, t, signal, footage)
+        paint(ctx, doc, t, (id) => shown.get(id), cues, false, artwork)
+        if (encoder) await encoder.add(canvas, n)
+        else {
+          const jpeg = await new Promise<Blob>((resolve, reject) =>
+            canvas.toBlob((b) => (b ? resolve(b) : reject(Error('Frame encoding failed'))), 'image/jpeg', 0.95),
+          )
+          await send(new Uint8Array(await jpeg.arrayBuffer()), 1)
+        }
+        const stage = renderingPercent(n + 1, spec.frames)
+        if (stage.stage === 'rendering' && stage.percent !== lastPercent) { lastPercent = stage.percent; report(stage) }
+      }
+      await encoder?.finish()
+      signal.throwIfAborted()
+      report({ stage: 'finishing' })
+      // The encoder is still closing the file, so Cancel has to reach it from here too.
+      const stop = () => void invoke('edit_export_end', { cancel: true }).catch(() => {})
+      signal.addEventListener('abort', stop, { once: true })
+      try {
+        await invoke('edit_export_end', { cancel: false })
+      } catch (error) {
+        throw plan && !signal.aborted ? new FastExportError(String(error)) : error
+      } finally {
+        signal.removeEventListener('abort', stop)
+      }
+      signal.throwIfAborted()
+      return destination
+    } catch (error) {
+      if (started) await invoke('edit_export_end', { cancel: true }).catch(() => {})
+      throw error
+    } finally {
+      encoder?.close()
+      releasePictures(pool)
+      footage.close()
+    }
+  }
   try {
     for (const item of doc.items) {
       if (item.kind !== 'clip' || doc.tracks.find(track => track.id === item.track)?.hidden) continue
@@ -113,49 +207,16 @@ export async function exportEdit(doc: EditDocument, signal: AbortSignal, report:
       }
     }
     signal.throwIfAborted()
-    for (let copy = 2; ; copy++) {
-      try {
-        await invoke('edit_export_start', { destination, frames: spec.frames, fps: spec.fps, loudness: options?.loudness ?? null, sounds: spec.sounds })
-        break
-      } catch (error) {
-        // Nobody chose this name, so a file that is already there gets a number after it instead.
-        if (!folder || copy > 99 || !String(error).includes('Existing files are protected')) throw error
-        destination = inFolder(folder, `${name} ${copy}`)
-      }
-    }
-    started = true
-    // Report only when the integer percent moves: reporting every frame re-rendered the
-    // whole Edits tree at frame rate on top of the export loop.
-    let lastPercent = -1
-    for (let n = 0; n < spec.frames; n++) {
-      signal.throwIfAborted()
-      const t = n / spec.fps
-      await syncPictures(pool, doc, t, signal)
-      paint(ctx, doc, t, (id) => pool.get(id), cues, false, artwork)
-      const jpeg = await new Promise<Blob>((resolve, reject) =>
-        canvas.toBlob((b) => (b ? resolve(b) : reject(Error('Frame encoding failed'))), 'image/jpeg', 0.95),
-      )
-      await invoke('edit_export_frame', new Uint8Array(await jpeg.arrayBuffer()))
-      const stage = renderingPercent(n + 1, spec.frames)
-      if (stage.stage === 'rendering' && stage.percent !== lastPercent) { lastPercent = stage.percent; report(stage) }
-    }
+    const plan = await planEncoder(spec)
     signal.throwIfAborted()
-    report({ stage: 'finishing' })
-    // The encoder is still closing the file, so Cancel has to reach it from here too.
-    const stop = () => void invoke('edit_export_end', { cancel: true }).catch(() => {})
-    signal.addEventListener('abort', stop, { once: true })
     try {
-      await invoke('edit_export_end', { cancel: false })
-    } finally {
-      signal.removeEventListener('abort', stop)
+      return await render(plan)
+    } catch (error) {
+      if (!plan || signal.aborted || !(error instanceof FastExportError)) throw error
+      console.warn('Exporting without the graphics card.', error)
+      return await render(undefined)
     }
-    signal.throwIfAborted()
-    return destination
-  } catch (error) {
-    if (started) await invoke('edit_export_end', { cancel: true }).catch(() => {})
-    throw error
   } finally {
     for (const bitmap of artwork.values()) bitmap.close()
-    releasePictures(pool)
   }
 }

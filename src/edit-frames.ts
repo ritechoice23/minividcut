@@ -91,8 +91,8 @@ async function paintFrames(doc: EditDocument, stopped: () => boolean, moments: r
       const context = canvas.getContext('2d', { alpha: false })
       if (!context) break
       try {
-        await syncPictures(pool, doc, time, patience.signal)
-        paint(context, doc, time, id => pool.get(id), cues)
+        const shown = await syncPictures(pool, doc, time, patience.signal)
+        paint(context, doc, time, id => shown.get(id), cues)
         times.push(time)
         canvases.push(canvas)
       } catch { /* a missing or unreadable file: the others still help */ }

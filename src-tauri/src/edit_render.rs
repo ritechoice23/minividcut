@@ -1,5 +1,6 @@
-//! The webview composites one frame at a time. FFmpeg encodes the stream and
-//! mixes original audio. A cancelled or invalid stream never replaces a file.
+//! The webview composites one frame at a time and, where it can, encodes it on the
+//! graphics card; FFmpeg then copies that video into the file. Otherwise the frames come
+//! as pictures and FFmpeg encodes them. Either way it mixes the original audio. A cancelled or invalid stream never replaces a file.
 use crate::video;
 use serde::Deserialize;
 use std::{
@@ -104,8 +105,17 @@ fn duck_filters(regions: &[[f64; 2]], level: f64, fade: f64) -> String {
         .join(",")
 }
 
+/// What the webview sends for each frame.
+#[derive(Clone, Copy, PartialEq)]
+enum Frames {
+    Jpeg,
+    /// H.264 with start codes, at video levels in BT.709, without frames out of order.
+    H264,
+}
+
 struct Render {
     fps: u32,
+    kind: Frames,
     child: Child,
     /// Taken out when it is put where the person asked for it.
     file: Option<NamedTempFile>,
@@ -281,6 +291,7 @@ fn mix_inputs(cmd: &mut std::process::Command, sounds: &[Sound], opened: usize, 
     Ok(format!("{graph}{labels}amix=inputs={}:normalize=0", sounds.len()))
 }
 
+#[cfg(test)]
 fn begin(destination: PathBuf, expected: u32, sounds: Vec<Sound>) -> Result<Render, String> {
     begin_at(destination, expected, 30, None, sounds)
 }
@@ -297,7 +308,19 @@ fn master_filter(loudness: Option<f64>) -> Result<String, String> {
     }
 }
 
+#[cfg(test)]
 fn begin_at(
+    destination: PathBuf,
+    expected: u32,
+    fps: u32,
+    loudness: Option<f64>,
+    sounds: Vec<Sound>,
+) -> Result<Render, String> {
+    begin_with(Frames::Jpeg, destination, expected, fps, loudness, sounds)
+}
+
+fn begin_with(
+    kind: Frames,
     destination: PathBuf,
     expected: u32,
     fps: u32,
@@ -324,16 +347,11 @@ fn begin_at(
         .tempfile_in(destination.parent().ok_or("Missing destination folder")?)
         .map_err(|e| e.to_string())?;
     let mut cmd = video::ffmpeg();
-    cmd.args([
-        "-f",
-        "image2pipe",
-        "-framerate",
-        &fps.to_string(),
-        "-vcodec",
-        "mjpeg",
-        "-i",
-        "pipe:0",
-    ]);
+    let rate = fps.to_string();
+    match kind {
+        Frames::Jpeg => cmd.args(["-f", "image2pipe", "-framerate", &rate, "-vcodec", "mjpeg", "-i", "pipe:0"]),
+        Frames::H264 => cmd.args(["-f", "h264", "-framerate", &rate, "-i", "pipe:0"]),
+    };
     let mut mixed = Vec::new();
     let sounds = premix(audible(sounds)?, &mut mixed)?;
     let mut filter = NamedTempFile::new().map_err(|e| e.to_string())?;
@@ -348,21 +366,22 @@ fn begin_at(
             .arg(filter.path())
             .args(["-map", "[mix]", "-c:a", "aac", "-b:a", "192k"]);
     }
-    cmd.args([
-        "-map",
-        "0:v:0",
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "18",
-        "-pix_fmt",
-        "yuv420p",
-        "-movflags",
-        "+faststart",
-    ])
-    .arg(file.path());
+    cmd.args(["-map", "0:v:0"]);
+    match kind {
+        // The pictures are full range BT.601, as every JPEG is. HD video is BT.709 at video levels.
+        Frames::Jpeg => cmd
+            .args(["-vf", "scale=in_color_matrix=bt601:in_range=pc:out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"])
+            .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "18"]),
+        // Encoders describe their input, not the levels the webview prepared, so the description is set
+        // here. The stream carries no times, and FFmpeg's guess at them drifts, so each frame gets its own.
+        Frames::H264 => cmd.args(["-c:v", "copy", "-bsf:v"]).arg(format!(
+            "h264_metadata=video_full_range_flag=0:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1,\
+             setts=pts=N/({fps}*TB):dts=N/({fps}*TB):duration=1/({fps}*TB)"
+        )),
+    };
+    // Both the stream and the file around it say so, or players would have to pick one.
+    cmd.args(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]);
+    cmd.args(["-movflags", "+faststart"]).arg(file.path());
     let child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -371,6 +390,7 @@ fn begin_at(
     crate::titles::job::adopt(&child);
     Ok(Render {
         fps,
+        kind,
         child,
         file: Some(file),
         destination,
@@ -382,21 +402,30 @@ fn begin_at(
 }
 
 impl Render {
+    #[cfg(test)]
     fn push(&mut self, jpeg: &[u8]) -> Result<(), String> {
-        if self.frames >= self.expected
-            || jpeg.len() > 16 * 1024 * 1024
-            || !jpeg.starts_with(&[255, 216])
-            || !jpeg.ends_with(&[255, 217])
-        {
+        self.push_run(jpeg, 1)
+    }
+    /// Hands the encoder one picture, or a run of frames that are already encoded.
+    fn push_run(&mut self, bytes: &[u8], frames: u32) -> Result<(), String> {
+        let valid = match self.kind {
+            Frames::Jpeg => {
+                frames == 1 && bytes.len() <= 16 * 1024 * 1024 && bytes.starts_with(&[255, 216]) && bytes.ends_with(&[255, 217])
+            }
+            Frames::H264 => {
+                frames > 0 && bytes.len() <= 128 * 1024 * 1024 && (bytes.starts_with(&[0, 0, 1]) || bytes.starts_with(&[0, 0, 0, 1]))
+            }
+        };
+        if !valid || frames > self.expected - self.frames {
             return Err("Invalid export frame.".into());
         }
         self.child
             .stdin
             .as_mut()
             .ok_or("Encoder closed")?
-            .write_all(jpeg)
+            .write_all(bytes)
             .map_err(|e| e.to_string())?;
-        self.frames += 1;
+        self.frames += frames;
         Ok(())
     }
     /// Tells the encoder no more frames are coming, so it can write the end of the file.
@@ -433,6 +462,7 @@ pub async fn edit_export_start(
     frames: u32,
     fps: Option<u32>,
     loudness: Option<f64>,
+    encoded: Option<bool>,
     sounds: Vec<Sound>,
 ) -> Result<(), String> {
     for s in &sounds {
@@ -446,7 +476,8 @@ pub async fn edit_export_start(
         if slot.is_some() {
             return Err("Another edit is exporting.".into());
         }
-        *slot = Some(begin_at(destination, frames, fps.unwrap_or(30), loudness, sounds)?);
+        let kind = if encoded.unwrap_or(false) { Frames::H264 } else { Frames::Jpeg };
+        *slot = Some(begin_with(kind, destination, frames, fps.unwrap_or(30), loudness, sounds)?);
         Ok(())
     })
     .await
@@ -457,12 +488,16 @@ pub async fn edit_export_frame(app: tauri::AppHandle, request: Request<'_>) -> R
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("Expected image bytes".into());
     };
+    let frames = match request.headers().get("frames") {
+        None => 1,
+        Some(count) => count.to_str().ok().and_then(|count| count.parse().ok()).ok_or("Invalid export frame.")?,
+    };
     // Tauri's Request only borrows its body, so the frame must be copied out of it.
     let frame = bytes.clone();
     video::background(move || {
         let state = app.state::<EditRender>();
         let mut slot = state.0.lock().map_err(|_| "Encoder unavailable")?;
-        slot.as_mut().ok_or("Export stopped")?.push(&frame)
+        slot.as_mut().ok_or("Export stopped")?.push_run(&frame, frames)
     })
     .await
 }
@@ -1064,5 +1099,53 @@ mod tests {
         assert!((100..160).contains(&r) && (100..160).contains(&b), "the blend was lost: {r},{b}");
         let (r, b) = at(120, 45);
         assert!(r > 200 && b < 60, "the uncovered side changed: {r},{b}");
+    }
+
+    #[test]
+    fn encoded_video_is_copied_and_both_ways_describe_hd_colour() {
+        let dir = tempfile::tempdir().unwrap();
+        let encode = |codec: &[&str]| {
+            video::ffmpeg()
+                .args(["-f", "lavfi", "-i", "color=c=white:size=320x180:rate=30", "-frames:v", "30"])
+                .args(codec)
+                .arg("-")
+                .output()
+                .unwrap()
+                .stdout
+        };
+        // Described as full range, as the webview's encoder does.
+        let stream = encode(&["-c:v", "libx264", "-bf", "0", "-pix_fmt", "yuvj420p", "-f", "h264"]);
+        let white = encode(&["-c:v", "mjpeg", "-frames:v", "1", "-f", "image2pipe"]);
+
+        let copied = dir.path().join("copied.mp4");
+        let mut render = begin_with(Frames::H264, copied.clone(), 30, 30, None, vec![]).unwrap();
+        assert!(render.push_run(&white, 1).is_err(), "a picture was taken for encoded video");
+        assert!(render.push_run(&stream, 0).is_err());
+        assert!(render.push_run(&stream, 31).is_err(), "more frames than the edit has were accepted");
+        render.push_run(&stream, 30).unwrap();
+        render.finish().unwrap();
+
+        let drawn = dir.path().join("drawn.mp4");
+        let mut render = begin(drawn.clone(), 30, vec![]).unwrap();
+        for _ in 0..30 { render.push(&white).unwrap(); }
+        render.finish().unwrap();
+
+        for path in [&copied, &drawn] {
+            let info = video::command("ffprobe")
+                .args(["-v", "error", "-count_packets", "-select_streams", "v:0"])
+                .args(["-show_entries", "stream=color_range,color_space,color_transfer,nb_read_packets", "-of", "default=nw=1"])
+                .arg(path)
+                .output()
+                .unwrap();
+            let info = String::from_utf8_lossy(&info.stdout).into_owned();
+            for wanted in ["color_range=tv", "color_space=bt709", "color_transfer=bt709", "nb_read_packets=30"] {
+                assert!(info.contains(wanted), "{wanted} missing from {info}");
+            }
+        }
+        let level = video::ffmpeg()
+            .arg("-i").arg(&drawn)
+            .args(["-frames:v", "1", "-vf", "extractplanes=y", "-f", "rawvideo", "-"])
+            .output().unwrap().stdout[0];
+        assert!((233..=237).contains(&level), "white came out at {level}");
     }
 }

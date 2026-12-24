@@ -1544,7 +1544,8 @@ button.ask kbd { color: var(--mute); }
 .project-card-art { flex: none; width: 76px; height: 56px; display: grid; place-items: center; align-content: center; gap: 3px; border-radius: var(--radius-md); background: linear-gradient(135deg, #232a1a, #171a12); color: var(--lime); }
 .project-card-art small { color: var(--mute); font: var(--type-xs) var(--mono); }
 .project-card-text { min-width: 0; flex: 1; display: grid; gap: 3px; }
-.project-card-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-lg); }
+/* Dated names differ only at the end, so the whole name has to show. */
+.project-card-text strong { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--type-lg); line-height: 1.25; }
 .project-card-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: var(--type-xs); }
 .project-card-tools { position: absolute; bottom: 8px; right: 8px; border-radius: var(--radius-sm); background: #1c1b15; display: flex; opacity: 0; transition: opacity .12s; }
 .project-card:hover .project-card-tools, .project-card:focus-within .project-card-tools { opacity: 1; }

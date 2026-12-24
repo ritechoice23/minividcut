@@ -14,7 +14,10 @@ import { captionLook } from './edit-caption-look.ts'
 import { drawSticker } from './edit-stickers.ts'
 import { titleLook } from './edit-title-styles.ts'
 type Context = CanvasRenderingContext2D
-type Picture = HTMLVideoElement | HTMLImageElement
+export type Picture = HTMLVideoElement | HTMLImageElement | HTMLCanvasElement | VideoFrame
+const pictureSize = (img: Picture): [number, number] =>
+  'videoWidth' in img ? [img.videoWidth, img.videoHeight] : 'naturalWidth' in img ? [img.naturalWidth, img.naturalHeight]
+    : 'displayWidth' in img ? [img.displayWidth, img.displayHeight] : [img.width, img.height]
 
 let scratchA: HTMLCanvasElement | undefined
 let scratchB: HTMLCanvasElement | undefined
@@ -238,8 +241,7 @@ export function paint(
   for (const { item, progress: f, outgoing } of layers) {
     const img = source(item.id)
     if (!img) continue
-    const iw = 'videoWidth' in img ? img.videoWidth : img.naturalWidth
-    const ih = 'videoHeight' in img ? img.videoHeight : img.naturalHeight
+    const [iw, ih] = pictureSize(img)
     if (!iw || !ih || ('readyState' in img && img.readyState < 2)) continue
     const p = item.props ?? {},
       t = time - item.start

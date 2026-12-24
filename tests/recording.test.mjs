@@ -131,7 +131,9 @@ test('damaged preferences fall back one by one', () => {
     version: 1, name: ' ', fps: 25, container: 'mkv', countdown: 99, presets: { landscape: 'grid', portrait: 'cube' },
     looks: { good: { ...studio.NEUTRAL, exposure: 1 }, bad: { exposure: 9 } }, gains: { mic: 3, loud: 99 },
   }))
-  assert.deepEqual([read.name, read.fps, read.container, read.countdown], ['Recording', 30, 'mkv', 3])
+  assert.deepEqual([read.name, read.fps, read.container, read.countdown], ['', 30, 'mkv', 3])
+  assert.equal(studio.readPreferences(JSON.stringify({ version: 1, name: 'Recording' })).name, '', 'the old default counts as no name')
+  assert.equal(studio.readPreferences(JSON.stringify({ version: 1, name: 'Interview' })).name, 'Interview')
   assert.deepEqual(read.presets, { landscape: 'grid', portrait: 'stacked' })
   assert.deepEqual([Object.keys(read.looks), Object.keys(read.gains)], [['good'], ['mic']])
 })

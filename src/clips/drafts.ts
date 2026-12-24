@@ -2,7 +2,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { parseDraft } from '../clip-draft.ts'
 import type { Draft } from '../clip-draft.ts'
-import { isProjectId, nameFromVideo, newProjectId, readProjects, uniqueName, upsertProject, writeProjects } from '../projects.ts'
+import { datedName, isProjectId, newProjectId, readProjects, uniqueName, upsertProject, writeProjects } from '../projects.ts'
 import type { ProjectMeta } from '../projects.ts'
 
 export const DRAFT_KEY = 'minividcut.draft'
@@ -16,7 +16,7 @@ export function touchProject(fields: Pick<ProjectMeta, 'id' | 'sourceName' | 'so
   const list = readProjects(localStorage)
   const previous = list.find(project => project.id === fields.id)
   const now = Date.now()
-  const name = previous?.name ?? uniqueName(nameFromVideo(fields.sourceName), list.map(project => project.name))
+  const name = previous?.name ?? uniqueName(datedName('Short', new Date(now)), list.map(project => project.name))
   const meta = { ...fields, name, createdAt: previous?.createdAt ?? now, updatedAt: now }
   writeProjects(localStorage, upsertProject(list, meta))
   return meta

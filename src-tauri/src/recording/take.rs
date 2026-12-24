@@ -160,6 +160,11 @@ impl Take {
         let _ = fs::remove_dir(folder);
     }
 
+    /// True when none of its parts holds a picture that plays.
+    fn empty(&self) -> bool {
+        parts(&self.folder).iter().all(|path| inspect(path).or_else(|| salvage(path)).is_none_or(|part| part.frames == 0))
+    }
+
     /// Joins every usable part into one file inside the take's folder and checks it plays.
     /// Returns the file, its frame count, whether any part was damaged, and a note about
     /// frames that could not be recovered.
@@ -205,17 +210,29 @@ impl Take {
 
     /// The same, joining the parts of `earlier` (in order) in front of this one, so a recording
     /// that moved to a new encoder comes out as one file. Their takes are removed with this one.
-    pub fn publish_after(self, expected: Option<u64>, earlier: Vec<Sealed>) -> Result<Saved, String> {
+    pub fn publish_after(self, expected: Option<u64>, mut earlier: Vec<Sealed>) -> Result<Saved, String> {
         let Journal { name, container, profile, .. } = self.journal.clone();
         let tracks = self.tracks;
-        let (finished, frames, damaged, own_note) = self.join_parts(expected)?;
+        // An encoder that died before its first frame leaves nothing here. The recording is then
+        // what came before it, and the last of that takes this part's place.
+        let mut instead = None;
+        let (finished, frames, damaged, own_note) = match self.join_parts(expected) {
+            Err(_) if !earlier.is_empty() && self.empty() => {
+                let last = earlier.pop().ok_or("Nothing in this recording can be played.")?;
+                let parts = (last.file.clone(), last.frames, true, None);
+                instead = Some(last);
+                parts
+            }
+            own => own?,
+        };
         let fps = f64::from(profile.fps);
         let mut duration = frames as f64 / fps;
         let folder = self.folder.parent().ok_or("This recording has no folder.")?.to_path_buf();
         let mut note = own_note;
-        if !earlier.is_empty() {
-            let lost: u64 = earlier.iter().map(|part| part.expected.saturating_sub(part.frames)).sum::<u64>()
-                + expected.map_or(0, |count| count.saturating_sub(frames));
+        if !earlier.is_empty() || instead.is_some() {
+            let own = if instead.is_some() { 0 } else { frames };
+            let lost: u64 = earlier.iter().chain(&instead).map(|part| part.expected.saturating_sub(part.frames)).sum::<u64>()
+                + expected.map_or(0, |count| count.saturating_sub(own));
             note = (lost > 0).then(|| format!("About {:.1} s of video could not be recovered where the encoder stopped.", lost as f64 / fps))
                 .or_else(|| damaged.then(|| "Recovered the playable portions of this recording.".into()));
         }
@@ -268,7 +285,7 @@ impl Take {
         let path = claim(&output, &folder, &name, extension)?;
         let name = path.file_stem().map_or(name, |stem| stem.to_string_lossy().into_owned());
         self.discard();
-        for part in earlier {
+        for part in earlier.into_iter().chain(instead) {
             part.take.discard();
         }
         Ok(Saved { path, name, duration, fps: profile.fps, bytes, width: profile.width, height: profile.height, note, marks, tracks, track_sources: Vec::new() })

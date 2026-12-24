@@ -173,9 +173,15 @@ fn speed(index: usize, profile: &Profile) -> Option<f64> {
     Some(2.0 / (time(profile.fps * 2 + 1)? - opening).max(0.01))
 }
 
+static KNOWN: Mutex<Option<HashMap<Profile, usize>>> = Mutex::new(None);
+
+/// Measures again the next time, because an encoder that was fast enough has stopped working.
+pub(super) fn forget() {
+    *super::feed::lock(&KNOWN) = None;
+}
+
 /// An encoder that keeps up with `profile`, found once per profile while the app runs.
 pub(super) fn choose(profile: &Profile) -> Result<usize, String> {
-    static KNOWN: Mutex<Option<HashMap<Profile, usize>>> = Mutex::new(None);
     let mut known = super::feed::lock(&KNOWN);
     let known = known.get_or_insert_default();
     if let Some(&index) = known.get(profile) {

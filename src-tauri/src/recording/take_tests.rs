@@ -198,6 +198,28 @@ fn a_torn_last_part_is_left_out_and_the_rest_survives_retries() {
 }
 
 #[test]
+fn an_encoder_that_never_wrote_does_not_hide_what_came_before() {
+    let folder = tempfile::tempdir().unwrap();
+    let sealed = |frames: u32| {
+        let (take, writer) = record(folder.path(), frames, Container::Mp4);
+        writer.finish(Duration::from_secs(30)).unwrap();
+        take.seal(frames.into()).unwrap()
+    };
+    let empty = || {
+        let take = Take::create(folder.path(), "Fixture", Container::Mp4, SMALL, "libx264").unwrap();
+        fs::write(take.folder.join("part-00000.mkv"), b"nothing").unwrap();
+        take
+    };
+    for (earlier, seconds) in [(vec![sealed(60)], 2.0), (vec![sealed(60), sealed(90)], 5.0)] {
+        let saved = empty().publish_after(Some(15), earlier).unwrap();
+        assert_eq!(saved.duration, seconds, "{:?}", saved.note);
+        assert!(saved.note.unwrap().contains("0.5 s"));
+        assert!(saved.path.exists());
+        assert!(unfinished(&[folder.path().into()]).is_empty(), "nothing is left to recover");
+    }
+}
+
+#[test]
 fn a_take_in_use_cannot_be_recovered_or_listed() {
     let folder = tempfile::tempdir().unwrap();
     let (take, writer) = record(folder.path(), 60, Container::Mp4);

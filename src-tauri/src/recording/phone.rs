@@ -352,6 +352,7 @@ impl Peer {
     fn run(&mut self,link:&Link,frames:SyncSender<(Arc<[u8]>,i64)>,sounds:SyncSender<Packet>)->Result<()>{
         // The decoder fell behind and dropped its backlog: nothing but a keyframe decodes now.
         let mut skipping=false;
+        let mut asked=Instant::now();
         let mut clock=SyncClock::default();
         let (mut seen,mut spoken)=(Anchor::default(),Anchor::default());
         let mut limit=2160;
@@ -422,9 +423,19 @@ impl Peer {
                         let keyframe=frame.is_keyframe();
                         if !frame.contiguous || (!started && !keyframe) {
                             self.keyframe(frame.mid);
-                            if !keyframe{continue}
+                            asked=Instant::now();
+                            // What follows a gap is drawn on a picture that never came, so it is
+                            // left out until a whole one arrives.
+                            if !keyframe{skipping=started; continue}
                         }
-                        if skipping && !keyframe{continue}
+                        if skipping && !keyframe{
+                            // The request can be lost too.
+                            if asked.elapsed()>Duration::from_millis(500) {
+                                self.keyframe(frame.mid);
+                                asked=Instant::now();
+                            }
+                            continue
+                        }
                         let capture=clock.capture(&frame,&mut seen);
                         let mid=frame.mid;
                         match frames.try_send((frame.data,capture)) {
@@ -518,7 +529,8 @@ fn decode(link:&Link,queue:Receiver<(Arc<[u8]>,i64)>,opened:SyncSender<Result<()
 #[derive(Default)]
 struct SyncClock {
     ping:i64,
-    offset:Option<(i64,i64)>,
+    /// The quickest ping, the difference between the clocks it gave, and when.
+    offset:Option<(i64,i64,i64)>,
 }
 /// Picture and sound count from different places, so each has its own anchor to one clock.
 #[derive(Default)]
@@ -528,15 +540,17 @@ impl SyncClock {
         if msg["id"].as_i64()!=Some(self.ping){return}
         let Some(ms)=msg["time"].as_f64().filter(|v|(0.0..1e13).contains(v)) else{return};
         let elapsed=now()-self.ping;
-        if self.offset.is_none_or(|(best,_)|elapsed<best){
-            self.offset=Some((elapsed,self.ping+elapsed/2-(ms*10000.) as i64));
+        // Two clocks drift apart by some tens of milliseconds an hour, so an old answer slowly
+        // gives way to a newer one that is nearly as quick.
+        if self.offset.is_none_or(|(best,_,at)|elapsed<best+(now()-at)/5000){
+            self.offset=Some((elapsed,self.ping+elapsed/2-(ms*10000.) as i64,now()));
         }
     }
     fn capture(&self,frame:&str0m::media::MediaData,anchor:&mut Anchor)->i64{
         let arrival=now();
         let rtp=place(frame);
         let absolute=frame.ext_vals.abs_capture_time.as_ref().and_then(|t|{
-            let (_,offset)=self.offset?;
+            let (_,offset,_)=self.offset?;
             let epoch=t.capture_time.duration_since(UNIX_EPOCH).ok()?;
             let ts=i64::try_from(epoch.as_nanos()/100).ok()?;
             ts.checked_add(offset)?.checked_sub((t.clock_offset_secs().unwrap_or_default()*SECOND as f64) as i64)
@@ -544,7 +558,7 @@ impl SyncClock {
         let valid=|t:&i64|(arrival-SECOND/2..=arrival).contains(t);
         if let Some(time)=absolute.filter(valid){anchor.at=Some((rtp,time));}
         let estimated=anchor.at.map(|(base,t)|t+rtp-base).filter(valid).unwrap_or_else(||{
-            let transit=self.offset.map_or(0,|(rtt,_)|rtt/2);
+            let transit=self.offset.map_or(0,|(rtt,..)|rtt/2);
             let time=arrival-SECOND/20-transit.min(SECOND/5);
             anchor.at=Some((rtp,time));
             time

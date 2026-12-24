@@ -184,7 +184,7 @@ impl Input {
 
 impl Source {
     fn new(id: String, origin: Origin, input: Input, device: String, device_id: String, label: &str) -> Self {
-        Self { id, label: short(label, 40), device, device_id, origin, input: Some(input), look: Look::default(), cutout: Cutout::default(), stage: None, turn: 0, gain: 0.0, boost: 0.0, leveling: false, level_note: None, muted: false, clean: false, cancel: false, heard: true, cursor: true }
+        Self { id, label: short(label, 40), device, device_id, origin, again: false, input: Some(input), look: Look::default(), cutout: Cutout::default(), stage: None, turn: 0, gain: 0.0, boost: 0.0, leveling: false, level_note: None, muted: false, clean: false, cancel: false, heard: true, cursor: true }
     }
 
     /// Opens the device, turned the way it was turned before.
@@ -227,6 +227,8 @@ struct Source {
     device: String,
     device_id: String,
     origin: Origin,
+    /// A phone that was here before and is being paired again, so giving up on the code keeps it.
+    again: bool,
     /// `None` while the Record tab is closed and its devices are released.
     input: Option<Input>,
     look: Look,
@@ -330,6 +332,8 @@ struct State {
     unfinished: Vec<Unfinished>,
     free: Option<u64>,
     looping: bool,
+    /// The Record tab is closed. A stream keeps the devices until it ends.
+    hidden: bool,
     next: u32,
     sequence: u64,
     /// Watches which window has the keyboard while windows chosen in Windows mode are here.
@@ -724,6 +728,15 @@ struct Spare {
     ring: Arc<Mutex<Ring>>,
 }
 
+impl Spare {
+    /// Moves a track to the feed that replaced its sound, so it goes on after a reconnect.
+    fn follow(spares: &mut [Spare], before: &str, after: &str, feed: &AudioFeed) {
+        if let Some(spare) = spares.iter_mut().find(|spare| *spare.id == *before) {
+            (spare.id, spare.ring) = (after.into(), feed.tap());
+        }
+    }
+}
+
 /// What one frame is made from, copied out so the state is never held while drawing.
 struct Plan {
     delay: i64,
@@ -782,6 +795,7 @@ impl Engine {
             problem: None,
             unfinished: Vec::new(),
             looping: false,
+            hidden: false,
             next: 1,
             sequence: 0,
             following: None,
@@ -959,12 +973,14 @@ impl Engine {
             let Origin::Phone(old) = &source.origin else { return Err("Select a phone camera.".into()) };
             old.feed.line.stop();
             source.device_id = next.room().into();
+            source.again = true;
             source.input = Some(Input::Video(next.feed.clone()));
             let gone = std::mem::replace(&mut source.origin, Origin::Phone(next.clone()));
             source.apply_turn();
             // Its microphone keeps its place and its level, and stays muted until the phone unmutes it.
             for sound in &mut state.sources {
                 if matches!((&sound.origin, &gone), (Origin::PhoneSound(a), Origin::Phone(b)) if Arc::ptr_eq(a, b)) {
+                    Spare::follow(&mut state.spares, &sound.device_id, sound_id(&next).as_ref(), &next.sound);
                     sound.device_id = sound_id(&next);
                     sound.input = Some(Input::Audio(next.sound.clone()));
                     sound.origin = Origin::PhoneSound(next.clone());
@@ -979,7 +995,15 @@ impl Engine {
     pub(super) fn cancel_pairing(&self, room: &str) -> Result<Snapshot, String> {
         self.change(|state| {
             if let Some(index) = state.sources.iter().position(|s| matches!(&s.origin, Origin::Phone(link) if link.room() == room && link.feed.line.status(true) != Status::Live)) {
+                if let (true, Origin::Phone(link)) = (state.sources[index].again, &state.sources[index].origin) {
+                    // Only the new code is given up. The phone keeps its place until it is
+                    // paired again or removed.
+                    link.feed.line.stop();
+                    link.feed.line.fail(Failure { reason: super::feed::Reason::Lost, message: "This phone is not connected.".into() });
+                    return Ok(());
+                }
                 let gone = state.sources.remove(index);
+                state.sources.retain(|sound| !matches!((&sound.origin, &gone.origin), (Origin::PhoneSound(a), Origin::Phone(b)) if Arc::ptr_eq(a, b)));
                 if let Some(input) = gone.input { input.stop(); }
                 state.scene.tiles.retain(|tile| tile.source != gone.id);
             }
@@ -1032,20 +1056,28 @@ impl Engine {
             let output = state.output.clone();
             let shield = state.shield;
             let source = state.source(id)?;
+            let before = source.device_id.clone();
             if let Some((origin, name, device_id)) = device {
                 (source.origin, source.device, source.device_id) = (origin, name, device_id);
             }
             source.open(&output, shield);
+            if let Some(Input::Audio(feed)) = &source.input {
+                let (device_id, feed) = (source.device_id.clone(), feed.clone());
+                Spare::follow(&mut state.spares, &before, &device_id, &feed);
+            }
             Ok(())
         })?;
         self.wake();
         Ok(view)
     }
 
-    /// Releases every device when the tab is left, and opens them again on return.
+    /// Releases every device when the tab is left, and opens them again on return. A take or a
+    /// stream keeps them.
     pub fn show(self: &Arc<Self>, visible: bool) -> Result<Snapshot, String> {
+        let streaming = self.live.busy();
         let view = self.change(|state| {
-            if state.phase != Phase::Setup {
+            state.hidden = !visible;
+            if state.phase != Phase::Setup || (streaming && !visible) {
                 return Ok(());
             }
             let output = state.output.clone();
@@ -1814,6 +1846,7 @@ impl Engine {
         // Change the wait, never the source timestamps. A new delay must not duplicate audio.
         let mut interval_delay = DELAY;
         let mut before = Phase::Setup;
+        let (mut streaming, mut awake) = (false, false);
         let mut last: Option<Arc<Vec<u8>>> = None;
         // The last picture made for the stream at its own size, repeated for a frame that was missed.
         let mut streamed: Option<Arc<Vec<u8>>> = None;
@@ -1830,8 +1863,23 @@ impl Engine {
                     (base, count) = (now(), 0);
                     interval_delay = plan.delay;
                 }
-                machine::awake(plan.phase != Phase::Setup);
                 before = plan.phase;
+            }
+            if plan.stream.is_some() != streaming {
+                streaming = plan.stream.is_some();
+                if !recording {
+                    (base, count) = (now(), 0);
+                    interval_delay = plan.delay;
+                }
+                if !streaming && lock(&self.state).hidden {
+                    // The stream was what kept the devices open behind a closed tab.
+                    let _ = self.show(false);
+                }
+            }
+            let busy = plan.phase != Phase::Setup || streaming;
+            if busy != awake {
+                machine::awake(busy);
+                awake = busy;
             }
             if plan.phase == Phase::Finalizing {
                 // A new encoder still opening is waited for, so what was held goes into it.
@@ -1850,7 +1898,7 @@ impl Engine {
                     let _ = std::thread::Builder::new().name("recording-save".into()).spawn(move || engine.save(take, writer, frames, before));
                 }
             }
-            let adjustment = if recording { plan.delay - interval_delay } else { 0 };
+            let adjustment = if recording || streaming { plan.delay - interval_delay } else { 0 };
             let wait = tick(base, count, fps) + adjustment - now();
             if wait > 0 {
                 std::thread::sleep(Duration::from_nanos(wait as u64 * 100));
@@ -1883,7 +1931,7 @@ impl Engine {
                     let first = if missed > u64::from(fps) * 3 { due } else { count };
                     let bytes = frame_bytes(stream.width, stream.height);
                     for number in first..=due {
-                        let time = tick(base, number, fps) - plan.delay;
+                        let time = tick(base, number, fps) - interval_delay;
                         let pcm = timed(Stage::Sound, || self.sounds(&mut sound, &plan, time, samples));
                         let frame = match &streamed {
                             Some(frame) if number < due && frame.len() == bytes => frame.clone(),
@@ -1898,7 +1946,7 @@ impl Engine {
                         };
                         stream.push(Some(frame), &pcm);
                     }
-                    count = due + 1;
+                    count = count.max(due + 1);
                     if self.preview.wants(now(), SECOND / 30) {
                         self.show_now(&plan, &mut preview_pool, &painters);
                     }
@@ -2006,7 +2054,11 @@ impl Engine {
                             let offset = total as f64 / f64::from(fps);
                             let (tx, opened) = std::sync::mpsc::channel();
                             let engine = self.clone();
-                            if std::thread::Builder::new().name("recording-part".into()).spawn(move || { let _ = tx.send(engine.open_part()); }).is_ok() {
+                            if std::thread::Builder::new().name("recording-part".into()).spawn(move || {
+                                // Twice in a row is the encoder itself, so another one is looked for.
+                                if quick == 2 { super::writer::forget(); }
+                                let _ = tx.send(engine.open_part());
+                            }).is_ok() {
                                 roll = Some(Roll { opened, bytes: moment.0.len(), held: vec![moment], offset, error: error.clone() });
                                 result = Ok(());
                             }
@@ -2216,7 +2268,7 @@ impl Engine {
                 for (index, &(expected, actual)) in layout.iter().enumerate() {
                     let (span, real) = (expected as f64 / fps, actual as f64 / fps);
                     let end = if index + 1 == count { f64::INFINITY } else { start + span };
-                    placed.extend(state_marks.iter().filter(|at| **at >= start && **at < end).map(|at| lead + kept + (at - start).min(real)));
+                    placed.extend(state_marks.iter().filter(|at| **at >= start && **at < end).map(|at| (lead + kept + (at - start).min(real)).min(saved.duration)));
                     start += span;
                     kept += real;
                 }

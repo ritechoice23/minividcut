@@ -289,6 +289,48 @@ fn a_lost_phone_blanks_without_pausing_the_take() {
 }
 
 #[test]
+fn giving_up_on_a_new_code_keeps_the_phone_that_was_here() {
+    let studio = Studio::new(1, 0, (320, 180));
+    let engine = &studio.engine;
+    let output = engine.snapshot().output;
+    let link = super::super::phone::Link::fake(studio.video[0].clone(), &output);
+    lock(&engine.state).sources[0].origin = Origin::Phone(link.clone());
+    link.unmuted.store(true, Relaxed);
+    engine.set_master(0.0).unwrap();
+    let tiles = engine.snapshot().scene.tiles.len();
+    let next = super::super::phone::Link::fake(VideoFeed::new(true), &output);
+    engine.replace_phone("s1", next.clone()).unwrap();
+    let view = engine.cancel_pairing(next.room()).unwrap();
+    assert_eq!((view.sources.len(), view.scene.tiles.len()), (2, tiles));
+    assert_eq!(view.sources[0].status, Status::Lost);
+    assert!(next.feed.line.stopping());
+    // A phone that was never here goes away with its code.
+    let new = super::super::phone::Link::fake(VideoFeed::new(true), &output);
+    engine.add(Origin::Phone(new.clone()), "Phone".into(), new.room().into(), "New".into()).unwrap();
+    assert_eq!(engine.cancel_pairing(new.room()).unwrap().sources.len(), 2);
+}
+
+#[test]
+fn a_sound_kept_on_its_own_track_goes_on_after_a_reconnect() {
+    let studio = Studio::new(1, 0, (320, 180));
+    let engine = &studio.engine;
+    let output = engine.snapshot().output;
+    let link = super::super::phone::Link::fake(studio.video[0].clone(), &output);
+    lock(&engine.state).sources[0].origin = Origin::Phone(link.clone());
+    link.unmuted.store(true, Relaxed);
+    engine.set_master(0.0).unwrap();
+    {
+        let mut state = lock(&engine.state);
+        state.output.separate_tracks = true;
+        state.open_tracks();
+        assert_eq!(state.spares.len(), 1);
+    }
+    let next = super::super::phone::Link::fake(VideoFeed::new(true), &output);
+    engine.replace_phone("s1", next.clone()).unwrap();
+    assert_eq!((link.sound.heard(), next.sound.heard()), (0, 1));
+}
+
+#[test]
 fn several_phones_are_asked_for_their_tile_and_never_less_than_720p() {
     let mut studio = Studio::new(0, 0, (320, 180));
     studio.output(1080, false, 30, Container::Mkv);

@@ -38,7 +38,11 @@ pub(in crate::recording) fn listen(path: Option<String>, played: bool) -> Arc<Au
     let what = if played { "system audio" } else { "microphone" };
     spawn(what, move || {
         // SAFETY: every COM object lives and dies on this thread.
-        let result = unsafe { capture(path.as_deref(), played, &shared) };
+        let mut result = unsafe { capture(path.as_deref(), played, &shared) };
+        // System audio follows Windows when headphones are plugged in or another output is chosen.
+        while path.is_none() && played && !shared.line.stopping() && moved(&shared) {
+            result = unsafe { capture(None, played, &shared) };
+        }
         shared.line.close(super::closing(result, what));
     });
     feed
@@ -71,6 +75,12 @@ unsafe fn client(device: &IMMDevice, loopback: bool) -> Result<IAudioClient> {
     Ok(client)
 }
 
+/// True when Windows now plays on another output than the one being recorded.
+fn moved(feed: &AudioFeed) -> bool {
+    let current = lock(&feed.device).clone();
+    default_speaker().is_some_and(|speaker| speaker != current)
+}
+
 unsafe fn capture(path: Option<&str>, played: bool, feed: &AudioFeed) -> Result<()> {
     let device = device(path)?;
     *lock(&feed.device) = identity(&device)?;
@@ -88,7 +98,14 @@ unsafe fn capture(path: Option<&str>, played: bool, feed: &AudioFeed) -> Result<
         // Nothing arrives while the computer is quiet, and that is fine.
         feed.line.arrived();
     }
+    let mut looked = now();
     while !feed.line.stopping() {
+        if played && path.is_none() && now() - looked > SECOND {
+            if moved(feed) {
+                break;
+            }
+            looked = now();
+        }
         let mut size = reader.GetNextPacketSize()?;
         while size > 0 {
             let (mut data, mut frames, mut flags, mut time) = (std::ptr::null_mut(), 0, 0, 0);

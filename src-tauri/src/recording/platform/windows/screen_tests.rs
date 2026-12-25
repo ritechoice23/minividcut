@@ -549,3 +549,13 @@ fn following_focus_never_shows_an_unticked_window() {
         assert!(promoted >= turns * 3 / 8, "focus moving into a ticked window was noticed {promoted} times");
     }
 }
+
+/// Only our own windows are ever drawn for an assistant, whatever handle is given.
+#[test]
+fn a_window_of_another_app_is_never_drawn() {
+    unsafe {
+        let shell = windows::Win32::UI::WindowsAndMessaging::GetShellWindow();
+        assert!(super::own_window(shell.0 as isize).is_none());
+        assert!(super::own_window(0).is_none());
+    }
+}

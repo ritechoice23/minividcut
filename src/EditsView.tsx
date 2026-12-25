@@ -41,12 +41,12 @@ import { EditInspectorPane } from './edits/EditInspectorPane'
 import { EditToolbar, ShortcutsHelp } from './edits/EditToolbar'
 import { markerMenu } from './edits/marker-menu'
 import { VideoSet } from './edits/VideoSet'
-import { EditCrumbs, EditSaveState, ExportButton } from './edits/EditTitleBar'
+import { EditCrumbs, EditSaveState } from './edits/EditTitleBar'; import { EditExport } from './edits/EditExportWindow'; import { VoiceLines } from './edits/VoiceLines'
 import { EditViewer } from './edits/EditViewer'
 import { StyleReview, type Proposal } from './edits/StyleReview'
 import { EditEmpty, NewEditDialog } from './edits/EditStart'
 import { message } from './edits/edits-format.ts'
-import { EditFileDrop } from './edits/EditFileDrop'
+import { EditFileDrop } from './edits/EditFileDrop'; import { exportBlock, libraryBlock, type Showing } from './edits/blocked.ts'
 import { assistSelection, nextMulti, pickedRangeOf, pickWordAt, zoomViewBy } from './edits/edit-selection.ts'
 
 /** A video open in Clips that Edits can bring in, with the words already heard there. */
@@ -128,7 +128,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   useEffect(()=>{setLibrary(undefined)},[doc?.id,review,!!run])
   useEffect(()=>{if(proposal&&proposal.base!==doc)setProposal(null)},[doc,proposal])
   const { time, playing, seek, pause } = playback
-  const { exporting, render, renderAll, renderDraft } = useEditExport({ doc, able, preferences, pause, setNotice })
+  const exporter = useEditExport({ doc, able, preferences, pause, setNotice }), { exporting, renderAll, renderDraft } = exporter
 
   const { transcribing, queueImports, transcribe, cancelTranscribe } = useEditSpeech({
     doc, automatic: preferences.autoTranscribe && isTauri(), defer: !!run || !!review || adding,
@@ -237,7 +237,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     setSelected(ids[0] ?? null)
   }, [])
   const chosenIds=useMemo(()=>screenDoc&&selected?selectionIds(screenDoc,multi.includes(selected)?multi:[selected]):[],[screenDoc,multi,selected])
-  const { act, runAsked, split, cutWords, remove, insertText, place, dropMedia, moveItem_, addTrack_, removeTrack_, resizeItem_, adjustCanvas, toggleTrack } = useTimelineActions({
+  const { act, runAsked, split, cutWords, remove, insertText, place, dropMedia, moveItem_, addTrack_, removeTrack_, resizeItem_, shapeVolume_, adjustCanvas, toggleTrack } = useTimelineActions({
     targetDoc, applyEdit, time, item, top, picked, words, selected, multi, chosenIds, setSelected, setMulti, setWordSelection, setNotice, hint, seek, history, endRun, select, reveal, targetTrack })
   const { previewStyle, showDraft, applyProposalHere, applyProposal } = proposalActions({ doc, docRef, runRef, proposal, setProposal, setBefore, savingCopy, review, director, able, peaks, list, pause, seek, compare, commit, saveNew, open_, setNotice })
 
@@ -289,12 +289,12 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const timelinePeaks=useMemo(()=>doc?Object.fromEntries(doc.media.map(m=>[m.id,peaks[doc.id+':'+m.path]])):{},[doc,peaks])
   const { keep, requestEdit, setFirstPass, firstRequest } = useAssistantRequests({ doc, docRef, run, review, adding, transcribing, scope, director, commit, undo, redo, setLibrary, saveVersion })
   const panelDoc=run?.draft??doc
-  const panelBlocked=!!(run?.stream||run?.before||((run||director.pins.length)&&(library==='Audio'||library==='Media'))||(!run&&director.pins.length&&library!=='Styles'))
-  const bin=panelDoc?<EditLibrary panel={shelf??'Media'} key={panelDoc.id+String(hidden)} onTake={(path,credit)=>void placeTake(path,credit)} onStyle={able.assistant.on?recipe=>{setLibrary(undefined);director.style(recipe,scope)}:previewStyle} pick={pickAsset} doc={panelDoc} selectedItem={findItem(panelDoc,selected)??(shelf!=='Captions'?topVisualAt(panelDoc,time):undefined)} fromClips={fromClipsInfo} transcribing={transcribing} adding={adding}
+  const showing:Showing={preview:!!run,arriving:!!run?.stream,before:!!run?.before,proposal:!!review,locks:director.pins.length}; const panelBlocked=libraryBlock(showing,library)
+  const bin=panelDoc?<EditLibrary panel={shelf??'Media'} key={panelDoc.id+String(hidden)} onTake={(path,credit)=>void placeTake(path,credit)} onStyle={able.assistant.on?recipe=>{setLibrary(undefined);director.style(recipe,scope)}:previewStyle} pick={pickAsset} doc={panelDoc} apply={applyEdit} seek={seek} time={time} selectedItem={findItem(panelDoc,selected)??(shelf!=='Captions'?topVisualAt(panelDoc,time):undefined)} fromClips={fromClipsInfo} transcribing={transcribing} adding={adding}
           onAddFiles={() => void addFiles()} onUseClips={() => void addFromClips()} onPlace={place}
           missing={missing} onMenu={(media,event)=>{const box=event.currentTarget.getBoundingClientRect();if(panelDoc)setMenu({x:box.left,y:box.bottom+4,...mediaMenu(media,panelDoc,menus())})}} onTranscribe={hear} />:null
   const exportKey = actionHost && !hidden ? createPortal(<>
-    {doc && <ExportButton exporting={exporting} able={able} idle={!total || !!review || !!run} onExport={() => void render()} />}
+    {doc && <EditExport doc={doc} time={time} apply={applyEdit} exporter={exporter} able={able} idle={exportBlock(showing,!total)} preferences={preferences} onPreferences={onPreferences} />}
   </>, actionHost) : null
 
   return <section className={doc?"edits-view cut-mode-on":"edits-view"} hidden={hidden} aria-label="Edits" onContextMenu={event=>openEditMenu(event,menus(),setMenu)}>
@@ -320,16 +320,16 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
           {able.assistant.on&&<div className="assistant-body" hidden={!!review}>
           <EditAssistant director={{
             view:director,
-            panel:library?<>{panelBlocked&&<button className="button small outline" onClick={()=>setLibrary(undefined)}>Back to AI to resolve the preview or locks</button>}
+            panel:library?<>{panelBlocked&&<button className="button small outline" onClick={()=>setLibrary(undefined)}>Back to AI to resolve the preview or locks</button>}{panelBlocked&&<p className="panel-why" role="status">{panelBlocked}</p>}
             {run&&!panelBlocked&&<button className="button small outline" onClick={()=>setLibrary(undefined)}>{director.error||'Editing preview · Back to AI'}</button>}
-            <div className="cut-panel" inert={panelBlocked}>{bin}</div></>:undefined,
+            <div className="cut-panel" inert={!!panelBlocked}>{bin}</div></>:undefined,
             ask:requestEdit,pass:firstRequest,
             chat:<Conversation d={director} scope={scope}/>,review:<ReviewBar d={director} doc={doc} keep={keep}/>,add:()=>void addFiles(),
             scope:<Scope d={director} doc={screen??doc} scope={scope} select={select}/>
           }} seed={seed} key={doc.id} onPreview={showDraft} onStyle={previewStyle} doc={run?.draft??doc} selected={selected} time={time} selection={aiSelection} peaks={timelinePeaks} focusSignal={askSignal}
             preferences={preferences} onPreferences={onPreferences} onOpenAiSettings={onOpenAiSettings}
-            onClearSelection={() => setWordSelection(null)} transcribe={{ run: onTranscribe, cancel: onCancelTranscribe }} onSaveVideo={saveVideo} onExportDraft={isTauri()?draft=>void renderDraft(draft):undefined} missing={missing}
-            videos={working=><VideoSet list={list} open={doc.id} busy={working||!!run||exporting!==null} onOpen={id=>void open_(id)} onExport={isTauri()?ids=>void renderAll(ids):undefined} />} />
+            onClearSelection={() => setWordSelection(null)} transcribe={{ run: onTranscribe, cancel: onCancelTranscribe }} onSaveVideo={saveVideo} onExportDraft={isTauri()?draft=>void renderDraft(draft):undefined} missing={missing} screen={()=>({...showing,doc:screen??doc,time,playing,selection:chosenIds,library,inspector:inspecting,pane,zoom:view.zoom,message:notice,exporting:exporting?.stage,cannotExport:able.renderer.why||exportBlock(showing,!total),transcribing,missing:[...missing],canUndo:history.current.past.length>0,canRedo:history.current.future.length>0})}
+            videos={working=><><VoiceLines doc={run?.draft??doc} apply={applyEdit} /><VideoSet list={list} open={doc.id} busy={working||!!run||exporting!==null} onOpen={id=>void open_(id)} onExport={isTauri()?ids=>void renderAll(ids):undefined} /></>} />
           </div>}
           {!able.assistant.on&&!review&&<div className="cut-panel">{bin}</div>}
         </div>
@@ -352,7 +352,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
           {changeNotes.length>0&&<div className="edit-diff" role="status" aria-live="polite"><strong>Changed by the preview</strong>{changeNotes.map(note=><span key={note}>{note}</span>)}</div>}
           {(pane==='transcript'||run)&&<div className={'cut-dock'+(pane==='transcript'?' only-words':'')}><Strip onReplace={next=>applyEdit(next,'Replace words')} only={pane==='transcript'} key={doc.id} d={director} doc={screen??doc} scope={scope} styles={able.styles.on} select={select} history={history.current.past} add={()=>void addFiles()} transcribe={id=>void transcribe(id)} picked={pickedRange} onPickWord={(start,extend)=>{const at=words.findIndex(w=>Math.abs(w.start-start)<1e-6);if(at>=0)pickWord(at,extend)}}/></div>}
           {!hidden&&pane==='timeline'&&<EditTimeline key="edit-timeline" missing={missing} onRelink={locate} onPickWord={pickOnLane} picked={pickedRange} changed={highlight} frame={frameBand} multi={chosenIds} snap={snap} onTrack={openTrack} onToggle={toggleTrack} doc={screen??doc} time={time} view={view} selected={selected} peaks={timelinePeaks} transcribing={transcribing}
-            onView={setView} onSeek={seek} onSelect={select} onMove={moveItem_} onResize={resizeItem_} onDropMedia={dropMedia}
+            onView={setView} onSeek={seek} onSelect={select} onMove={moveItem_} onResize={resizeItem_} onVolume={shapeVolume_} onDropMedia={dropMedia}
             onAddTrack={addTrack_} onRemoveTrack={removeTrack_} onTranscribe={id => void transcribe(id)}
             onSelectMany={selectMany} onMarkerMenu={(id,event)=>setMenu(markerMenu(event,id,{doc:targetDoc,apply:applyEdit,remove:id=>act('remove-marker',{id})}))} onMarker={(id,what)=>{const marker=doc.markers?.find(m=>m.id===id);if(!marker)return;if(what==='remove')act('remove-marker',{id});else{const label=window.prompt('Marker name',marker.label);if(label!==null)act('rename-marker',{at:marker.at,label:label.trim()})}}} />}
         </div>

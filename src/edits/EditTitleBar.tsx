@@ -52,19 +52,21 @@ export function EditSaveState({ doc, saveState, onRetry }: { doc: EditDocument |
   </>
 }
 
-/** Export, after the settings gear: shows progress while rendering and cancels when pressed again. */
-export function ExportButton({ exporting, able, idle, onExport }: {
+/** Export, after the settings gear: opens the export window, and shows how making or posting a video is going. */
+export function ExportButton({ exporting, posting, able, idle, onExport }: {
   exporting: ExportStage | null
+  /** How far the uploads are, or nothing when there are none. */
+  posting: number | null
   able: ReturnType<typeof editCapabilities>
-  /** True when there is nothing to export yet, or a preview is open. */
-  idle: boolean
+  /** Why there is nothing to export now; empty when there is. */
+  idle: string
   onExport: () => void
 }) {
-  const state = exportButton(exporting)
-  return <button type="button" className={'button primary small edit-export' + (exporting === null ? '' : ' running')}
-    title={able.renderer.why || undefined} disabled={(idle && exporting === null) || !able.renderer.on || state.disabled}
+  const state = exportButton(exporting, posting)
+  return <button type="button" className={'button primary small edit-export' + (state.busy ? ' running' : '')}
+    title={able.renderer.why || (exporting === null && idle) || undefined} disabled={(!!idle && exporting === null) || !able.renderer.on}
     onClick={onExport}><ArrowUpFromLine size={16} aria-hidden="true" /> {state.label}
-    {state.fill !== null && <i className="edit-export-fill" role="progressbar" aria-label="Export progress"
+    {state.fill !== null && <i className="edit-export-fill" role="progressbar" aria-label="Progress"
       aria-valuemin={0} aria-valuemax={100} aria-valuenow={state.fill} style={{ width: state.fill + '%' }} />}
     {state.fill === null && exporting !== null && <i className="edit-export-fill indeterminate" role="progressbar" aria-label="Export progress" style={{ width: '100%' }} />}</button>
 }

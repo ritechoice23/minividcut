@@ -1,3 +1,4 @@
+import { elapsedAt, sourceAt, sourceEnd, timelineAt } from './edit-time.ts'
 import {
   editDuration,
   mediaById,
@@ -218,12 +219,11 @@ export function matchedTime(a: Doc, b: Doc, time: number) {
     const source = timelineToSource(shot, time)
     // The same occurrence, wherever it moved or was trimmed to.
     if (dest && isClip(dest)) {
-      const rate = dest.props?.rate ?? 1
       // A held picture is the same moment all the way, so the place within it is kept.
       if (shot.props?.freeze || dest.props?.freeze) return dest.start + ((time - shot.start) * dest.length) / shot.length
-      if (dest.props?.reverse) return dest.start + Math.min(dest.length, Math.max(0, dest.length - (source - dest.sourceStart) / rate))
-      const destEnd = dest.sourceStart + dest.length * rate
-      if (source >= dest.sourceStart && source < destEnd) return dest.start + (source - dest.sourceStart) / rate
+      if (dest.props?.reverse) return dest.start + Math.min(dest.length, Math.max(0, elapsedAt(dest.props, sourceEnd(dest) - source)))
+      const destEnd = sourceEnd(dest)
+      if (source >= dest.sourceStart && source < destEnd) return timelineAt(dest, source)
       if (source >= destEnd) return dest.start + dest.length
       return dest.start
     }
@@ -313,7 +313,7 @@ export function* changes(base: Doc, q: Request): Generator<Frame> {
         !Number.isFinite(length) ||
         length > 86400 ||
         (shot.kind === 'clip' &&
-          shot.sourceStart + length * (shot.props?.rate ?? 1) > (mediaById(base, shot.media)?.duration ?? 0) + 0.001)
+          sourceAt(shot, shot.start + length) > (mediaById(base, shot.media)?.duration ?? 0) + 0.001)
       )
         throw Error('There is not enough source footage to hold that shot longer.')
       if (delta < 0 && speech.some((w) => w.start < source.start + source.length && w.end > source.start + length)) continue
@@ -438,9 +438,8 @@ export function musicBeats(doc: Doc, peaks: Record<string, number[]>) {
   if (item?.kind !== 'audio') return []
   const source = mediaById(doc, item.media)
   if (!source) return []
-  const rate = item.props?.rate ?? 1
   return detectBeats(peaks[doc.id + ':' + source.path] ?? [], source.duration)
-    .map((t) => item.start + (t - item.sourceStart) / rate)
+    .map((t) => timelineAt(item, t))
     .filter((t) => t >= item.start && t < item.start + item.length)
 }
 

@@ -3,6 +3,7 @@
 // its own state instead of a stuck "100%".
 
 export type ExportStage =
+  | { stage: 'outlining'; percent: number }
   | { stage: 'rendering'; percent: number }
   | { stage: 'finishing' }
   | { stage: 'canceling' }
@@ -13,9 +14,10 @@ export const renderingPercent = (done: number, total: number): ExportStage => ({
   percent: total > 0 ? Math.max(0, Math.min(99, Math.floor((done * 100) / total))) : 0,
 })
 
-export function exportButton(state: ExportStage | null): { label: string; fill: number | null; busy: boolean; disabled: boolean } {
-  if (!state) return { label: 'Export', fill: null, busy: false, disabled: false }
-  if (state.stage === 'canceling') return { label: 'Canceling…', fill: null, busy: true, disabled: true }
-  if (state.stage === 'finishing') return { label: 'Cancel · Finishing…', fill: null, busy: true, disabled: false }
-  return { label: 'Cancel · ' + state.percent + '%', fill: state.percent, busy: false, disabled: false }
+/** The button opens the export window, where an export is canceled, so it only says how things are going. */
+export function exportButton(state: ExportStage | null, posting: number | null = null): { label: string; fill: number | null; busy: boolean } {
+  if (!state) return posting === null ? { label: 'Export', fill: null, busy: false } : { label: `Posting ${posting}%`, fill: posting, busy: true }
+  if (state.stage === 'canceling') return { label: 'Canceling…', fill: null, busy: true }
+  if (state.stage === 'finishing') return { label: 'Finishing…', fill: null, busy: true }
+  return { label: `${state.stage === 'outlining' ? 'Outlining' : 'Exporting'} ${state.percent}%`, fill: state.percent, busy: true }
 }

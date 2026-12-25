@@ -17,6 +17,7 @@ import { tightenCuts } from './tighten.ts'
 import { touches, type Heard } from './listening.ts'
 import type { CaptionCue } from './captions'
 import type { Range } from './clip'
+import { sourceRange } from './edit-time.ts'
 
 export type EditFocus = 'cleanup' | 'hook'
 
@@ -89,7 +90,7 @@ export function tightenChanges(doc: EditDocument, heard: HeardMedia = new Map())
     const ranges: Range[] = []
     for (const clip of doc.items.filter(isClip)) {
       if (clip.media !== media.id) continue
-      ranges.push(...tightenCuts(media.transcript, { start: clip.sourceStart, end: clip.sourceStart + clip.length * (clip.props?.rate ?? 1) }, heard.get(media.id)))
+      ranges.push(...tightenCuts(media.transcript, sourceRange(clip), heard.get(media.id)))
     }
     const unique = ranges.filter((range, index) => ranges.findIndex(other => other.start === range.start && other.end === range.end) === index)
     if (!unique.length) continue

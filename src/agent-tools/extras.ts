@@ -1,5 +1,6 @@
 // What an assistant adds that is not in the footage: a logo, a closing frame, music, and smooth fades.
 
+import { sourceAt } from '../edit-time.ts'
 import { BRAND } from '../brand.ts'
 import { addMedia, addText, addTrack, freshId, isClip, laneItems, laneOf, mediaById, placeMedia, type ClipItem, type EditDocument, type Item, type Lane } from '../edit-doc.ts'
 import type { HandoffFile } from '../edit-handoff.ts'
@@ -128,8 +129,7 @@ export function addSound(doc: EditDocument, file: HandoffFile, given: { at: numb
 export function soundingParts(doc: EditDocument, from: number, to: number): { clip: ClipItem; at: number; start: number; seconds: number }[] {
   return doc.items.filter(isClip).filter(clip => !clip.props?.muted && !clip.props?.reverse && !clip.props?.freeze && !doc.tracks.find(track => track.id === clip.track)?.muted && clip.start < to && end(clip) > from)
     .sort((a, b) => a.start - b.start).map(clip => {
-      const rate = clip.props?.rate ?? 1
       const [first, last] = [Math.max(from, clip.start), Math.min(to, end(clip))]
-      return { clip, at: first, start: clip.sourceStart + (first - clip.start) * rate, seconds: (last - first) * rate }
+      return { clip, at: first, start: sourceAt(clip, first), seconds: sourceAt(clip, last) - sourceAt(clip, first) }
     }).filter(part => part.seconds >= 0.3)
 }

@@ -7,9 +7,13 @@ import type { EditDocument, Item, Media } from './edit-doc.ts'
 export type WordSelection = { anchor: number; focus: number }
 
 /** The panel beside the rail: the files of this edit, or one of the libraries. */
-export function EditLibrary({ panel: shelf, doc, selectedItem, pick, onStyle, onTake, fromClips, transcribing, missing, adding, onAddFiles, onUseClips, onPlace, onMenu, onTranscribe }: {
+export function EditLibrary({ panel: shelf, doc, selectedItem, pick, onStyle, onTake, apply, seek, time, fromClips, transcribing, missing, adding, onAddFiles, onUseClips, onPlace, onMenu, onTranscribe }: {
   panel: Shelf
   doc: EditDocument
+  /** Changes the edit on screen. */
+  apply: (next: EditDocument, label: string) => boolean
+  seek: (time: number) => void
+  time: number
   selectedItem: Item | undefined
   pick: PickAsset
   onStyle: (recipe: Recipe) => void
@@ -30,7 +34,7 @@ export function EditLibrary({ panel: shelf, doc, selectedItem, pick, onStyle, on
     <div className="studio-bin">
       {shelf === 'Media'
         ? <MediaShelf doc={doc} fromClips={fromClips} transcribing={transcribing} missing={missing} adding={adding} onAddFiles={onAddFiles} onUseClips={onUseClips} onPlace={onPlace} onMenu={onMenu} />
-        : <EditShelf key={shelf} tab={shelf} doc={doc} item={selectedItem} pick={pick} add={onAddFiles} transcribe={onTranscribe} transcribing={transcribing} onTake={onTake} onStyle={onStyle} />}
+        : <EditShelf key={shelf} tab={shelf} doc={doc} apply={apply} seek={seek} time={time} item={selectedItem} pick={pick} add={onAddFiles} transcribe={onTranscribe} transcribing={transcribing} onTake={onTake} onStyle={onStyle} />}
     </div>
   </aside>
 }

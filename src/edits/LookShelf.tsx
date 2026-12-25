@@ -85,7 +85,7 @@ function LookSample({ tab, label, playing, onStop }: { tab: LookTab; label: stri
   return <SampleCanvas sample={sample} playing={playing} onStop={onStop} width={tab === 'Captions' || tab === 'Text' ? 320 : 240} />
 }
 
-function ShapeSample({ kind }: { kind: ShapeKind }) {
+export function ShapeSample({ kind }: { kind: ShapeKind }) {
   const { width, height, color } = shapeStart(kind)
   const size = Math.min(92 / width, 56 / height)
   return <svg viewBox="-60 -36 120 72" aria-hidden="true"><path d={shapeOutline(kind, width * size, Math.max(3, height * size), kind === 'polygon' ? 6 : 5, 0)} fill={color} /></svg>

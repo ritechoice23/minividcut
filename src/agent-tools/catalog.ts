@@ -14,7 +14,7 @@ const text = (description: string): Schema => ({ type: 'string', description })
 const count = (description: string): Schema => ({ type: 'integer', description, minimum: 0, maximum: 1_000_000 })
 const ids = (description: string): Schema => ({ type: 'array', items: { type: 'string' }, description, minItems: 1, maxItems: 300 })
 const object = (properties: Record<string, Schema>, required: string[] = []): Schema => ({ type: 'object', properties, required, additionalProperties: false })
-const REASON = text('Why, in a few plain words the person will read')
+const REASON = text('Why, for the person')
 const change = (properties: Record<string, Schema>, required: string[] = []) => object({ ...properties, reason: REASON }, [...required, 'reason'])
 const tool = (name: string, description: string, inputSchema: Schema): ToolDef => ({ name, description, inputSchema })
 
@@ -37,6 +37,9 @@ export const READ_TOOLS: readonly ToolDef[] = [
   tool('about-minividcut', 'MiniVidCut, the app you work in: its name, description, web addresses, colours and logo. For videos about it, or when asked to credit it.', object({})),
   tool('find-music', 'Searches the free library for music or sound effects. Downloads nothing; add-music does.', object({ words: text('One to three words, such as calm piano'), kind: { type: 'string', enum: ['music', 'effect'], description: 'music when left out' }, page: { type: 'integer', description: 'For more results', minimum: 1, maximum: 50 } }, ['words'])),
   tool('listen-again', 'Listens afresh to up to 30 seconds of the edit exactly as cut, and compares that with the known words. For a first or last word that may be clipped, or a phrase that looks misheard.', object({ from: time('From this second'), to: time('To this second') }, ['from', 'to'])),
+  tool('measure-mix', 'Mixes the sound as an export does and says, for every spoken stretch with music under it, how loud the voice and the music are and how far apart, and whether the whole mix is too loud. Use it after adding music or changing volumes, because you cannot hear.', object({})),
+  tool('read-screen', 'What the window shows the person right now: open panels, selection, messages, what is greyed out or blocked and why. For questions such as why something cannot be clicked or where something went.', object({})),
+  tool('find-element', 'Searches the drawn graphics, buttons, backgrounds and shapes that come with the app, with the parts that can be recolored. add-element places a graphic, add-shape a shape.', object({ words: text('Such as christmas; everything when left out') })),
   tool('check-edit', 'Looks for mistakes: words cut in half, gaps in the picture, long pauses, text that is too short, too wide, off the frame or on top of captions, music over speech. Also finds black or frozen pictures, voices far apart in volume, bare cuts within a shot and shots of one length.', object({ target: time('Length asked for in seconds, if any') })),
 ]
 
@@ -85,6 +88,7 @@ const EDIT_TOOLS: readonly ToolDef[] = [
     name: text('A short title a viewer would understand'), then: { type: 'string', enum: ['start-over', 'carry-on'], description: 'start-over when left out' },
   }, ['name'])),
   tool('center-speaker', 'Finds the face in video clips and moves the picture so that it sits in the middle of the frame. For wide footage in a tall video.', change({ items: ids('Ids of video clips') }, ['items'])),
+  tool('balance-music', 'Measures the mix and lets the music dip further under every line it is too close to. The voices, and the music between lines, stay as they are.', change({})),
   tool('match-volume', 'Measures how loud the recordings are and turns the louder ones down to the quietest. Music without words is left alone.', change({})),
   tool('fade', 'Fades pictures, texts or shapes in or out, so that they blend with what is under them. For sounds use set-fade.', change({
     items: ids('Item ids'), in: { type: 'number', description: 'Seconds to fade in', minimum: 0, maximum: 10 }, out: { type: 'number', description: 'Seconds to fade out', minimum: 0, maximum: 10 },
@@ -99,7 +103,7 @@ const EDIT_TOOLS: readonly ToolDef[] = [
   })),
   tool('add-music', 'Downloads a track from find-music and lays it under the edit, repeating to the end and lower under speech. Effects play once.', change({
     track: text('Track id from find-music'), kind: { type: 'string', enum: ['music', 'effect'], description: 'music when left out' }, at: time('Where it starts; 0 when left out'),
-    length: { type: 'number', description: 'Seconds; to the end when left out', minimum: 0.2, maximum: MAX_TIME }, volume: { type: 'number', description: 'In dB; -18 for music and -8 for effects when left out', minimum: -60, maximum: 0 },
+    length: { type: 'number', description: 'Seconds; to the end when left out', minimum: 0.2, maximum: MAX_TIME }, volume: { type: 'number', description: 'In dB; -18 for music and -8 for effects when left out', minimum: -60, maximum: 12 },
   }, ['track'])),
   tool('export-video', 'Only when the person asks you to export. When you are done, their Save window opens for the finished draft; they choose where it goes.', object({})),
   tool('step-back', 'Takes back your last change, when it went too far. It never touches what the person did.', object({})),
@@ -111,7 +115,9 @@ const EDIT_TOOLS: readonly ToolDef[] = [
 
 const LEFT_OUT = new Set(['link'])
 const paramSchema = (param: Param): Schema => ({
-  type: param.type === 'number' ? 'number' : param.type === 'flag' ? 'boolean' : 'string', description: param.hint,
+  type: param.type === 'number' ? 'number' : param.type === 'flag' ? 'boolean' : 'string',
+  // The limits are given as numbers below, so the words do not repeat them.
+  description: param.name === 'item' ? 'Item id, else the selected one' : param.min !== undefined && param.max !== undefined ? param.hint.replace(/,? -?\d+ to \d+(?= \(|;|$)/, '') : param.hint,
   ...(param.choices ? { enum: param.choices } : {}), ...(param.min !== undefined ? { minimum: param.min } : {}),
   ...(param.max !== undefined ? { maximum: param.max } : param.name === 'at' || param.name === 'start' || param.name === 'end' ? { maximum: MAX_TIME } : {}),
 })
@@ -119,13 +125,21 @@ const paramSchema = (param: Param): Schema => ({
 /** Actions on an item also take a list, so one look over thirty clips is one step. */
 export const takesMany = (params: readonly Param[]) => params.some(param => param.name === 'item')
 
+/** Lists of names that two tools share are written out in one of them. The action itself still checks the name. */
+const NAMED_IN: Record<string, string> = { 'add-text.style': 'One of the styles of set-title-style', 'set-captions.font': 'One of the fonts of set-typography', 'add-element.element': 'Name from find-element' }
+const slim = (action: string, param: Param): Param => NAMED_IN[`${action}.${param.name}`] ? { ...param, type: 'text', hint: NAMED_IN[`${action}.${param.name}`], choices: undefined } : param
+
 const actionTools = (): ToolDef[] => ACTIONS.filter(action => !LEFT_OUT.has(action.id)).map(action => tool(action.id, action.description, change({
-  ...Object.fromEntries(action.params.map(param => [param.name, paramSchema(param)])),
-  ...(takesMany(action.params) ? { items: ids('Several item ids, to do the same to each') } : {}),
+  // Every listing names items by id, so the number of a scene is only for people.
+  ...Object.fromEntries(action.params.filter(param => param.name !== 'scene').map(param => [param.name, paramSchema(slim(action.id, param))])),
+  ...(takesMany(action.params) ? { items: ids('Or several ids') } : {}),
 }, action.params.filter(param => !param.optional).map(param => param.name))))
 
-export function toolList(pictures: boolean): ToolDef[] {
-  const own = [...READ_TOOLS, ...(pictures ? LOOK_TOOLS : []), ...EDIT_TOOLS]
+/** Only offered when the person allowed it. */
+export const WINDOW_TOOL = tool('look-at-window', 'One picture of the MiniVidCut window as it is on their screen. Only when they ask about the window and read-screen does not explain it, such as text that overlaps or a button that is cut off.', object({}))
+
+export function toolList(pictures: boolean, window = false): ToolDef[] {
+  const own = [...READ_TOOLS, ...(window ? [WINDOW_TOOL] : []), ...(pictures ? LOOK_TOOLS : []), ...EDIT_TOOLS]
   const names = new Set(own.map(entry => entry.name))
   return [...own, ...actionTools().filter(entry => !names.has(entry.name))]
 }

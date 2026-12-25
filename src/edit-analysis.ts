@@ -1,3 +1,4 @@
+import {sourceAt} from './edit-time.ts'
 import {type EditDocument, type ClipItem, isVisual, isTimed, mediaById,trackWords} from './edit-doc.ts'
 import {position,type Motion} from './edit-properties.ts'
 import {recipes,type Recipe} from './edit-styles.ts'
@@ -106,10 +107,10 @@ export function alignCuts(doc:EditDocument,beats:number[]){
     const at=beats.reduce((best,t)=>Math.abs(t-b.start)<Math.abs(best-b.start)?t:best,Infinity)
     const delta=at-b.start
     if(Math.abs(delta)>.26||a.length+delta<.25||b.length-delta<.25||words.some(w=>w.start<at&&w.end>at))continue
-    if(isTimed(a)&&a.sourceStart+(a.length+delta)*(a.props?.rate??1)>mediaById(doc,a.media)!.duration)continue
-    if(isTimed(b)&&b.sourceStart+delta*(b.props?.rate??1)<0)continue
+    if(isTimed(a)&&sourceAt(a,a.start+a.length+delta)>mediaById(doc,a.media)!.duration)continue
+    if(isTimed(b)&&(b.props?.speeds?.length||sourceAt(b,b.start+delta)<0))continue
+    if(isTimed(b))b.sourceStart=sourceAt(b,b.start+delta)
     a.length+=delta;b.length-=delta;b.start=at
-    if(isTimed(b))b.sourceStart+=delta*(b.props?.rate??1)
   }
  }
  return {...doc,items}

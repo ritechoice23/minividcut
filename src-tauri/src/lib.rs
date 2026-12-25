@@ -10,6 +10,9 @@ mod closing;
 mod clip_color;
 mod dictation;
 mod edit_assets;
+mod edit_mix;
+mod edit_outline;
+mod edit_tempo;
 mod edit_render;
 mod export_batch;
 mod freesound;
@@ -96,6 +99,10 @@ pub fn run() {
             recording::commands::recording_look,
             recording::commands::recording_turn,
             recording::commands::recording_cutout,
+            edit_outline::outline_of,
+            edit_outline::outline_make,
+            edit_outline::outline_cancel,
+            edit_outline::outline_part,
             recording::cutout::commands::cutout_models,
             recording::cutout::commands::cutout_install,
             recording::cutout::commands::cutout_choose,
@@ -188,8 +195,11 @@ pub fn run() {
             edit_assets::edit_subtitles,
             edit_assets::edit_read_subtitles,
             edit_assets::edit_missing_media,
+            edit_assets::save_thumbnail,
             edit_assets::brand_files,
             captions::listen_again,
+            edit_mix::edit_mix_report,
+            recording::look::look_at_window,
             edit_render::edit_export_start,
             edit_render::edit_export_frame,
             edit_render::edit_export_end,
@@ -243,6 +253,9 @@ pub fn run() {
             youtube::youtube_stage_folder,
             youtube::youtube_discard_staged,
             youtube::youtube_files_exist,
+            youtube::thumbnail::youtube_keep_thumbnail,
+            youtube::thumbnail::youtube_set_thumbnail,
+            edit_assets::show_exported_video,
             open_external,
             tiktok::tiktok_status,
             tiktok::tiktok_connect,

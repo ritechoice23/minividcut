@@ -43,6 +43,27 @@ pub struct Sound {
     /// Seconds to dip and to recover on each side of a speech region.
     #[serde(default = "default_duck_fade")]
     duck_fade: f64,
+    /// Volume points: seconds into the sound, and dB on top of `gain`.
+    #[serde(default)]
+    levels: Vec<[f64; 2]>,
+    /// Speed points: seconds into the sound, and the speed there. They take the place of `rate`.
+    #[serde(default)]
+    speeds: Vec<[f64; 2]>,
+}
+
+impl Sound {
+    pub(crate) fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+/// The filters that mix these sounds, without their last label, or nothing when none can be heard.
+/// The files hold sounds mixed ahead of time and must be kept until the command has ended.
+pub(crate) fn mix_graph(cmd: &mut std::process::Command, sounds: Vec<Sound>) -> Result<(Option<String>, Vec<NamedTempFile>), String> {
+    let mut files = Vec::new();
+    let sounds = premix(audible(sounds)?, &mut files)?;
+    let graph = if sounds.is_empty() { None } else { Some(mix_inputs(cmd, &sounds, 0, 0.)?) };
+    Ok((graph, files))
 }
 
 fn default_noise() -> f64 {
@@ -103,6 +124,29 @@ fn duck_filters(regions: &[[f64; 2]], level: f64, fade: f64) -> String {
         })
         .collect::<Vec<_>>()
         .join(",")
+}
+
+/// The volume between points, changing evenly in dB from one to the next. It is written as the level of
+/// the first point plus what each stretch adds, so that a long list can be split over several filters,
+/// whose changes multiply.
+fn level_filters(levels: &[[f64; 2]]) -> String {
+    let Some([_, first]) = levels.first() else { return String::new() };
+    let mut terms = vec![format!("({first})")];
+    for pair in levels.windows(2) {
+        let ([a, from], [b, to]) = (pair[0], pair[1]);
+        if b - a < 1e-6 || (to - from).abs() < 1e-9 {
+            // Two points at one moment are a jump.
+            if (to - from).abs() >= 1e-9 {
+                terms.push(format!("({})*gte(t,{b})", to - from));
+            }
+            continue;
+        }
+        terms.push(format!("({})*clip((t-{a})/{},0,1)", to - from, b - a));
+    }
+    terms
+        .chunks(24)
+        .map(|group| format!(",volume=eval=frame:volume='pow(10,({})/20)'", group.join("+")))
+        .collect()
 }
 
 /// What the webview sends for each frame.
@@ -173,6 +217,18 @@ fn audible(sounds: Vec<Sound>) -> Result<Vec<Sound>, String> {
         {
             return Err("Invalid audio envelope.".into());
         }
+        if s.levels.len() > 200
+            || s.levels.iter().any(|[at, db]| !(0.0..=172800.).contains(at) || !(-60.0..=12.).contains(db))
+            || s.levels.windows(2).any(|pair| pair[1][0] < pair[0][0])
+        {
+            return Err("Invalid volume points.".into());
+        }
+        if s.speeds.len() > 200
+            || s.speeds.iter().any(|[at, rate]| !(0.0..=172800.).contains(at) || !(0.25..=4.).contains(rate))
+            || s.speeds.windows(2).any(|pair| pair[1][0] < pair[0][0])
+        {
+            return Err("Invalid speed points.".into());
+        }
         if s.duck.iter().any(|[a, b]| !a.is_finite() || !b.is_finite() || b <= a) {
             return Err("Invalid ducking region".into());
         }
@@ -191,6 +247,13 @@ fn audible(sounds: Vec<Sound>) -> Result<Vec<Sound>, String> {
 /// Mixes groups of sounds into files until few enough are left for one command. Each file
 /// covers only the time its own sounds play in.
 fn premix(mut sounds: Vec<Sound>, files: &mut Vec<NamedTempFile>) -> Result<Vec<Sound>, String> {
+    for s in sounds.iter_mut().filter(|s| !s.speeds.is_empty()) {
+        let file = crate::edit_tempo::bent(&s.path, s.source_start, s.repeats, s.reverse, &s.speeds, s.length)?;
+        s.path = file.path().to_path_buf();
+        (s.source_start, s.rate, s.reverse, s.repeats) = (0., 1., false, 0);
+        s.speeds.clear();
+        files.push(file);
+    }
     while sounds.len() > MAX_SOUNDS {
         sounds.sort_by(|a, b| a.start.total_cmp(&b.start));
         let mut groups = Vec::new();
@@ -234,6 +297,7 @@ fn premix(mut sounds: Vec<Sound>, files: &mut Vec<NamedTempFile>) -> Result<Vec<
                 duck: Vec::new(),
                 duck_level: default_duck_level(),
                 duck_fade: default_duck_fade(),
+                levels: Vec::new(), speeds: Vec::new(),
             });
             files.push(file);
         }
@@ -269,6 +333,7 @@ fn mix_inputs(cmd: &mut std::process::Command, sounds: &[Sound], opened: usize, 
             graph += &format!(",{}", crate::edit_assets::noise_filter(s.noise))
         }
         graph += &format!(",volume={}", s.gain);
+        graph += &level_filters(&s.levels);
         if s.fade_in > 0. {
             graph += &format!(",afade=t=in:d={}", s.fade_in.min(s.length))
         }
@@ -606,6 +671,7 @@ mod tests {
             duck: vec![[0.25, 0.4]],
             duck_level: 0.251189,
             duck_fade: 0.2,
+            levels: Vec::new(), speeds: Vec::new(),
         };
         let mut second = sound.clone();
         second.start = 0.75;
@@ -651,6 +717,7 @@ mod tests {
             path: dir.path().join("tone.wav"),
             start: 0., source_start: 0.8, length: 1., gain: 1.,
             fade_in: 0., fade_out: 0., rate: 1., reverse: false, enhance: false, noise: 10., repeats: 1, duck: vec![], duck_level: 0.251189, duck_fade: 0.2,
+ levels: Vec::new(), speeds: Vec::new(),
         };
         let mut session = begin(looped.clone(), 30, vec![music]).unwrap();
         for _ in 0..30 {
@@ -713,6 +780,7 @@ mod tests {
             duck: vec![],
             duck_level: 0.251189,
             duck_fade: 0.2,
+            levels: Vec::new(), speeds: Vec::new(),
         };
         let path = dir.path().join("split.mp4");
         let mut render = begin(path.clone(), 202, vec![part(0., 0., 1.8), part(1.8, 1.8, 4.93)]).unwrap();
@@ -747,6 +815,7 @@ mod tests {
             start: if at < 200 { at as f64 * 0.025 } else { 10. + at as f64 * 0.025 },
             source_start: 0.1, length: 0.01, gain: 1., fade_in: 0., fade_out: 0., rate: 1., reverse: false,
             enhance: false, noise: 10., repeats: 0, duck: vec![], duck_level: 0.251189, duck_fade: 0.2,
+ levels: Vec::new(), speeds: Vec::new(),
         }).collect();
         let path = dir.path().join("many.mp4");
         let mut render = begin(path.clone(), 600, sounds).unwrap();
@@ -961,6 +1030,7 @@ mod tests {
             duck: vec![[1., 2.]],
             duck_level: 0.251189,
             duck_fade: 0.2,
+            levels: Vec::new(), speeds: Vec::new(),
         };
         let mut render = begin(out.clone(), 60, vec![sound]).unwrap();
         for _ in 0..60 {
@@ -1053,6 +1123,7 @@ mod tests {
             duck: regions,
             duck_level: 0.251189,
             duck_fade: 0.2,
+            levels: Vec::new(), speeds: Vec::new(),
         };
         let mut render = begin(out.clone(), 60, vec![sound]).unwrap();
         for _ in 0..60 {

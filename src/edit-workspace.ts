@@ -1,3 +1,4 @@
+import { graphicOf } from './edit-graphics.ts'
 import { addText, EFFECTS, isVisual, mediaById, setMediaTranscript, type EditDocument, type EffectKind, type Item, type Media } from './edit-doc.ts'
 import { filters, titles, type Props } from './edit-properties.ts'
 import { CAPTION_SETTINGS } from './edit-caption-look.ts'
@@ -33,11 +34,14 @@ const panels = {
   shape: ['Shape', 'Layout', 'Motion', 'Timing'],
   layer: ['Effects', 'Layout', 'Motion', 'Timing'],
 } as const
-export type InspectorTab = typeof panels[keyof typeof panels][number] | 'Design'
+const ELEMENT_TABS = ['Parts', 'Layout', 'Motion', 'Timing'] as const
+/** A background always fills the frame, so there is nothing to place or move. */
+const BACK_TABS = ['Parts', 'Timing'] as const
+export type InspectorTab = typeof panels[keyof typeof panels][number] | 'Design' | 'Parts'
 export const inspectorTabs = (kind: Item['kind']): readonly InspectorTab[] => panels[kind]
 /** The tabs of one item. A short from Clips that brought its design along has a tab for it. */
 export const itemTabs = (item: Item): readonly InspectorTab[] =>
-  item.kind === 'clip' && item.design?.length ? [...panels.clip, 'Design'] : panels[item.kind]
+  item.kind === 'clip' && item.design?.length ? [...panels.clip, 'Design'] : item.kind === 'text' && graphicOf(item.props?.sticker) ? (graphicOf(item.props?.sticker)!.back ? BACK_TABS : ELEMENT_TABS) : panels[item.kind]
 
 /** The properties each tab holds, so a tab can be reset without touching the others. */
 const tabProps: Record<InspectorTab, readonly (keyof Props)[]> = {
@@ -45,13 +49,14 @@ const tabProps: Record<InspectorTab, readonly (keyof Props)[]> = {
   Colors: ['filter', 'intensity', 'warmth', 'contrast', 'saturation', 'brightness'],
   Captions: ['caption', ...CAPTION_SETTINGS],
   Effects: ['fx', 'fxOff'],
-  Cutout: ['mask', 'chroma'],
+  Cutout: ['behind', 'mask', 'chroma'],
   Design: [],
   Motion: ['animation', 'motion', 'easing', 'direction'],
-  Audio: ['gain', 'fadeIn', 'fadeOut', 'muted', 'duck', 'duckLevel', 'enhance'],
-  Timing: ['reverse'],
+  Audio: ['gain', 'levels', 'fadeIn', 'fadeOut', 'muted', 'duck', 'duckLevel', 'enhance'],
+  Timing: ['reverse', 'speeds'],
   Text: ['title', 'font', 'size', 'weight', 'align', 'italic', 'tracking', 'outline', 'outlineColor', 'boxOpacity', 'boxColor', 'color'],
   Shape: [],
+  Parts: ['parts', 'size'],
 }
 
 // Two effects only change colour. They are offered with the filters, one look at a time, but keep

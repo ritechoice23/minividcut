@@ -101,7 +101,7 @@ fn check_export(cancel: &AtomicBool) -> Result<()> {
 pub struct VideoInfo {
     bytes: u64,
     #[serde(skip)]
-    frame_rate: f64,
+    pub(crate) frame_rate: f64,
     path: PathBuf,
     name: String,
     pub(crate) duration: f64,

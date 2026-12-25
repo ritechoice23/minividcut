@@ -16,6 +16,10 @@ import { normalizeDesignLayers, DESIGN_MAX_LAYERS, type DesignLayer } from './de
 import { EFFECTS, TRANSITIONS, type EffectKind, type TransitionKind } from './edit-effects.ts'
 import { SHAPES, type ShapeKind } from './edit-shapes.ts'
 import { properties, position, type Props } from './edit-properties.ts'
+import { parseLines, type Line } from './edit-line-type.ts'
+import { laterLevels } from './edit-levels.ts'
+import { parsePost, parseThumbs, type Post, type Thumb } from './edit-post.ts'
+import { elapsedAt, laterSpeeds, played, sourceAt, sourceEnd, sourceRange, timelineAt } from './edit-time.ts'
 import { isWholeCaption, wordsIn } from './tighten.ts'
 
 export const EDIT_VERSION = 4
@@ -108,6 +112,11 @@ export type EditDocument = {
   tracks: Track[]
   items: Item[]
   markers?: Marker[]
+  /** The words for posting it, and the designs of its thumbnail. */
+  post?: Post
+  thumbs?: Thumb[]
+  /** Lines waiting to be recorded. */
+  lines?: Line[]
   createdAt: number
   updatedAt: number
 }
@@ -184,7 +193,7 @@ export function relinkMedia(doc: EditDocument, id: string, found: Pick<Media, 'k
   if (found.kind !== media.kind) throw Error('Choose the same type of media with enough footage for every occurrence.')
   const needed = doc.items.reduce(
     (most, item) => 'sourceStart' in item && item.media === id && !(item.kind === 'audio' && item.loop)
-      ? Math.max(most, item.sourceStart + item.length * (item.props?.rate ?? 1)) : most,
+      ? Math.max(most, sourceEnd(item)) : most,
     0,
   )
   if (needed > found.duration + 0.01) throw Error('Choose the same type of media with enough footage for every occurrence.')
@@ -235,19 +244,17 @@ export function visualsAt(doc: EditDocument, time: number): Visual[] {
 export const topVisualAt = (doc: EditDocument, time: number): Visual | undefined => visualsAt(doc, time)[0]
 
 export function timelineToSource(item: Timed, time: number) {
-  const rate = item.props?.rate ?? 1
   const elapsed = Math.min(Math.max(time, item.start), end(item)) - item.start
   if (item.props?.freeze) return item.sourceStart
   // A reversed item shows the end of its source range first.
-  if (item.props?.reverse) return item.sourceStart + (item.length - elapsed) * rate
-  return item.sourceStart + elapsed * rate
+  if (item.props?.reverse) return sourceEnd(item) - played(item.props, elapsed)
+  return item.sourceStart + played(item.props, elapsed)
 }
 /** Where in the media a piece cut from an item starts, for the piece covering timeline [from, from + length]. */
 export function pieceSource(item: Timed, from: number, length: number) {
-  const rate = item.props?.rate ?? 1
   if (item.props?.freeze) return item.sourceStart
-  if (item.props?.reverse) return round(item.sourceStart + (end(item) - from - length) * rate)
-  return round(item.sourceStart + (from - item.start) * rate)
+  if (item.props?.reverse) return round(sourceEnd(item) - played(item.props, from + length - item.start))
+  return round(sourceAt(item, from))
 }
 
 /** Every place on the timeline that shows part of the media range. A range used twice appears twice. */
@@ -257,11 +264,11 @@ export function sourceToTimeline(doc: EditDocument, mediaId: string, range: Rang
     // A held picture shows one moment, and no stretch of its media.
     if (clip.media !== mediaId || clip.props?.freeze) continue
     const from = Math.max(range.start, clip.sourceStart)
-    const to = Math.min(range.end, clip.sourceStart + clip.length * (clip.props?.rate ?? 1))
+    const to = Math.min(range.end, sourceEnd(clip))
     if (to - from <= 1e-6) continue
-    const [start, finish] = [(from - clip.sourceStart) / (clip.props?.rate ?? 1), (to - clip.sourceStart) / (clip.props?.rate ?? 1)]
+    const [start, finish] = [elapsedAt(clip.props, from - clip.sourceStart), elapsedAt(clip.props, to - clip.sourceStart)]
     // Played backwards, what comes last in the media is shown first.
-    found.push(clip.props?.reverse ? { start: end(clip) - finish, end: end(clip) - start } : { start: clip.start + start, end: clip.start + finish })
+    found.push(clip.props?.reverse ? { start: clip.start + elapsedAt(clip.props, sourceEnd(clip) - to), end: clip.start + elapsedAt(clip.props, sourceEnd(clip) - from) } : { start: clip.start + start, end: clip.start + finish })
   }
   return found.sort((a, b) => a.start - b.start)
 }
@@ -285,13 +292,13 @@ export function trackWords(doc: EditDocument, track: string): CaptionWord[] {
     const cached = clipWordCache.get(clip)
     if (cached && cached.cues === cues && cached.language === media.language) { words.push(...cached.words); continue }
     const mine: CaptionWord[] = []
-    const range = { start: clip.sourceStart, end: clip.sourceStart + clip.length * (clip.props?.rate ?? 1) }
+    const range = sourceRange(clip)
     for (const word of wordsIn(cues, range)) {
       // A word that a cut runs through belongs to the half holding most of it, so it shows once.
       const middle = (word.start + word.end) / 2
       if (middle < range.start || middle >= range.end) continue
-      const start = clip.start + (Math.max(word.start, range.start) - range.start) / (clip.props?.rate ?? 1)
-      const finish = clip.start + (Math.min(word.end, range.end) - range.start) / (clip.props?.rate ?? 1)
+      const start = timelineAt(clip, Math.max(word.start, range.start))
+      const finish = timelineAt(clip, Math.min(word.end, range.end))
       if (finish - start >= 0.02) mine.push({ text: word.text, start, end: finish })
     }
     clipWordCache.set(clip, { cues, language: media.language, words: mine })
@@ -387,7 +394,12 @@ export function addText(doc: EditDocument, where: { track: string; start: number
 
 /** The movement of a piece that begins `cut` seconds into an item: it goes on from where it was. */
 const laterMotion = (props: Props, cut: number): Props =>
-  ({ ...props, motion: [{ ...position(props, cut), at: 0 }, ...(props.motion ?? []).filter(k => k.at > cut).map(k => ({ ...k, at: k.at - cut }))] })
+  ({ ...props,
+    ...(props.motion?.length ? { motion: [{ ...position(props, cut), at: 0 }, ...props.motion.filter(k => k.at > cut).map(k => ({ ...k, at: k.at - cut }))] } : {}),
+    ...(props.levels?.length ? { levels: laterLevels(props.levels, cut) } : {}),
+    ...(props.speeds?.length ? { speeds: laterSpeeds(props.speeds, cut) } : {}) })
+/** Whether an item has settings that change while it plays. */
+const changes = (props?: Props) => !!(props?.motion?.length || props?.levels?.length || props?.speeds?.length)
 
 /** Cuts one item in two at `time`. Footage keeps its effects; the second half has no transition. */
 export function splitAt(doc: EditDocument, id: string, time: number): EditDocument {
@@ -396,7 +408,7 @@ export function splitAt(doc: EditDocument, id: string, time: number): EditDocume
   const cut = round(time - item.start)
   const second = { ...item, id: freshId(doc), start: round(item.start + cut), length: round(item.length - cut) } as Item
   if (isTimed(item) && isTimed(second)) second.sourceStart = pieceSource(item, time, round(item.length - cut))
-  if (item.props?.motion?.length) second.props = laterMotion(item.props, cut)
+  if (changes(item.props)) second.props = laterMotion(item.props!, cut)
   if (isVisual(second)) delete second.transition
   const first: Item = { ...item, length: cut }
   if (isTimed(item) && isTimed(first) && (item.props?.reverse || item.props?.freeze)) first.sourceStart = pieceSource(item, item.start, cut)
@@ -438,7 +450,7 @@ export function rippleDelete(doc: EditDocument, range: Range, tracks?: readonly 
         const part = { ...item, id: before > MIN_ITEM ? nextId() : item.id, start: round(from), length: round(after), sourceStart: pieceSource(item, to, after) }
         // A transition belongs to the start of a clip, and this piece no longer starts where the clip did.
         if (isClip(part)) delete part.transition
-        if (item.props?.motion?.length) part.props = laterMotion(item.props, round(to - item.start))
+        if (changes(item.props)) part.props = laterMotion(item.props!, round(to - item.start))
         items.push(part)
       }
     } else {
@@ -639,9 +651,9 @@ function parseItem(value: unknown, media: ReadonlyMap<string, Media>, tracks: Re
   if (!source) return null
   if (item.kind === 'image') return source.kind === 'image' ? { ...base, kind: 'image', media: source.id, ...parseVisualExtras(item) } : null
   if ((item.kind !== 'clip' && item.kind !== 'audio') || !finite(item.sourceStart) || item.sourceStart < 0) return null
-  if (item.kind === 'audio' && source.kind === 'audio' && item.loop === true)
+  if (item.kind === 'audio' && source.kind !== 'image' && item.loop === true)
     return { ...base, kind: 'audio', media: source.id, sourceStart: item.sourceStart % source.duration, loop: true }
-  if (!base.props?.freeze && item.sourceStart + item.length * (base.props?.rate ?? 1) > source.duration + 0.01) return null
+  if (!base.props?.freeze && item.sourceStart + played(base.props, item.length) > source.duration + 0.01) return null
   if (base.props?.freeze && item.sourceStart > source.duration + 0.01) return null
   if (item.kind === 'audio') return source.kind === 'audio' || source.kind === 'video' ? { ...base, kind: 'audio', media: source.id, sourceStart: item.sourceStart } : null
   // Shared and clip-specific artwork each have their own layer allowance in Clips.
@@ -693,8 +705,10 @@ export function parseEditReport(raw: string | null): ParsedEdit {
           markers.push({ id: m.id, at: round(m.at), label: text(m.label, 60), ...(typeof m.color === 'string' && /^#[0-9a-f]{6}$/i.test(m.color) ? { color: m.color } : {}), ...((MARK_STATES as readonly unknown[]).includes(m.state) ? { state: m.state as MarkState } : {}) })
       }
     }
+    const [post, thumbs, lines] = [parsePost(data.post), parseThumbs(data.thumbs), parseLines(data.lines)]
     return {
       doc: {
+        ...(post && { post }), ...(thumbs && { thumbs }), ...(lines && { lines }),
         ...(markers.length ? { markers: markers.sort((a, b) => a.at - b.at) } : {}),
         version: EDIT_VERSION, id: data.id, name: cleanEditName(text(data.name, 400)) || 'Untitled edit',
         format: data.format === 'landscape' ? 'landscape' : 'portrait', media: [...media.values()], tracks, items,

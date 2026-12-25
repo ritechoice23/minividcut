@@ -1,8 +1,10 @@
 import { useMemo, useCallback, useEffect, useRef, useState } from 'react'
 import { editDuration, timelineToSource, isTimed, type EditDocument } from './edit-doc.ts'
+import { rateAt } from './edit-time.ts'
 import { matchedTime } from './edit-director.ts'
 
 import { compileMix, mixLevel, frameLayers } from './edit-render.ts'
+import { setLevelOf } from './preview-level.ts'
 import { catchUp, cues, leadOf, loopDrift, MAX_WAIT, nextTime } from './edit-clock.ts'
 /** How far a player that stands still may be from the clock before it is moved. */
 const DRIFT_STILL = 0.001
@@ -11,7 +13,6 @@ const TICK = 1000 / 30
 const SCREEN_TICK = 1000 / 20
 /** Setting these to what they already are still costs time in the player. */
 const setSpeedOf = (player: HTMLMediaElement, speed: number) => { if (Math.abs(player.playbackRate - speed) > 0.001) player.playbackRate = speed }
-const setVolumeOf = (player: HTMLMediaElement, volume: number) => { if (Math.abs(player.volume - volume) > 0.001) player.volume = volume }
 
 /**
  * Plays an edit with one clock and one player per occurrence. Each frame the players
@@ -64,13 +65,13 @@ export function useEditPlayback(doc: EditDocument | null) {
         if (isTimed(item) && at >= item.start && at < item.start + item.length) {
           const local = timelineToSource(item, at)
           const loop = item.kind === 'audio' && item.loop && current.media.find(m => m.id === item.media)
-          const rate = speed * (item.props?.rate ?? 1)
+          const rate = speed * rateAt(item.props, at - item.start)
           wanted.set(item.id, { at: loop ? local % loop.duration : local, speed: rate, loop: loop ? loop.duration : 0 })
           if (item.props?.freeze || item.props?.reverse) still.add(item.id)
           const player=players.current.get(item.id)
           if(player){
             const sound=mixRef.current.get(item.id)
-            setVolumeOf(player,sound&&!still.has(item.id)?volume*mixLevel(sound,at):0)
+            setLevelOf(player,sound&&!still.has(item.id)?volume*mixLevel(sound,at):0)
           }
         }
       }
@@ -141,7 +142,7 @@ export function useEditPlayback(doc: EditDocument | null) {
       const player = item && players.current.get(item.id)
       if (!item || !player || player.error || player.ended) return undefined
       const target = timelineToSource(item, at)
-      return { ready: player.readyState >= 3 && !player.seeking && !player.paused, drift: player.currentTime - target, rate: speed * (item.props?.rate ?? 1) }
+      return { ready: player.readyState >= 3 && !player.seeking && !player.paused, drift: player.currentTime - target, rate: speed * rateAt(item.props, at - item.start) }
     }
     const step = (now: number) => {
       const current = docRef.current

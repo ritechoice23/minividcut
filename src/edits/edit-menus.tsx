@@ -2,13 +2,14 @@
 // with the thing under the pointer; a place with nothing to offer shows no menu.
 import {
   AlignCenterHorizontal, ArrowLeftToLine, ArrowRightToLine, AudioLines, Blend, Captions, Copy, CopyPlus, Diamond, Eye, EyeOff, Flag, FlagOff, FoldHorizontal,
-  Gauge, Link2, Lock, LockOpen, Maximize, MessageCircle, Mic, Music2, Palette, Pause, Pencil, Play, Plus, RectangleHorizontal, RectangleVertical,
-  RotateCcw, Scissors, Search, Settings2, Shapes, SlidersHorizontal, Snowflake, Split, Trash2, Type, Undo2, Volume2, VolumeX, WandSparkles, ZoomIn, ZoomOut,
+  Gauge, Link2, Lock, LockOpen, Maximize, MessageCircle, Mic, Music2, Palette, Pause, Pencil, Play, Plus, RectangleHorizontal, RectangleVertical, Repeat,
+  RotateCcw, Scissors, Search, Settings2, Shapes, SlidersHorizontal, Snowflake, Split, Trash2, Type, Undo2, UserRound, Volume2, VolumeX, WandSparkles, ZoomIn, ZoomOut,
 } from 'lucide-react'
 import type { MouseEvent, ReactNode } from 'react'
 import type { MenuItem, MenuState } from '../ContextMenu'
 import { findItem, isClip, isLayer, isShape, isText, isTimed, isVisual, mediaById, topVisualAt, trackHasWords, type EditDocument, type Item, type Media, type TrackSwitch } from '../edit-doc.ts'
 import type { Args } from '../edit-actions'
+import { graphicOf } from '../edit-graphics.ts'
 import { itemTabs, type InspectorTab } from '../edit-workspace'
 import { setCaptionView } from './caption-scope'
 import { timelineWindow } from '../timeline.ts'
@@ -71,7 +72,7 @@ export function groups(...all: (MenuItem | false | null | undefined)[][]): MenuI
 }
 
 const titled = (text: string) => text.length > 42 ? `${text.slice(0, 40).trimEnd()}…` : text
-export const itemKind = (item: Item) => isClip(item) ? 'Clip' : item.kind === 'image' ? 'Picture' : isShape(item) ? 'Shape' : isLayer(item) ? 'Effect layer' : isText(item) ? 'Text' : 'Sound'
+export const itemKind = (item: Item) => isClip(item) ? 'Clip' : item.kind === 'image' ? 'Picture' : isShape(item) ? 'Shape' : isLayer(item) ? 'Effect layer' : isText(item) ? (item.props?.sticker ? 'Element' : 'Text') : 'Sound'
 export const itemName = (doc: EditDocument, item: Item) => isText(item) ? item.text.split('\n')[0] || 'Text'
   : 'media' in item ? mediaById(doc, item.media)?.name ?? itemKind(item) : itemKind(item)
 
@@ -105,7 +106,7 @@ export function itemMenu(doc: EditDocument, item: Item, c: EditMenuContext): Bui
       !held && { label: item.props?.reverse ? 'Play forwards' : 'Play backwards', icon: <RotateCcw size={S} />, run: () => c.act('reverse', { ...on, on: !item.props?.reverse }) },
       !held && inside && { label: 'Freeze this frame', icon: <Snowflake size={S} />, shortcut: 'F', run: () => c.act('freeze-frame', on) },
     ] : [],
-    isText(item) ? [tab('Text', 'Edit the words…', <Pencil size={S} />)] : isShape(item) ? [tab('Shape', 'Colors and size…', <Shapes size={S} />)] : [],
+    isText(item) && graphicOf(item.props?.sticker) ? [tab('Parts', 'Colors of its parts…', <Palette size={S} />)] : isText(item) ? [tab('Text', 'Edit the words…', <Pencil size={S} />)] : isShape(item) ? [tab('Shape', 'Colors and size…', <Shapes size={S} />)] : [],
     isVisual(item) ? [
       tab('Colors', 'Colors…', <Palette size={S} />),
       tab('Effects', 'Effects…', <WandSparkles size={S} />),
@@ -113,10 +114,12 @@ export function itemMenu(doc: EditDocument, item: Item, c: EditMenuContext): Bui
       tab('Design', 'Design layers…', <Pencil size={S} />),
       item.start > 0 && { label: 'Transition…', icon: <Blend size={S} />, run: () => { c.select(item.id); c.shelf('Transitions') } },
       tab('Layout', 'Position and size…', <AlignCenterHorizontal size={S} />),
+      (isClip(item) || item.kind === 'image') && { label: item.props?.behind ? 'Show the background again' : 'Remove the background', icon: <UserRound size={S} />, run: () => { c.act('remove-background', { ...on, with: item.props?.behind ? 'none' : 'below' }); if (!item.props?.behind) { c.select(item.id); c.inspect('Cutout') } } },
     ] : [tab('Motion', 'Animation…', <Diamond size={S} />)],
     isTimed(item) && !held ? [
       { label: muted ? 'Unmute' : 'Mute', icon: muted ? <Volume2 size={S} /> : <VolumeX size={S} />, run: () => c.act('mute-item', { ...on, on: !muted }) },
       tab('Audio', 'Volume and fades…', <SlidersHorizontal size={S} />),
+      item.kind === 'audio' && !item.props?.reverse && { label: item.loop ? 'Play it once' : 'Repeat to the end', icon: <Repeat size={S} />, run: () => c.act('repeat-sound', { ...on, on: !item.loop }) },
       isClip(item) && !muted && { label: 'Separate the sound', icon: <Music2 size={S} />, run: () => c.act('separate-audio', on) },
       isClip(item) && !!media && !media.transcript.length && c.transcribing[media.id] === undefined && { label: 'Transcribe', icon: <Mic size={S} />, run: () => c.transcribe(media.id) },
       isClip(item) && !!media?.transcript.length && tab('Captions', 'Captions…', <Captions size={S} />),

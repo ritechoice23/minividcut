@@ -53,6 +53,8 @@ export type Preferences = ClipOutput & {
   aiFrames: Record<AgentId, boolean>
   /** Whether the person was told about that. Until then no picture is sent. */
   aiFramesTold: boolean
+  /** Whether an assistant may take a picture of the MiniVidCut window when it is asked about it. */
+  aiWindow: boolean
   /** Parts of the Edits workspace a build can withdraw one at a time. None of
    * them gates opening, editing or saving an edit. */
   editSwitches: EditSwitches
@@ -122,6 +124,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   aiThinking: { claude: 'low', codex: 'low', opencode: '' },
   aiFrames: { claude: true, codex: true, opencode: true },
   aiFramesTold: false,
+  aiWindow: false,
   editSwitches: DEFAULT_SWITCHES,
   editResolution: 1080,
   editFps: 30,
@@ -203,6 +206,9 @@ function parseFrames(saved: Record<string, unknown>): Pick<Preferences, 'aiFrame
 export const seesEdit = (preferences: Pick<Preferences, 'aiFrames' | 'aiFramesTold'>, agent: AgentId): boolean =>
   preferences.aiFramesTold && preferences.aiFrames[agent]
 
+/** Only the Windows app can draw its own window without the system's screen recording permission. */
+export const canShowWindow = () => typeof navigator !== 'undefined' && /Windows/.test(navigator.userAgent)
+
 /** The model and thinking level of each assistant. Before these existed there was one "Best" choice and a model for OpenCode only. */
 function parseChoices(saved: Record<string, unknown>): Pick<Preferences, 'aiModels' | 'aiThinking'> {
   const base = DEFAULT_PREFERENCES
@@ -237,6 +243,7 @@ export function parsePreferences(raw: string | null): Preferences {
     aiConsent,
     ...parseChoices(saved),
     ...parseFrames(saved),
+    aiWindow: flag(saved.aiWindow, base.aiWindow),
     editSwitches: parseSwitches(saved.editSwitches),
     editResolution: pick(saved.editResolution, [720, 1080, 1440, 2160], base.editResolution),
     editFps: pick(saved.editFps, [24, 30, 60], base.editFps),

@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { save } from '@tauri-apps/plugin-dialog'
-import { captionMap, paint, type Picture } from './edit-canvas.ts'
+import { captionMap, momentOf, paint, type Picture } from './edit-canvas.ts'
+import { makeMissing, readyOutline } from './edit-outline.ts'
 import type { Props } from './edit-properties.ts'
 import { loadDesignImage } from './design-assets.ts'
 import { mediaById, timelineToSource, type EditDocument } from './edit-doc.ts'
@@ -96,6 +97,7 @@ export async function syncPictures(pool: Pictures, doc: EditDocument, t: number,
     }
     shown.set(item.id, await twice(source.name, signal, () => seeked(pool, item, mediaUrl(source.path), t, signal)))
   }
+  for (const { item } of layers) if (item.props?.behind) await readyOutline(mediaById(doc, item.media)!.path, momentOf(item, shown.get(item.id)!, t))
   return shown
 }
 
@@ -230,6 +232,8 @@ export async function exportEdit(doc: EditDocument, signal: AbortSignal, report:
       }
     }
     signal.throwIfAborted()
+    // Anything a clip still lacks to stand without its background is made first.
+    await makeMissing(doc, signal, percent => report({ stage: 'outlining', percent }))
     const plan = await planEncoder(spec)
     signal.throwIfAborted()
     try {

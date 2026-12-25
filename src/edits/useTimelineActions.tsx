@@ -4,6 +4,7 @@ import { closeRun, type History } from '../edit-history.ts'
 import { ACTIONS, runAction, type Args } from '../edit-actions'
 import { placeTitle } from '../edit-workspace'
 import { position, type Props } from '../edit-properties'
+import type { Level } from '../edit-levels.ts'
 import { shiftItems, resizeItem, selectionIds } from '../edit-precision'
 import { setProps } from '../edit-render'
 import type { WordSelection } from '../EditLibrary'
@@ -51,7 +52,7 @@ export function useTimelineActions({ targetDoc, applyEdit, time, item, top, pick
       const done = runAction(id, { doc: current, time, selection: chosenIds.length ? chosenIds : selected ? [selected] : [] }, args)
       const applied = applyEdit(done.doc, done.label)
       const fresh = done.doc.items.find(entry => !current.items.some(old => old.id === entry.id))
-      if (applied && fresh && (id === 'add-shape' || id === 'add-layer' || id === 'add-text')) { setSelected(fresh.id); setMulti([]) }
+      if (applied && fresh && (id === 'add-shape' || id === 'add-element' || id === 'add-layer' || id === 'add-text')) { setSelected(fresh.id); setMulti([]) }
       if (applied && (id === 'delete' || id === 'delete-range')) { setSelected(null); setMulti([]) }
       return applied
     } catch (error) { setNotice(message(error)); return false }
@@ -60,6 +61,7 @@ export function useTimelineActions({ targetDoc, applyEdit, time, item, top, pick
   const runAsked = (id: string, args: Args = {}) => {
     const action = ACTIONS.find(entry => entry.id === id)
     if (!action) return false
+    if ((id === 'write-post' || id === 'make-thumbnail') && !Object.keys(args).length) { window.dispatchEvent(new Event('minividcut:post')); return true }
     const given: Args = { ...args }
     for (const param of action.params) {
       if (param.optional || given[param.name] !== undefined) continue
@@ -137,6 +139,12 @@ export function useTimelineActions({ targetDoc, applyEdit, time, item, top, pick
     const current = targetDoc()
     if (current) applyEdit(resizeItem(current, id, edge, at), 'Trim', `resize-${id}-${edge}`)
   }, [applyEdit, targetDoc])
+  /** The volume line of a sound was changed on the timeline. */
+  const shapeVolume_ = (id: string, levels: Level[] | undefined, done: boolean) => {
+    if (done) { endRun(); return }
+    const current = targetDoc()
+    if (current) applyEdit(setProps(current, id, { levels }), 'Volume over time', 'levels-' + id)
+  }
   const adjustCanvas=(patch:Props,done:boolean)=>{
     if(done){endRun();return}
     const current=targetDoc()
@@ -150,5 +158,5 @@ export function useTimelineActions({ targetDoc, applyEdit, time, item, top, pick
     const current=targetDoc()
     if(current)applyEdit({...current,tracks:current.tracks.map(t=>t.id===id?{...t,[key]:!t[key]}:t)},'Track')
   },[applyEdit,targetDoc])
-  return { act, runAsked, split, cutWords, remove, insertText, place, dropMedia, moveItem_, addTrack_, removeTrack_, resizeItem_, adjustCanvas, toggleTrack }
+  return { act, runAsked, split, cutWords, remove, insertText, place, dropMedia, moveItem_, addTrack_, removeTrack_, resizeItem_, shapeVolume_, adjustCanvas, toggleTrack }
 }

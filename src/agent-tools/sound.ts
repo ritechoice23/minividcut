@@ -1,6 +1,7 @@
 // What can be told from the loudness of the footage, measured every 20 ms: where nobody speaks,
 // where a cut is least heard, and how two recordings of the same moment line up.
 
+import { sourceAt, timelineAt } from '../edit-time.ts'
 import type { Range } from '../clip'
 import { isClip, timelineToSource, trackWords, type ClipItem, type EditDocument } from '../edit-doc.ts'
 import { joinRanges, levelsOf, quietRuns, STEP, without } from '../listening.ts'
@@ -11,7 +12,6 @@ export type Sounds = ReadonlyMap<string, Uint8Array>
 /** Where people sing or music leads in each media, in its own time. */
 export type Songs = ReadonlyMap<string, readonly Range[]>
 
-const rateOf = (clip: ClipItem) => clip.props?.rate ?? 1
 const heard = (doc: EditDocument) => doc.items.filter(isClip).filter(clip => !clip.props?.muted && !clip.props?.freeze && !clip.props?.reverse && !doc.tracks.find(track => track.id === clip.track)?.muted)
 
 function overlapOf(a: readonly Range[], b: readonly Range[]): Range[] {
@@ -23,16 +23,15 @@ function overlapOf(a: readonly Range[], b: readonly Range[]): Range[] {
 
 function quietIn(clip: ClipItem, steps: Uint8Array, within: Range = { start: 0, end: Infinity }): Range[] {
   if (levelsOf(steps).steady) return []
-  const rate = rateOf(clip)
   const [from, to] = [Math.max(0, within.start - clip.start), Math.min(clip.length, within.end - clip.start)]
-  return quietRuns({ steps, from: 0 }, { start: clip.sourceStart + from * rate, end: clip.sourceStart + to * rate })
-    .map(part => ({ start: clip.start + (part.start - clip.sourceStart) / rate, end: clip.start + (part.end - clip.sourceStart) / rate }))
+  return quietRuns({ steps, from: 0 }, { start: sourceAt(clip, clip.start + from), end: sourceAt(clip, clip.start + to) })
+    .map(part => ({ start: timelineAt(clip, part.start), end: timelineAt(clip, part.end) }))
 }
 
 /** Where people sing or music leads, as the edit plays now. */
 export function songParts(doc: EditDocument, songs: Songs): Range[] {
   return joinRanges(heard(doc).flatMap(clip => (songs.get(clip.media) ?? []).flatMap(song => {
-    const [start, end] = [song.start, song.end].map(time => clip.start + (time - clip.sourceStart) / rateOf(clip))
+    const [start, end] = [song.start, song.end].map(time => timelineAt(clip, time))
     const range = { start: Math.max(clip.start, start), end: Math.min(clip.start + clip.length, end) }
     return range.end > range.start ? [range] : []
   })), 0.05)

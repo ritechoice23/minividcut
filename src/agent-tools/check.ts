@@ -1,6 +1,7 @@
 // Looks for mistakes in an edit the way a careful editor would before exporting. It works from
 // the edit itself, so it is the same check whoever or whatever made the change.
 
+import { sourceEnd } from '../edit-time.ts'
 import { titleDrop } from '../edit-title-styles.ts'
 import { captionLook } from '../edit-caption-look.ts'
 import { editDuration, isClip, isText, isVisual, mediaById, trackCaptions, type ClipItem, type EditDocument, type TextItem } from '../edit-doc.ts'
@@ -8,6 +9,7 @@ import { wordsIn } from '../tighten.ts'
 import type { Range } from '../clip'
 import { joinRanges, touches } from '../listening.ts'
 import { spokenWords } from './speech.ts'
+import { voicesAndMusic, type Balance } from '../edit-balance.ts'
 import type { Colour } from './picture.ts'
 import { quietParts, type Sounds } from './sound.ts'
 
@@ -31,7 +33,7 @@ function bareCuts(doc: EditDocument): number[] {
   return clips.flatMap(clip => {
     const next = clips.find(other => other !== clip && other.track === clip.track && other.media === clip.media && Math.abs(other.start - endOf(clip)) < 0.02)
     if (!next || next.transition || framing(clip) !== framing(next) || clip.props?.motion?.length || next.props?.motion?.length) return []
-    const jump = next.sourceStart - (clip.sourceStart + clip.length * (clip.props?.rate ?? 1))
+    const jump = next.sourceStart - sourceEnd(clip)
     // Further apart it is most likely another shot of the same file.
     if (Math.abs(jump) < 0.1 || Math.abs(jump) > 60) return []
     const covered = seen.some(item => 'media' in item && level(item.track) > level(clip.track) && item.start <= next.start + 0.02 && endOf(item) > next.start + 0.05)
@@ -55,9 +57,10 @@ function evenShots(doc: EditDocument): { start: number; end: number; count: numb
 }
 
 /** What only shows when the footage itself is measured: nothing to see, nothing moving, voices far apart in volume. */
-export async function checkFootage(doc: EditDocument, { colour, loudness, stopped }: {
+export async function checkFootage(doc: EditDocument, { colour, loudness, balance, stopped }: {
   colour?: (doc: EditDocument, clip: ClipItem) => Promise<Colour>
   loudness?: (doc: EditDocument, media: string) => Promise<number | null>
+  balance?: (doc: EditDocument) => Promise<Balance>
   stopped: () => boolean
 }): Promise<Problem[]> {
   const found: Problem[] = []
@@ -83,6 +86,11 @@ export async function checkFootage(doc: EditDocument, { colour, loudness, stoppe
     if (low && high && high.level - low.level >= 5) found.push({ kind: 'uneven', at: 0, text: `“${high.name}” is ${Math.round(high.level - low.level)} dB louder than “${low.name}”. match-volume evens that out.` })
     if (high && high.level < -34) found.push({ kind: 'faint', at: 0, text: `The voice is very quiet, about ${Math.round(high.level)} LUFS. Raise it with the volume, or tell the person to level the sound when they export.` })
   }
+  if (balance && !stopped()) {
+    const { voice, music } = voicesAndMusic(doc)
+    const close = voice.length && music.length ? (await balance(doc).catch(() => undefined))?.close ?? [] : []
+    if (close.length) found.push({ kind: 'music-loud', at: close[0].start, text: `Music is too close to the voice in ${close.length} spoken stretch${close.length === 1 ? '' : 'es'}, first at ${sec(close[0].start)}. balance-music lowers it there.` })
+  }
   return found
 }
 /** Clips looked at for one check, the longest first. */
@@ -102,11 +110,10 @@ export function checkEdit(doc: EditDocument, sounds: Sounds = new Map(), target?
   for (const clip of clips) {
     const media = mediaById(doc, clip.media)
     if (!media || clip.props?.muted || clip.props?.freeze || clip.props?.reverse || doc.tracks.find(track => track.id === clip.track)?.muted) continue
-    const rate = clip.props?.rate ?? 1
     const from = clip.sourceStart
-    const to = from + clip.length * rate
+    const to = sourceEnd(clip)
     const goesOn = (edge: number, time: number) => clips.some(other => other !== clip && other.media === clip.media && Math.abs(other.start - time) < 0.02 && Math.abs(other.sourceStart - edge) < 0.02)
-    const cameFrom = (edge: number, time: number) => clips.some(other => other !== clip && other.media === clip.media && Math.abs(other.start + other.length - time) < 0.02 && Math.abs(other.sourceStart + other.length * (other.props?.rate ?? 1) - edge) < 0.02)
+    const cameFrom = (edge: number, time: number) => clips.some(other => other !== clip && other.media === clip.media && Math.abs(other.start + other.length - time) < 0.02 && Math.abs(sourceEnd(other) - edge) < 0.02)
     // Word times are only good to about a tenth of a second, so only a word cut well inside counts.
     for (const word of wordsIn(media.transcript, { start: from, end: to })) {
       if (/\S\s+\S/.test(word.text.trim())) continue

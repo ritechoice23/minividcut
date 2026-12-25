@@ -13,14 +13,21 @@ import {
   type EditDocument, type EffectKind, type Item, type LayerEffect, type Paint, type ShapeItem, type ShapeKind, type TransitionKind,
 } from './edit-doc.ts'
 import { duplicateItems, linkItems, resizeItem, trimAt } from './edit-precision.ts'
-import { lockedChange, setProps } from './edit-render.ts'
+import { frameLayers, lockedChange, setProps } from './edit-render.ts'
+import { DEFAULT_RAMP, shapeLevels } from './edit-levels.ts'
+import { DEFAULT_SPEED_RAMP, RATE_MAX, RATE_MIN, sourceEnd, speedText } from './edit-time.ts'
+import { rampSpeed } from './edit-retime.ts'
+import { playOnce, repeatSound } from './edit-repeat.ts'
 import { DEFAULT_FREEZE, freezeFrame, MAX_FREEZE } from './edit-retime.ts'
 import { addLayer, addShape, effectAmount, enableEffect, moveEffect, separateAudio, updateLayer, updateShape, SHAPE_DEFAULTS } from './edit-elements.ts'
 import { MARK_STATES, type MarkState } from './shared/marks.ts'
 import { addMarker, clearMarkers, markerNear, markersOf, removeMarker, rippleRemove, setMarkerState, updateMarker } from './edit-markers.ts'
 import { findStyle, ownStyles, recipes, styleDraft, type Group } from './edit-styles.ts'
 import { CAPTION_CASES, CAPTION_EMPHASIS, CAPTION_MOTIONS, withCaptionStyle } from './edit-caption-look.ts'
-import { ALIGNS, captions, CURVE_PRESETS, FONTS, WEIGHTS, filters, MASK_SHAPES, parseCurve, position, ranges, titles, type Curve, type Mask, type MaskShape, type Numeric, type Props } from './edit-properties.ts'
+import { stickers, ALIGNS, BEHIND, captions, CURVE_PRESETS, FONTS, WEIGHTS, filters, MASK_SHAPES, parseCurve, position, ranges, titles, type Curve, type Mask, type MaskShape, type Numeric, type Props } from './edit-properties.ts'
+import { GRAPHICS, graphicOf } from './edit-graphics.ts'
+import { askLine } from './edit-lines.ts'
+import { MAX_THUMB_TITLE, putThumb, readTags, setPost, setThumbs, THUMB_PLACES, type Thumb } from './edit-post.ts'
 
 export type Value = number | string | boolean
 export type Args = Record<string, Value>
@@ -133,7 +140,7 @@ function textSpot(doc: EditDocument, at: number, length: number, wanted?: string
 
 const COLOURS: Record<string, string> = {
   white: '#ffffff', black: '#000000', red: '#ff4d4d', orange: '#ff9f43', yellow: '#ffd84d', green: '#4ade80', lime: '#cefa72', teal: '#2dd4bf',
-  blue: '#4d8dff', sky: '#6cc4ff', purple: '#a66bff', pink: '#ff7ab8', gray: '#9aa0a6', grey: '#9aa0a6',
+  gold: '#f0b93a', silver: '#c9ced6', brown: '#7a4d2c', blue: '#4d8dff', sky: '#6cc4ff', purple: '#a66bff', pink: '#ff7ab8', gray: '#9aa0a6', grey: '#9aa0a6',
 }
 /** A colour given as #rrggbb, #rgb or a plain name such as “orange”. */
 function colour(args: Args, name: string, fallback?: string): string {
@@ -141,6 +148,17 @@ function colour(args: Args, name: string, fallback?: string): string {
   if (/^#[0-9a-f]{6}$/.test(raw)) return raw
   if (/^#[0-9a-f]{3}$/.test(raw)) return '#' + [...raw.slice(1)].map(c => c + c).join('')
   return COLOURS[raw] ?? fail(`“${name}” must be a colour such as #ff8800 or one of ${Object.keys(COLOURS).join(', ')}.`)
+}
+const GRAPHIC_NAMES = [...GRAPHICS.map(graphic => graphic.name), ...stickers]
+/** Reads "Tree gold, Star #ffffff" against the parts a graphic has. */
+function partColours(name: string, text: string): Record<string, string> {
+  const parts = Object.keys(graphicOf(name)?.parts ?? {})
+  if (!parts.length) fail(`The colors of ${name} cannot be changed.`)
+  return Object.fromEntries(text.split(/[,;\n]+/).map(entry => entry.trim()).filter(Boolean).map(entry => {
+    const [, said, value] = /^(.+?)\s*(?:[:=]|\s)\s*(\S+)$/.exec(entry) ?? []
+    const part = parts.find(part => part.toLowerCase() === said?.trim().toLowerCase()) ?? fail(`${name} has these parts: ${parts.join(', ')}.`)
+    return [part, colour({ color: value }, 'color')]
+  }))
 }
 const has = (args: Args, name: string) => args[name] !== undefined && args[name] !== ''
 
@@ -164,8 +182,8 @@ function setNumeric(ctx: ActionContext, args: Args, item: Item, name: Numeric, v
 const choose = (name: string, hint: string, choices: readonly string[], optional = false): Param => ({ name, type: 'choice', hint, choices, optional })
 const at = (hint = 'Time in seconds on the timeline; the playhead when left out'): Param => ({ name: 'at', type: 'number', hint, optional: true, min: 0 })
 const itemParams: readonly Param[] = [
-  { name: 'item', type: 'text', hint: 'Item id such as i3; the selected item when left out', optional: true },
-  { name: 'scene', type: 'number', hint: 'Scene number (1 is the first picture on the timeline), instead of an item id', optional: true, min: 1 },
+  { name: 'item', type: 'text', hint: 'Id such as i3; the selected item when left out', optional: true },
+  { name: 'scene', type: 'number', hint: 'Or its scene number', optional: true, min: 1 },
 ]
 const trackParam: Param = { name: 'track', type: 'text', hint: 'Track number (1 is the bottom track) or its name', optional: true }
 const STYLE_PARTS = ['Colour', 'Transitions', 'Captions', 'Titles'] as const
@@ -337,8 +355,54 @@ export const ACTIONS: readonly ActionDef[] = [
   },
   {
     id: 'set-volume', label: 'Set the volume', group: 'Sound', needs: 'item', keywords: 'louder quieter gain level',
-    description: 'Set an item\'s level in decibels: 0 is full, -60 is silent.', params: [...itemParams, { name: 'db', type: 'number', hint: '-60 to 0', min: -60, max: 0 }],
+    description: 'Set an item\'s level in decibels: 0 is as recorded, 6 is twice as strong, -60 is silent.', params: [...itemParams, { name: 'db', type: 'number', hint: '-60 to 12', min: -60, max: 12 }],
     run: (ctx, args) => setNumeric(ctx, args, targetItem(ctx, args), 'gain', num(args, 'db')),
+  },
+  {
+    id: 'shape-volume', label: 'Change the volume over time', group: 'Sound', needs: 'item', keywords: 'rise fall swell dip automation points louder quieter',
+    description: 'Bring part of a sound to another level, with a smooth change on each side. Use it to let music rise after a line or fall away under one. Levels are on top of the volume of the item. Use clear to take all changes away.',
+    params: [...itemParams,
+      { name: 'from', type: 'number', hint: 'Second on the timeline where the new level is reached; the start of the item when left out', optional: true, min: 0 },
+      { name: 'to', type: 'number', hint: 'Second on the timeline where it ends; the end of the item when left out', optional: true, min: 0 },
+      { name: 'db', type: 'number', hint: 'Change in dB, -60 to 12; 0 is the normal volume of the item', optional: true, min: -60, max: 12 },
+      { name: 'ramp', type: 'number', hint: `Seconds each change takes; ${DEFAULT_RAMP} when left out`, optional: true, min: 0.02, max: 30 },
+      { name: 'clear', type: 'flag', hint: 'true to take all volume changes away', optional: true }],
+    run: (ctx, args) => {
+      const item = targetItem(ctx, args)
+      if (item.kind !== 'audio' && !isClip(item)) return fail('Only something with sound has a volume.')
+      if (flag(args, 'clear', false)) return item.props?.levels ? setProps(ctx.doc, item.id, { levels: undefined }) : fail('Its volume does not change over time.')
+      const [from, to] = [num(args, 'from', item.start) - item.start, num(args, 'to', item.start + item.length) - item.start]
+      if (to - from < 0.02 || to <= 0 || from >= item.length) fail(`${item.id} plays from ${round(item.start)}s to ${round(item.start + item.length)}s. Choose a stretch inside that.`)
+      return setProps(ctx.doc, item.id, { levels: shapeLevels(item.props?.levels, item.length, { from, to, db: num(args, 'db'), ramp: num(args, 'ramp', DEFAULT_RAMP) }) })
+    },
+  },
+  {
+    id: 'ramp-speed', label: 'Change the speed over time', group: 'Timing', needs: 'clip', keywords: 'ramp slow motion fast forward gradual smooth',
+    description: 'Play part of a clip faster or slower, with a smooth change of speed on each side. Captions, titles over it and everything after it follow, and voices keep their pitch. Give the stretch in the timeline as it is now; it gets shorter or longer. Use set-speed for one speed all the way.',
+    params: [...itemParams,
+      { name: 'from', type: 'number', hint: 'Second on the timeline where the new speed is reached', optional: true, min: 0 },
+      { name: 'to', type: 'number', hint: 'Second on the timeline where it ends', optional: true, min: 0 },
+      { name: 'rate', type: 'number', hint: 'Speed from 0.25 (quarter) to 4 (four times)', optional: true, min: RATE_MIN, max: RATE_MAX },
+      { name: 'ramp', type: 'number', hint: `Seconds each change takes; ${DEFAULT_SPEED_RAMP} when left out`, optional: true, min: 0, max: 10 },
+      { name: 'clear', type: 'flag', hint: 'true to play all of it at normal speed again', optional: true }],
+    run: (ctx, args) => {
+      const item = targetItem(ctx, args)
+      if (flag(args, 'clear', false)) return rampSpeed(ctx.doc, item.id)
+      const [from, to] = [num(args, 'from', item.start), num(args, 'to', item.start + item.length)]
+      if (Math.min(to, item.start + item.length) - Math.max(from, item.start) < 0.1) fail(`${item.id} plays from ${round(item.start)}s to ${round(item.start + item.length)}s. Choose a stretch inside that, at least 0.1s long.`)
+      const rate = num(args, 'rate')
+      if (rate < RATE_MIN || rate > RATE_MAX) fail('Speed can be set from 0.25x to 4x.')
+      return rampSpeed(ctx.doc, item.id, { from, to, rate, ramp: num(args, 'ramp', DEFAULT_SPEED_RAMP) })
+    },
+  },
+  {
+    id: 'repeat-sound', label: 'Repeat a sound', group: 'Sound', needs: 'item', keywords: 'loop again fill music',
+    description: 'Play a sound again and again as one item, until a moment or the end of the edit. It stops before the next sound on its track, so delete copies placed by hand first.',
+    params: [...itemParams, { name: 'to', type: 'number', hint: 'Second on the timeline to run to; the end of the edit when left out', optional: true, min: 0 }, { name: 'on', type: 'flag', hint: 'false to play it only once', optional: true }],
+    run: (ctx, args) => {
+      const { id } = targetItem(ctx, args)
+      return flag(args, 'on', true) ? repeatSound(ctx.doc, id, has(args, 'to') ? num(args, 'to') : undefined) : playOnce(ctx.doc, id)
+    },
   },
   {
     id: 'set-fade', label: 'Set fades', group: 'Sound', needs: 'item', keywords: 'fade in out',
@@ -541,6 +605,50 @@ export const ACTIONS: readonly ActionDef[] = [
     run: (ctx, args) => rippleRemove(ctx.doc, targetItem(ctx, args).id),
   },
   {
+    id: 'ask-for-voice', label: 'Ask for a line to be recorded', group: 'Sound', keywords: 'voiceover narration record again say redo retake microphone wrong word',
+    description: 'Ask the person to record words in their own voice, for a wrong word or new narration. A card with the words appears; nothing changes until they record. Give whole sentences.',
+    params: [{ name: 'text', type: 'text', hint: 'Exactly what to say' }, at(), { name: 'until', type: 'number', hint: 'Silence what is said from “at” to here', optional: true }],
+    run: (ctx, args) => askLine(ctx.doc, { text: str(args, 'text'), at: num(args, 'at', ctx.time), ...(has(args, 'until') ? { until: num(args, 'until') } : {}) }),
+  },
+  {
+    id: 'write-post', label: 'Write the post text', group: 'Project', keywords: 'title description hashtags caption youtube upload tags',
+    description: 'Keep the title, description and hashtags for posting this video. Credits for sounds are added by the app. State only what the video shows or says, or the person told you. What is left out stays as it was.',
+    params: [{ name: 'title', type: 'text', hint: 'At most 100 characters', optional: true }, { name: 'description', type: 'text', hint: 'Without hashtags or credits', optional: true },
+      { name: 'tags', type: 'text', hint: 'Up to five hashtags, separated by spaces', optional: true }],
+    run: (ctx, args) => {
+      if (!['title', 'description', 'tags'].some(name => typeof args[name] === 'string')) fail('Give a title, a description or hashtags.')
+      const old = ctx.doc.post ?? { title: '', description: '', tags: [] }
+      const read = (name: 'title' | 'description') => typeof args[name] === 'string' ? (args[name] as string).trim() : old[name]
+      return setPost(ctx.doc, { title: read('title'), description: read('description'), tags: typeof args.tags === 'string' ? readTags(args.tags) : old.tags })
+    },
+  },
+  {
+    id: 'make-thumbnail', label: 'Make a thumbnail', group: 'Project', keywords: 'cover picture youtube preview image still',
+    description: 'Design a wide thumbnail from a moment of the video with a few large words. An edit keeps up to three; give an id to change one. Pick a sharp frame with a clear face, use two to five words, and look at the result.',
+    params: [{ name: 'id', type: 'text', hint: 'Thumbnail to change, such as p1; a new one when left out', optional: true }, at(),
+      { name: 'title', type: 'text', hint: 'Two to five words', optional: true }, { name: 'place', type: 'choice', hint: 'Where the words go', choices: THUMB_PLACES, optional: true },
+      { name: 'person', type: 'flag', hint: 'Cut the person out and set them in front', optional: true }, { name: 'back', type: 'text', hint: 'Behind: frame, blur or a color', optional: true },
+      { name: 'color', type: 'text', hint: 'Color of the words', optional: true }, { name: 'accent', type: 'text', hint: 'Color of the bar beside them', optional: true },
+      { name: 'remove', type: 'flag', hint: 'Take this one away', optional: true }],
+    run: (ctx, args) => {
+      const id = has(args, 'id') ? str(args, 'id') : undefined
+      const list = ctx.doc.thumbs ?? []
+      if (flag(args, 'remove', false)) return list.some(thumb => thumb.id === id) ? setThumbs(ctx.doc, list.filter(thumb => thumb.id !== id)) : fail('Say which thumbnail to remove.')
+      const patch: Partial<Omit<Thumb, 'id'>> = {}
+      if (has(args, 'at')) patch.at = num(args, 'at')
+      if (typeof args.title === 'string') patch.title = args.title.trim()
+      if (has(args, 'place')) patch.place = str(args, 'place') as Thumb['place']
+      if (has(args, 'person')) patch.person = flag(args, 'person', false)
+      if (has(args, 'back')) patch.back = ['frame', 'blur'].includes(str(args, 'back')) ? str(args, 'back') : colour(args, 'back')
+      if (has(args, 'color')) patch.color = colour(args, 'color')
+      if (has(args, 'accent')) patch.accent = colour(args, 'accent')
+      if ((patch.title?.length ?? 0) > MAX_THUMB_TITLE) fail(`The words can have at most ${MAX_THUMB_TITLE} characters.`)
+      const moment = patch.at ?? list.find(thumb => thumb.id === id)?.at ?? ctx.time
+      if (!frameLayers(ctx.doc, moment).length) fail('There is no picture at that moment.')
+      return putThumb(ctx.doc, id, patch, ctx.time).doc
+    },
+  },
+  {
     id: 'add-marker', label: 'Add a marker', group: 'Markers', keys: ['m'], keywords: 'flag bookmark chapter',
     description: 'Mark a time on the timeline, with an optional name. Markers are snapping points.', params: [at(), { name: 'label', type: 'text', hint: 'A short name', optional: true }],
     run: (ctx, args) => {
@@ -610,6 +718,24 @@ export const ACTIONS: readonly ActionDef[] = [
         ...(shape === 'text' ? { text: str(args, 'text', old?.text ?? 'TEXT').slice(0, 40) } : {}),
       }
       return JSON.stringify(old) === JSON.stringify(mask) ? fail('Nothing changed.') : setProps(ctx.doc, item.id, { mask })
+    },
+  },
+  {
+    id: 'remove-background', label: 'Remove the background', group: 'Picture', needs: 'visual', keywords: 'cut out person portrait blur backdrop outline without green screen',
+    description: 'Show only the person in a clip or photo, without a green screen. Afterwards look at the edges in several frames, mainly hair and hands, and trim or soften them if needed. With "below" there must be a picture or video on a track below.',
+    params: [...itemParams,
+      { name: 'with', type: 'text', hint: 'What is behind them: below (the track below; the default), blur (their own background, blurred), a color, or none to show the background again', optional: true },
+      { name: 'edge', type: 'number', hint: 'Above 0 trims the edge, below 0 widens it', optional: true, min: -100, max: 100 }, { name: 'soft', type: 'number', hint: 'Soft edge, 0 to 100 (default 50)', optional: true, min: 0, max: 100 }],
+    run: (ctx, args) => {
+      const item = visualTarget(ctx, args)
+      const old = item.props?.behind
+      if (String(args.with ?? '').toLowerCase() === 'none') return old ? setProps(ctx.doc, item.id, { behind: undefined }) : fail('Its background is not removed.')
+      const what = has(args, 'with') ? str(args, 'with', '').trim().toLowerCase() : old?.with ?? BEHIND.with
+      const [edge, soft] = [num(args, 'edge', old?.edge ?? BEHIND.edge), num(args, 'soft', old?.soft ?? BEHIND.soft)]
+      if (edge < -100 || edge > 100) fail('“edge” goes from -100 to 100.')
+      if (soft < 0 || soft > 100) fail('“soft” goes from 0 to 100.')
+      const behind = { with: what === 'below' || what === 'blur' ? what : colour(args, 'with'), edge, soft }
+      return JSON.stringify(old) === JSON.stringify(behind) ? fail('Nothing changed.') : setProps(ctx.doc, item.id, { behind })
     },
   },
   {
@@ -691,6 +817,39 @@ export const ACTIONS: readonly ActionDef[] = [
       if (!!clip.props?.reverse === on) fail(`This clip is already ${on ? 'reversed' : 'playing forwards'}.`)
       const next = setProps(ctx.doc, clip.id, { reverse: on || undefined })
       return next === ctx.doc ? fail('Nothing changed.') : next
+    },
+  },
+  {
+    id: 'add-element', label: 'Add an element', group: 'Shapes', keywords: 'graphic sticker emoji christmas tree bell gift santa subscribe like button background',
+    description: 'Put a drawn graphic from find-element on the video. A background fills the frame behind everything and lasts the whole edit unless told otherwise.',
+    params: [choose('element', 'Name of the graphic', GRAPHIC_NAMES), at(), { name: 'length', type: 'number', hint: 'Seconds on screen (default 4)', optional: true, min: 0.2 },
+      { name: 'colors', type: 'text', hint: 'Colors of its parts, such as Tree gold, Star #ffffff', optional: true }, { name: 'text', type: 'text', hint: 'Words on the Subscribe button', optional: true },
+      { name: 'size', type: 'number', hint: 'Size (default 56)', optional: true, min: 8, max: 200 },
+      { name: 'x', type: 'number', hint: 'Position, -100 to 100', optional: true, min: -100, max: 100 }, { name: 'y', type: 'number', hint: 'Position, -100 to 100', optional: true, min: -100, max: 100 }],
+    run: (ctx, args) => {
+      const name = oneOf(args, 'element', GRAPHIC_NAMES)
+      const back = graphicOf(name)?.back
+      const time = num(args, 'at', back ? 0 : ctx.time)
+      const length = num(args, 'length', back ? Math.max(4, editDuration(ctx.doc) - time) : 4)
+      const spot = overlaySpot(ctx.doc, time, length)
+      const words = has(args, 'text') ? graphicOf(name)?.label ? str(args, 'text') : fail(`${name} has no words on it.`) : name
+      const added = addText(spot.doc, { track: spot.track, start: time }, words, length) ?? fail('This edit cannot take more items.')
+      return setProps(added.doc, added.id, {
+        sticker: name, ...(back ? {} : { size: num(args, 'size', 56) }), ...(has(args, 'x') ? { x: num(args, 'x') } : {}), ...(has(args, 'y') ? { y: num(args, 'y') } : {}),
+        ...(has(args, 'colors') ? { parts: partColours(name, str(args, 'colors')) } : {}),
+      })
+    },
+  },
+  {
+    id: 'color-element', label: 'Color the parts of an element', group: 'Shapes', needs: 'item', keywords: 'graphic sticker recolor',
+    description: 'Change the color of named parts of a graphic. The other parts stay as they are.',
+    params: [...itemParams, { name: 'colors', type: 'text', hint: 'Such as Tree gold, Star #ffffff; or original for its own colors' }],
+    run: (ctx, args) => {
+      const item = targetItem(ctx, args)
+      const name = item.props?.sticker
+      if (!name || !graphicOf(name)) return fail('That works on a graphic with parts.')
+      if (str(args, 'colors').trim().toLowerCase() === 'original') return setProps(ctx.doc, item.id, { parts: undefined })
+      return setProps(ctx.doc, item.id, { parts: { ...item.props?.parts, ...partColours(name, str(args, 'colors')) } })
     },
   },
   {
@@ -891,6 +1050,9 @@ const sec = (value: number) => round(value).toString() + 's'
 export function timelineSummary(ctx: ActionContext): string {
   const { doc } = ctx
   const lines = [`Edit "${doc.name}", ${doc.format}, ${sec(editDuration(doc))} long. Playhead at ${sec(ctx.time)}.`]
+  if (doc.lines) lines.push(`Lines waiting for the person to record: ${doc.lines.map(line => `at ${sec(line.at)}${line.until === undefined ? '' : ` to ${sec(line.until)}`} "${line.text.slice(0, 80)}"`).join('; ')}`)
+  if (doc.post) lines.push(`Post: title "${doc.post.title}", hashtags ${doc.post.tags.join(' ') || 'none'}, description "${doc.post.description.slice(0, 300).replace(/\s+/g, ' ')}"`)
+  if (doc.thumbs) lines.push(`Thumbnails: ${doc.thumbs.map(thumb => `${thumb.id} at ${sec(thumb.at)} "${thumb.title}" (words ${thumb.place}, behind: ${thumb.back}${thumb.person ? ', person cut out' : ''})`).join('; ')}`)
   doc.tracks.forEach((track, index) => {
     const flags = [track.muted && 'muted', track.locked && 'locked', track.hidden && 'hidden', track.captionsHidden && 'captions hidden'].filter(Boolean).join(', ')
     lines.push(`Track ${index + 1} "${track.name}"${flags ? ` (${flags})` : ''}:`)
@@ -902,9 +1064,11 @@ export function timelineSummary(ctx: ActionContext): string {
       const props = item.props ?? {}
       const isSound = item.kind === 'clip' || item.kind === 'audio'
       const state = [
-        item.kind === 'clip' && `plays ${sec(item.sourceStart)}-${sec(item.sourceStart + item.length * (props.rate ?? 1))} of ${item.media}`,
-        props.rate && props.rate !== 1 && `speed ${props.rate}x`, props.filter && `filter ${props.filter}`,
+        item.kind === 'clip' && `plays ${sec(item.sourceStart)}-${sec(sourceEnd(item))} of ${item.media}`,
+        (props.speeds?.length || (props.rate && props.rate !== 1)) && `speed ${speedText(props)}`, props.filter && `filter ${props.filter}`,
         item.kind === 'clip' && `captions ${props.caption ?? captions[0]}${props.captionSize ? ` at ${props.captionSize}%` : ''}${props.captionCase && props.captionCase !== 'As written' ? ` in ${props.captionCase.toLowerCase()}` : ''}`, isSound && props.muted && 'muted', isSound && props.gain && `volume ${props.gain} dB`,
+        isSound && props.levels?.length && `volume changes: ${props.levels.slice(0, 12).map(level => `${level.db > 0 ? '+' : ''}${level.db} dB at ${sec(item.start + level.at)}`).join(', ')}${props.levels.length > 12 ? ' and more' : ''}`,
+        item.kind === 'audio' && item.loop && 'repeats',
         isSound && props.enhance && 'sound cleaned up', isSound && props.duck && 'lowered under speech', props.fadeIn && `fades in ${props.fadeIn}s`, props.fadeOut && `fades out ${props.fadeOut}s`,
         isVisual(item) && item.transition && `enters with ${item.transition.kind}`, props.scale && props.scale !== 100 && `scale ${props.scale}%`,
       ].filter(Boolean).join(', ')

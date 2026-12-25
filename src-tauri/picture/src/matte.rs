@@ -595,6 +595,39 @@ pub fn classify(alpha: &[f32], w: usize, h: usize, out: &mut Vec<u8>) {
     }
 }
 
+/// The outline at the full size of a picture, one byte for each pixel, from what was worked out on
+/// the grid. `luma` is the brightness of the picture itself, which is what puts the edge in its place.
+pub fn at_full_size(guided: &Guided, class: &[u8], (w, h): (usize, usize), luma: &[u8], (width, height): (usize, usize), out: &mut Vec<u8>) {
+    out.clear();
+    out.resize(width * height, 0);
+    let place = |at: usize, full: usize, cells: usize| {
+        let place = ((at as f32 + 0.5) * cells as f32 / full as f32 - 0.5).clamp(0.0, (cells - 1) as f32);
+        (place as usize, (place as usize + 1).min(cells - 1), place.fract())
+    };
+    let columns: Vec<_> = (0..width).map(|x| place(x, width, w)).collect();
+    for y in 0..height {
+        let (y0, y1, ty) = place(y, height, h);
+        let cells = &class[(y * h / height).min(h - 1) * w..][..w];
+        for x in 0..width {
+            let at = y * width + x;
+            match cells[(x * w / width).min(w - 1)] {
+                BACKGROUND => {}
+                PERSON => out[at] = 255,
+                _ => {
+                    let (x0, x1, tx) = columns[x];
+                    let between = |of: &[f32]| {
+                        let top = of[y0 * w + x0] * (1.0 - tx) + of[y0 * w + x1] * tx;
+                        let bottom = of[y1 * w + x0] * (1.0 - tx) + of[y1 * w + x1] * tx;
+                        top * (1.0 - ty) + bottom * ty
+                    };
+                    let value = between(&guided.a) * f32::from(luma[at]) / 255.0 + between(&guided.b);
+                    out[at] = (value.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                }
+            }
+        }
+    }
+}
+
 /// The average colour of what is certainly background, which is what the edge pixels have
 /// to be cleaned of. `None` when the person fills the picture.
 pub fn background_colour(small: &Small, class: &[u8]) -> Option<[f32; 3]> {

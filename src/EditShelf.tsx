@@ -5,7 +5,10 @@ import { EditMusic } from './EditMusic'
 import { EditFreesound } from './EditFreesound'
 import {EditVoice} from './EditVoice'
 import type { Recipe } from './edit-styles'
+import { ElementsShelf } from './edits/ElementsShelf'
 import { LookShelf } from './edits/LookShelf'
+import { MixBalance } from './edits/MixBalance'
+import { SayAgain, VoiceLines } from './edits/VoiceLines'
 import { StyleShelf } from './StyleShelf'
 import { type EditDocument, type Item, isVisual, type Media } from './edit-doc'
 import { mediaUrl } from './edit-url'
@@ -18,7 +21,7 @@ const tabs = {
   Text: Type,
   Captions,
   Effects: WandSparkles,
-  Shapes,
+  Elements: Shapes,
   Transitions: Blend,
   Colors: Palette,
 }
@@ -27,7 +30,7 @@ const about: Partial<Record<Shelf, string>> = {
   Effects: 'Point at a tile to see it move. Add as many as you like to one shot.',
   Colors: 'The color of a shot, one at a time. Click the one in use to remove it.',
 }
-export type PickAsset = (tab: Shelf, label: string) => void
+export type PickAsset = (tab: Shelf | 'Shapes', label: string) => void
 export function EditRail({ tab, choose, hide = [], chat }: { chat?:()=>void; tab?: Shelf; choose: (name: Shelf) => void; hide?: readonly Shelf[] }) {
   const shelves = (Object.keys(tabs) as Shelf[]).filter(name => !hide.includes(name))
   return <ToolRail label="Edit library" first="AI" items={[
@@ -38,6 +41,7 @@ export function EditRail({ tab, choose, hide = [], chat }: { chat?:()=>void; tab
 export function EditShelf({
   tab,
   doc,
+  apply, seek, time,
   item,
   pick,
   add,
@@ -47,6 +51,9 @@ export function EditShelf({
   onTake:(path:string,credit?:string)=>void
   tab: Shelf
   doc: EditDocument
+  apply: (next: EditDocument, label: string) => boolean
+  seek: (time: number) => void
+  time: number
   item?: Item
   pick: PickAsset
   add: () => void
@@ -65,7 +72,7 @@ export function EditShelf({
   return (
     <>
     <div className="shelf-head"><h2>{tab}</h2>
-      {tab === 'Audio' && <button type="button" className="button primary small" onClick={add}><Plus size={14} aria-hidden="true" /> Import</button>}
+      {(tab === 'Audio' || tab === 'Elements') && <button type="button" className="button primary small" onClick={add}><Plus size={14} aria-hidden="true" /> Import</button>}
       {tab === 'Text' && <button type="button" className="button primary small" title="Adds plain text at the playhead. Drag it to choose the place" data-drag-title onPointerDown={dragTitle('Bold')} onClick={() => pick(tab, 'Bold')}><Plus size={14} aria-hidden="true" /> Add text</button>}
       {tab === 'Captions' && video && (video.transcript.length
         ? <button type="button" className="button outline small" title="Saves the captions as a subtitle file (.srt)" onClick={() => pick('Captions', 'SRT')}><ArrowDownToLine size={14} aria-hidden="true" /> Save .srt</button>
@@ -76,9 +83,12 @@ export function EditShelf({
         <>
           <div className="audio-sources">
             <EditVoice onTake={onTake}/>
+            <SayAgain doc={doc} time={time} apply={apply} />
+            <VoiceLines doc={doc} apply={apply} />
             <EditMusic onUse={onTake}/>
             <EditFreesound onTake={onTake}/>
           </div>
+          <MixBalance doc={doc} apply={apply} seek={seek} />
           <h3 className="shelf-title">In this project</h3>
           {sounds.length > 5 && <label className="shelf-find">
             <Search size={16} aria-hidden="true" />
@@ -92,7 +102,7 @@ export function EditShelf({
           {video && !video.transcript.length && <p className="edit-hint">Transcribe the video first and its words appear in the style you pick.</p>}
           <LookShelf tab="Captions" doc={doc} item={item} onPick={label => pick(tab, label)} />
         </>
-      ) : (
+      ) : tab === 'Elements' ? <ElementsShelf doc={doc} item={item} pick={pick} /> : (
         <>
           {about[tab] && <p className="edit-hint">{about[tab]}</p>}
           {tab !== 'Media' && <LookShelf tab={tab} doc={doc} item={item} onPick={label => pick(tab, label)} onDrag={tab === 'Text' ? dragTitle : undefined} />}

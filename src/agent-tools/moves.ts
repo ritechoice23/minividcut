@@ -96,7 +96,7 @@ export function arrange(doc: EditDocument, given: { layout: string; first: strin
 /** Moves a clip so that `offset` holds: a time in it plus the offset is the same moment in the clip that stays. */
 export function lineUp(doc: EditDocument, moved: ClipItem, stays: ClipItem, offset: number, sound: boolean): EditDocument {
   if (moved.track === stays.track) throw Error('They are on the same track. Move one to another track first.')
-  if ((moved.props?.rate ?? 1) !== 1 || (stays.props?.rate ?? 1) !== 1) throw Error('Both must play at normal speed.')
+  if ([moved, stays].some(clip => clip.props?.speeds?.length || (clip.props?.rate ?? 1) !== 1)) throw Error('Both must play at normal speed.')
   let start = stays.start + moved.sourceStart + offset - stays.sourceStart
   let { sourceStart, length } = moved
   if (start < 0) { sourceStart -= start; length += start; start = 0 }

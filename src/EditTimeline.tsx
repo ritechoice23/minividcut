@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { Captions, Eye, EyeOff, Film, Layers, Lock, LockOpen, Music2, Plus, Type, Volume2, VolumeX, X } from 'lucide-react'
-import { SoundLane } from './SoundLane'
+import { BENDS, SoundLane } from './SoundLane'
 import { WordsLane } from './WordsLane'
 import { MEDIA_DRAG, mediaUrl } from './edit-url.ts'
 import { MEDIA_DROP, type MediaDrop, TIMELINE_SPOT, type SpotQuestion } from './media-drag.ts'
@@ -11,6 +11,9 @@ import {
 import { MAX_TIMELINE_ZOOM, panTimeline, snapTime, timelineWindow, zoomAround } from './timeline.ts'
 import { stripShots } from './edit-film.ts'
 import { useFilm } from './edits/useFilm.ts'
+import { VolumeLine } from './edits/VolumeLine'
+import type { Level } from './edit-levels.ts'
+import { played, sourceAt, sourceEnd } from './edit-time.ts'
 import { markersOf, snapItem, snapPoints } from './edit-markers.ts'
 import { rulerLabel } from './timeline-axis.ts'
 
@@ -54,6 +57,7 @@ type Props = {
   onSelect: (id: string | null, more?:boolean) => void
   onMove: (id: string, start: number, track: string, done: boolean) => void
   /** Drags one edge of an item to a timeline time; `done` ends the gesture. */
+  onVolume?: (id: string, levels: Level[] | undefined, done: boolean) => void
   onResize?: (id: string, edge: 'in' | 'out', at: number, done: boolean) => void
   /** Media whose file is no longer where the edit remembers it, and the way to point it at the file again. */
   missing?: ReadonlySet<string>
@@ -142,11 +146,9 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     const media = isClip(item) ? mediaById(doc, item.media) : undefined
     const from = Math.max(item.start, win.start), to = Math.min(item.start + item.length, win.end)
     if (!isClip(item) || !media || to <= from) return []
-    const rate = item.props?.rate ?? 1
-    const whole = item.sourceStart + item.length * rate
     const [first, last] = item.props?.freeze ? [item.sourceStart, item.sourceStart]
-      : item.props?.reverse ? [whole - (to - item.start) * rate, whole - (from - item.start) * rate]
-      : [item.sourceStart + (from - item.start) * rate, item.sourceStart + (to - item.start) * rate]
+      : item.props?.reverse ? [sourceEnd(item) - played(item.props, to - item.start), sourceEnd(item) - played(item.props, from - item.start)]
+      : [sourceAt(item, from), sourceAt(item, to)]
     return [[item.id, stripShots({ path: media.path, duration: media.duration, from: first, to: last, width: (to - from) / span * width, reverse: item.props?.reverse })] as const]
   })), [doc, win.start, win.end, span, width])
   const film = useFilm(useMemo(() => [...strips.values()], [strips]))
@@ -282,7 +284,7 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     const from = Math.max(item.start, win.start)
     const to = Math.min(item.start + item.length, win.end)
     if (to <= from) return null
-    const sourceStart = 'sourceStart' in item ? item.sourceStart + (from - item.start)*(item.props?.rate??1) : 0
+    const sourceStart = 'sourceStart' in item ? sourceAt(item, from) : 0
     const slice = to - from
     return <div key={`${item.id}:${lane}`} data-item-id={item.id} role="button" tabIndex={0}
       aria-label={`${isText(item) ? `Text ${item.text}` : overlayName(item) ? overlayName(item) : `${media?.name ?? 'Item'}, ${clock(item.start)} to ${clock(item.start + item.length)}`}${props.changed?.has(item.id) ? ', changed by the AI preview' : ''}`}
@@ -302,7 +304,9 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
         onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); film.again(media.path) }}>Frames can’t be read · Try again</button>}
       {lane === 'video' && item.kind === 'image' && media && <div className="et-film" aria-hidden="true"><span style={{ width: '100%' }}><img draggable={false} alt="" src={mediaUrl(media.path)} /></span></div>}
       {lane === 'audio' && media && peaks[media.id] && <SoundLane peaks={peaks[media.id]} duration={media.duration}
-        view={{ start: sourceStart, end: sourceStart + slice*(item.props?.rate??1) }} range={{ start: 0, end: 0 }} highlight={false} />}
+        view={{ start: sourceStart, end: 'sourceStart' in item ? sourceAt(item, to) : slice }} bend={'sourceStart' in item && item.props?.speeds ? Array.from({ length: BENDS + 1 }, (_, at) => sourceAt(item, from + slice * at / BENDS)) : undefined} range={{ start: 0, end: 0 }} highlight={false} loop={item.kind === 'audio' && item.loop} />}
+      {lane === 'audio' && isTimed(item) && props.onVolume && !item.props?.muted && !item.props?.freeze && (selected === item.id || !!item.props?.levels?.length)
+        && <VolumeLine item={item} from={from} to={to} onChange={(levels, done) => props.onVolume!(item.id, levels, done)} />}
       {props.onResize&&from<=item.start+0.001&&<span className="et-trim in" aria-hidden="true" onPointerDown={e=>startTrim(e,item,'in')} onPointerMove={e=>moveTrim(e,item)} onPointerUp={()=>endTrim(item)} onPointerCancel={()=>endTrim(item)} />}
       {props.onResize&&to>=item.start+item.length-0.001&&<span className="et-trim out" aria-hidden="true" onPointerDown={e=>startTrim(e,item,'out')} onPointerMove={e=>moveTrim(e,item)} onPointerUp={()=>endTrim(item)} onPointerCancel={()=>endTrim(item)} />}
       {media && props.missing?.has(media.id) && <button type="button" className="et-missing" title={`${media.name} was moved or deleted. Locate it again.`}

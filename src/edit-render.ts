@@ -12,16 +12,26 @@ import {
   type Item,
 } from './edit-doc.ts'
 import type { Props } from './edit-properties.ts'
+import { levelAt } from './edit-levels.ts'
+import { elapsedAt, played, sourceEnd, sourceLength } from './edit-time.ts'
 
 export function setProps(doc: EditDocument, id: string, patch: Props): EditDocument {
   const target = doc.items.find((i) => i.id === id)
   if (!target) return doc
   const props = { ...target.props, ...patch }
   for (const key of Object.keys(props) as (keyof Props)[]) if (props[key] === undefined) delete props[key]
+  // One speed for all of it takes the place of speed points, and the other way round.
+  if (patch.speeds) delete props.rate
+  else if (patch.rate !== undefined) delete props.speeds
+  const bent = !!(props.speeds || target.props?.speeds)
   const ratio = (target.props?.rate ?? 1) / (props.rate ?? 1)
-  const length = target.length * ratio
+  /** Where a moment of the item comes to be, both in seconds from its start. */
+  const moved = (at: number) => bent ? elapsedAt(props, played(target.props, at)) : at * ratio
+  const length = moved(target.length)
   if (length < 0.04) return doc
-  if (ratio !== 1 && props.motion) props.motion = props.motion.map((k) => ({ ...k, at: k.at * ratio }))
+  const retimed = length !== target.length || (bent && (!!patch.speeds || 'rate' in patch))
+  if (retimed && props.motion) props.motion = props.motion.map((k) => ({ ...k, at: moved(k.at) }))
+  if (retimed && props.levels) props.levels = props.levels.map((level) => ({ ...level, at: moved(level.at) }))
   const change = length - target.length
   const after = (i: Item) => i !== target && i.start >= target.start + target.length - 0.00001
   // Something on another lane that reaches past the start of the shot stays, so what follows it there
@@ -39,7 +49,7 @@ export function setProps(doc: EditDocument, id: string, patch: Props): EditDocum
     return shifts.get(lane(i))!
   }
   const items = doc.items.map((i) =>
-    i === target ? { ...i, props, length } : ratio !== 1 && after(i) ? { ...i, start: i.start + shift(i) } : i,
+    i === target ? { ...i, props, length } : change !== 0 && after(i) ? { ...i, start: i.start + shift(i) } : i,
   )
   return { ...doc, items, updatedAt: Date.now() }
 }
@@ -117,9 +127,10 @@ export function duckAmount(regions: number[][], t: number): number {
 export const JOIN_FADE = 0.008
 /** Whether the sound of an item runs on into the next one, as it does after a plain split. */
 function runsOn(a: ClipItem | AudioItem, b: ClipItem | AudioItem) {
+  if (a.props?.speeds || b.props?.speeds) return false
   const rate = a.props?.rate ?? 1
   return a.media === b.media && a.track === b.track && rate === (b.props?.rate ?? 1) && !a.props?.reverse && !b.props?.reverse
-    && Math.abs(a.start + a.length - b.start) < 0.002 && Math.abs(a.sourceStart + a.length * rate - b.sourceStart) < 0.002
+    && Math.abs(a.start + a.length - b.start) < 0.002 && Math.abs(sourceEnd(a) - b.sourceStart) < 0.002
 }
 export function compileMix(doc: EditDocument) {
   const timed = doc.items.filter(isTimed)
@@ -135,8 +146,8 @@ export function compileMix(doc: EditDocument) {
       const offset = loop ? i.sourceStart % source.duration : i.sourceStart
       const near = timed.filter((other) => other !== i && other.media === i.media)
       const cutIn = i.sourceStart > 0.01 && !loop && !near.some((other) => runsOn(other, i))
-      const cutOut = !loop && !p.reverse && i.sourceStart + i.length * (p.rate ?? 1) < source.duration - 0.01 && !near.some((other) => runsOn(i, other))
-      const repeats = loop ? Math.ceil((offset + i.length * (p.rate ?? 1)) / source.duration) - 1 : 0
+      const cutOut = !loop && !p.reverse && sourceEnd(i) < source.duration - 0.01 && !near.some((other) => runsOn(i, other))
+      const repeats = loop ? Math.ceil((offset + sourceLength(i)) / source.duration) - 1 : 0
       return {
         id: i.id,
         path: source.path,
@@ -144,9 +155,11 @@ export function compileMix(doc: EditDocument) {
         sourceStart: offset,
         ...(repeats > 0 ? { repeats } : {}),
         length: i.length,
-        rate: p.rate ?? 1,
+        rate: p.speeds ? 1 : (p.rate ?? 1),
+        ...(p.speeds ? { speeds: p.speeds.map(({ at, rate }) => [at, rate]) } : {}),
         ...(p.reverse ? { reverse: true } : {}),
         gain: p.gain === -60 ? 0 : 10 ** ((p.gain ?? 0) / 20),
+        ...(p.levels?.length ? { levels: p.levels.map(({ at, db }) => [at, db]) } : {}),
         fadeIn: p.fadeIn || (cutIn ? JOIN_FADE : 0),
         fadeOut: p.fadeOut || (cutOut ? JOIN_FADE : 0),
         enhance: !!p.enhance,
@@ -170,6 +183,7 @@ export function mixLevel(sound: ReturnType<typeof compileMix>[number], time: num
   const level = sound.duckLevel * dip + (1 - dip)
   return (
     sound.gain *
+    (sound.levels ? 10 ** (levelAt(sound.levels.map(([at, db]) => ({ at, db })), t) / 20) : 1) *
     level *
     Math.min(1, sound.fadeIn ? t / sound.fadeIn : 1) *
     Math.min(1, sound.fadeOut ? (sound.length - t) / sound.fadeOut : 1)

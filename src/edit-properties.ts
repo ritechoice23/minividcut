@@ -1,5 +1,8 @@
+import { GRAPHICS, parseParts, type PartColors } from './edit-graphics.ts'
 import { TITLE_LOOKS } from './edit-title-styles.ts'
 import { filters } from './edit-filters.ts'
+import { parseLevels, type Level } from './edit-levels.ts'
+import { parseSpeeds, type Speed } from './edit-time.ts'
 import { CAPTION_BOXES, CAPTION_CASES, CAPTION_EMPHASIS, CAPTION_MOTIONS, captionStyles } from './edit-caption-look.ts'
 
 export { filters }
@@ -19,7 +22,7 @@ export const ranges = {
   brightness: [-100, 100, 0],
   intensity: [0, 100, 100],
   size: [8, 200, 56],
-  gain: [-60, 0, 0],
+  gain: [-60, 12, 0],
   fadeIn: [0, 30, 0],
   fadeOut: [0, 30, 0],
   rate: [0.25, 4, 1],
@@ -48,6 +51,17 @@ export type Curve = [number, number, number, number]
 export type Motion = { at: number; x: number; y: number; scale: number; rotation: number; opacity: number; curve?: Curve }
 /** Take out a colour (usually a green or blue screen) so what is beneath shows through. */
 export type Chroma = { color: string; tolerance: number; softness: number }
+/**
+ * Shows only the person, with something else behind them: `below` is whatever the tracks under this
+ * one show, `blur` is the picture's own background out of focus, and a color fills it. `edge` moves
+ * the outline in (above 0) or out, and `soft` is how gradual it is.
+ */
+export type Behind = { with: string; edge: number; soft: number }
+export const BEHIND: Behind = { with: 'below', edge: 0, soft: 50 }
+const isBehind = (value: unknown): value is Behind => {
+  const { with: what, edge, soft } = (value ?? {}) as Record<string, unknown>
+  return typeof what === 'string' && /^(below|blur|#[0-9a-f]{6})$/i.test(what) && finite(edge) && edge >= -100 && edge <= 100 && finite(soft) && soft >= 0 && soft <= 100
+}
 export const MASK_SHAPES = ['rectangle', 'ellipse', 'diamond', 'heart', 'star', 'split', 'bars', 'text'] as const
 export type MaskShape = (typeof MASK_SHAPES)[number]
 /** Shows only part of a picture. x and y move the mask, size is a percent of the frame. */
@@ -116,6 +130,10 @@ export type Props = Partial<Record<Numeric, number>> & {
   duck?: boolean
   enhance?: boolean
   motion?: Motion[]
+  /** The volume at chosen moments of the item, on top of `gain`. */
+  levels?: Level[]
+  /** The speed at chosen moments of the item, used in place of `rate`. */
+  speeds?: Speed[]
   easing?: string
   direction?: string
   animation?: string
@@ -123,7 +141,10 @@ export type Props = Partial<Record<Numeric, number>> & {
   /** How strongly each look effect shows, 0 to 100, where it differs from `intensity`. */
   fx?: Record<string, number>
   chroma?: Chroma
+  behind?: Behind
   mask?: Mask
+  /** The colors of a graphic's parts, where they differ from how it was drawn. */
+  parts?: PartColors
   /** Look effects kept on the item but switched off. */
   fxOff?: string[]
 }
@@ -140,7 +161,7 @@ const choices = {
   captionEmphasis: [...CAPTION_EMPHASIS],
   captionMotion: [...CAPTION_MOTIONS],
   captionBoxShape: [...CAPTION_BOXES],
-  sticker: [...stickers,'Badge'],
+  sticker: [...stickers,'Badge',...GRAPHICS.map(graphic => graphic.name)],
   badgeOrigin:['assistant','manual'],
   font: FONTS,
   weight: WEIGHTS,
@@ -167,6 +188,13 @@ export function properties(raw: unknown): Props {
       const { color, tolerance, softness } = v as Record<string, unknown>
       if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color) || !finite(tolerance) || tolerance < 0 || tolerance > 100 || !finite(softness) || softness < 0 || softness > 100) throw Error('Invalid item value')
       out.chroma = { color, tolerance, softness }
+    } else if (k === 'parts') {
+      const parts = parseParts(v)
+      if (!parts) throw Error('Invalid item value')
+      if (Object.keys(parts).length) out.parts = parts
+    } else if (k === 'behind') {
+      if (!isBehind(v)) throw Error('Invalid item value')
+      out.behind = { with: v.with.toLowerCase(), edge: v.edge, soft: v.soft }
     } else if (k === 'mask' && v && typeof v === 'object') {
       const m = v as Record<string, unknown>
       if (!MASK_SHAPES.includes(m.shape as MaskShape) || !finite(m.x) || !finite(m.y) || !finite(m.size) || !finite(m.rotation) || !finite(m.feather)
@@ -190,6 +218,14 @@ export function properties(raw: unknown): Props {
           return { at, x, y, scale, rotation, opacity, ...(eased ? { curve: eased } : {}) }
         })
         .sort((a, b) => a.at - b.at)
+    } else if (k === 'levels') {
+      const levels = parseLevels(v)
+      if (!levels) throw Error('Invalid volume point')
+      if (levels.length) out.levels = levels
+    } else if (k === 'speeds') {
+      const speeds = parseSpeeds(v)
+      if (!speeds) throw Error('Invalid speed point')
+      if (speeds.length) out.speeds = speeds
     } else throw Error('Unknown property')
   }
   return out

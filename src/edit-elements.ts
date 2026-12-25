@@ -106,7 +106,7 @@ export function separateAudio(doc: EditDocument, id: string): EditDocument | nul
     id: freshId(doc), track: clip.track, kind: 'audio', media: clip.media, start: clip.start, length: clip.length, sourceStart: clip.sourceStart,
     props: {
       ...(p.gain !== undefined ? { gain: p.gain } : {}), ...(p.fadeIn !== undefined ? { fadeIn: p.fadeIn } : {}), ...(p.fadeOut !== undefined ? { fadeOut: p.fadeOut } : {}),
-      ...(p.rate !== undefined ? { rate: p.rate } : {}), ...(p.enhance ? { enhance: true } : {}),
+      ...(p.rate !== undefined ? { rate: p.rate } : {}), ...(p.speeds ? { speeds: p.speeds } : {}), ...(p.enhance ? { enhance: true } : {}),
     },
   }
   if (!Object.keys(sound.props!).length) delete sound.props

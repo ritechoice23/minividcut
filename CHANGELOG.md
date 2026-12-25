@@ -1,5 +1,41 @@
 # Changelog
 
+## 2.5.0
+
+**Export and post from Edits**
+
+- **Export** opens one window with the thumbnail, size, frame rate, loudness, title, description, hashtags and your accounts. **Save to computer** and posting are separate buttons.
+- Post an edit straight to your YouTube channel. It starts as private. You can also choose unlisted, public, or public at a set time.
+- Close the window and keep editing while it uploads. If you close the app, the upload goes on when you open it again. **Try again** sends only to the accounts that failed.
+- Make up to three thumbnails from moments of the video, with a few large words, and send the one you choose to YouTube with the video. YouTube may ask you to verify your channel by phone first.
+- The window points out what to fix in the title, description and hashtags, and adds the credits for sounds that need them.
+
+**Remove the background without a green screen**
+
+- Turn on **Remove the background** for a clip or photo of a person, then put a color, a picture or another video behind them. The first use downloads a model, and the work is done on your computer. Long clips take a while.
+
+**Elements**
+
+- **Elements** has drawn graphics you can recolor part by part: a Christmas tree, bell, gift, Santa, Subscribe and Like buttons, and two backgrounds. Shapes are in the same place, with one search.
+
+**Sound and speed**
+
+- Let the volume of a sound rise and fall over time, with points you can drag on the timeline.
+- Change the speed gradually within a clip. Voices keep their pitch, and captions stay with the words.
+- Repeat a sound to the end of the video as one item.
+- Check the music against the voice in **Audio**, and lower the music only where it is too close.
+- **Say a line again** records one line and puts it in place of the old one, matched in loudness.
+
+**The AI in Edits**
+
+- The assistants can use all of this too: recolor elements, shape sound and speed, draw a thumbnail, write the post text, or ask you to record a line.
+- Ask why a button is greyed out or where something went, and the assistant reads what the window shows. On Windows you can also let it take a picture of the MiniVidCut window. This is off until you turn on **Let it see this window** in Settings → AI.
+
+**Clips**
+
+- Choose the export size from 720p to 4K, the frame rate and the loudness, with presets that set all three.
+- Previews with cuts, an intro or an outro play at the clip's speed, and the Export window shows the length after the speed change.
+
 ## 2.4.0
 
 **The AI in Edits can do more by itself**

@@ -1,3 +1,4 @@
+import {sourceEnd,timelineAt} from './edit-time.ts'
 import {addTrack,isClip,mediaById,type EditDocument,type Item} from './edit-doc.ts'
 
 function keywords(text:string){
@@ -12,12 +13,12 @@ export function bRoll(doc:EditDocument){
  const overlays:Item[]=[]
  for(const clip of base){
    const source=mediaById(doc,clip.media)!
-   const speech=source.transcript.filter(c=>c.start<clip.sourceStart+clip.length*(clip.props?.rate??1)&&c.end>clip.sourceStart)
+   const speech=source.transcript.filter(c=>c.start<sourceEnd(clip)&&c.end>clip.sourceStart)
    for(const cue of speech){
      const words=keywords(cue.text)
      const index=unused.findIndex(m=>[...keywords(m.name.replace(/\.[^.]+$/,'')+' '+m.transcript.slice(0,4).map(c=>c.text).join(' '))].some(w=>words.has(w)))
      if(index<0)continue
-     const at=clip.start+Math.max(0,(cue.start-clip.sourceStart)/(clip.props?.rate??1))
+     const at=Math.max(clip.start,timelineAt(clip,cue.start))
      const m=unused[index]
      const length=Math.min(3,clip.start+clip.length-at,m.kind==='image'?3:m.duration)
      if(length<.6||overlays.some(i=>at<i.start+i.length&&at+length>i.start))continue

@@ -2,9 +2,15 @@ import { itemTabs, lookOf, looks, type InspectorTab } from './edit-workspace'
 import { useId, useState, type ReactNode } from 'react'
 import { Choice, Slider, Toggle } from './ui/controls'
 import { DiamondPlus } from 'lucide-react'
-import { isTimed, isVisual, type Item } from './edit-doc'
+import { isTimed, isVisual, type EditDocument, type Item } from './edit-doc'
 import { SPEED_PRESETS } from './edit-retime'
 import { EditCurve } from './EditCurve'
+import { VolumePoints } from './edits/VolumePoints'
+import { ElementParts } from './edits/ElementParts'
+import { graphicOf } from './edit-graphics'
+import { SpeedPoints } from './edits/SpeedPoints'
+import { RemoveBackground } from './edits/RemoveBackground'
+import { speedText } from './edit-time'
 import { titleLetters } from './edit-title-styles'
 import { ALIGNS, FONTS, MASK_SHAPES, WEIGHTS, position, ranges, titles, type Chroma, type Mask, type Numeric, type Props } from './edit-properties'
 
@@ -44,6 +50,7 @@ export function InspectorTabs({ item, wanted, choose, footer, children }: {
 }
 
 export function EditInspector({
+  doc,
   tab,
   item,
   time,
@@ -54,6 +61,7 @@ export function EditInspector({
   hear,
   act,
 }: {
+  doc: EditDocument
   tab: InspectorTab
   item: Item
   time: number
@@ -166,6 +174,7 @@ export function EditInspector({
           })()}
         </>
       )}
+      {tab === 'Parts' && <><ElementParts item={item} update={update} />{!graphicOf(p.sticker)?.back && slider('size', 'Size')}</>}
       {tab === 'Text' && item.kind === 'text' && (
         <>
           {!p.sticker && choice('title', 'Style', titles)}
@@ -200,6 +209,7 @@ export function EditInspector({
         </>
       )}
       {tab === 'Layout' && isVisual(item) && check('fit', 'Fit whole frame')}
+      {tab === 'Cutout' && <RemoveBackground doc={doc} item={item} update={update} finish={finish} />}
       {tab === 'Cutout' && isVisual(item) && (
         <fieldset><legend>Mask</legend>
           <Choice label="Shape" value={p.mask?.shape ?? 'none'} options={[{ value: 'none', label: 'None' }, ...MASK_SHAPES.map(shape => ({ value: shape as string, label: shape === 'bars' ? 'Cinematic bars' : shape[0].toUpperCase() + shape.slice(1) }))]}
@@ -229,10 +239,11 @@ export function EditInspector({
       {tab === 'Motion' && isVisual(item) && item.transition?.kind === 'swipe' && choice('direction', 'Swipe', ['Left', 'Right', 'Up', 'Down'])}
       {tab === 'Timing' && isTimed(item) && (
         <>
-          {slider('rate', 'Speed ×', 0.05)}
+          {p.speeds ? <p className="edit-hint">Plays at {speedText(p).replaceAll('x', '×')}. Choosing one speed here replaces the changes.</p> : slider('rate', 'Speed ×', 0.05)}
           {item.kind === 'clip' && <div className="speed-presets" role="group" aria-label="Speed presets">
-            {SPEED_PRESETS.map(rate => <button key={rate} type="button" className="text-button" aria-pressed={(p.rate ?? 1) === rate} onClick={() => update({ rate })}>{rate}×</button>)}
+            {SPEED_PRESETS.map(rate => <button key={rate} type="button" className="text-button" aria-pressed={!p.speeds && (p.rate ?? 1) === rate} onClick={() => update({ rate })}>{rate}×</button>)}
           </div>}
+          {item.kind === 'clip' && !p.freeze && act && <SpeedPoints item={item} time={time} act={act} seek={seek} />}
           {item.kind === 'clip' && !p.freeze && check('reverse', 'Play backwards')}
           {item.kind === 'clip' && act && !p.freeze && <div className="edit-actions">
             <button type="button" className="button small outline" title="Hold the picture at the playhead for a few seconds" onClick={() => act('freeze-frame', { item: item.id })}>Freeze frame here</button>
@@ -243,6 +254,8 @@ export function EditInspector({
       {tab === 'Audio' && isTimed(item) && (
         <>
           {slider('gain', 'Volume dB')}
+          <VolumePoints item={item} at={at} change={levels => update({ levels }, item.id + 'levels')} finish={finish} seek={seek} />
+          {item.kind === 'audio' && act && !p.reverse && <Toggle label="Repeat to the end" on={!!item.loop} title="Plays it again and again as one item. It stops before the next sound on its track" onChange={on => act('repeat-sound', { item: item.id, on })} />}
           {slider('fadeIn', 'Fade in (s)', 0.1)}
           {slider('fadeOut', 'Fade out (s)', 0.1)}
           {check('muted', 'Mute')}

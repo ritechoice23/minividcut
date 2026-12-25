@@ -1,3 +1,4 @@
+import { graphicOf } from '../edit-graphics.ts'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import { ArrowDownToLine, ArrowUpFromLine, Music2, RotateCcw, Scissors, Trash2 } from 'lucide-react'
@@ -112,11 +113,11 @@ export function EditInspectorPane({ doc, screenDoc, item, currentTrack, trackInd
         </div>}
         {tab === 'Captions' && captions}
         <AnalyzeItem key={'quick'+item.id+tab} tab={tab} doc={screenDoc??doc} item={item} preview={preview}/>
-        {tab === 'Text' && isText(item) && <>
-          <label>Text<textarea rows={3} maxLength={200} value={item.text} onChange={event => {const current=targetDoc();if(current)applyEdit(updateText(current, item.id, { text: event.target.value }),'Text',`text-${item.id}`)}} onBlur={endRun} /></label>
+        {(tab === 'Text' || (tab === 'Parts' && graphicOf(item.props?.sticker)?.label)) && isText(item) && <>
+          <label>{tab === 'Parts' ? 'Words on it' : 'Text'}<textarea rows={3} maxLength={200} value={item.text} onChange={event => {const current=targetDoc();if(current)applyEdit(updateText(current, item.id, { text: event.target.value }),'Text',`text-${item.id}`)}} onBlur={endRun} /></label>
           {item.props?.sticker==='Alpine stamp'&&<small className="edit-hint">The first line goes above the mountain and the second below it.</small>}
         </>}
-        <EditInspector tab={tab} key={item.id} item={item} time={time} update={(props,key)=>{const current=targetDoc();if(current)applyEdit(setProps(current,item.id,props),'Inspector',key)}} seek={seek} finish={endRun}
+        <EditInspector doc={screenDoc ?? doc} tab={tab} key={item.id} item={item} time={time} update={(props,key)=>{const current=targetDoc();if(current)applyEdit(setProps(current,item.id,props),'Inspector',key)}} seek={seek} finish={endRun}
           act={act}
           hear={isTauri()&&(item.kind==='clip'||item.kind==='audio')?(enhance)=>hearItem(screenDoc??doc,item,time,enhance):undefined}
 look={name=>{const current=targetDoc();if(current)applyEdit(setLook(current,item.id,name),'Color look')}}/>

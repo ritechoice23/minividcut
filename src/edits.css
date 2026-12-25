@@ -1475,6 +1475,41 @@ body.media-dragging { cursor: grabbing; user-select: none; }
 .et-trim.in { left: 0; border-left: 2px solid var(--lime); }
 .et-trim.out { right: 0; border-right: 2px solid var(--lime); }
 .et-block:hover .et-trim, .et-block.on .et-trim, .et-block:focus-visible .et-trim { opacity: 1; }
+.et-volume { position: absolute; inset: 3px 0; z-index: 1; }
+.et-volume svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.et-volume polyline { fill: none; stroke: var(--lime); stroke-width: 1.5px; }
+.et-volume-point { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; border: 1.5px solid #14150f; background: var(--lime); cursor: move; touch-action: none; z-index: 3; }
+.et-volume-point::after { content: ''; position: absolute; inset: -6px; }
+.mix-balance { margin: 0 0 14px; }
+.mix-balance ul { display: grid; gap: 2px; margin: 4px 0 8px; padding: 0; list-style: none; font-size: 12px; }
+.mix-balance .shelf-chip { display: inline-flex; align-items: center; gap: 6px; }
+.outline-note { position: absolute; left: 12px; bottom: 12px; display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 6px; background: #10150ee8; color: var(--lime); font-size: 12px; font-variant-numeric: tabular-nums; z-index: 4; }
+.outline-progress { display: flex; align-items: center; gap: 10px; margin: 6px 0 10px; }
+.outline-progress progress { flex: 1; min-width: 0; accent-color: var(--lime); }
+.elements-shelf { display: grid; gap: 12px; }
+.elements-shelf .ui-tabs button { flex: 1; }
+.elements-shelf .studio-sample canvas { width: 100%; height: 100%; object-fit: contain; }
+.elements-shelf .studio-tiles.wide .studio-sample canvas { object-fit: cover; }
+.element-parts { display: grid; gap: 4px; }
+.element-part { display: flex; align-items: center; gap: 9px; padding: 6px 8px; border: 1px solid transparent; border-radius: 7px; background: none; color: var(--ink); font-size: 13px; text-align: left; }
+.element-part:hover { background: var(--ui-hover); }
+.element-part[aria-pressed="true"] { border-color: var(--ui-focus); background: #cefa7212; color: var(--lime); }
+.element-part i { width: 20px; height: 20px; border: 1px solid #ffffff30; border-radius: 5px; }
+.element-part-title { margin-top: 8px; color: var(--ui-soft); font-size: 12px; }
+.element-swatches { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.element-swatches :is(button, input) { width: 24px; height: 24px; padding: 0; border: 1px solid #ffffff30; border-radius: 6px; }
+.element-swatches button[aria-pressed="true"] { outline: 2px solid var(--lime); outline-offset: 2px; }
+.voice-lines { display: grid; gap: 8px; }
+.voice-line { display: grid; gap: 7px; padding: 11px 12px; border: 1px solid #92af5255; border-radius: 10px; background: #cefa720a; }
+.voice-line p { margin: 0; font-size: 14px; line-height: 1.45; }
+.voice-line small { color: var(--ui-soft); }
+.voice-line :is(audio, meter) { width: 100%; }
+.voice-line audio { height: 34px; }
+.say-again summary { color: var(--ui-soft); font-size: 13px; cursor: pointer; }
+.say-again label { display: grid; gap: 6px; margin: 8px 0; color: var(--ui-soft); font-size: 12px; }
+.volume-point-list { display: grid; gap: 2px; margin: 0 0 8px; padding: 0; list-style: none; max-height: 150px; overflow-y: auto; }
+.volume-point-list li { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.volume-point-list span { margin-left: auto; font-variant-numeric: tabular-nums; }
 
 .edits-view.cut-mode-on.dock-closed { grid-template-rows: minmax(0, 1fr) clamp(200px, 30vh, 380px); }
 .cut-dock-toggle { flex: none; align-self: flex-start; margin: 2px 8px; padding: 2px 8px; font-size: 11px; color: var(--muted, #9aa); background: none; border: 0; cursor: pointer; }
@@ -1518,3 +1553,17 @@ body.media-dragging { cursor: grabbing; user-select: none; }
 .edit-brief-dialog{background:var(--panel,#1c1d1b);border:1px solid var(--hair);border-radius:12px;padding:22px;max-width:520px;width:100%;max-height:90vh;overflow:auto}
 .edit-brief-dialog h2{margin:0 0 4px}
 .edit-brief-dialog .edit-brief{margin-top:12px}
+.edits-view .panel-why {
+  margin: 8px 10px;
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.edits-view .name-fixes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+}

@@ -1,5 +1,6 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { editFileId, mediaById, type EditDocument, type MediaKind } from '../edit-doc.ts'
+import { played } from '../edit-time.ts'
 import { editStorage } from '../edit-storage.ts'
 import type { Props } from '../edit-properties'
 
@@ -34,11 +35,10 @@ let audition: HTMLAudioElement | undefined
 export async function hearItem(doc: EditDocument, item: { kind: string; media?: string; start: number; length: number; sourceStart?: number; props?: Props }, time: number, enhance: boolean) {
   const media = item.media ? mediaById(doc, item.media) : undefined
   if (!media) throw Error('The file for this item is missing. Relink it first.')
-  const rate = item.props?.rate ?? 1
   const into = Math.min(Math.max(0, time - item.start), Math.max(0, item.length - 0.5))
-  const local = (item.sourceStart ?? 0) + into * rate
+  const local = (item.sourceStart ?? 0) + played(item.props, into)
   const start = 'loop' in item && item.loop ? local % media.duration : local
-  const seconds = Math.min(6, Math.max(0.5, (item.length - into) * rate))
+  const seconds = Math.min(6, Math.max(0.5, played(item.props, item.length) - played(item.props, into)))
   const bytes = await invoke<ArrayBuffer>('edit_audition', { path: media.path, start, seconds, enhance, noise: item.props?.noise ?? null })
   audition?.pause()
   if (audition) URL.revokeObjectURL(audition.src)

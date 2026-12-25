@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useLayoutEffect, useState } from 'react'
 import { titleDrop } from './edit-title-styles.ts'
 import { EditGuides } from './EditGuides'
 import { snapToCentre, type Guide } from './edit-guides'
-import { captionMap, paint } from './edit-canvas'
+import { captionMap, outlineComing, paint } from './edit-canvas'
+import { graphicOf } from './edit-graphics'
+import { OutlineNote, useOutlines } from './edits/OutlineNote'
 import { CUE_SECONDS } from './edit-clock'
 import { useDesignImages } from './DesignPreview'
 import { isOverlay, isText, mediaById, type EditDocument, type Item } from './edit-doc'
@@ -37,6 +39,7 @@ export function EditCanvas({
   const cues = useMemo(() => captionMap(doc), [doc])
   const artwork = useDesignImages(doc.items.flatMap(i => i.kind === 'clip' ? i.design ?? [] : []))
   const [loaded, refresh] = useState(0)
+  const outlines = useOutlines(doc)
   const { time, playing, align, players, register, onFrame } = playback
   const drag = useRef<{ x: number; y: number } | null>(null)
   const [centre, setCentre] = useState({ x: false, y: false })
@@ -48,11 +51,13 @@ export function EditCanvas({
     if (!ctx) return
     // Footage that is moving to another place has no picture for a moment. What was drawn last stays until it has.
     if (frameLayers(doc, time).some(({ item }) => item.kind === 'clip' && onItsWay(players.current.get(item.id) as HTMLVideoElement | undefined))) return
+    const source = (id: string) => images.current.get(id) ?? (players.current.get(id) as HTMLVideoElement | undefined)
+    if (outlineComing(doc, time, source)) return
     paint(
       ctx,
       doc,
       time,
-      (id) => images.current.get(id) ?? (players.current.get(id) as HTMLVideoElement | undefined),
+      source,
       cues, false, artwork.images,
     )
     if(original){
@@ -65,7 +70,7 @@ export function EditCanvas({
   latest.current = draw
   useEffect(() => playing ? onFrame(at => latest.current(at)) : undefined, [playing, onFrame])
   // While it plays the clock draws every frame itself; this draws what changed in between, and everything while it stands still.
-  useLayoutEffect(() => latest.current(time), [playing ? 0 : time, playing, doc, loaded, cues, players, original, division, artwork])
+  useLayoutEffect(() => latest.current(time), [playing ? 0 : time, playing, doc, loaded, cues, players, original, division, artwork, outlines])
   return (
     <>
       {doc.items.map((i) => {
@@ -137,8 +142,9 @@ export function EditCanvas({
           onChange(0, 0, true)
         }}
       />
+      <OutlineNote doc={doc} />
       <EditGuides guide={guide} portrait={portrait} centre={centre}/>
-      {selected&&isText(selected)&&active(selected,time)&&!original&&<div className="studio-bounds" style={{
+      {selected&&isText(selected)&&!graphicOf(props.sticker)?.back&&active(selected,time)&&!original&&<div className="studio-bounds" style={{
         left:50+pos.x+'%',top:50+pos.y+titleDrop(props.title)+'%',
         width:Math.min(92,(props.sticker?2.2:selected.text.length*.7)*(props.size??56)/480*(portrait?16/9:9/16)*100)+'%',
         height:(props.size??56)*(props.sticker?2.3:1.25)/4.8+'%',transform:'translate(-50%,-50%) rotate('+pos.rotation+'deg) scale('+pos.scale/100+')'}}>

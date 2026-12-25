@@ -9,6 +9,7 @@ import type { Args } from '../edit-actions'
 import type { PickAsset } from '../EditShelf'
 import { withCaptionStyle } from '../edit-caption-look'
 import { captionScope } from './caption-scope'
+import { graphicOf } from '../edit-graphics.ts'
 import { message } from './edits-format.ts'
 
 /**
@@ -49,6 +50,10 @@ export function assetPicker({ run, doc, selected, time, wordTrack, scope, able, 
     if(tab==='Shapes'){
       const kind=SHAPES.find(x=>x.label===label)?.kind
       if(kind)act('add-shape',{shape:kind})
+      return
+    }
+    if(tab==='Elements'){
+      if(act('add-element',{element:label})&&graphicOf(label)?.back)hint('It is behind everything. To see it behind a person, select their clip and use Remove the background under Cutout.')
       return
     }
     if(tab==='Text'){

@@ -115,7 +115,7 @@ fn offered(window: HWND, own: u32) -> bool {
 
 /// A small picture of the window as it looks now, from the window itself. Some apps that
 /// draw with the GPU answer with black, which is why the list also names the app.
-fn picture(window: HWND) -> Option<Vec<u8>> {
+fn picture(window: HWND, widest: i32) -> Option<Vec<u8>> {
     // SAFETY: every GDI object made here is selected out and deleted before returning.
     unsafe {
         let mut area = RECT::default();
@@ -124,7 +124,7 @@ fn picture(window: HWND) -> Option<Vec<u8>> {
         if width < 8 || height < 8 || width > 16_384 || height > 16_384 {
             return None;
         }
-        let (small_w, small_h) = if width > THUMB { (THUMB, (height * THUMB / width).max(2)) } else { (width, height) };
+        let (small_w, small_h) = if width > widest { (widest, (height * widest / width).max(2)) } else { (width, height) };
         let screen = GetDC(None);
         let full = CreateCompatibleDC(Some(screen));
         let small = CreateCompatibleDC(Some(screen));
@@ -165,6 +165,13 @@ fn picture(window: HWND) -> Option<Vec<u8>> {
         encoder.encode(&pixels, small_w as u16, small_h as u16, jpeg_encoder::ColorType::Bgra).ok()?;
         Some(jpeg)
     }
+}
+
+/// One of our own windows, large enough to read. Only the window itself is drawn, never what covers it.
+pub(in crate::recording) fn own_window(window: HWND) -> Option<Vec<u8>> {
+    // SAFETY: only reads the state of the handle.
+    let there = unsafe { IsWindowVisible(window).as_bool() && !IsIconic(window).as_bool() };
+    (there && process(window) == std::process::id()).then(|| picture(window, 1600)).flatten()
 }
 
 /// True when nearly every pixel is black, which is how apps that draw with the GPU answer
@@ -249,7 +256,7 @@ pub(in crate::recording) fn shareable() -> Result<Vec<WindowFound>, String> {
             // SAFETY: reads flags of a live handle.
             let (minimized, frozen) = unsafe { (IsIconic(window).as_bool(), IsHungAppWindow(window).as_bool()) };
             // A frozen app never answers PrintWindow, which would stall the whole list.
-            let picture = if minimized || frozen { None } else { picture(window) };
+            let picture = if minimized || frozen { None } else { picture(window, THUMB) };
             let icon = if picture.is_some() { None } else { icon(window) };
             WindowFound { key: key(window), title: text(window), app: app(process(window)), minimized, picture, icon }
         })

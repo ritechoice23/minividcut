@@ -9,10 +9,16 @@ type Props = {
   /** Sound inside this range is drawn brighter when `highlight` is on. */
   range: { start: number; end: number }
   highlight: boolean
+  /** The sound starts over when its file ends. */
+  loop?: boolean
+  /** Where in the file evenly spaced places of the lane are, when the speed changes along it. */
+  bend?: readonly number[]
 }
+/** How many stretches a lane with changing speed is drawn in. */
+export const BENDS = 48
 
 /** The video's own sound as a waveform that follows the timeline's zoom and scroll. */
-export function SoundLane({ peaks, duration, view, range, highlight }: Props) {
+export function SoundLane({ peaks, duration, view, range, highlight, loop, bend }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [tick, setTick] = useState(0)
 
@@ -40,9 +46,15 @@ export function SoundLane({ peaks, duration, view, range, highlight }: Props) {
     if (!peaks.length || duration <= 0 || width <= 0) return
     const span = view.end - view.start
     const middle = height / 2
+    const placeAt = (part: number) => {
+      if (!bend) return view.start + span * part
+      const at = Math.min(1, part) * (bend.length - 1), left = Math.min(bend.length - 2, Math.floor(at))
+      return bend[left] + (bend[left + 1] - bend[left]) * (at - left)
+    }
     for (let x = 0; x < width; x += 2) {
-      const from = view.start + span * x / width
-      const to = view.start + span * (x + 2) / width
+      const place = placeAt(x / width)
+      const from = loop ? place % duration : place
+      const to = from + (bend ? Math.max(0, placeAt((x + 2) / width) - place) : span * 2 / width)
       const first = Math.max(0, Math.floor(from / duration * peaks.length))
       const last = Math.min(peaks.length - 1, Math.max(first, Math.ceil(to / duration * peaks.length) - 1))
       let peak = 0
@@ -52,7 +64,7 @@ export function SoundLane({ peaks, duration, view, range, highlight }: Props) {
       ink.fillStyle = inside ? '#8fa86a' : '#4b5340'
       ink.fillRect(x, middle - bar / 2, 1.5, bar)
     }
-  }, [peaks, duration, view.start, view.end, range.start, range.end, highlight, tick])
+  }, [peaks, duration, view.start, view.end, range.start, range.end, highlight, loop, bend?.join(), tick])
 
   return <canvas ref={canvas} className="sound-canvas" aria-hidden="true" />
 }

@@ -23,7 +23,9 @@ import { AgentChoice } from './AgentChoice'
 import { EditJobCard, failureText, PastJobCard, type JobResult } from './EditJobCard'
 import { ChatStart, STARTER_ICONS, type Starter } from './edits/ChatStart'
 import { useChat, useStickToEnd } from './edits/useChat'
+import { applyFix, namesIn, nameFixes } from './dictation-names.ts'
 import { tidyLog } from './agent-tools/log.ts'
+import type { Screen } from './agent-tools/screen.ts'
 import { ContextMenu, type MenuState } from './ContextMenu'
 import { chatMenu } from './edits/chat-menu'
 import type { PastCard } from './edit-chat.ts'
@@ -39,8 +41,9 @@ import { hearEdit, hearFile } from './hearing'
 import { JobQueue, type Job } from './edit-jobs.ts'
 import { isClip, type EditDocument } from './edit-doc.ts'
 import type { CaptionCue } from './captions'
+import { sourceAt, sourceRange } from './edit-time.ts'
 import type { Range } from './clip'
-import { seesEdit } from './preferences'
+import { canShowWindow, seesEdit } from './preferences'
 import type { AgentId, Preferences } from './preferences'
 import { isTightenRequest, songsKept } from './tighten'
 import { capabilityHint } from './edit-shotops'
@@ -109,7 +112,7 @@ const clock = (seconds: number) => {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
 }
 
-export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, time, selection, focusSignal, preferences, onPreferences, onOpenAiSettings, peaks, onClearSelection, transcribe, onExportDraft, onSaveVideo, videos, missing }: {
+export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, time, selection, focusSignal, preferences, onPreferences, onOpenAiSettings, peaks, onClearSelection, transcribe, onExportDraft, onSaveVideo, videos, missing, screen }: {
   director:{view:Director;pass?:{text:string}|null;panel?:ReactElement;ask:(text:string)=>boolean;chat:ReactElement;review:ReactElement;add:()=>void;scope:ReactElement}
   seed:string
   onPreview:(draft:EditDocument,label:string)=>void
@@ -133,6 +136,8 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
   onExportDraft?: (draft: EditDocument) => void
   /** Saves a finished draft as an edit of its own. */
   onSaveVideo: (draft: EditDocument, name: string) => Promise<{ id: string; name: string }>
+  /** What the window shows, for when the assistant is asked about it. */
+  screen: () => Screen
   /** The videos made from this recording; `working` while a request still runs. */
   videos: (working: boolean) => ReactElement
   /** Media whose file is gone from the disk. */
@@ -163,8 +168,8 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
 
   // The queue's work reads the latest preferences when it runs, not when it was asked.
   const view = director.view
-  const latest = useRef({ preferences, doc, peaks, view, onSaveVideo, onExportDraft, missing })
-  latest.current = { preferences, doc, peaks, view, onSaveVideo, onExportDraft, missing }
+  const latest = useRef({ preferences, doc, peaks, view, onSaveVideo, onExportDraft, missing, screen })
+  latest.current = { preferences, doc, peaks, view, onSaveVideo, onExportDraft, missing, screen }
 
   const chat = useChat(doc.id, id => { const job = queue.current?.list.find(entry => entry.id === id); return job && cardOf(job, progress[id], picks[id]) }, useMemo(() => [jobs, progress, picks], [jobs, progress, picks]))
   const { feed, turns, planned } = chat
@@ -210,7 +215,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
         const result = await workOn({
           line, request: [payload.request, explainMentions(base, payload.request)].filter(Boolean).join('\n'), stage: payload.stage, words: payload.context.selection?.text, time: payload.time, selection: payload.selection, pins,
           locks: pins.map(pin => pinName(base, pin)), missing: [...latest.current.missing], pictures: seesEdit(latest.current.preferences, payload.agent), turns: turns.current, current, label: job.label,
-          show: stage, save: async (draft, name) => { const made = await latest.current.onSaveVideo(draft, name); saved.push(made.name); return made }, onExport: latest.current.onExportDraft, transcribe, progress: state => setProgress(all => ({ ...all, [job.id]: state })),
+          show: stage, save: async (draft, name) => { const made = await latest.current.onSaveVideo(draft, name); saved.push(made.name); return made }, onExport: latest.current.onExportDraft, transcribe, screen: () => latest.current.screen(), seesWindow: canShowWindow() && latest.current.preferences.aiWindow, progress: state => setProgress(all => ({ ...all, [job.id]: state })),
         })
         if (line.stopped()) throw Error(AGENT_CANCELED)
         // Until something was done, the plan is still what is being talked about.
@@ -389,7 +394,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     const now = latest.current.doc
     if (now.id !== doc.id) return
     const changes = tightenChanges(now, heard)
-    const said = now.items.filter(isClip).map(clip => songsKept(heard.get(clip.media), [{ start: clip.sourceStart, end: clip.sourceStart + clip.length * (clip.props?.rate ?? 1) }])).find(Boolean)
+    const said = now.items.filter(isClip).map(clip => songsKept(heard.get(clip.media), [sourceRange(clip)])).find(Boolean)
     const kept = said ? ` ${said}` : ''
     if (!changes.length) { say('ai', `Nothing to tighten. There are no long pauses or filler words.${kept}`); return }
     track(queue.current!.record(doc.id, 'Tighten pauses and filler words', { reply: `Found ${changes.map(change => change.detail).join('; ')}.${kept}`, changes }))
@@ -465,7 +470,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
       ...(item ? { item: `${item.kind === 'text' ? 'a text' : `a ${item.kind}`} from ${clock(item.start)} to ${clock(item.start + item.length)} on the timeline` } : {}),
     }
     const clip = media && doc.items.find(entry => entry.kind === 'clip' && entry.media === media.id && time >= entry.start && time < entry.start + entry.length)
-    if (media && clip && clip.kind === 'clip') context.playhead = clip.sourceStart + (time - clip.start)*(clip.props?.rate??1)
+    if (media && clip && clip.kind === 'clip') context.playhead = sourceAt(clip, time)
     // “go” says nothing about what was done once it is in the history.
     const label = stage && stage.part !== 'answer' ? JOB_NAME[stage.job] : request.length > 60 ? `${request.slice(0, 57)}…` : request
     track(queue.current!.add(doc.id, label,
@@ -580,17 +585,21 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     passed.add(pass)
     if (agentId) ask(pass.text, undefined, true); else director.ask(pass.text)
   }, [director.pass])
+  const [dictated, setDictated] = useState('')
   const { button: microphone, notice: dictation } = useDictation({
     // The preview would be heard and written down too.
     onStart: () => view.playback.pause(),
     insert: words => {
       const added = addWords(text, words, MAX_REQUEST)
       setText(added.text)
+      setDictated(words)
       if (added.cut) say('ai', 'That was more than one request can hold, so the end is missing. Send this part first, then say the rest.')
       input.current?.focus()
     },
   })
 
+  /** Names of this edit that what was just said may have meant. Gone once it is sent or typed over. */
+  const fixes = useMemo(() => dictated && text.includes(dictated) ? nameFixes(dictated, namesIn(doc)) : [], [dictated, text, doc])
   const here = jobs.filter(job => job.edit === doc.id)
   const starters: Starter[] = [
     { name: 'Finish this video', hint: 'A plan first, then cuts, captions and checks', icon: STARTER_ICONS.finish, run: () => pickTool('Finish this video') },
@@ -637,6 +646,12 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
         {director.scope}
         {telling && <PictureNotice preferences={preferences} onPreferences={onPreferences} />}
         {dictation}
+        {fixes.length > 0 && <div className="name-fixes" role="group" aria-label="Names you may have said">
+          <span>Did you mean</span>
+          {fixes.map(fix => <button key={fix.at} type="button" className="button small outline" title={`Replace “${fix.heard}”`}
+            onClick={() => { const right = applyFix(dictated, fix); setText(text.replace(dictated, () => right)); setDictated(right); input.current?.focus() }}>{fix.name}</button>)}
+          <button type="button" className="icon-button compact" aria-label="Leave the words as they are" onClick={() => setDictated('')}><X size={11} aria-hidden="true" /></button>
+        </div>}
         <textarea ref={input} rows={2} value={text} maxLength={MAX_REQUEST} aria-label="Ask the AI"
           aria-controls={menu ? owner + '-tools' : undefined} aria-activedescendant={menu?.length ? owner + '-tool-' + active : undefined}
           placeholder={selection ? 'What should I do with the selected words?' : working ? 'Add to it, or ask for the next thing' : chat.feed.length ? 'Ask for an edit. / for tools, @ to point, ↑ for past messages' : 'Ask for an edit. / for tools, @ to point at something'}

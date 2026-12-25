@@ -1,3 +1,4 @@
+import { sourceEnd, timelineAt } from '../edit-time.ts'
 import type { Director } from '../useDirector'
 import { editDuration, mediaById, type EditDocument, type EditMeta } from '../edit-doc.ts'
 import { draftCopy, styleDraft, styleGroups, type Group, type Recipe } from '../edit-styles'
@@ -45,7 +46,7 @@ export function proposalActions({ doc, docRef, runRef, proposal, setProposal, se
         const source=music?.kind==='audio'?mediaById(draft,music.media):undefined
         const beats=source?detectBeats(peaks[doc.id+':'+source.path]??[],source.duration):[]
         if(beats.length&&music?.kind==='audio'){
-          draft=alignCuts(draft,beats.filter(t=>t>=music.sourceStart&&t<music.sourceStart+music.length*(music.props?.rate??1)).map(t=>music.start+(t-music.sourceStart)/(music.props?.rate??1)))
+          draft=alignCuts(draft,beats.filter(t=>t>=music.sourceStart&&t<sourceEnd(music)).map(t=>timelineAt(music,t)))
           note='Nearby cuts aligned to detected beats.'
         }else note='No reliable beat grid. Using shot timing.'
       }

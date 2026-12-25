@@ -1,8 +1,9 @@
 import { active, frameLayers } from './edit-render.ts'
-import { isLayer, isShape, isText, trackCaptions, type EditDocument, type Item, type LayerItem, type ShapeItem } from './edit-doc.ts'
+import { isClip, isLayer, isShape, isText, mediaById, timelineToSource, trackCaptions, type EditDocument, type Item, type LayerItem, type ShapeItem } from './edit-doc.ts'
 import { gradientLine, layerFilter, polygonPoints } from './edit-elements.ts'
 import { hexToRgb, keyPixels } from './edit-chroma.ts'
-import type { Mask } from './edit-properties.ts'
+import type { Behind, Mask } from './edit-properties.ts'
+import { outlineAt } from './edit-outline.ts'
 import { colorFilter, position, stickers, symbols, type Props } from './edit-properties.ts'
 import { layoutDesign, paintDesign } from './design-artwork.ts'
 import { captionDimensions } from './caption-artwork.ts'
@@ -12,19 +13,19 @@ import { shapeOutline } from './edit-shapes.ts'
 import { drawCaption } from './edit-caption-canvas.ts'
 import { captionLook } from './edit-caption-look.ts'
 import { drawSticker } from './edit-stickers.ts'
+import { drawBackground, drawGraphic, graphicOf } from './edit-graphics.ts'
 import { titleLook } from './edit-title-styles.ts'
 type Context = CanvasRenderingContext2D
 export type Picture = HTMLVideoElement | HTMLImageElement | HTMLCanvasElement | VideoFrame
-const pictureSize = (img: Picture): [number, number] =>
+export const pictureSize = (img: Picture): [number, number] =>
   'videoWidth' in img ? [img.videoWidth, img.videoHeight] : 'naturalWidth' in img ? [img.naturalWidth, img.naturalHeight]
     : 'displayWidth' in img ? [img.displayWidth, img.displayHeight] : [img.width, img.height]
 
-let scratchA: HTMLCanvasElement | undefined
-let scratchB: HTMLCanvasElement | undefined
+const spare = new Map<string, HTMLCanvasElement>()
 /** A reusable canvas of an exact size, cleared and with no transform. */
-function scratch(which: 'a' | 'b', width: number, height: number) {
-  let canvas = which === 'a' ? scratchA : scratchB
-  if (!canvas) { canvas = document.createElement('canvas'); if (which === 'a') scratchA = canvas; else scratchB = canvas }
+function scratch(which: 'a' | 'b' | 'p', width: number, height: number) {
+  const canvas = spare.get(which) ?? document.createElement('canvas')
+  spare.set(which, canvas)
   if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height }
   const c = canvas.getContext('2d', { willReadFrequently: which === 'a' })!
   c.setTransform(1, 0, 0, 1, 0, 0)
@@ -102,7 +103,7 @@ function drawTitle(ctx: Context, item: Extract<Item, { kind: 'text' }>, time: nu
     ctx.fillStyle=p.color??'#28422d'
     ctx.beginPath();ctx.roundRect(-width/2,-size*.8,width,size*1.6,size*.62);ctx.fill()
     ctx.shadowBlur=0;ctx.fillStyle='#ffffff';ctx.fillText(item.text,0,0,width-size)
-  } else if (p.sticker && drawSticker(ctx, p.sticker, size, item.text)) {
+  } else if (p.sticker && (drawGraphic(ctx, p.sticker, size, item.text, p.parts) || drawSticker(ctx, p.sticker, size, item.text))) {
     // Drawn from shapes, not a font glyph.
   } else {
     const lines = text.split('\n')
@@ -219,6 +220,38 @@ function keyedPicture(img: Picture, width: number, height: number, key: NonNulla
   }
   return { canvas }
 }
+/** The moment of its file that a picture shows. A player says so itself, since it can be a little off the clock while it plays. */
+export const momentOf = (item: Item, img: Picture, time: number) =>
+  !isClip(item) ? 0 : 'currentTime' in img ? img.currentTime : timelineToSource(item, Math.min(time, item.start + item.length - 0.001))
+/** Whether the outline a picture is cut out with is still being fetched. */
+export function outlineComing(doc: EditDocument, time: number, source: (id: string) => Picture | undefined) {
+  return frameLayers(doc, time).some(({ item }) => {
+    const [img, media] = [source(item.id), mediaById(doc, item.media)]
+    return !!item.props?.behind && !!img && !!media && outlineAt(media.path, momentOf(item, img, time), item.props.behind) === 'coming'
+  })
+}
+/** The person alone, on nothing, on a color or on their own background out of focus. */
+function cutPerson(img: Picture, outline: HTMLCanvasElement, width: number, height: number, behind: Behind, frameW: number, frameH: number) {
+  const scale = Math.min(1, (frameW * 2) / Math.max(1, width), (frameH * 2) / Math.max(1, height))
+  const sw = Math.max(1, Math.round(width * scale)), sh = Math.max(1, Math.round(height * scale))
+  const { canvas, c } = scratch('p', sw, sh)
+  c.drawImage(img, 0, 0, sw, sh)
+  c.globalCompositeOperation = 'destination-in'
+  c.drawImage(outline, 0, 0, sw, sh)
+  c.globalCompositeOperation = 'destination-over'
+  if (behind.with === 'blur') {
+    // Drawn a little larger, or the blur would fade out towards the edges of the picture.
+    const far = Math.min(sw, sh) * 0.03
+    c.filter = `blur(${far}px)`
+    c.drawImage(img, -far * 2, -far * 2, sw + far * 4, sh + far * 4)
+    c.filter = 'none'
+  } else if (behind.with !== 'below') {
+    c.fillStyle = behind.with
+    c.fillRect(0, 0, sw, sh)
+  }
+  c.globalCompositeOperation = 'source-over'
+  return canvas
+}
 export { captionLines } from './edit-caption-canvas.ts'
 
 /** The captions that show in the video. A track with hidden captions has none here. */
@@ -238,6 +271,14 @@ export function paint(
   ctx.fillStyle = '#000'
   ctx.fillRect(0, 0, w, h)
   const layers = frameLayers(doc, time)
+  const showing = (item: Item) => active(item, time) && !doc.tracks.find((t) => t.id === item.track)?.hidden
+  // A drawn background is behind every picture, whichever track it is on.
+  for (const item of doc.items) if (isText(item) && graphicOf(item.props?.sticker)?.back && showing(item)) {
+    ctx.save()
+    ctx.globalAlpha = position(item.props!, time - item.start).opacity / 100 * (item.props!.animation === 'Fade' ? Math.min(1, (time - item.start) / 0.35) : 1)
+    drawBackground(ctx, item.props!.sticker!, item.props!.parts)
+    ctx.restore()
+  }
   for (const { item, progress: f, outgoing } of layers) {
     const img = source(item.id)
     if (!img) continue
@@ -276,8 +317,11 @@ export function paint(
       .filter(Boolean)
       .join(' ')
     const key = original ? undefined : p.chroma
-    const keyed = key ? keyedPicture(img, iw * zoom, ih * zoom, key, w, h) : undefined
-    const shown = bendPicture(keyed?.canvas ?? img, iw * zoom, ih * zoom, w, h, effects, power, t) ?? keyed?.canvas ?? img
+    const behind = original ? undefined : p.behind
+    const outline = behind && outlineAt(mediaById(doc, item.media)?.path ?? '', momentOf(item, img, time), behind)
+    const keyed = outline && outline !== 'coming' ? cutPerson(img, outline, iw * zoom, ih * zoom, behind, w, h)
+      : key ? keyedPicture(img, iw * zoom, ih * zoom, key, w, h).canvas : undefined
+    const shown = bendPicture(keyed ?? img, iw * zoom, ih * zoom, w, h, effects, power, t) ?? keyed ?? img
     const draw = (c: Context = ctx) => {
       c.save()
       c.translate(drift.x * w, drift.y * h)
@@ -337,10 +381,9 @@ export function paint(
     ctx.restore()
     finishWith(ctx, kind, f)
   }
-  const showing = (item: Item) => active(item, time) && !doc.tracks.find((t) => t.id === item.track)?.hidden
   if (!original) for (const item of doc.items.filter(isLayer)) if (showing(item)) drawLayer(ctx, item, time)
   for (const item of doc.items.filter(isShape)) if (showing(item)) drawShape(ctx, item, time)
-  for (const item of doc.items.filter(isText)) if (showing(item)) drawTitle(ctx, item, time)
+  for (const item of doc.items.filter(isText)) if (showing(item) && !graphicOf(item.props?.sticker)?.back) drawTitle(ctx, item, time)
   const activeCue = (track: string) => cues.get(track)?.find(c => time >= c.start && time < c.end)
   const captionLayer = [...layers].reverse().find(layer => activeCue(layer.item.track))
   const mode = (captionLayer ?? layers.at(-1))?.item.props?.caption ?? 'Highlight'

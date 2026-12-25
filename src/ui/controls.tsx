@@ -119,6 +119,7 @@ export function Choice<T extends string | number>({ label, value, options, disab
     {icon}<span>{chosen?.label ?? ''}</span><ChevronDown size={14} aria-hidden="true" />
   </button>
 
+  // A dialog covers everything outside it, so a list that belongs to one is drawn inside it.
   const popup = open && createPortal(
     <div ref={list} id={`${id}-list`} className="ui-list" role="listbox" aria-label={label} style={place}>
       {options.map((option, index) => <button key={option.value} type="button" role="option" id={`${id}-${index}`}
@@ -127,7 +128,7 @@ export function Choice<T extends string | number>({ label, value, options, disab
         <span>{option.label}{option.detail && <small>{option.detail}</small>}</span>
         {index === current && <Check size={14} aria-hidden="true" />}
       </button>)}
-    </div>, document.body)
+    </div>, trigger.current?.closest('dialog') ?? document.body)
 
   if (inline || bare) return <span className={`ui-select ${inline ? 'inline' : 'bare'}${open ? ' open' : ''}`} title={title}>{button}{popup}</span>
   return <div className="ui-field" title={title}>

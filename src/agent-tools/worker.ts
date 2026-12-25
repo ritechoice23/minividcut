@@ -2,8 +2,11 @@
 // shown at once and answered with what really changed. The saved edit is never touched.
 
 import { actionById, describeCall, runAction, targetTrack, timelineSummary, type Args } from '../edit-actions.ts'
+import { findElements } from '../edit-find-elements.ts'
+import { checkPost } from '../edit-post.ts'
 import { detectBeats } from '../edit-analysis.ts'
 import { validate, type Pin } from '../edit-director.ts'
+import { sourceEnd, timelineAt } from '../edit-time.ts'
 import { editDuration, isClip, mediaById, prependHook, setMediaTranscript, type ClipItem, type EditDocument, type Media } from '../edit-doc.ts'
 import { bRoll } from '../edit-sequence.ts'
 import { isFiller, MOMENT, wordsIn } from '../tighten.ts'
@@ -11,10 +14,11 @@ import { breathOf, songsIn, touches, without } from '../listening.ts'
 import type { Range } from '../clip'
 import { checkEdit, checkFootage, isAdvice } from './check.ts'
 import { aboutBrand, BRAND } from '../brand.ts'
+import { balanceMusic, writeBalance, type Balance } from '../edit-balance.ts'
 import type { HandoffFile } from '../edit-handoff.ts'
 import { addEndCard, addLogo, addSound, fadeItems, soundingParts, type BrandFiles, type EndCard, type FoundTrack } from './extras.ts'
 import type { Heard } from './hear.ts'
-import { LOOK_TOOLS, READ_TOOLS, readArgs, toolList } from './catalog.ts'
+import { LOOK_TOOLS, READ_TOOLS, readArgs, toolList, WINDOW_TOOL } from './catalog.ts'
 import { addFootage, arrange, centerSpeaker, copyLook, itemOf, lineUp, matchVolume, switchCamera, type Face } from './moves.ts'
 import { writeColour, type Colour } from './picture.ts'
 import { receipt } from './receipt.ts'
@@ -39,6 +43,16 @@ export type Helpers = {
   face?: (doc: EditDocument, clip: ClipItem) => Promise<Face | null>
   /** How loud a file is where the edit uses it, in LUFS; nothing when it is silent. */
   loudness?: (doc: EditDocument, media: string) => Promise<number | null>
+  /** How loud voices and music are in the mix an export would make. */
+  balance?: (doc: EditDocument) => Promise<Balance>
+  /** Waits for the people whose background is removed to be outlined; says so when that is not done. */
+  outline?: (doc: EditDocument) => Promise<string>
+  /** A thumbnail of the edit as a small picture. */
+  thumbnail?: (doc: EditDocument, id: string) => Promise<string>
+  /** What the window shows, in words. */
+  screen?: () => string
+  /** A picture of the window; left out when the person does not allow it. */
+  window?: () => Promise<string>
   /** Shows the draft. False means the person has taken over the preview. */
   show: (draft: EditDocument) => boolean
   stopped: () => boolean
@@ -66,7 +80,7 @@ const WARN_BEFORE = 30
 /** Pictures sent for one request, at most. */
 export const MAX_LOOKS = 48
 const TAKEN = 'The person is working on this preview now, so nothing more can be changed. Stop here and say briefly what you did.'
-const READS = new Set([...READ_TOOLS, ...LOOK_TOOLS].map(tool => tool.name))
+const READS = new Set([...READ_TOOLS, ...LOOK_TOOLS, WINDOW_TOOL].map(tool => tool.name))
 const sec = (value: number) => `${(Math.round(value * 10) / 10).toFixed(1)}s`
 
 export function createWorker({ base, time, selection, pins, helpers, planning = false, known, most = MAX_TOOL_CALLS, missing = [], stills = MAX_LOOKS }: {
@@ -87,7 +101,7 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
   /** Pictures it may be sent. */
   stills?: number
 }) {
-  const tools = new Map(toolList(!!helpers.look).map(tool => [tool.name, tool]))
+  const tools = new Map(toolList(!!helpers.look, !!helpers.window).map(tool => [tool.name, tool]))
   let start: EditDocument | undefined
   let steps: Step[] = []
   let videos: MadeVideo[] = []
@@ -174,6 +188,12 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
     return search.end > search.start ? quietestMoment(doc, sounds, word.track, edge, search) : edge
   }
 
+  function balanceOf(doc: EditDocument): Promise<Balance> {
+    if (!helpers.balance) throw Error('The sound cannot be measured here.')
+    if (lost(doc).length) throw Error(`The sound cannot be mixed. ${lost(doc).join(' ')}`)
+    return helpers.balance(doc)
+  }
+
   function trackId(doc: EditDocument, given: unknown) {
     return given === undefined ? undefined : targetTrack(doc, { track: given as string })!.id
   }
@@ -190,6 +210,11 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       const lines = text.split('\n')
       const cut = lines.length > 260 ? `${lines.slice(0, 260).join('\n')}\n(${lines.length - 260} more lines. Read it in parts with from and to.)` : text
       return { text: part ? `Only items between ${sec(range.start)} and ${sec(Math.min(range.end, editDuration(doc)))}; the whole edit is ${sec(editDuration(doc))} long. Scene numbers are for this part only, so use ids.\n${cut}` : cut }
+    }
+    if (name === 'find-element') {
+      const found = findElements((args.words as string | undefined) ?? '')
+      if (!found.length) return { text: 'Nothing fits. Without words it lists everything.' }
+      return { text: ['Graphics', 'Shapes'].flatMap(tab => { const list = found.filter(entry => entry.tab === tab); return list.length ? [`${tab}:`, ...list.map(entry => `- ${entry.name} (${entry.group})${entry.parts.length ? `, parts: ${entry.parts.join(', ')}` : ''}`)] : [] }).join('\n') }
     }
     if (name === 'read-item') return { text: (args.items as string[]).slice(0, 40).map(id => JSON.stringify(itemOf(doc, id))).join('\n') }
     if (name === 'read-words') {
@@ -228,8 +253,7 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       if (item.kind !== 'audio') throw Error(`${item.id} is not a sound.`)
       const heard = (await listen(doc, [item.media])).get(item.media)
       const beats = heard ? detectBeats([...heard], heard.length * STEP) : []
-      const rate = item.props?.rate ?? 1
-      const here = beats.map(beat => item.start + (beat - item.sourceStart) / rate).filter(beat => beat >= item.start && beat <= item.start + item.length)
+      const here = beats.map(beat => timelineAt(item, beat)).filter(beat => beat >= item.start && beat <= item.start + item.length)
       return { text: here.length ? here.slice(0, 400).map(beat => beat.toFixed(2)).join(', ') : 'No steady beat found.' }
     }
     if (name === 'about-minividcut') return { text: aboutBrand() }
@@ -240,6 +264,9 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       return { text: tracks.length ? `${tracks.slice(0, 40).map(track => `${track.id} "${track.title}"`).join('\n')}${more ? `\n(More on page ${page + 1}.)` : ''}\nYou only know the titles, so tell the person which one you used.` : 'Nothing was found. Try fewer or plainer words.' }
     }
     if (name === 'listen-again') return { text: await listenAgain(doc, range.start, Math.min(range.end, editDuration(doc))) }
+    if (name === 'read-screen') return { text: helpers.screen?.() ?? 'The window cannot be read right now.' }
+    if (name === 'look-at-window') return { text: 'The window now. File, project and account names in it are private: mention only what they asked about.', images: [await helpers.window!()] }
+    if (name === 'measure-mix') return { text: writeBalance(await balanceOf(doc)) }
     if (name === 'check-edit') {
       const all = [...checkEdit(doc, await listen(doc), args.target as number | undefined, await songs(doc)), ...await checkFootage(doc, helpers)]
       const problems = [...lost(doc), ...all.filter(problem => !isAdvice(problem)).map(problem => problem.text)]
@@ -280,10 +307,11 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
     }
     const times = (args.times as number[]).map(at => Math.min(at, Math.max(0, editDuration(doc) - 0.05)))
     if (looks + times.length > stills) throw Error(`Only ${stills - looks} more pictures can be sent for this request.`)
+    const waiting = await helpers.outline?.(doc)
     const seen = await helpers.look!(doc, times)
     looks += seen.images.length
     if (!seen.images.length) throw Error('No picture could be drawn there.')
-    return { text: `The edit, in this order, with what shows from top to bottom:\n${seen.times.map(at => `${sec(at)}: ${showing(doc, at) || 'nothing'}`).join('\n')}`, images: seen.images }
+    return { text: `${waiting ? `${waiting}\n` : ''}The edit, in this order, with what shows from top to bottom:\n${seen.times.map(at => `${sec(at)}: ${showing(doc, at) || 'nothing'}`).join('\n')}`, images: seen.images }
   }
 
   /** What a fresh listen hears in each piece of recording, next to the words that are known for it. */
@@ -304,7 +332,7 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       const loud = (time: number) => !!levels?.length && levels[Math.floor(time / STEP)] > levelsOf(levels).speech * 0.6
       const edges = [
         ...(Math.abs(at - clip.start) < 0.01 && loud(start) ? ['It begins in the middle of sound, so its first word may be clipped.'] : []),
-        ...(Math.abs(start + seconds - clip.sourceStart - clip.length * (clip.props?.rate ?? 1)) < 0.01 && loud(start + seconds - STEP) ? ['It ends in the middle of sound, so its last word may be clipped.'] : []),
+        ...(Math.abs(start + seconds - sourceEnd(clip)) < 0.01 && loud(start + seconds - STEP) ? ['It ends in the middle of sound, so its last word may be clipped.'] : []),
       ]
       lines.push(`${clip.id} from ${sec(at)}: heard now “${fresh || '(no words)'}”. Known words: “${known || '(none)'}”.${edges.length ? ` ${edges.join(' ')}` : ''}`)
     }
@@ -440,6 +468,11 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       if (offset === null) throw Error('Their sound does not clearly match, so nothing was moved.')
       return { doc: lineUp(doc, moved, stays, offset, args.sound === true), label: 'Line up two recordings by sound' }
     }
+    if (name === 'balance-music') {
+      const balance = await balanceOf(doc)
+      if (!balance.close.length) throw Error('The music already leaves room for every line.')
+      return { doc: balanceMusic(doc, balance), label: 'Lower music under speech', note: `It was too close to the voice in ${balance.close.length} stretches.` }
+    }
     if (name === 'switch-camera') return { doc: switchCamera(doc, trackId(doc, args.track)!, range), label: `Show track ${args.track} from ${sec(range.start)} to ${sec(range.end)}` }
 
     if (name === 'set-marker-state' && args.state === 'approved') throw Error('Only the person approves. Set it to ready when it is done.')
@@ -513,7 +546,21 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
     start ??= from
     steps = [...steps, { id: `step-${++made}`, label, detail: args.reason as string, doc }]
     const worse = newProblems(from, doc)
-    return { text: [`Done: ${label}.`, note, receipt(from, doc), worse].filter(Boolean).join('\n') }
+    if (name === 'write-post') {
+      const problems = checkPost(doc)
+      return { text: [`Done: ${label}.`, ...(problems.length ? ['A check of the text found:', ...problems.map(problem => `- ${problem.text}`), 'Fix these with write-post.'] : ['The text passes its check.'])].join('\n') }
+    }
+    if (name === 'make-thumbnail' && args.remove !== true) {
+      const id = args.id as string | undefined ?? doc.thumbs!.at(-1)!.id
+      try {
+        // Drawn even when it cannot be shown to the assistant, so words that do not fit are still found out.
+        const image = await helpers.thumbnail?.(doc, id)
+        if (image && helpers.look && looks < stills) { looks++; return { text: `Done: ${id}. This is how it looks. Check that the words can be read at a small size and do not cover a face.`, images: [image] } }
+      } catch (error) { return { text: `${id} was kept, but it cannot be drawn: ${error instanceof Error ? error.message : String(error)} Change it.`, error: true } }
+      return { text: `Done: ${id}. The person finds it in the window that Export opens.` }
+    }
+    const waiting = name === 'remove-background' ? await helpers.outline?.(doc) : ''
+    return { text: [`Done: ${label}.`, note, waiting, receipt(from, doc), worse].filter(Boolean).join('\n') }
   }
 
   /** Keeps the draft as a finished video, then starts the next one from the edit as the person left it. */

@@ -281,6 +281,63 @@ fn write_brand(dir: &std::path::Path) -> Result<BrandFiles, String> {
     })
 }
 
+/// Saves a finished thumbnail where the person chose in the Save window.
+#[tauri::command]
+pub async fn save_thumbnail(request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
+        return Err("The thumbnail could not be read.".into());
+    };
+    let path = request.headers().get("path").and_then(|v| v.to_str().ok()).ok_or("Choose where to save it.")?;
+    let path = PathBuf::from(urlencoding_decode(path)?);
+    let data = data.clone();
+    video::background(move || write_thumbnail(&path, &data)).await
+}
+
+/// Header values are plain letters only, so the page sends the path percent-encoded.
+fn urlencoding_decode(text: &str) -> Result<String, String> {
+    let (bytes, mut at) = (text.as_bytes(), 0);
+    let mut out = Vec::with_capacity(bytes.len());
+    while at < bytes.len() {
+        if bytes[at] == b'%' {
+            let pair = bytes.get(at + 1..at + 3).and_then(|p| std::str::from_utf8(p).ok()).and_then(|p| u8::from_str_radix(p, 16).ok());
+            out.push(pair.ok_or("The place to save it could not be read.")?);
+            at += 3;
+        } else {
+            out.push(bytes[at]);
+            at += 1;
+        }
+    }
+    String::from_utf8(out).map_err(|_| "The place to save it could not be read.".into())
+}
+
+fn write_thumbnail(path: &std::path::Path, data: &[u8]) -> Result<(), String> {
+    let ending = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let matches = match ending.as_str() {
+        "png" => data.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "jpg" | "jpeg" => data.starts_with(&[0xff, 0xd8, 0xff]),
+        _ => false,
+    };
+    if !path.is_absolute() || !matches || data.len() > 4_000_000 {
+        return Err("A thumbnail is saved as a PNG or JPG picture.".into());
+    }
+    let dir = path.parent().ok_or("Choose a folder.")?;
+    let mut file = tempfile::NamedTempFile::new_in(dir).map_err(|e| format!("Could not save here: {e}"))?;
+    file.write_all(data).map_err(|e| format!("Could not save the thumbnail: {e}"))?;
+    file.persist(path).map_err(|e| format!("Could not save the thumbnail: {e}"))?;
+    Ok(())
+}
+
+/// Shows a finished video in the folder it was saved in. Nothing is opened or run.
+#[tauri::command]
+pub fn show_exported_video(app: tauri::AppHandle, path: PathBuf) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let video = path.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("mp4"));
+    if !path.is_absolute() || !video || !path.is_file() {
+        return Err("The video is no longer where it was saved.".into());
+    }
+    app.opener().reveal_item_in_dir(path).map_err(|_| "Could not open the folder.".into())
+}
+
 /// Which of these media files are no longer where the edit remembers them. Only paths
 /// are read; nothing is opened, and an unreadable folder counts as missing.
 #[tauri::command]
@@ -295,6 +352,21 @@ pub fn edit_missing_media(paths: Vec<PathBuf>) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_thumbnail_is_only_written_as_a_picture() {
+        let dir = tempfile::tempdir().unwrap();
+        let png = b"\x89PNG\r\n\x1a\nrest";
+        let path = dir.path().join("Año 1.png");
+        write_thumbnail(&path, png).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), png);
+        assert!(write_thumbnail(&dir.path().join("a.exe"), png).is_err());
+        assert!(write_thumbnail(&dir.path().join("a.png"), b"MZ").is_err());
+        assert!(write_thumbnail(std::path::Path::new("a.png"), png).is_err());
+        assert_eq!(urlencoding_decode("C%3A%5CA%C3%B1o%201.png").unwrap(), "C:\\Año 1.png");
+        assert!(urlencoding_decode("%zz").is_err());
+        assert!(urlencoding_decode("%C3").is_err());
+    }
+
     #[test]
     fn missing_media_lists_only_files_that_are_gone() {
         let dir = tempfile::tempdir().unwrap();

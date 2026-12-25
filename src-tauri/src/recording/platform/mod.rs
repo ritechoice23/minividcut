@@ -40,6 +40,8 @@ mod backend;
 pub(super) mod cutout;
 
 pub(super) use backend::{audio, camera, clock, decode, devices, disk, machine, monitor, pipes, ready, screen, shortcuts};
+#[cfg(windows)]
+pub(super) use backend::screen::own_window;
 
 /// One window or display this computer will let us capture.
 ///

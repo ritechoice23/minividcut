@@ -5,15 +5,20 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { brandFiles, findMusic, getMusic, relisten } from './sources.ts'
 import { answerTool, askEditor, type AgentLine } from '../edit-agent'
 import { askHistory, type AskProgress, type AskResult } from '../edit-ask.ts'
+import { sourceLength, sourceRange } from '../edit-time.ts'
 import { mediaById, type ClipItem, type EditDocument } from '../edit-doc.ts'
 import type { Pin } from '../edit-director.ts'
 import { onlyFile, sampleFrames, storyboard } from '../edit-frames'
 import { fingerprint } from '../edit-cache.ts'
+import { measureBalance } from '../edit-balance-measure.ts'
+import { awaitOutlines } from '../edit-outline.ts'
+import { thumbPicture } from '../edit-thumbnail.ts'
 import { heldNotes, loudnessSteps } from '../hearing.ts'
 import { addNote, addPast, ALL_VIDEOS, briefFor, forgetNotes, forgetRun, notesFor, pastFor, saveRun } from './keep.ts'
 import { aboutPlan, CRITIC_INTRO, CRITIC_TURN, FINISH_NOW, FINISH_PLAN, FINISH_STEPS, REVIEW_PLAN, REVIEW_STEPS, SERIES_PLAN, SERIES_STEPS, WORK_INTRO, workTurn } from './prompt.ts'
 import { createHearing, type Transcribe } from './hear.ts'
 import { runWork } from './run.ts'
+import { describeScreen, type Screen } from './screen.ts'
 import { measurePicture, type Colour } from './picture.ts'
 import type { Reading } from './speech.ts'
 import { createWorker, MAX_LOOKS, MAX_SERIES_CALLS, type Helpers } from './worker.ts'
@@ -26,7 +31,7 @@ function soundOf(doc: EditDocument, id: string, measure: typeof loudnessSteps): 
 
 /** At most this much of a clip is measured; the rest of a shot looks much the same. */
 const MEASURED_SECONDS = 60
-const spanOf = (clip: ClipItem) => ({ start: clip.sourceStart, seconds: Math.min(MEASURED_SECONDS, Math.max(0.5, clip.length * (clip.props?.rate ?? 1))) })
+const spanOf = (clip: ClipItem) => ({ start: clip.sourceStart, seconds: Math.min(MEASURED_SECONDS, Math.max(0.5, sourceLength(clip))) })
 
 const pictures = new Map<string, Promise<Colour>>()
 /** Checks look at the same clips again and again, so what was measured is kept while the app is open. */
@@ -56,7 +61,7 @@ async function faceOf(doc: EditDocument, clip: ClipItem) {
 }
 /** Measured over the part of the file the edit uses, up to fifteen minutes of it. */
 async function loudnessOf(doc: EditDocument, id: string) {
-  const used = doc.items.flatMap(item => (item.kind === 'clip' || item.kind === 'audio') && item.media === id ? [{ start: item.sourceStart, end: item.sourceStart + item.length * (item.props?.rate ?? 1) }] : [])
+  const used = doc.items.flatMap(item => (item.kind === 'clip' || item.kind === 'audio') && item.media === id ? [sourceRange(item)] : [])
   const start = Math.min(...used.map(part => part.start))
   const seconds = Math.min(900, Math.max(0.5, Math.max(...used.map(part => part.end)) - start))
   return invoke<number | null>('edit_loudness', { path: mediaById(doc, id)!.path, start, seconds })
@@ -78,7 +83,7 @@ const STEPS = { finish: FINISH_STEPS, thorough: FINISH_STEPS, several: SERIES_ST
 const PLANS = { finish: FINISH_PLAN, thorough: FINISH_PLAN, several: SERIES_PLAN, review: REVIEW_PLAN }
 const extraFor = ({ job, part }: NonNullable<Stage>) => part === 'plan' ? PLANS[job] : part === 'now' ? FINISH_NOW : part === 'go' ? STEPS[job] : aboutPlan(STEPS[job])
 
-export async function workOn({ line, request, stage: phase, words, time, selection, pins, locks, missing, pictures, turns, current, show, save, onExport, transcribe, progress, label }: {
+export async function workOn({ line, request, stage: phase, words, time, selection, pins, locks, missing, pictures, turns, current, show, save, onExport, transcribe, screen, seesWindow, progress, label }: {
   line: AgentLine
   request: string
   stage: Stage
@@ -98,6 +103,10 @@ export async function workOn({ line, request, stage: phase, words, time, selecti
   /** Exports a finished draft to a place the person picks. */
   onExport?: (draft: EditDocument) => void
   transcribe?: Transcribe
+  /** What the window shows at this moment. */
+  screen: () => Screen
+  /** Whether it may take a picture of this window. */
+  seesWindow: boolean
   progress: (state: AskProgress) => void
   label: string
 }): Promise<AskResult> {
@@ -110,7 +119,8 @@ export async function workOn({ line, request, stage: phase, words, time, selecti
       show: draft => show(draft, true),
       stopped: line.stopped,
       board: pictures ? (doc, media, times, loud) => storyboard(media ? onlyFile(doc, media) : doc, line.stopped, times, loud) : undefined,
-      colour: colourOf, face: faceOf, loudness: loudnessOf,
+      colour: colourOf, face: faceOf, loudness: loudnessOf, balance: measureBalance, outline: doc => awaitOutlines(doc, line.stopped), thumbnail: (doc, id) => thumbPicture(doc, id, line.stopped), screen: () => describeScreen(screen()),
+      window: seesWindow ? async () => `data:image/jpeg;base64,${await invoke<string>('look_at_window')}` : undefined,
       save, canExport: !!onExport, brand: brandFiles, findMusic, getMusic, relisten,
       hear: transcribe && createHearing(transcribe, line.stopped),
       remember: (note, everywhere) => addNote(localStorage, everywhere ? ALL_VIDEOS : doc.id, note),

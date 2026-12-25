@@ -1,3 +1,4 @@
+import {elapsedAt,sourceAt,sourceEnd,sourceLength,timelineAt} from './edit-time.ts'
 import { Choice, Slider } from './ui/controls'
 import {useEffect,useRef,useState} from 'react'
 import {Channel,invoke,isTauri} from '@tauri-apps/api/core'
@@ -73,18 +74,18 @@ export function AnalyzeItem({doc,item,tab,preview}:{doc:EditDocument;item:Item;t
         const peaks=await invoke<number[]>('audio_peaks',{path:m.path,duration:m.duration,count:4000})
         return detectBeats(peaks,m.duration)
       })
-      const beats=found.filter(t=>t>=item.sourceStart&&t<item.sourceStart+item.length*(item.props?.rate??1)).map(t=>item.start+(t-item.sourceStart)/(item.props?.rate??1))
+      const beats=found.filter(t=>t>=item.sourceStart&&t<sourceEnd(item)).map(t=>timelineAt(item,t))
       if(!beats.length)throw Error('No confident beat pattern. Try another track.')
       next=alignCuts(doc,beats)
     }else if(action==='Fit music to video'&&item.kind==='audio'){
       const end=Math.max(0,...doc.items.filter(i=>i.kind==='clip'||i.kind==='image').map(i=>i.start+i.length))
       if(end-item.start<.1)throw Error('Place music before the end of the video.')
-      const length=Math.min(end-item.start,(mediaById(doc,item.media)!.duration-item.sourceStart)/(item.props?.rate??1))
+      const length=Math.min(end-item.start,elapsedAt(item.props,mediaById(doc,item.media)!.duration-item.sourceStart))
       if(doc.items.some(i=>i.kind==='audio'&&i.track===item.track&&i.start>item.start&&i.start<item.start+length))throw Error('Move the following audio to another track first.')
       next={...doc,items:doc.items.map(i=>i===item?{...i,length,props:{...i.props,fadeOut:Math.min(2,length/2)}}:i)}
     }else if(isClip(item)){
       const path=mediaById(doc,item.media)!.path
-      const start=item.sourceStart,seconds=Math.min(90,item.length*(item.props?.rate??1))
+      const start=item.sourceStart,seconds=Math.min(90,sourceLength(item))
       if(action==='Auto balance'){
         const stats=await cached(localStorage,cacheKey('shots',mediaById(doc,item.media)!,{start,seconds}),async()=>{
           const bytes=await invoke<ArrayBuffer>('edit_samples',{path,start,seconds,count:12})
@@ -99,9 +100,8 @@ export function AnalyzeItem({doc,item,tab,preview}:{doc:EditDocument;item:Item;t
     }else if(item.kind==='text'){
       const clip=topVisualAt(doc,item.start)
       if(!clip||!isClip(clip))throw Error('Place this overlay over a video first.')
-      const rate=clip.props?.rate??1
       const seconds=Math.min(30,item.length,clip.start+clip.length-item.start)
-      const bytes=await invoke<ArrayBuffer>('edit_samples',{path:mediaById(doc,clip.media)!.path,start:clip.sourceStart+(item.start-clip.start)*rate,seconds:seconds*rate,count:Math.min(180,Math.ceil(seconds*6))})
+      const bytes=await invoke<ArrayBuffer>('edit_samples',{path:mediaById(doc,clip.media)!.path,start:sourceAt(clip,item.start),seconds:sourceAt(clip,item.start+seconds)-sourceAt(clip,item.start),count:Math.min(180,Math.ceil(seconds*6))})
       const motion=trackOverlay(doc,clip,item.id,new Uint8Array(bytes),seconds)
       next=setProps(doc,item.id,{motion})
     }

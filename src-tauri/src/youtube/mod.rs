@@ -11,6 +11,7 @@ mod once;
 pub(crate) mod sessions;
 mod staging;
 pub(crate) mod store;
+pub(crate) mod thumbnail;
 mod upload;
 
 #[cfg(test)]

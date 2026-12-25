@@ -271,6 +271,11 @@ pub(in crate::recording) use chosen::{follow, minimized, shareable, window};
 #[path = "screen_tests.rs"]
 mod tests;
 
+/// A picture of one of our own windows, given its handle.
+pub(in crate::recording) fn own_window(handle: isize) -> Option<Vec<u8>> {
+    chosen::own_window(HWND(handle as _))
+}
+
 pub(in crate::recording) type Target = GraphicsCaptureItem;
 pub(in crate::recording) async fn select(app:tauri::AppHandle,window:&tauri::WebviewWindow)->std::result::Result<Option<(Target,String)>,String>{
     let (sender, receiver) = tokio::sync::oneshot::channel();

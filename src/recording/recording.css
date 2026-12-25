@@ -407,6 +407,10 @@
 .rec-actions { flex: 1 0 100%; display: flex; align-items: center; gap: 6px; }
 .rec-actions .ui-button { height: 30px; padding: 0 10px; font-size: 13px; }
 .rec-dock > div b { max-width: 100%; }
+.rec-card.rec-dock.rec-result { width: min(332px, calc(100% - 28px)); }
+.rec-result .ui-button:not(.folder) { flex: 1 1 auto; justify-content: center; white-space: nowrap; }
+.rec-result .folder { flex: none; padding: 0 9px; }
+.rec-result .ui-icon { margin: 0; }
 .rec-dock-bar { display: block; position: relative; width: 100%; height: 4px; margin-top: 9px; overflow: hidden; border-radius: 2px; background: #2f3524; }
 .rec-dock-bar i { display: block; height: 100%; border-radius: inherit; background: var(--lime); transition: width .25s ease-out; }
 .rec-dock-bar.unknown i { position: absolute; width: 35%; animation: rec-sweep 1.1s ease-in-out infinite; }

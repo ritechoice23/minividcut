@@ -10,7 +10,7 @@ import { ProjectsHome } from './ProjectsHome'
 import { FolderProject } from './FolderProject'
 import type { FolderTarget } from './FolderProject'
 import { readLibraries } from './library'
-import { EditsView } from './EditsView'
+import { EditsView } from './EditsView'; import { editFromRecording } from './edit-recording'; import type { HandoffFile } from './edit-handoff'
 import type { EditAsk, EditRequest } from './EditsView'
 import type { EditMeta } from './edit-doc'
 import { RecordView } from './recording/RecordView'
@@ -155,7 +155,7 @@ export function App() {
         onOpen={id => { if (id === activeProjectId.current && hasSource) setAppTab('clips'); else void openProject(id) }} onRename={renameProject}
         onDuplicate={id => void duplicateProject(id)} onDelete={id => void deleteProject(id)} />}
       {recordOpened && <RecordView hidden={settingsOpen || appTab !== 'record'} titleHost={titleHost} exporting={busy} renameSignal={recordRename}
-        onActive={setRecordingNow} onShow={showRecord} onOpenInClips={(path, marks, length) => void loadVideo(path, undefined, false, undefined, marks.length ? { projectId: newProjectId(), clips: momentClips(marks, length) } : undefined).then(opened => { if (opened) setAppTab('clips') })} />}
+        onActive={setRecordingNow} onShow={showRecord} onEdit={async (path, marks) => askEdits({ kind: 'clip', draft: editFromRecording({ id: crypto.randomUUID(), now: Date.now() }, await invoke<HandoffFile>('probe_media', { path }), marks) })} onOpenInClips={(path, marks, length) => void loadVideo(path, undefined, false, undefined, marks.length ? { projectId: newProjectId(), clips: momentClips(marks, length) } : undefined).then(opened => { if (opened) setAppTab('clips') })} />}
       <EditsView hidden={settingsOpen || appTab !== 'edits'} titleHost={titleHost} crumbHost={crumbHost} actionHost={actionHost} fromClips={source ? { path: source.path, name: source.name, duration: source.duration, width: source.width, height: source.height, previewPath, transcript } : null}
         preferences={preferences} request={editRequest} onList={setEdits} onPreferences={setPreferences} onOpenAiSettings={openAiSettings}
         onTranscribe={transcribeMedia} onCancelTranscribe={() => cancelSpeech('edits')} onOpenProjects={() => setAppTab('projects')} />

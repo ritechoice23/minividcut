@@ -36,12 +36,13 @@ import { MAX_PICTURES } from './windows'
 import { isPicture, isScreen, type Input, type Look, type Output, type Rect, type Session, type Source } from './types'
 import './recording.css'
 
-export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenInClips, onActive, onShow }: {
+export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenInClips, onEdit, onActive, onShow }: {
   hidden: boolean; titleHost: HTMLElement | null
   /** An export competes for the same encoder, so starting a take mentions it. */
   exporting: boolean
   renameSignal: number
   onOpenInClips: (path: string, marks: number[], duration: number) => void
+  onEdit: (path: string, marks: number[]) => Promise<void>
   onActive: (active: boolean) => void
   onShow: () => void
 }) {
@@ -203,7 +204,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     },
     mark: () => mark(), start: () => start(), continueTake: () => start(true), stop, pause: paused => void run(recorder.pause(paused)), countdown: countdown => remember({ countdown }),
     chooseFolder: () => void chooseFolder(), reveal: () => void recorder.reveal().catch(problem => setError(reason(problem))),
-    openInClips: () => { if (session.saved) onOpenInClips(session.saved.path, session.saved.marks, session.saved.duration) },
+    openInClips: () => { if (session.saved) onOpenInClips(session.saved.path, session.saved.marks, session.saved.duration) }, edit: async () => { if (session.saved) await onEdit(session.saved.path, session.saved.marks).catch(problem => setError(reason(problem))) },
     dismiss: () => { if (error) setError(''); else void run(recorder.dismiss()) },
     recover: async id => { await run(recorder.recover(id)) },
     discard: id => setQuestion({

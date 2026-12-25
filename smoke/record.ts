@@ -50,6 +50,6 @@ export const recording: Record<string, (args: any) => unknown> = {
   recording_phone_code: () => '482915',
   recording_output: ({ output }) => next({ output }),
   // A take is over as soon as it starts, saved under the name it was given.
-  recording_start: () => rolling ? next({ phase: 'recording' }) : next({ saved: { fps: 30, path: `C:/Videos/${session.output.name}.mp4`, name: `${session.output.name}.mp4`, duration: 5, bytes: 1e6, width: 1920, height: 1080, note: null, marks: [], trackSources: [] } }),
+  recording_start: () => rolling ? next({ phase: 'recording' }) : next({ saved: { fps: 30, path: `C:/Videos/${session.output.name}.mp4`, name: `${session.output.name}.mp4`, duration: 5, bytes: 1e6, width: 1920, height: 1080, note: null, marks: [1, 3], trackSources: [] } }),
   recording_stop: () => next({ phase: 'setup' }),
 }

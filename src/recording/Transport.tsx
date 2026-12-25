@@ -1,7 +1,7 @@
 import { useCapture } from './capabilities'
 import { useRef, useState } from 'react'
 import {
-  AlertTriangle, CircleCheck, Ellipsis, Flag, FolderOpen, HardDriveDownload, LoaderCircle, Mic, Pause, Play, Plus, RotateCw, Scissors, Square, Timer, X,
+  AlertTriangle, CircleCheck, Ellipsis, Film, Flag, FolderOpen, HardDriveDownload, LoaderCircle, Mic, Pause, Play, Plus, RotateCw, Scissors, Square, Timer, X,
 } from 'lucide-react'
 import { Choice, Menu } from './parts'
 import { AudioSignal } from './AudioSignal'
@@ -12,7 +12,7 @@ import type { Session } from './types'
 export type TransportActions = {
   studioVoice: (track: number) => void
   mark: () => void; continueTake: () => void; start: () => void; stop: () => void; pause: (paused: boolean) => void; countdown: (seconds: number) => void
-  chooseFolder: () => void; reveal: () => void; openInClips: () => void; dismiss: () => void
+  chooseFolder: () => void; reveal: () => void; openInClips: () => void; edit: () => Promise<void>; dismiss: () => void
   recover: (id: string) => Promise<void>; discard: (id: string) => void
 }
 
@@ -38,6 +38,7 @@ function Interrupted({ session, actions }: { session: Session; actions: Transpor
 }
 
 function Result({ session: { saved, problem, phase }, actions, canStart }: { session: Session; actions: TransportActions; canStart: boolean }) {
+  const [opening, setOpening] = useState(false)
   const dismiss = <button type="button" className="ui-icon" aria-label="Dismiss" title="Dismiss" onClick={actions.dismiss}><X size={16} /></button>
   if (problem) return <div className="rec-card rec-dock bad" role="alert"><AlertTriangle size={19} aria-hidden="true" />
     <div><b>Something needs your attention</b><small>{problem}</small></div>{dismiss}</div>
@@ -49,7 +50,11 @@ function Result({ session: { saved, problem, phase }, actions, canStart }: { ses
       {saved.note && <small className="note">{saved.note}</small>}</div>
     <div className="rec-actions">
       <button type="button" className="ui-button primary" title={saved.marks.length ? 'Each moment opens as its own clip' : undefined} onClick={actions.openInClips}><Scissors size={15} /> Open in Clips</button>
-      <button type="button" className="ui-button" onClick={actions.reveal}>Open folder</button>
+      <button type="button" className="ui-button" disabled={opening} title={saved.marks.length ? 'Opens in Edits, with a marker at each moment' : 'Opens in Edits'} onClick={() => {
+        setOpening(true)
+        void actions.edit().finally(() => setOpening(false))
+      }}>{opening ? <LoaderCircle size={15} className="spin" /> : <Film size={15} />} Edit video</button>
+      <button type="button" className="ui-button folder" aria-label="Open folder" title="Open folder" onClick={actions.reveal}><FolderOpen size={16} /></button>
       <Menu label="More for this recording" className="ui-icon" items={[
         { label: 'Improve voice…', icon: <Mic size={15} />, detail: 'Cleans up the voice in a copy', run: () => actions.studioVoice(0) },
         ...canStart ? [

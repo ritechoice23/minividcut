@@ -13,6 +13,11 @@
 - Quality starts at **720p**. Tap **Quality** on the phone to raise it, up to 4K if the camera has it.
 - At 720p, a phone hidden from the layout keeps sending the same size, so it is sharp as soon as you switch to it.
 
+**Edit a recording straight away**
+
+- When a recording finishes, **Edit video** opens it in Edits. It starts a new edit with the recording already on the timeline, in its own shape and under its own name.
+- Moments you marked while recording appear as markers. **Open in Clips** still turns them into clips.
+
 ## 2.2.0
 
 **Switch cameras with a click while you record**

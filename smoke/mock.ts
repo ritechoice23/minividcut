@@ -181,7 +181,7 @@ const answers: Record<string, (args: any) => unknown> = {
   // Opening a clip in Edits makes a short video of just that clip.
   clip_to_edit: ({ parts }) => ({ ...source, path: 'C:/smoke/clip.mp4', name: 'clip.mp4',
     duration: parts.reduce((sum: number, part: { start: number; end: number }) => sum + part.end - part.start, 0) }),
-  probe_media: ({ path }) => ({ ...source, path }),
+  probe_media: ({ path }) => ({ ...source, kind: 'video', path, name: path.split('/').pop() }),
   discard_caption_overlays: () => null,
   'plugin:dialog|open': args => (JSON.stringify(args).includes('mp3') ? track.path : intro),
 }

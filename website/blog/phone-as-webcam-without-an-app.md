@@ -43,7 +43,7 @@ A phone held upright now sends its full picture instead of a narrow strip the co
 
 ## Several phones at once
 
-Pair as many phones as the layout holds, up to four pictures. Each phone is asked only for the size its own tile shows, so four phones in a grid each send a quarter-size picture rather than four full ones. That keeps the phones cooler, the Wi-Fi calmer and the computer less loaded. Use a microphone on the computer for sound.
+Pair as many phones as the layout holds, up to four pictures. Each phone sends 720p unless you raise it, which keeps the phones cooler and the Wi-Fi less busy. Use a microphone on the computer for sound.
 
 ## Is it private?
 

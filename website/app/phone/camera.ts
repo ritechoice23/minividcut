@@ -1,5 +1,5 @@
 import { checkOffer, mailbox, networkError, PairError } from "./pairing";
-import { bitrateFor, holdHint, lower, shortFor, sizeLabel, sizesFor, tiltFor, type Ask, type Quality } from "./choices";
+import { bitrateFor, holdHint, lower, shortFor, sizeLabel, sizesFor, START, tiltFor, type Ask, type Quality } from "./choices";
 
 type View = {
   status: string;
@@ -37,7 +37,7 @@ export function camera(video: HTMLVideoElement, update: (patch: Partial<View>) =
   const { signal } = controller;
   const pc = new RTCPeerConnection({ iceServers: [] });
   let wanted: Ask = { width: 1920, height: 1080, fps: 30, bitrate: 10_000_000 };
-  let quality: Quality = "best";
+  let quality: Quality = START;
   let ceiling = 2160;
   let turn = 0;
   let voice: MediaStreamTrack | undefined;

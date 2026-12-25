@@ -459,8 +459,8 @@ export const LANDING: ContentPage[] = [
         h: "Pair in four steps",
         steps: [
           { t: "Join the same Wi-Fi", d: "Put the phone and the computer on one private network. Guest Wi-Fi and VPNs can block the connection." },
-          { t: "Choose Add → Phone camera", d: "In Record, a code appears on your computer. Only scan a code shown on your own screen." },
-          { t: "Scan it with the phone", d: "Use Safari on an iPhone or Chrome on Android if the browser inside another app will not open the page." },
+          { t: "Choose Add → Phone camera", d: "In Record, a QR code, an address and six digits appear on your computer. Only use a code shown on your own screen." },
+          { t: "Scan or type it on the phone", d: "Scan the QR code, or open the address and enter the six digits. Use Safari on an iPhone or Chrome on Android if the browser inside another app will not open the page." },
           { t: "Tap Start camera", d: "Allow camera access, keep the page open and the phone unlocked, and the picture appears in your layout." },
         ],
       },
@@ -469,21 +469,21 @@ export const LANDING: ContentPage[] = [
         bullets: [
           "Crop it, position it, mirror it and give it a look.",
           "Flip swaps the front and back cameras on the phone.",
-          "A phone held upright sends its full picture and holds at least 720p while it is in the frame.",
+          "The phone sends 720p to begin with. Choose a larger size on the phone, up to 4K if its camera has it.",
           "Choose a microphone on your computer for sound.",
         ],
       },
       {
         h: "More than one phone",
         p: [
-          "Pair as many phones as a layout holds, up to four pictures. Each phone is asked only for the picture its own tile shows, so four phones in a grid each send a quarter-size picture rather than four full ones. That is less work for every phone, for the Wi-Fi and for your computer.",
+          "Pair as many phones as a layout holds, up to four pictures. Each phone sends 720p unless you raise it, which keeps the work light for the phones, the Wi-Fi and your computer.",
         ],
       },
       {
         h: "How the video travels",
         p: [
           "The picture goes straight from the phone to your computer, encrypted, across your own network. The pairing service only passes the two devices' connection details and never sees the video. There is no relay to fall back on, so both devices need to share a private network.",
-          "If you ask for the six-digit code instead of scanning, the pairing key stays with the pairing service for up to two minutes. Never share those digits. See the [privacy policy](/privacy/).",
+          "The pairing service holds the pairing key for two minutes so the six digits work, then deletes it. Never share the QR code or the digits. See the [privacy policy](/privacy/).",
         ],
       },
       {

@@ -17,6 +17,18 @@ test('a phone sends the most it can, the size it was set to, or what the recordi
   assert.equal(phone.shortFor('best', { width: 1080, height: 1920, fps: 30, bitrate: 1 }), 1080)
 })
 
+test('a phone starts at 720p, and a smaller camera shows the size it has', () => {
+  assert.equal(phone.START, 720)
+  assert.equal(phone.shortFor(phone.START, ask), 720)
+  // Its size stays the same while hidden, so showing it again is sharp at once.
+  assert.equal(phone.shortFor(phone.START, { ...ask, width: 640, height: 360, most: 360 }), 720)
+  assert.equal(phone.shown(720, [1080, 720, 480]), 720)
+  assert.equal(phone.shown(720, [480]), 480)
+  assert.equal(phone.shown(1080, [720, 480]), 720)
+  assert.equal(phone.shown(720, []), 720)
+  assert.equal(phone.shown('best', [480]), 'best')
+})
+
 test('only sizes the camera has are offered, and a small camera is still welcome', () => {
   assert.deepEqual(phone.sizesFor(2160), [2160, 1440, 1080, 720, 480])
   assert.deepEqual(phone.sizesFor(1080), [1080, 720, 480])

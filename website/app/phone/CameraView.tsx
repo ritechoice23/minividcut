@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LogoMark } from "@/components/Logo";
 import { camera } from "./camera";
-import { sizeLabel, type Quality } from "./choices";
+import { shown, sizeLabel, START, type Quality } from "./choices";
 import { parseLink } from "./pairing";
 
 const initial = { status: "", live: false, recording: false, size: "", busy: false, warning: "", mic: false, sizes: [] as number[], hint: "" };
@@ -17,7 +17,7 @@ export default function CameraView() {
   const [code, setCode] = useState("");
   const [view, setView] = useState(initial);
   const [low, setLow] = useState(false);
-  const [quality, setQuality] = useState<Quality>("best");
+  const [quality, setQuality] = useState<Quality>(START);
   const [pressure, setPressure] = useState(false);
   const active = !!view.status;
 
@@ -86,7 +86,7 @@ export default function CameraView() {
     }
     setLow(false);
     setPressure(false);
-    setQuality("best");
+    setQuality(START);
     setError("");
     setView({ ...initial, status: "Opening camera…" });
     try {
@@ -104,45 +104,56 @@ export default function CameraView() {
     void session.current.start(link || code);
   }
 
+  const chosen = shown(quality, view.sizes);
+  const notes = [
+    low && "Low battery. Plug in your phone.",
+    pressure && "High CPU load. Keep your phone cool or choose a smaller size.",
+    view.warning, view.hint,
+  ].filter(note => typeof note === "string" && note !== "") as string[];
+
   return (
-    <section className="phone-camera" aria-label="Phone camera">
+    <section className={active ? "phone-camera running" : "phone-camera"} aria-label="Phone camera">
       <video ref={video} muted playsInline autoPlay hidden={!active} aria-label="Camera preview" />
       {active ? <>
-        <div className="phone-status" role="status">
-          {view.recording && <strong>● Recording</strong>}
-          <span>{view.status}</span>
-          <small>{view.size}</small>
-        </div>
-        <div className="phone-tools">
-          <div role="status">{low && <div>Low battery. Plug in your phone.</div>}{pressure && <div>High CPU load. Keep your phone cool or choose a smaller size.</div>}{view.warning && <div>{view.warning}</div>}{view.hint}</div>
-          <p>Keep this page open</p>
-          <div className="phone-buttons">
-            <button className="primary" disabled={!view.live || view.busy} onClick={() => session.current?.flip()}>
-              <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" strokeWidth="2" fill="none">
-                <path d="M21 4v6h-6M3 20v-6h6M4 9a9 9 0 0 1 17 1M20 15a9 9 0 0 1-17-1" />
-              </svg>Flip camera
-            </button>
-            <button className={view.mic ? "on" : undefined} aria-pressed={view.mic} disabled={!view.live || view.busy}
-              onClick={() => session.current?.mic(!view.mic)}>
-              <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" strokeWidth="2" fill="none">
-                <path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3" />
-                {!view.mic && <path d="M3 3l18 18" />}
-              </svg>{view.mic ? "Mute mic" : "Unmute mic"}
-            </button>
-            <label className="phone-size">Quality
-              <select value={quality} disabled={!view.live} onChange={event => {
-                const next = event.target.value;
-                const chosen = next === "best" || next === "match" ? next : Number(next);
-                setQuality(chosen);
-                session.current?.quality(chosen);
-              }}>
-                <option value="best">Best</option>
-                <option value="match">Match the recording</option>
-                {view.sizes.map(size => <option key={size} value={size}>{sizeLabel(size)}</option>)}
-              </select>
-            </label>
-            <button onClick={() => session.current?.stop()}>Stop camera</button>
+        <div className="phone-status">
+          <div role="status">
+            {view.recording && <strong>● Recording</strong>}
+            <span>{view.status}</span>
+            <small>{view.size}</small>
           </div>
+          <div role="status" className={notes.length ? "phone-note" : undefined}>
+            {notes.length ? notes.map(note => <div key={note}>{note}</div>) : "Keep this page open"}
+          </div>
+        </div>
+        <div className="phone-buttons">
+          <button disabled={!view.live || view.busy} onClick={() => session.current?.flip()}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none">
+              <path d="M21 4v6h-6M3 20v-6h6M4 9a9 9 0 0 1 17 1M20 15a9 9 0 0 1-17-1" />
+            </svg>Flip camera
+          </button>
+          <button className={view.mic ? "on" : undefined} aria-pressed={view.mic} disabled={!view.live || view.busy}
+            onClick={() => session.current?.mic(!view.mic)}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none">
+              <path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3" />
+              {!view.mic && <path d="M3 3l18 18" />}
+            </svg>{view.mic ? "Mute mic" : "Unmute mic"}
+          </button>
+          <label className="phone-size">
+            <b aria-hidden="true">{chosen === "best" ? "Best" : chosen === "match" ? "Match" : sizeLabel(chosen)}</b>Quality
+            <select aria-label="Quality" value={chosen} disabled={!view.live} onChange={event => {
+              const next = event.target.value;
+              const picked = next === "best" || next === "match" ? next : Number(next);
+              setQuality(picked);
+              session.current?.quality(picked);
+            }}>
+              <option value="best">Best this camera has</option>
+              <option value="match">Match the recording</option>
+              {view.sizes.map(size => <option key={size} value={size}>{sizeLabel(size)}</option>)}
+            </select>
+          </label>
+          <button onClick={() => session.current?.stop()}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="#ff7a6b"><rect x="5" y="5" width="14" height="14" rx="2" /></svg>Stop camera
+          </button>
         </div>
       </> : (
         <form onSubmit={event => { event.preventDefault(); start(); }}>
@@ -158,7 +169,7 @@ export default function CameraView() {
           <button type="submit" disabled={!link && code.length !== 6}>Start camera</button>
           {link && <button type="button" onClick={() => { setLink(""); setError(""); }}>Use a code instead</button>}
           <small>Use the same Wi-Fi. Pairing needs internet access. Video goes directly to your computer. Your microphone stays off until you unmute it.</small>
-          {!link && <small>With six digits, the pairing service temporarily holds the key. Scan the QR code to keep it between your devices.</small>}
+          {!link && <small>Only enter a code from your own computer. The pairing service deletes it after two minutes.</small>}
         </form>
       )}
     </section>

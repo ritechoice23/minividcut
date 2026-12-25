@@ -41,6 +41,13 @@ export const recording: Record<string, (args: any) => unknown> = {
   recording_mix: ({ id, gain, muted }) => set(id, { gain, muted }),
   // The rest only have to answer with the session.
   ...Object.fromEntries(['cancel_pairing', 'shield', 'focus', 'monitor', 'monitor_level', 'master', 'clean', 'cancel', 'boost', 'cutout', 'control', 'cursor', 'hear', 'level', 'rename', 'balance', 'remove', 'dismiss', 'live_quality', 'monitor_delay', 'mark'].map(name => [`recording_${name}`, () => next()])),
+  // Pairing waits for good: no phone ever answers here.
+  recording_pair_phone: () => {
+    const room = 'abcdefgh234567ab'
+    if (!session.sources.some(source => source.deviceId === room)) session.sources.push(one('pair', 'phone', 'New phone', { deviceId: room, status: 'opening', width: 0, height: 0 }))
+    return { session: next(), room, url: `https://minividcut.zionstack.com/phone/#${room}.${'A'.repeat(43)}`, firewall: true }
+  },
+  recording_phone_code: () => '482915',
   recording_output: ({ output }) => next({ output }),
   // A take is over as soon as it starts, saved under the name it was given.
   recording_start: () => rolling ? next({ phase: 'recording' }) : next({ saved: { fps: 30, path: `C:/Videos/${session.output.name}.mp4`, name: `${session.output.name}.mp4`, duration: 5, bytes: 1e6, width: 1920, height: 1080, note: null, marks: [], trackSources: [] } }),

@@ -385,10 +385,17 @@
   .rec-result > .ui-icon:last-child { position: absolute; top: 12px; right: 12px; }
 }
 
-.rec-phone { text-align: center; max-height: 92vh; overflow: auto; }
-.rec-phone-qr { display: block; margin: 12px auto; max-width: 100%; height: auto; }
-.rec-phone strong { display: block; font-size: 24px; letter-spacing: .18em; font-variant-numeric: tabular-nums; }
-.rec-phone footer { justify-content: center; }
+.rec-phone { width: min(600px, calc(100vw - 40px)); max-height: 94vh; overflow: auto; }
+.rec-phone p { margin: 8px 0 14px; }
+.rec-phone-ways { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; margin-bottom: 14px; }
+.rec-phone-ways section { padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: #1d1b17; }
+.rec-phone-ways h3 { margin: 0 0 10px; font-size: 14px; }
+.rec-phone-ways p { margin: 0 0 5px; }
+.rec-phone-qr { display: block; border-radius: 6px; }
+.rec-phone-link { display: block; margin-bottom: 16px; color: var(--lime); font-size: 15px; overflow-wrap: anywhere; user-select: text; }
+.rec-phone strong { display: block; font-size: 32px; line-height: 40px; letter-spacing: .1em; font-variant-numeric: tabular-nums; user-select: text; }
+.rec-phone strong small { color: var(--mute); font-size: 13px; font-weight: 400; letter-spacing: 0; }
+.rec-phone [role="alert"] { color: #ff9a8f; font-size: 13px; }
 
 /* What follows a recording sits on the footer's top edge and grows up out of it, instead of floating over the picture. */
 .rec-card.rec-dock { left: auto; right: 14px; bottom: calc(100% + 12px); width: min(292px, calc(100% - 28px)); max-width: none; transform: none; flex-wrap: wrap; align-items: flex-start; gap: 8px 10px; padding: 12px; border-radius: 12px; animation: rec-dock-in .22s cubic-bezier(.2, .8, .2, 1); }

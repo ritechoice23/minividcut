@@ -13,6 +13,9 @@ export type Ask = {
 /** "best" sends all the camera has, "match" what the recording needs, a number that size. */
 export type Quality = "best" | "match" | number;
 
+/** Enough for a sharp picture without heating the phone. A larger size is one tap away. */
+export const START: Quality = 720;
+
 export const SIZES = [2160, 1440, 1080, 720, 480];
 export const sizeLabel = (short: number) => short === 2160 ? "4K" : short + "p";
 
@@ -22,6 +25,10 @@ export function sizesFor(short: number | undefined) {
   const sizes = SIZES.filter(size => size <= short);
   return sizes.length ? sizes : [short];
 }
+
+/** What the size menu shows as chosen. A camera smaller than the choice sends all it has. */
+export const shown = (quality: Quality, sizes: number[]): Quality =>
+  typeof quality !== "number" || !sizes.length || sizes.includes(quality) ? quality : sizes.find(size => size < quality) ?? sizes[0];
 
 /** The short side to send. `ceiling` is what this phone has shown it can keep up with. */
 export function shortFor(quality: Quality, ask: Ask, ceiling = 2160) {

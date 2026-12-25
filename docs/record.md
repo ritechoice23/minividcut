@@ -76,12 +76,15 @@ you land. Turn it off under Video to arrange the windows by hand.
 
 A phone can be one of those pictures, with nothing to install on it. Put both devices on
 the same Wi-Fi, choose **Add → Phone camera**, and scan the code with the phone's camera.
-Only ever scan a code shown on your own computer. Tap **Start camera** on the page that
+If the phone cannot scan, open the address shown beside it and enter the six digits.
+Only ever use a code shown on your own computer. Tap **Start camera** on the page that
 opens and allow it the camera. Use Safari on an iPhone or Chrome on Android if the browser
 built into another app will not open one.
 
 Keep that page open and the phone unlocked while you record. **Flip camera** swaps the front
 and back cameras, and the page shows a recording light whenever the computer is recording. The
+page shows the whole picture with nothing over it; the buttons are below it, or beside it when
+you hold the phone sideways. The
 tile behaves like any other picture: crop it, position it, mirror it, give it a look. The
 frame rate is the one set on the computer.
 
@@ -97,26 +100,26 @@ phone asks for permission. Its sound then appears in the **Audio** tab as its ow
 a level, a volume and the same clean-up as any other. Muting it, or losing the phone, leaves
 silence and never stops a recording. It counts as one of the four sounds a recording can hold.
 
-**Quality** on the phone is **Best** to begin with: the largest picture its camera can give, up to
-4K. Choose a smaller size, or **Match the recording**, if the phone grows warm. When the phone, the
+**Quality** on the phone is **720p** to begin with. Choose a larger size for more detail, or **Best
+this camera has** for the largest picture the camera can give, up to 4K. **Match the recording**
+sends what the layout needs. Choose a smaller size if the phone grows warm. When the phone, the
 Wi-Fi or the computer cannot keep up, the size drops a step by itself and the phone says so. A
 camera that only gives a small picture still works. It just looks softer.
 
 You can pair more than one phone, up to the four pictures a layout holds, which is enough
 for a multi-camera shoot with no cameras in it. On **Best**, one phone may send up to 4K and two up
 to 1440p. Three or four send up to 1080p each, or more when one of them needs it to fill its place.
-A phone hidden from the picture sends only a thumbnail. While a recording is running,
+On **Best** or **Match the recording**, a phone hidden from the picture sends only a thumbnail. While a recording is running,
 rearranging the layout never asks a phone for less, so it cannot soften what is already being
 written.
 
 Tap **Stop camera**, or remove the source here, to disconnect. Hiding the tile, switching
 tabs, or stopping the take all leave the camera connected.
 
-If the phone cannot scan, choose **Show six-digit code** and open
-[↗](https://minividcut.zionstack.com/phone/) **minividcut.zionstack.com/phone** on it
-instead. A scanned code keeps the pairing key between your two devices; asking for digits
-leaves that key with the pairing service for up to two minutes, so never pass the digits
-on. Either way the pairing expires after two minutes — use **New code** for another.
+To type instead of scanning, open
+[↗](https://minividcut.zionstack.com/phone/) **minividcut.zionstack.com/phone** on the phone
+and enter the six digits. The pairing service holds the pairing key for two minutes so the digits
+work, so never pass either code on. Choose **New code** when they expire.
 
 The picture, and the sound if you unmute it, travel straight from the phone to this computer,
 encrypted, across your own network. The pairing service only passes the two devices' connection details: it never
@@ -158,7 +161,7 @@ Keys **1** to **4** pick a source and **0** brings the layout back. While one so
 that has lost its picture cannot be picked until it is back.
 
 If a phone was hidden when the recording started, its picture can look soft for a moment the
-first time you show it.
+first time you show it. This happens only on **Best** or **Match the recording**.
 
 ## Sound
 

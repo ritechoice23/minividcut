@@ -34,10 +34,10 @@ const GROUPS: { id: string; title: string; intro: string; items: [string, string
     title: "Use your phone as a camera",
     intro: "Put your phone and computer on the same Wi-Fi. No mobile app is required.",
     items: [
-      ["Pair", "In Record, choose Add → Phone camera. Scan the QR code on your computer, tap Start camera and allow camera access."],
-      ["Sharp picture", "A phone held upright sends its full picture and never drops below 720p while it is in the frame. Flip swaps the front and back cameras."],
-      ["More than one phone", "Pair as many phones as a layout holds. Each is asked only for the picture its own tile shows, so a grid of phones costs a fraction of a grid of full-size ones."],
-      ["Keep video local", "Encrypted video travels directly over your network. The pairing service passes connection details only. The optional six-digit code shares the key with the pairing service for up to two minutes."],
+      ["Pair", "In Record, choose Add → Phone camera. Scan the QR code on your computer, or type the address and six digits shown beside it. Tap Start camera and allow camera access."],
+      ["Sharp picture", "The phone starts at 720p, and you can raise it on the phone, up to 4K if its camera has it. Flip swaps the front and back cameras."],
+      ["More than one phone", "Pair as many phones as a layout holds. Each sends 720p unless you raise it, which keeps the work light for the Wi-Fi and your computer."],
+      ["Keep video local", "Encrypted video travels directly over your network. The pairing service passes connection details, and holds the pairing key for two minutes so the six-digit code works."],
     ],
   },
   {

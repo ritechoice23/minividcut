@@ -11,7 +11,7 @@ body:has(.phone-camera) :is(.site-header, .site-footer, .skip) { display: none; 
 .phone-camera form { width: min(100%, 23rem); min-width: 0; }
 .phone-camera h1 { font-size: clamp(2rem, 9vw, 3rem); margin-top: 32px; }
 .phone-camera p { color: var(--prose); line-height: 1.5; }
-.phone-camera [role=alert], .phone-tools [role=status] { color: #ffbc9c; }
+.phone-camera [role=alert], .phone-note { color: #ffbc9c; }
 .phone-camera label { display: block; font-weight: 600; }
 .phone-camera input {
   display: block;
@@ -41,35 +41,53 @@ body:has(.phone-camera) :is(.site-header, .site-footer, .skip) { display: none; 
   font: 700 1rem var(--sans);
 }
 .phone-camera form button { width: 100%; margin: 4px 0; }
-.phone-camera button[type=submit], .phone-tools button.primary { background: var(--lime); color: var(--lime-ink); }
+.phone-camera button[type=submit] { background: var(--lime); color: var(--lime-ink); }
 .phone-camera button:disabled { opacity: .55; cursor: default; }
 .phone-camera form small { display: block; margin-top: 16px; color: var(--muted); line-height: 1.45; }
-.phone-camera video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.phone-status, .phone-tools {
-  position: absolute;
-  width: 100%;
+
+/* While it runs the page is a small camera: words above, picture alone in the middle, buttons below. */
+.phone-camera.running {
+  position: fixed;
+  inset: 0;
+  min-height: 0;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: #000;
   color: white;
-  background: linear-gradient(#000e, transparent);
-  padding: max(16px, env(safe-area-inset-top)) 16px 48px;
-  overflow-wrap: anywhere;
 }
-.phone-status { top: 0; }
-.phone-status > * { margin: 0 6px; }
-.phone-status strong { background: #b51924; border-radius: 6px; padding: 4px 8px; }
-.phone-tools { bottom: 0; background: linear-gradient(transparent, #000e 42%); padding: 48px 8px max(16px, env(safe-area-inset-bottom)); }
-.phone-tools p { margin: 4px 0; color: inherit; }
-.phone-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-.phone-tools button.on { background: #b51924; color: white; }
-.phone-camera .phone-size {
-  display: inline-flex;
+/* The whole picture shows, edges included, because the edges are recorded too. */
+.phone-camera.running video { grid-row: 2; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+.phone-status { grid-row: 1; width: 100%; padding: 10px 12px; font-size: .9rem; line-height: 1.4; overflow-wrap: anywhere; }
+.phone-status > :first-child > * { margin: 0 5px; }
+.phone-status strong { background: #b51924; border-radius: 6px; padding: 2px 8px; }
+.phone-buttons { grid-row: 3; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; width: min(100%, 30rem); padding: 10px 8px 12px; }
+.phone-camera .phone-buttons > * {
+  position: relative;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 8px;
-  min-height: 48px;
-  padding: 0 8px 0 20px;
-  border-radius: 32px;
-  background: var(--line);
-  color: var(--text);
-  font: 700 1rem var(--sans);
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 64px;
+  padding: 8px 2px;
+  border-radius: 14px;
+  background: #23221f;
+  color: white;
+  font: 600 .75rem/1.2 var(--sans);
 }
-.phone-size select { max-width: 9rem; min-height: 40px; border: 0; border-radius: 20px; background: transparent; color: inherit; font: inherit; }
+.phone-camera .phone-buttons > .on { background: #b51924; }
+.phone-size b { font-size: 1.05rem; line-height: 24px; }
+.phone-size:has(:disabled) { opacity: .55; }
+.phone-size:focus-within { outline: 2px solid var(--lime); outline-offset: 2px; }
+/* The menu itself covers the button unseen, so the button can show a short name. */
+.phone-size select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 1rem; cursor: pointer; }
 .phone-size option { background: var(--card); color: var(--text); }
+/* Held sideways, everything moves beside the picture so it keeps the full height. */
+@media (orientation: landscape) and (max-height: 600px) {
+  .phone-camera.running { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 11.5rem; }
+  .phone-camera.running video { grid-area: 1 / 1 / 3 / 2; }
+  .phone-status { grid-area: 1 / 2; font-size: .8rem; }
+  .phone-status > :first-child > * { display: inline-block; }
+  .phone-buttons { grid-area: 2 / 2; align-self: end; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

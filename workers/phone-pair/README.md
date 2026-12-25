@@ -2,19 +2,19 @@
 
 A phone and one computer have to agree on a WebRTC connection before the picture can go
 straight across the Wi-Fi. Neither can reach the other until they have, so this holds two
-short-lived blobs for them. It has no key for either one. The video never comes near it.
+short-lived blobs for them. It has their key only while a six-digit code stands for it. The video never comes near it.
 
 ## What it answers
 
 ```
 PUT  /r/:room/:slot   the offer, then the answer. Written once, 4 KB, two minutes
 GET  /r/:room/:slot   held open until the other side writes, or 25 seconds
-POST /code            { room, key } -> { code }, only when somebody cannot scan
+POST /code            { room, key } -> { code }, for a phone that cannot scan
 GET  /c/:code         { room, key }
 ```
 
-The app generates both values. The room identifies the mailbox in the URL. Only the
-optional six-digit flow shares the key with the worker.
+The app generates both values. The room identifies the mailbox in the URL. The
+six-digit code shares the key with the worker. From 2.3.0 the app asks for one with every pairing.
 
 ## Phone client protocol
 

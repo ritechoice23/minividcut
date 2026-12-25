@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.3.0
+
+**Pairing a phone**
+
+- **Add → Phone camera** now shows the QR code, the address to type and the six-digit code together. You no longer have to ask for the code.
+- To make the six digits work, the app shares the pairing key with the pairing service each time you open that window. The service deletes it after two minutes. Picture and sound still go straight from the phone to your computer.
+
+**A clear camera view on the phone**
+
+- The phone shows the whole picture it is sending, with nothing over it. The buttons are below the picture, or beside it when you hold the phone sideways.
+- Quality starts at **720p**. Tap **Quality** on the phone to raise it, up to 4K if the camera has it.
+- At 720p, a phone hidden from the layout keeps sending the same size, so it is sharp as soon as you switch to it.
+
 ## 2.2.0
 
 **Switch cameras with a click while you record**

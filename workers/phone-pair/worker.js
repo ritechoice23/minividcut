@@ -1,14 +1,15 @@
 // The mailbox that lets a phone and one computer agree on a WebRTC connection, and
-// nothing else. It holds two short-lived blobs it has no key for: the video goes
-// straight across the Wi-Fi and never comes near here. It never learns who anyone is.
+// nothing else. It holds two short-lived sealed blobs, and for two minutes the key that a
+// code stands for. The video goes straight across the Wi-Fi and never comes near here. It
+// never learns who anyone is.
 //
 //   PUT  /r/:room/:slot   the offer, then the answer. Written once, 4 KB, two minutes
 //   GET  /r/:room/:slot   held open until the other side writes, or 25 seconds
-//   POST /code            { room, key } -> { code }, only when somebody cannot scan
+//   POST /code            { room, key } -> { code }, for a phone that cannot scan
 //   GET  /c/:code         { room, key }
 //
-// The room and the key are made by the app and never sent here, except by someone who
-// asked for a six-digit code and was told what that means.
+// The room and the key are made by the app. From 2.3.0 it asks for a six-digit code for every
+// pairing, so the key is here for two minutes. Older versions ask only when somebody cannot scan.
 
 /** How long a room lives once anything is written to it. */
 const TTL = 120_000
@@ -81,7 +82,7 @@ async function slot(request, env, room, which, origin) {
   return new Response(null, { status: 204, headers: headers(origin) })
 }
 
-/** A six-digit code for a phone that will not scan. The key is here because they asked. */
+/** A six-digit code for a phone that will not scan. The key is here so the digits can stand for it. */
 async function name(request, env, origin) {
   const body = await request.json().catch(() => null)
   if (!body || !ROOM.test(body.room ?? '') || typeof body.key !== 'string' || !body.key || body.key.length > 64) {

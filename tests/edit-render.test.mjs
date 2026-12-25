@@ -41,8 +41,7 @@ test('frame ranges are exclusive and a transition uses both actual occurrences',
   assert.equal(renderSpec(doc).frames, 300)
 })
 test('retiming preserves source positions, speech, and keyframes through a split', () => {
-  const a = { at: 0, x: 0, y: 0, scale: 100, opacity: 100, rotation: 0 }
-  const doc = setProps(sample(), 'i1', { rate: 2, motion: [a, { ...a, at: 10, x: 60 }] })
+  const doc = setProps(sample(), 'i1', { rate: 2, keys: { x: [{ at: 0, v: 0 }, { at: 10, v: 60 }] } })
   assert.equal(doc.items[0].length, 5)
   assert.equal(timelineToSource(doc.items[0], 3), 6)
   assert.deepEqual(sourceToTimeline(doc, 'm1', { start: 2, end: 3 }), [{ start: 1, end: 1.5 }])

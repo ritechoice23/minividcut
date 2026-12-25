@@ -3,6 +3,7 @@
 // by sound and on several items at once.
 
 import { ACTIONS, type Param } from '../edit-actions.ts'
+import { CURVE_PRESETS } from '../edit-ease.ts'
 
 type Schema = { type: string; description?: string; enum?: readonly string[]; minimum?: number; maximum?: number; items?: Schema; properties?: Record<string, Schema>; required?: string[]; additionalProperties?: false; minItems?: number; maxItems?: number }
 export type ToolDef = { name: string; description: string; inputSchema: Schema }
@@ -90,6 +91,10 @@ const EDIT_TOOLS: readonly ToolDef[] = [
   tool('center-speaker', 'Finds the face in video clips and moves the picture so that it sits in the middle of the frame. For wide footage in a tall video.', change({ items: ids('Ids of video clips') }, ['items'])),
   tool('balance-music', 'Measures the mix and lets the music dip further under every line it is too close to. The voices, and the music between lines, stay as they are.', change({})),
   tool('match-volume', 'Measures how loud the recordings are and turns the louder ones down to the quietest. Music without words is left alone.', change({})),
+  tool('set-keyframes', 'Replaces all keyframes of one property of an item, for movement no ready move does. An empty list removes them. Prefer set-move. read-item shows what is set.', change({
+    item: text('Item id'), property: text('x, y (percent of the frame from its middle), scale, rotation, opacity, soften, size, color, width, height, fill, amount, crop, brightness, maskX, maskY, maskSize or fx- and an effect'),
+    keys: { type: 'array', maxItems: 200, description: 'In order of time', items: object({ at: time('Second on the timeline'), value: text('Number, or a color such as #ffcc00'), ease: { type: 'string', enum: Object.keys(CURVE_PRESETS), description: 'On the way to the next' } }, ['at', 'value']) },
+  }, ['item', 'property', 'keys'])),
   tool('fade', 'Fades pictures, texts or shapes in or out, so that they blend with what is under them. For sounds use set-fade.', change({
     items: ids('Item ids'), in: { type: 'number', description: 'Seconds to fade in', minimum: 0, maximum: 10 }, out: { type: 'number', description: 'Seconds to fade out', minimum: 0, maximum: 10 },
   }, ['items'])),
@@ -113,7 +118,8 @@ const EDIT_TOOLS: readonly ToolDef[] = [
   tool('forget', 'Throws away the notes kept for this video or for all videos, when the person asks.', object({ where: { type: 'string', enum: ['this-video', 'all-videos'] } }, ['where'])),
 ]
 
-const LEFT_OUT = new Set(['link'])
+/** Not offered to the assistant: it links with group, and sets all keyframes of a property at once with set-keyframes. */
+export const LEFT_OUT: ReadonlySet<string> = new Set(['link', 'add-keyframe', 'remove-keyframe', 'set-curve', 'move-to-keyframes'])
 const paramSchema = (param: Param): Schema => ({
   type: param.type === 'number' ? 'number' : param.type === 'flag' ? 'boolean' : 'string',
   // The limits are given as numbers below, so the words do not repeat them.

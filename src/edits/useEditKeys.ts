@@ -14,7 +14,7 @@ type Keymap = Record<string, readonly string[]>
  * editor actions. Both read the latest handlers through refs, so they subscribe only when
  * Edits is shown or hidden, or a preview or a word pick starts or ends.
  */
-export function useEditKeys({ hidden, hasDoc, review, run, picked, keymap, context, runAsked, undo, redo, remove, act, toggle, seek, pause, time, zoomBy, fit, toggleHelp }: {
+export function useEditKeys({ hidden, hasDoc, review, run, picked, keymap, context, runAsked, undo, redo, remove, selectAll, act, toggle, seek, pause, time, zoomBy, fit, toggleHelp }: {
   hidden: boolean
   hasDoc: boolean
   /** The proposal under review, if any; no keys work while one is open. */
@@ -29,6 +29,7 @@ export function useEditKeys({ hidden, hasDoc, review, run, picked, keymap, conte
   undo: () => void
   redo: () => void
   remove: () => void
+  selectAll: () => void
   act: (id: string, args?: Args) => boolean
   toggle: () => void
   seek: (time: number) => void
@@ -45,8 +46,8 @@ export function useEditKeys({ hidden, hasDoc, review, run, picked, keymap, conte
     setEditHost({ context: () => live.current.context(), run: (id, args) => live.current.runAsked(id, args), get keymap() { return live.current.keymap } })
     return () => setEditHost(null)
   }, [hidden, hasDoc])
-  const keys = useRef({ undo, redo, remove, act, keymap, toggle, seek, pause, time, zoomBy, fit })
-  keys.current = { undo, redo, remove, act, keymap, toggle, seek, pause, time, zoomBy, fit }
+  const keys = useRef({ undo, redo, remove, selectAll, act, keymap, toggle, seek, pause, time, zoomBy, fit })
+  keys.current = { undo, redo, remove, selectAll, act, keymap, toggle, seek, pause, time, zoomBy, fit }
   useEffect(() => {
     if (hidden||review) return
     const onKey = (event: KeyboardEvent) => {
@@ -63,6 +64,7 @@ export function useEditKeys({ hidden, hasDoc, review, run, picked, keymap, conte
       if ((event.ctrlKey || event.metaKey) && !event.altKey) {
         if (key === '+' || key === '=') { event.preventDefault(); state.zoomBy(ZOOM_STEP); return }
         if (key === '-' || key === '_') { event.preventDefault(); state.zoomBy(1 / ZOOM_STEP); return }
+        if (key === 'a' && !event.shiftKey && !target?.closest('[role="dialog"]')) { event.preventDefault(); state.selectAll(); return }
         if (key === '0') { event.preventDefault(); state.fit(); return }
       }
       const bound = actionForKey(keyOf(event), state.keymap)

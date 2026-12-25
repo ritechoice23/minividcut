@@ -3,7 +3,10 @@ import { addText, addTrack, deleteItem, editDuration, findItem, moveItem, placeM
 import { closeRun, type History } from '../edit-history.ts'
 import { ACTIONS, runAction, type Args } from '../edit-actions'
 import { placeTitle } from '../edit-workspace'
-import { position, type Props } from '../edit-properties'
+import { placePatch, stretchMove, useMove as moveProps } from '../edit-motion'
+import type { Keys } from '../edit-keys'
+import { copiedMove, copyMove } from './saved-moves.ts'
+import type { Path } from '../edit-path'
 import type { Level } from '../edit-levels.ts'
 import { shiftItems, resizeItem, selectionIds } from '../edit-precision'
 import { setProps } from '../edit-render'
@@ -145,18 +148,41 @@ export function useTimelineActions({ targetDoc, applyEdit, time, item, top, pick
     const current = targetDoc()
     if (current) applyEdit(setProps(current, id, { levels }), 'Volume over time', 'levels-' + id)
   }
-  const adjustCanvas=(patch:Props,done:boolean)=>{
+  /** The bar of a move was dragged on the timeline. */
+  const stretchMove_ = (id: string, phase: 'in' | 'out', length: number, done: boolean) => {
+    if (done) { endRun(); return }
+    const current = targetDoc(), now = current && findItem(current, id)
+    if (now) applyEdit(setProps(current, id, stretchMove(now, phase, length)), 'Move length', `move-${phase}-${id}`)
+  }
+  /** A keyframe was dragged on the timeline. */
+  const moveKeys_ = (id: string, keys: Keys, done: boolean) => {
+    if (done) { endRun(); return }
+    const current = targetDoc()
+    if (current) applyEdit(setProps(current, id, { keys }), 'Move keyframe', 'keys-' + id)
+  }
+  const copyMotion = (id: string) => {
+    const current = targetDoc(), from = current && findItem(current, id)
+    if (!from) return
+    try { copyMove(from); hint('Copied how it moves. Select other items and paste the movement.') } catch (error) { setNotice(message(error)) }
+  }
+  const pasteMotion = (ids: readonly string[]) => {
+    const current = targetDoc(), move = copiedMove()
+    if (!current || !move) return
+    const to = current.items.filter(other => ids.includes(other.id) && other.kind !== 'audio' && other.kind !== 'layer')
+    if (!to.length) { setNotice('Select a picture, a text or a shape to paste the movement to.'); return }
+    applyEdit(to.reduce((doc, other) => setProps(doc, other.id, moveProps(other, move)), current), 'Paste movement')
+  }
+  const adjustCanvas=(patch:{x?:number;y?:number;scale?:number;path?:Path},done:boolean)=>{
     if(done){endRun();return}
     const current=targetDoc()
     if(!current||!item)return
-    const motion=item.props?.motion
-    const at=Math.min(item.length,Math.max(0,time-item.start))
-    const change=motion?.length?{motion:[...motion.filter(k=>Math.abs(k.at-at)>.015),{...position(item.props!,at),...patch}].sort((a,b)=>a.at-b.at)}:patch
-    applyEdit(setProps(current,item.id,change),'Canvas','canvas-'+item.id)
+    const now=findItem(current,item.id)
+    if(!now)return
+    applyEdit(setProps(current,item.id,patch.path?{path:patch.path}:placePatch(current,now,time,patch)),'Canvas','canvas-'+item.id)
   }
   const toggleTrack=useCallback((id:string,key:TrackSwitch)=>{
     const current=targetDoc()
     if(current)applyEdit({...current,tracks:current.tracks.map(t=>t.id===id?{...t,[key]:!t[key]}:t)},'Track')
   },[applyEdit,targetDoc])
-  return { act, runAsked, split, cutWords, remove, insertText, place, dropMedia, moveItem_, addTrack_, removeTrack_, resizeItem_, shapeVolume_, adjustCanvas, toggleTrack }
+  return { act, runAsked, split, cutWords, remove, insertText, place, dropMedia, moveItem_, addTrack_, removeTrack_, resizeItem_, shapeVolume_, stretchMove_, moveKeys_, copyMotion, pasteMotion, adjustCanvas, toggleTrack }
 }

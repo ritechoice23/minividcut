@@ -3,7 +3,7 @@ import test from 'node:test'
 import { ACTIONS } from '../src/edit-actions.ts'
 import { addMedia, addTrack, editDuration, newEdit, placeMedia, trackWords } from '../src/edit-doc.ts'
 import { setProps } from '../src/edit-render.ts'
-import { readArgs, toolList } from '../src/agent-tools/catalog.ts'
+import { LEFT_OUT, readArgs, toolList } from '../src/agent-tools/catalog.ts'
 import { checkEdit } from '../src/agent-tools/check.ts'
 import { soundOffset, quietParts, STEP } from '../src/agent-tools/sound.ts'
 import { findRetakes, removeRanges, spokenWords } from '../src/agent-tools/speech.ts'
@@ -49,14 +49,14 @@ test('every editor action is a tool with a checked description of what it takes'
   const tools = toolList(true)
   const names = tools.map(tool => tool.name)
   assert.equal(new Set(names).size, names.length)
-  for (const action of ACTIONS) if (action.id !== 'link') assert.ok(names.includes(action.id), action.id)
+  for (const action of ACTIONS) assert.equal(names.includes(action.id), !LEFT_OUT.has(action.id), action.id)
   for (const tool of tools) {
     assert.match(tool.name, /^[a-z][a-z-]{1,40}$/)
     assert.ok(tool.description.length > 5)
     assert.equal(tool.inputSchema.additionalProperties, false)
   }
   assert.ok(!toolList(false).some(tool => tool.name === 'look-at'), 'pictures are only offered when allowed')
-  assert.ok(JSON.stringify(tools).length < 71_000, 'the list stays small enough to send every time')
+  assert.ok(JSON.stringify(tools).length < 77_000, 'the list stays small enough to send every time')
 })
 
 test('arguments are refused, never adjusted', () => {
@@ -411,4 +411,26 @@ test('a cut in the sound gets a tiny fade so it does not click, and a plain spli
   assert.deepEqual(compileMix(split).map(sound => [sound.fadeIn, sound.fadeOut]), [[0, 0], [0, 0]])
   const cut = removeRanges(doc, [{ start: 10, end: 12 }])
   assert.deepEqual(compileMix(cut).map(sound => [sound.fadeIn, sound.fadeOut]), [[0, JOIN_FADE], [JOIN_FADE, 0]])
+})
+
+test('the assistant animates by moves and by the times of the edit', async () => {
+  const { doc, sound } = talk()
+  const { worker, shown } = working(doc, sound)
+  assert.ok(!(await worker.run('add-text', { text: 'Big news', at: 0.5, length: 3, reason: 'title' })).error)
+  const id = shown.at(-1).items.find(item => item.kind === 'text').id
+  const title = () => shown.at(-1).items.find(item => item.id === id)
+  const move = await worker.run('set-move', { item: id, when: 'arrive', move: 'Rise', by: 'Letter', at: 1.5, reason: 'on the word' })
+  assert.ok(!move.error, move.text)
+  assert.equal(title().props.moves.in.by, 'Letter')
+  const changed = await worker.run('set-move', { item: id, when: 'arrive', strength: 80, reason: 'stronger' })
+  assert.ok(!changed.error, changed.text)
+  assert.deepEqual([title().props.moves.in.kind, title().props.moves.in.strength, title().props.moves.in.by], ['Rise', 80, 'Letter'])
+  const keyed = await worker.run('set-keyframes', { item: id, property: 'x', keys: [{ at: 0.5, value: -20, ease: 'ease-out' }, { at: 2.5, value: '20' }], reason: 'drift' })
+  assert.ok(!keyed.error, keyed.text)
+  assert.deepEqual(title().props.keys.x, [{ at: 0, v: -20, curve: [0, 0, 0.58, 1] }, { at: 2, v: 20 }])
+  for (const wrong of [{ property: 'x', keys: [{ at: 30, value: 1 }] }, { property: 'gain', keys: [] }, { property: 'color', keys: [{ at: 1, value: 'red' }] }, { property: 'opacity', keys: [{ at: 1, value: 300 }] }]) assert.ok((await worker.run('set-keyframes', { item: id, ...wrong, reason: 'no' })).error, JSON.stringify(wrong))
+  assert.match((await worker.run('set-adjust', { item: id, property: 'x', value: 5, reason: 'left' })).text, /has keyframes/)
+  assert.match((await worker.run('read-edit', {})).text, /arrives with Rise by letter, keyframes on x/)
+  assert.ok(!(await worker.run('set-keyframes', { item: id, property: 'x', keys: [], reason: 'still' })).error)
+  assert.equal(title().props.keys, undefined)
 })

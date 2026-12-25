@@ -105,7 +105,11 @@ export const shownAt = (doc: EditDocument, at: number): Item | undefined => fram
 /** Draws a thumbnail. `find` is told how far looking for the person is, when that has to be done first. */
 export async function drawThumb(doc: EditDocument, thumb: Thumb, signal: AbortSignal, find?: (percent: number) => void): Promise<HTMLCanvasElement> {
   // Only the footage: titles and captions of the video would fight with the words of the thumbnail.
-  const scene: EditDocument = { ...doc, items: doc.items.filter(item => item.kind === 'clip' || item.kind === 'image').map(item => ({ ...item, transition: undefined }) as Item) }
+  // Titles and shapes are left out of the picture, but a clip may move with one, so they stay on a track that does not show.
+  const scene: EditDocument = {
+    ...doc, tracks: [...doc.tracks, { id: 'unseen', name: 'Unseen', hidden: true }],
+    items: doc.items.filter(item => item.kind !== 'audio' && item.kind !== 'layer').map(item => ({ ...item, transition: undefined, ...(item.kind === 'text' || item.kind === 'shape' ? { track: 'unseen' } : {}) }) as Item),
+  }
   const front = shownAt(scene, thumb.at)
   if (!front) throw Error('There is no picture at that moment. Choose another one.')
   const pool: Pictures = new Map()

@@ -15,7 +15,8 @@ import type { Range } from './clip'
 import { normalizeDesignLayers, DESIGN_MAX_LAYERS, type DesignLayer } from './design-layers.ts'
 import { EFFECTS, TRANSITIONS, type EffectKind, type TransitionKind } from './edit-effects.ts'
 import { SHAPES, type ShapeKind } from './edit-shapes.ts'
-import { properties, position, type Props } from './edit-properties.ts'
+import { properties, type Props } from './edit-properties.ts'
+import { animates, firstMotion, laterMotion, settleMotion, withoutMotion } from './edit-motion.ts'
 import { parseLines, type Line } from './edit-line-type.ts'
 import { laterLevels } from './edit-levels.ts'
 import { parsePost, parseThumbs, type Post, type Thumb } from './edit-post.ts'
@@ -393,13 +394,22 @@ export function addText(doc: EditDocument, where: { track: string; start: number
 // ----------------------------------------------------------------- cutting
 
 /** The movement of a piece that begins `cut` seconds into an item: it goes on from where it was. */
-const laterMotion = (props: Props, cut: number): Props =>
-  ({ ...props,
-    ...(props.motion?.length ? { motion: [{ ...position(props, cut), at: 0 }, ...props.motion.filter(k => k.at > cut).map(k => ({ ...k, at: k.at - cut }))] } : {}),
+const laterChanges = (props: Props, cut: number, piece = true): Props =>
+  ({ ...laterMotion(props, cut, piece),
     ...(props.levels?.length ? { levels: laterLevels(props.levels, cut) } : {}),
     ...(props.speeds?.length ? { speeds: laterSpeeds(props.speeds, cut) } : {}) })
 /** Whether an item has settings that change while it plays. */
-const changes = (props?: Props) => !!(props?.motion?.length || props?.levels?.length || props?.speeds?.length)
+const changes = (props?: Props) => !!(animates(props) || props?.animation || props?.levels?.length || props?.speeds?.length)
+/** Says which item a piece came from when another item follows that one, so it goes on following across the cut. */
+const pieceOf = (doc: EditDocument, item: Item): Props => {
+  const root = item.props?.partOf ?? item.id
+  return doc.items.some(other => other.props?.follow?.item === root) ? { partOf: root } : {}
+}
+/** The settings of the piece of an item from `cut` on. */
+const pieceProps = (doc: EditDocument, item: Item, cut: number): Props | undefined => {
+  const props = { ...(changes(item.props) ? laterChanges(item.props!, cut) : item.props), ...pieceOf(doc, item) }
+  return Object.keys(props).length ? props : undefined
+}
 
 /** Cuts one item in two at `time`. Footage keeps its effects; the second half has no transition. */
 export function splitAt(doc: EditDocument, id: string, time: number): EditDocument {
@@ -408,9 +418,10 @@ export function splitAt(doc: EditDocument, id: string, time: number): EditDocume
   const cut = round(time - item.start)
   const second = { ...item, id: freshId(doc), start: round(item.start + cut), length: round(item.length - cut) } as Item
   if (isTimed(item) && isTimed(second)) second.sourceStart = pieceSource(item, time, round(item.length - cut))
-  if (changes(item.props)) second.props = laterMotion(item.props!, cut)
+  const later = pieceProps(doc, item, cut)
+  if (later) second.props = later
   if (isVisual(second)) delete second.transition
-  const first: Item = { ...item, length: cut }
+  const first: Item = { ...item, length: cut, ...(item.props ? { props: firstMotion(item.props) } : {}) }
   if (isTimed(item) && isTimed(first) && (item.props?.reverse || item.props?.freeze)) first.sourceStart = pieceSource(item, item.start, cut)
   return touch(doc, { items: doc.items.flatMap(other => other.id === id ? [first, second] : [other]) })
 }
@@ -445,18 +456,20 @@ export function rippleDelete(doc: EditDocument, range: Range, tracks?: readonly 
     const before = from - item.start
     const after = finish - to
     if (isTimed(item)) {
-      if (before > MIN_ITEM) items.push({ ...item, length: round(before), ...(item.props?.reverse ? { sourceStart: pieceSource(item, item.start, before) } : {}) })
+      if (before > MIN_ITEM) items.push({ ...item, length: round(before), ...(item.props && after > MIN_ITEM ? { props: firstMotion(item.props) } : {}), ...(item.props?.reverse ? { sourceStart: pieceSource(item, item.start, before) } : {}) })
       if (after > MIN_ITEM) {
         const part = { ...item, id: before > MIN_ITEM ? nextId() : item.id, start: round(from), length: round(after), sourceStart: pieceSource(item, to, after) }
         // A transition belongs to the start of a clip, and this piece no longer starts where the clip did.
         if (isClip(part)) delete part.transition
-        if (changes(item.props)) part.props = laterMotion(item.props!, round(to - item.start))
+        const later = before > MIN_ITEM ? pieceProps(doc, item, round(to - item.start)) : changes(item.props) ? laterChanges(item.props!, round(to - item.start), false) : item.props
+        if (later) part.props = later
         items.push(part)
       }
     } else {
       const length = round((before > 0 ? before : 0) + (after > 0 ? after : 0))
       if (length >= MIN_ITEM) {
         const part = { ...item, start: round(Math.min(item.start, from)), length }
+        if (after > 0 && animates(item.props)) part.props = withoutMotion(item.props!, round(Math.max(0, before)), round(to - item.start))
         if (isVisual(part) && part.start >= from) delete part.transition
         items.push(part)
       }
@@ -706,16 +719,15 @@ export function parseEditReport(raw: string | null): ParsedEdit {
       }
     }
     const [post, thumbs, lines] = [parsePost(data.post), parseThumbs(data.thumbs), parseLines(data.lines)]
-    return {
-      doc: {
-        ...(post && { post }), ...(thumbs && { thumbs }), ...(lines && { lines }),
-        ...(markers.length ? { markers: markers.sort((a, b) => a.at - b.at) } : {}),
-        version: EDIT_VERSION, id: data.id, name: cleanEditName(text(data.name, 400)) || 'Untitled edit',
-        format: data.format === 'landscape' ? 'landscape' : 'portrait', media: [...media.values()], tracks, items,
-        createdAt: finite(data.createdAt) ? data.createdAt : 0, updatedAt: finite(data.updatedAt) ? data.updatedAt : 0,
-      },
-      dropped,
+    const doc: EditDocument = {
+      ...(post && { post }), ...(thumbs && { thumbs }), ...(lines && { lines }),
+      ...(markers.length ? { markers: markers.sort((a, b) => a.at - b.at) } : {}),
+      version: EDIT_VERSION, id: data.id, name: cleanEditName(text(data.name, 400)) || 'Untitled edit',
+      format: data.format === 'landscape' ? 'landscape' : 'portrait', media: [...media.values()], tracks, items,
+      createdAt: finite(data.createdAt) ? data.createdAt : 0, updatedAt: finite(data.updatedAt) ? data.updatedAt : 0,
     }
+    // Nothing follows an item that is not there, or a later one with the same id would lead it.
+    return { doc: settleMotion(doc, doc), dropped }
   } catch {
     return { doc: null, dropped: 0 }
   }

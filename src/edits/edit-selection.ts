@@ -52,6 +52,12 @@ export function pickWordAt(current: WordPick | null, track: string, index: numbe
   return extend && current && current.track === track ? { track, anchor: current.anchor, focus: index } : { track, anchor: index, focus: index }
 }
 
+/** Every item that can be changed: those on a locked track stay out. */
+export function everyItem(doc: EditDocument): string[] {
+  const locked = new Set(doc.tracks.filter(track => track.locked).map(track => track.id))
+  return doc.items.filter(item => !locked.has(item.track)).map(item => item.id)
+}
+
 /**
  * The items chosen together after clicking `id`: nothing clears it, `more` (shift) adds to it
  * along with the item selected before, and a plain click on one of several keeps the group.

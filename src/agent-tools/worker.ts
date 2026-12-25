@@ -1,6 +1,9 @@
 // Carries out the assistant's tool calls on a draft, one at a time. Every change is checked,
 // shown at once and answered with what really changed. The saved edit is never touched.
 
+import { setKeyframes } from '../edit-motion-actions.ts'
+import { channelOf } from '../edit-keys.ts'
+import { settleMotion } from '../edit-motion.ts'
 import { actionById, describeCall, runAction, targetTrack, timelineSummary, type Args } from '../edit-actions.ts'
 import { findElements } from '../edit-find-elements.ts'
 import { checkPost } from '../edit-post.ts'
@@ -424,6 +427,7 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       const media = mediaById(doc, args.media as string)
       return { doc: addFootage(doc, { media: args.media as string, at: args.at as number, from: (args.from as number) ?? 0, length: args.length as number, sound: args.sound === true }), label: `Show ${media?.name ?? args.media} at ${sec(args.at as number)}` }
     }
+    if (name === 'set-keyframes') return { doc: setKeyframes(doc, itemOf(doc, args.item as string), args.property as string, args.keys as { at: number; value: string; ease?: string }[]), label: `Animate the ${channelOf(args.property as string)?.label.toLowerCase() ?? args.property}` }
     if (name === 'fade') return { doc: fadeItems(doc, args.items as string[], { in: args.in as number | undefined, out: args.out as number | undefined }), label: `Fade ${(args.items as string[]).length === 1 ? 'an item' : `${(args.items as string[]).length} items`}` }
     if (name === 'add-logo' || name === 'add-end-card') {
       if (!helpers.brand) throw Error('The logo cannot be reached here.')
@@ -489,6 +493,11 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       if (moved && end > start) return { doc: runAction(name, { doc, ...context }, { ...rest as Args, start, end }).doc, label: describeCall({ id: name, args: { ...rest as Args, start, end } }), note: `The cut was moved to ${start.toFixed(2)}-${end.toFixed(2)} so that no word is cut in half. ${broken}`.trim() }
       if (broken) return { doc: runAction(name, { doc, ...context }, rest as Args).doc, label: describeCall({ id: name, args: rest as Args }), note: broken }
     }
+    if (name === 'set-adjust') for (const id of (items as string[] | undefined) ?? (rest.item === undefined ? [] : [rest.item as string])) {
+      const { keys, path } = itemOf(doc, id).props ?? {}, property = rest.property as string
+      if (keys?.[property]) throw Error(`${id} has keyframes for “${property}”, which decide it. Change those with set-keyframes.`)
+      if (path && (property === 'x' || property === 'y')) throw Error(`${id} moves along a path, which decides its place. Change that with set-path.`)
+    }
     if (Array.isArray(items)) {
       if (rest.item !== undefined || rest.scene !== undefined) throw Error('Give either “items” or one item, not both.')
       // All of them or none: a half-done step would be hard to follow and to take back.
@@ -537,7 +546,8 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
     }
     if (name === 'save-video') return saveVideo(args.name as string, args.then === 'carry-on')
     const from = now()
-    const { doc, label, note } = await edit(name, args)
+    const { doc: changed, label, note } = await edit(name, args)
+    const doc = changed === from ? from : settleMotion(from, changed)
     if (helpers.stopped()) throw Error('This request was stopped.')
     if (now() !== from) throw Error('The edit changed while this was being worked out. Read it again and retry.')
     if (doc === from || !validate(from, doc, [])) throw Error('That changed nothing.')

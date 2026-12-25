@@ -1,10 +1,11 @@
 import { itemTabs, lookOf, looks, type InspectorTab } from './edit-workspace'
 import { useId, useState, type ReactNode } from 'react'
 import { Choice, Slider, Toggle } from './ui/controls'
-import { DiamondPlus } from 'lucide-react'
 import { isTimed, isVisual, type EditDocument, type Item } from './edit-doc'
 import { SPEED_PRESETS } from './edit-retime'
-import { EditCurve } from './EditCurve'
+import { channelAt, channelsFor, putKey } from './edit-keys'
+import { MotionPanel } from './edits/MotionPanel'
+import { Keyed } from './edits/KeyDiamond'
 import { VolumePoints } from './edits/VolumePoints'
 import { ElementParts } from './edits/ElementParts'
 import { graphicOf } from './edit-graphics'
@@ -12,7 +13,7 @@ import { SpeedPoints } from './edits/SpeedPoints'
 import { RemoveBackground } from './edits/RemoveBackground'
 import { speedText } from './edit-time'
 import { titleLetters } from './edit-title-styles'
-import { ALIGNS, FONTS, MASK_SHAPES, WEIGHTS, position, ranges, titles, type Chroma, type Mask, type Numeric, type Props } from './edit-properties'
+import { ALIGNS, FONTS, MASK_SHAPES, WEIGHTS, ranges, titles, type Chroma, type Mask, type Numeric, type Props } from './edit-properties'
 
 /** The tab stays the same from one item to the next, wherever that item has it. */
 export function InspectorTabs({ item, wanted, choose, footer, children }: {
@@ -57,6 +58,7 @@ export function EditInspector({
   update,
   finish,
   seek,
+  show, several,
   look,
   hear,
   act,
@@ -68,6 +70,10 @@ export function EditInspector({
   update: (props: Props, key?: string) => void
   finish: () => void
   seek: (time: number) => void
+  /** Plays a part once and goes back to where the playhead was. */
+  show?: (from: number, to: number) => void
+  /** How many items are selected. */
+  several?: number
   /** Gives the picture another colour look. */
   look: (name: string) => void
   /** Plays a few seconds of this item's sound as an export would, with or without noise reduction. */
@@ -92,37 +98,28 @@ export function EditInspector({
   }
   const own = titleLetters(p.title)
   const at = Math.min(item.length, Math.max(0, time - item.start))
-  const current = position(p, at)
-  const motion = p.motion ?? []
-  const keyAt = motion.find((k) => Math.abs(k.at - at) < 0.015)
-  const keys = motion.filter((k) => k !== keyAt)
-  const frame = (change: Partial<typeof current>) => [...keys, { ...current, ...change, ...(keyAt?.curve ? { curve: keyAt.curve } : {}) }].sort((a, b) => a.at - b.at)
+  /** Sets a property: at the playhead when it has keyframes, for the whole item otherwise. */
+  const set = (name: string, value: number | string, still: Props) =>
+    update(p.keys?.[name]?.length ? { keys: putKey(p.keys, name, { at, v: value }) } : still, item.id + name)
   const slider = (name: Numeric, label: string, step = 1) => {
-    const [min, max, def] = ranges[name]
-    const animated = motion.length && Object.hasOwn(current, name)
-    const value = (animated ? current[name as Exclude<keyof typeof current, 'curve'>] : (p[name] ?? def)) as number
-    return (
-      <Slider
-        label={label}
-        shown={String(+value.toFixed(2))}
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onCommit={finish}
-        onChange={(next) => {
-          const patch = { [name]: next }
-          update(animated ? { motion: frame(patch) } : patch, item.id + name)
-        }}
-      />
-    )
+    const [min, max] = ranges[name]
+    const value = channelsFor(item).includes(name) ? channelAt(item, name, at) as number : p[name] ?? ranges[name][2]
+    return <Keyed item={item} name={name} at={at} update={update}>
+      <Slider label={label} shown={String(+value.toFixed(2))} min={min} max={max} step={step} value={value} onCommit={finish} onChange={next => set(name, next, { [name]: next })} />
+    </Keyed>
   }
+  const color = (name: 'color' | 'outlineColor' | 'boxColor', label: string) => <Keyed item={item} name={name} at={at} update={update}>
+    <label className="studio-choice">{label}<input type="color" value={channelAt(item, name, at) as string} onChange={event => set(name, event.target.value, { [name]: event.target.value })} /></label>
+  </Keyed>
   const maskBase: Mask = { shape: 'rectangle', x: 0, y: 0, size: 60, rotation: 0, feather: 0, invert: false }
   const chromaBase: Chroma = { color: '#00b140', tolerance: 30, softness: 20 }
-  const maskSlider = (name: 'x' | 'y' | 'size' | 'rotation' | 'feather', label: string, min: number, max: number) => (
-    <Slider label={label} shown={String(Math.round(p.mask![name]))} min={min} max={max} step={1} value={p.mask![name]} onCommit={finish}
-      onChange={value => update({ mask: { ...p.mask!, [name]: value } }, item.id + 'mask' + name)} />
-  )
+  const maskSlider = (name: 'x' | 'y' | 'size' | 'rotation' | 'feather', label: string, min: number, max: number) => {
+    const channel = 'mask' + name[0].toUpperCase() + name.slice(1)
+    const value = channelAt(item, channel, at) as number
+    return <Keyed item={item} name={channel} at={at} update={update}>
+      <Slider label={label} shown={String(Math.round(value))} min={min} max={max} step={1} value={value} onCommit={finish} onChange={next => set(channel, next, { mask: { ...p.mask!, [name]: next } })} />
+    </Keyed>
+  }
   const chromaSlider = (name: 'tolerance' | 'softness', label: string) => (
     <Slider label={label} shown={String(Math.round(p.chroma![name]))} min={0} max={100} step={1} value={p.chroma![name]} onCommit={finish}
       onChange={value => update({ chroma: { ...p.chroma!, [name]: value } }, item.id + 'chroma' + name)} />
@@ -143,36 +140,16 @@ export function EditInspector({
       {tab === 'Layout' && item.kind !== 'audio' && (
         <>
           {slider('scale', 'Scale %')}
-          {slider('x', 'Position X')}
-          {slider('y', 'Position Y')}
+          {p.path ? <p className="edit-hint">Its path decides where it is. Change that under Motion, or drag it on the picture.</p> : <>{slider('x', 'Position X')}{slider('y', 'Position Y')}</>}
           {slider('rotation', 'Rotation °')}
           {slider('opacity', 'Opacity %')}
+          {item.kind !== 'layer' && slider('soften', 'Blur')}
           {isVisual(item) && slider('crop', 'Crop %')}
           <Choice label="Blend" value={p.blend ?? 'source-over'} options={[{ value: 'source-over', label: 'Normal' }, { value: 'multiply', label: 'Multiply' }, { value: 'screen', label: 'Screen' }, { value: 'overlay', label: 'Overlay' }]} onChange={blend => update({ blend })} />
         </>
       )}
       {tab === 'Motion' && item.kind !== 'audio' && (
-        <>
-          {choice('animation', 'Animation', ['None', 'Fade', 'Rise', 'Pop'])}
-          <div className="edit-actions">
-            <button className="button small outline" title="Remembers the size, position, rotation and opacity here, and moves between them" onClick={() => update({ motion: keyAt ? keys : frame({}) })}>
-              <DiamondPlus size={14} />
-              {keyAt ? 'Remove' : 'Add'} keyframe
-            </button>
-            {motion.map((k) => (
-              <button className="text-button" key={k.at} onClick={() => seek(item.start + k.at)}>
-                {k.at.toFixed(2)}s
-              </button>
-            ))}
-          </div>
-          {!!motion.length && choice('easing', 'Easing', ['Linear', 'Smooth', 'Hold'])}
-          {motion.length >= 2 && act && (() => {
-            const index = Math.min(motion.length - 2, Math.max(0, motion.filter(k => k.at <= at + 1e-6).length - 1))
-            const from = motion[index]
-            return <div className="ui-field"><span>Motion curve from {from.at.toFixed(2)}s to {motion[index + 1].at.toFixed(2)}s</span>
-              <EditCurve key={index + ':' + JSON.stringify(from.curve)} curve={from.curve} onCommit={(curve, preset) => act('set-curve', { item: item.id, at: item.start + from.at, ...(preset ? { preset } : { x1: curve![0], y1: curve![1], x2: curve![2], y2: curve![3] }) })} /></div>
-          })()}
-        </>
+        <MotionPanel several={several} key={item.id} doc={doc} item={item} time={time} update={update} finish={finish} act={act} seek={seek} show={show} />
       )}
       {tab === 'Parts' && <><ElementParts item={item} update={update} />{!graphicOf(p.sticker)?.back && slider('size', 'Size')}</>}
       {tab === 'Text' && item.kind === 'text' && (
@@ -180,10 +157,7 @@ export function EditInspector({
           {!p.sticker && choice('title', 'Style', titles)}
           {choice('font', 'Font', FONTS, own.font)}
           {slider('size', 'Size')}
-          <label className="studio-choice">
-            Text color
-            <input type="color" value={p.color ?? '#ffffff'} onChange={(e) => update({ color: e.target.value })} />
-          </label>
+          {color('color', 'Text color')}
           {!p.sticker && <fieldset><legend>Letters</legend>
             {choice('weight', 'Weight', WEIGHTS, own.weight)}
             {choice('align', 'Alignment', ALIGNS, 'Center')}
@@ -192,9 +166,9 @@ export function EditInspector({
           </fieldset>}
           {!p.sticker && <fieldset><legend>Outline and box</legend>
             {slider('outline', 'Outline')}
-            {!!p.outline && <label className="studio-choice">Outline color<input type="color" value={p.outlineColor ?? '#000000'} onChange={e => update({ outlineColor: e.target.value }, item.id + 'outlinecolor')} /></label>}
+            {!!(p.outline || p.keys?.outline) && color('outlineColor', 'Outline color')}
             {slider('boxOpacity', 'Box')}
-            {!!p.boxOpacity && <label className="studio-choice">Box color<input type="color" value={p.boxColor ?? '#000000'} onChange={e => update({ boxColor: e.target.value }, item.id + 'boxcolor')} /></label>}
+            {!!(p.boxOpacity || p.keys?.boxOpacity) && color('boxColor', 'Box color')}
           </fieldset>}
         </>
       )}

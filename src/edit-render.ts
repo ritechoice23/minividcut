@@ -13,12 +13,13 @@ import {
 } from './edit-doc.ts'
 import type { Props } from './edit-properties.ts'
 import { levelAt } from './edit-levels.ts'
+import { retimeMotion } from './edit-motion.ts'
 import { elapsedAt, played, sourceEnd, sourceLength } from './edit-time.ts'
 
 export function setProps(doc: EditDocument, id: string, patch: Props): EditDocument {
   const target = doc.items.find((i) => i.id === id)
   if (!target) return doc
-  const props = { ...target.props, ...patch }
+  let props: Props = { ...target.props, ...patch }
   for (const key of Object.keys(props) as (keyof Props)[]) if (props[key] === undefined) delete props[key]
   // One speed for all of it takes the place of speed points, and the other way round.
   if (patch.speeds) delete props.rate
@@ -30,7 +31,7 @@ export function setProps(doc: EditDocument, id: string, patch: Props): EditDocum
   const length = moved(target.length)
   if (length < 0.04) return doc
   const retimed = length !== target.length || (bent && (!!patch.speeds || 'rate' in patch))
-  if (retimed && props.motion) props.motion = props.motion.map((k) => ({ ...k, at: moved(k.at) }))
+  if (retimed) props = retimeMotion(props, moved)
   if (retimed && props.levels) props.levels = props.levels.map((level) => ({ ...level, at: moved(level.at) }))
   const change = length - target.length
   const after = (i: Item) => i !== target && i.start >= target.start + target.length - 0.00001

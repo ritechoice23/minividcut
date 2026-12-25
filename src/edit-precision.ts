@@ -1,7 +1,7 @@
 import {isTimed,isVisual,laneOf,findItem,freshId,mediaById,pieceSource,MAX_EDIT_ITEMS,MIN_ITEM,type EditDocument,type Item} from './edit-doc.ts'
 const round3=(v:number)=>Math.round(v*1000)/1000
 import {lockedChange} from './edit-render.ts'
-import {position} from './edit-properties.ts'
+import {animates,earlierMotion,laterMotion} from './edit-motion.ts'
 import {laterLevels,laterStart} from './edit-levels.ts'
 import {earlierSpeeds,elapsedAt,laterSpeeds,played,rateAt,sourceAt,sourceEnd,sourceLength} from './edit-time.ts'
 
@@ -35,7 +35,7 @@ export function trimAt(doc:EditDocument,id:string,at:number,edge:'in'|'out'){
    item.length-=cut
    if(isTimed(item)&&isTimed(target))item.sourceStart=pieceSource(target,at,target.length-cut)
    if(isVisual(item))delete item.transition
-   if(item.props?.motion?.length)item.props={...item.props,motion:[{...position(item.props,cut),at:0},...item.props.motion.filter(k=>k.at>cut).map(k=>({...k,at:k.at-cut}))]}
+   if(item.props&&animates(item.props))item.props=laterMotion(item.props,cut,false)
    if(item.props?.levels?.length)item.props={...item.props,levels:laterLevels(item.props.levels,cut)}
    if(item.props?.speeds?.length)item.props={...item.props,speeds:laterSpeeds(item.props.speeds,cut)}
  }
@@ -78,7 +78,7 @@ export function resizeItem(doc:EditDocument,id:string,edge:'in'|'out',at:number)
   item.start=round3(item.start-ext)
   item.length=round3(item.length+ext)
   if(isTimed(item)&&!(item.kind==='audio'&&item.loop))item.sourceStart=round3(item.sourceStart)
-  if(item.props?.motion?.length)item.props={...item.props,motion:[{...position(item.props,0),at:0},...item.props.motion.map(k=>({...k,at:round3(k.at+ext)}))]}
+  if(item.props&&animates(item.props))item.props=earlierMotion(item.props,ext)
   if(item.props?.levels?.length)item.props={...item.props,levels:laterStart(item.props.levels,ext)}
   if(item.props?.speeds?.length)item.props={...item.props,speeds:earlierSpeeds(item.props.speeds,ext)}
  }else{
@@ -124,10 +124,21 @@ export function duplicateItems(doc:EditDocument,ids:string[]){
  const start=Math.min(...originals.map(i=>i.start))
  const end=Math.max(...originals.map(i=>i.start+i.length))
  const links=new Map<string,string>()
+ const made=new Map<string,string>()
  const copies:Item[]=[]
  for(const i of originals){
    if (i.link&&!links.has(i.link))links.set(i.link,crypto.randomUUID())
    copies.push({...i,id:freshId({...doc,items:doc.items.concat(copies)}),start:end+i.start-start,...(i.link?{link:links.get(i.link)}:{})})
  }
- return checked(doc,doc.items.concat(copies))
+ // Copies of a group follow the copy of its leader, not the original.
+ copies.forEach((copy,n)=>made.set(originals[n].id,copy.id))
+ const followed=copies.map(copy=>{
+  const {partOf:_partOf,...own}=copy.props??{}
+  const to=own.follow&&made.get(own.follow.item)
+  const loop=own.moves?.loop
+  // The music goes on under a copy, unless it was copied too.
+  if(loop?.beats&&!originals.some(i=>i.kind==='audio'))own.moves={...own.moves,loop:{...loop,beats:loop.beats.map(beat=>round3(beat-(end-start)))}}
+  return copy.props?{...copy,props:to?{...own,follow:{...own.follow!,item:to}}:own}:copy
+ }) as Item[]
+ return checked(doc,doc.items.concat(followed))
 }

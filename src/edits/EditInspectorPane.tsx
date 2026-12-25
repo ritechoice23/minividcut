@@ -13,6 +13,9 @@ import { EditDesign } from '../EditDesign'
 import { effectStack } from '../edit-elements'
 import { resizeItem } from '../edit-precision'
 import { setProps } from '../edit-render'
+import { channelAt, putKey } from '../edit-keys'
+import type { Props } from '../edit-properties'
+import { Keyed } from './KeyDiamond'
 import type { Args } from '../edit-actions'
 import type { MenuState } from '../ContextMenu'
 import { Choice, Figure, Slider, Toggle } from '../ui/controls'
@@ -22,7 +25,7 @@ import { CaptionPanel } from './CaptionPanel'
 import { hearItem } from './edit-store.ts'
 
 /** The panel right of the player. It is headed by what it is about: the selected item, a track, the captions, or the whole edit. */
-export function EditInspectorPane({ doc, screenDoc, item, currentTrack, trackIndex, time, inspecting, inspect, captioning, selectedCount, targetDoc, applyEdit, act, endRun, seek, split, remove, setMenu, preview }: {
+export function EditInspectorPane({ doc, screenDoc, item, currentTrack, trackIndex, time, inspecting, inspect, captioning, selectedCount, targetDoc, applyEdit, act, endRun, seek, playPart, split, remove, setMenu, preview }: {
   doc: EditDocument
   /** What is on screen: the preview draft while one is open, else the saved doc. */
   screenDoc: EditDocument | null
@@ -40,6 +43,8 @@ export function EditInspectorPane({ doc, screenDoc, item, currentTrack, trackInd
   act: (id: string, args?: Args) => boolean
   endRun: () => void
   seek: (time: number) => void
+  /** Plays a part once and goes back to where the playhead was. */
+  playPart: (from: number, to: number) => void
   split: () => void
   remove: () => void
   setMenu: (menu: MenuState) => void
@@ -51,6 +56,11 @@ export function EditInspectorPane({ doc, screenDoc, item, currentTrack, trackInd
   show.current = inspect
   useEffect(() => { if (captioning && clip) show.current('Captions') }, [captioning, clip])
   const captions = <CaptionPanel doc={screenDoc ?? doc} item={item} time={time} targetDoc={targetDoc} applyEdit={applyEdit} endRun={endRun} seek={seek} />
+  const at = item ? Math.min(item.length, Math.max(0, time - item.start)) : 0
+  const now = (name: string) => channelAt(item!, name, at) as number
+  const animate = (props: Props, key?: string) => { const current = targetDoc(); if (current && item) applyEdit(setProps(current, item.id, props), 'Keyframe', key) }
+  /** Changes the keyframe here of a property that has keyframes. False when it has none, so the setting itself is to be changed. */
+  const put = (name: string, v: number | string) => { if (!item?.props?.keys?.[name]?.length) return false; animate({ keys: putKey(item.props.keys, name, { at, v }) }, item.id + name); return true }
   const moveTrack=(dir:number)=>{
     const current = targetDoc()
     if(!current||!currentTrack)return
@@ -112,15 +122,16 @@ export function EditInspectorPane({ doc, screenDoc, item, currentTrack, trackInd
             onChange={sourceStart=>{const current=targetDoc();if(current)applyEdit({...current,updatedAt:Date.now(),items:current.items.map(i=>i.id===item.id?{...i,sourceStart}:i)},'Offset','offset-'+item.id)}} />
         </div>}
         {tab === 'Captions' && captions}
-        <AnalyzeItem key={'quick'+item.id+tab} tab={tab} doc={screenDoc??doc} item={item} preview={preview}/>
+        {tab !== 'Motion' && <AnalyzeItem key={'quick'+item.id+tab} tab={tab} doc={screenDoc??doc} item={item} preview={preview}/>}
         {(tab === 'Text' || (tab === 'Parts' && graphicOf(item.props?.sticker)?.label)) && isText(item) && <>
           <label>{tab === 'Parts' ? 'Words on it' : 'Text'}<textarea rows={3} maxLength={200} value={item.text} onChange={event => {const current=targetDoc();if(current)applyEdit(updateText(current, item.id, { text: event.target.value }),'Text',`text-${item.id}`)}} onBlur={endRun} /></label>
           {item.props?.sticker==='Alpine stamp'&&<small className="edit-hint">The first line goes above the mountain and the second below it.</small>}
         </>}
-        <EditInspector doc={screenDoc ?? doc} tab={tab} key={item.id} item={item} time={time} update={(props,key)=>{const current=targetDoc();if(current)applyEdit(setProps(current,item.id,props),'Inspector',key)}} seek={seek} finish={endRun}
+        <EditInspector doc={screenDoc ?? doc} tab={tab} key={item.id} item={item} time={time} update={(props,key)=>{const current=targetDoc();if(current)applyEdit(setProps(current,item.id,props),'Inspector',key)}} seek={seek} show={playPart} several={selectedCount} finish={endRun}
           act={act}
           hear={isTauri()&&(item.kind==='clip'||item.kind==='audio')?(enhance)=>hearItem(screenDoc??doc,item,time,enhance):undefined}
 look={name=>{const current=targetDoc();if(current)applyEdit(setLook(current,item.id,name),'Color look')}}/>
+        {tab === 'Motion' && <AnalyzeItem key={'quick'+item.id+tab} tab={tab} doc={screenDoc??doc} item={item} preview={preview}/>}
         {tab === 'Effects' && isVisual(item) && <>
           <fieldset className="effect-stack"><legend>Effects</legend>
             {effectStack(item).filter(entry => !isLook(entry.kind) || item.props?.fxOff?.includes(entry.kind) || item.props?.fx?.[entry.kind] !== undefined).map((entry, index, all) => <div key={entry.kind} className="effect-row">
@@ -130,8 +141,8 @@ look={name=>{const current=targetDoc();if(current)applyEdit(setLook(current,item
                 <button type="button" className="icon-button" aria-label={`Move ${entry.label} later`} title="Later in the stack" disabled={index === all.length - 1} onClick={() => act('move-effect', { item: item.id, kind: entry.kind, direction: 'later' })}><ArrowDownToLine size={13} aria-hidden="true" /></button>
                 <button type="button" className="icon-button" aria-label={`Remove ${entry.label}`} title="Remove this effect" onClick={() => act('set-effect', { item: item.id, kind: entry.kind, on: false })}><Trash2 size={13} aria-hidden="true" /></button>
               </span>
-              <Slider label="Strength" shown={entry.amount + '%'} min={0} max={100} step={1} value={entry.amount} disabled={!entry.on}
-                onChange={amount => act('set-effect-state', { item: item.id, kind: entry.kind, amount })} />
+              <Keyed item={item} name={`fx-${entry.kind}`} at={at} update={animate}><Slider label="Strength" shown={Math.round((item.props?.keys?.[`fx-${entry.kind}`] ? now(`fx-${entry.kind}`) : entry.amount)) + '%'} min={0} max={100} step={1} value={(item.props?.keys?.[`fx-${entry.kind}`] ? now(`fx-${entry.kind}`) : entry.amount)} disabled={!entry.on}
+                onChange={amount => put(`fx-${entry.kind}`, amount) || act('set-effect-state', { item: item.id, kind: entry.kind, amount })} /></Keyed>
             </div>)}
             <Choice bare label="Add an effect" value="" options={[{ value: '', label: 'Add an effect…' }, ...stackEffects.filter(entry => !item.effects.includes(entry.kind)).map(entry => ({ value: entry.kind as string, label: entry.label }))]}
               onChange={kind => { if (kind) act('set-effect', { item: item.id, kind, on: true }) }} />
@@ -161,14 +172,14 @@ look={name=>{const current=targetDoc();if(current)applyEdit(setLook(current,item
         </>}
         {tab === 'Shape' && isShape(item) && <fieldset><legend>Shape</legend>
           <Choice bare label="Shape" value={item.shape} options={SHAPES.map(entry => ({ value: entry.kind as string, label: entry.label }))} onChange={shape => act('edit-shape', { item: item.id, shape })} />
-          <label className="studio-choice">Fill<input type="color" value={item.fill.kind === 'solid' ? item.fill.color : item.fill.from} onChange={event => act('edit-shape', { item: item.id, color: event.target.value })} /></label>
+          <Keyed item={item} name="fill" at={at} update={animate}><label className="studio-choice">Fill<input type="color" value={channelAt(item, 'fill', at) as string} onChange={event => put('fill', event.target.value) || act('edit-shape', { item: item.id, color: event.target.value })} /></label></Keyed>
           <Toggle label="Gradient" on={item.fill.kind === 'gradient'} onChange={on => act('edit-shape', { item: item.id, color2: on ? '#d28bff' : 'none' })} />
           {item.fill.kind === 'gradient' && <>
             <label className="studio-choice">Second color<input type="color" value={item.fill.to} onChange={event => act('edit-shape', { item: item.id, color2: event.target.value })} /></label>
             <Slider label="Angle" shown={Math.round(item.fill.angle) + '°'} min={-180} max={180} step={5} value={item.fill.angle} onChange={angle => act('edit-shape', { item: item.id, angle })} />
           </>}
-          <Slider label="Width %" shown={String(Math.round(item.width))} min={2} max={200} step={1} value={item.width} onChange={width => act('edit-shape', { item: item.id, width })} />
-          <Slider label="Height %" shown={String(Math.round(item.height))} min={2} max={200} step={1} value={item.height} onChange={height => act('edit-shape', { item: item.id, height })} />
+          <Keyed item={item} name="width" at={at} update={animate}><Slider label="Width %" shown={String(Math.round(now('width')))} min={2} max={200} step={1} value={now('width')} onChange={width => put('width', width) || act('edit-shape', { item: item.id, width })} /></Keyed>
+          <Keyed item={item} name="height" at={at} update={animate}><Slider label="Height %" shown={String(Math.round(now('height')))} min={2} max={200} step={1} value={now('height')} onChange={height => put('height', height) || act('edit-shape', { item: item.id, height })} /></Keyed>
           {(item.shape === 'polygon' || item.shape === 'star') && <Slider label={item.shape === 'star' ? 'Points' : 'Sides'} shown={String(item.sides)} min={3} max={12} step={1} value={item.sides} onChange={sides => act('edit-shape', { item: item.id, sides })} />}
           {item.shape === 'rectangle' && <Slider label="Rounded corners" shown={Math.round(item.corner) + '%'} min={0} max={50} step={1} value={item.corner} onChange={corner => act('edit-shape', { item: item.id, corner })} />}
           <Slider label="Outline" shown={String(Math.round(item.stroke?.width ?? 0))} min={0} max={40} step={1} value={item.stroke?.width ?? 0} onChange={outlineWidth => act('edit-shape', { item: item.id, outlineWidth })} />
@@ -176,7 +187,7 @@ look={name=>{const current=targetDoc();if(current)applyEdit(setLook(current,item
         </fieldset>}
         {tab === 'Effects' && isLayer(item) && <fieldset><legend>Effect layer</legend>
           <Choice bare label="Effect" value={item.effect} options={LAYER_EFFECTS.map(entry => ({ value: entry.kind as string, label: entry.label }))} onChange={effect => act('edit-layer', { item: item.id, effect })} />
-          <Slider label="Strength" shown={Math.round(item.amount) + '%'} min={0} max={100} step={1} value={item.amount} onChange={amount => act('edit-layer', { item: item.id, amount })} />
+          <Keyed item={item} name="amount" at={at} update={animate}><Slider label="Strength" shown={Math.round(now('amount')) + '%'} min={0} max={100} step={1} value={now('amount')} onChange={amount => put('amount', amount) || act('edit-layer', { item: item.id, amount })} /></Keyed>
           <p className="edit-hint">Changes everything beneath it on the timeline for as long as it lasts.</p>
         </fieldset>}
         {tab === 'Timing' && (isShape(item) || isLayer(item)) && <>

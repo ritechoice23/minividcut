@@ -3,6 +3,7 @@
 import { findItem, freshId, isClip, isTimed, laneOf, MAX_EDIT_ITEMS, splitAt, timelineToSource, type ClipItem, type EditDocument, type Item } from './edit-doc.ts'
 import { validLanes } from './edit-precision.ts'
 import { setProps } from './edit-render.ts'
+import { heldPlace } from './edit-motion.ts'
 import { bendSpeed, elapsedAt, played } from './edit-time.ts'
 
 const round = (value: number) => Math.round(value * 1000) / 1000
@@ -41,7 +42,9 @@ export function freezeFrame(doc: EditDocument, id: string, time: number, seconds
   delete props.rate
   delete props.speeds
   delete props.reverse
-  delete props.motion
+  // What moved is held where it was, along with the picture.
+  Object.assign(props, heldPlace(doc, clip, at))
+  for (const key of ['keys', 'moves', 'path', 'partOf'] as const) delete props[key]
   delete props.animation
   const still: ClipItem = { id: freshId({ items: moved }), track: clip.track, kind: 'clip', media: clip.media, start: round(at), length: round(hold), sourceStart: round(source), effects: [...clip.effects], props }
   if (clip.link) still.link = clip.link

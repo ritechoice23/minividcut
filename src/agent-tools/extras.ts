@@ -4,7 +4,7 @@ import { sourceAt } from '../edit-time.ts'
 import { BRAND } from '../brand.ts'
 import { addMedia, addText, addTrack, freshId, isClip, laneItems, laneOf, mediaById, placeMedia, type ClipItem, type EditDocument, type Item, type Lane } from '../edit-doc.ts'
 import type { HandoffFile } from '../edit-handoff.ts'
-import { position, type Props } from '../edit-properties.ts'
+import type { Props } from '../edit-properties.ts'
 import { setProps } from '../edit-render.ts'
 import { addFootage, itemOf } from './moves.ts'
 
@@ -21,13 +21,13 @@ export function fadeItems(doc: EditDocument, ids: readonly string[], given: { in
   return ids.reduce((next, id) => {
     const item = itemOf(next, id)
     if (item.kind === 'audio') throw Error(`${id} is a sound. Use set-fade for it.`)
-    if (item.props?.motion?.length) throw Error(`${id} already has keyframes. Change its opacity with those.`)
+    if (item.props?.keys?.opacity) throw Error(`${id} already has keyframes for its opacity. Change those instead.`)
     if (fadeIn + fadeOut > item.length) throw Error(`${id} is only ${item.length.toFixed(1)}s long, so it cannot fade for ${(fadeIn + fadeOut).toFixed(1)}s.`)
-    const at = (time: number, seen: boolean) => { const spot = position(item.props ?? {}, 0); return { ...spot, opacity: seen ? spot.opacity : 0, at: round(time) } }
-    return setProps(next, id, { motion: [
+    const at = (time: number, seen: boolean) => ({ at: round(time), v: seen ? item.props?.opacity ?? 100 : 0 })
+    return setProps(next, id, { keys: { ...item.props?.keys, opacity: [
       ...(fadeIn ? [at(0, false), at(fadeIn, true)] : []),
       ...(fadeOut ? [...(fadeIn && fadeIn + fadeOut >= item.length - 0.001 ? [] : [at(item.length - fadeOut, true)]), at(item.length, false)] : []),
-    ] })
+    ] } })
   }, doc)
 }
 

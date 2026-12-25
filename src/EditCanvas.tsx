@@ -9,6 +9,9 @@ import { CUE_SECONDS } from './edit-clock'
 import { useDesignImages } from './DesignPreview'
 import { isOverlay, isText, mediaById, type EditDocument, type Item } from './edit-doc'
 import {position} from './edit-properties'
+import {shownAt} from './edit-motion'
+import {PathPoints} from './edits/PathPoints'
+import type {Path} from './edit-path'
 import {active, frameLayers} from './edit-render'
 import { mediaUrl } from './edit-url'
 import type { useEditPlayback } from './useEditPlayback'
@@ -21,7 +24,7 @@ export function EditCanvas({
   selected,
   onChange,
   onError,
-  original, guide, resize,
+  original, guide, resize, onPath,
 }: {
   doc: EditDocument
   playback: ReturnType<typeof useEditPlayback>
@@ -31,6 +34,7 @@ export function EditCanvas({
   original: boolean
   guide:Guide
   resize:(value:number,done:boolean)=>void
+  onPath:(path:Path|undefined,done:boolean)=>void
 }) {
   const [division,divide]=useState(50)
   const handle=useRef<{x:number;scale:number}|null>(null)
@@ -43,8 +47,8 @@ export function EditCanvas({
   const { time, playing, align, players, register, onFrame } = playback
   const drag = useRef<{ x: number; y: number } | null>(null)
   const [centre, setCentre] = useState({ x: false, y: false })
-  const props=selected?.props??{}
-  const pos=position(props,time-(selected?.start??0))
+  const props=(selected?shownAt(doc,selected,time).item.props:undefined)??{}
+  const pos=position(props,0)
   const portrait = doc.format === 'portrait'
   const draw = (time: number) => {
     const ctx = canvas.current?.getContext('2d')
@@ -153,6 +157,7 @@ export function EditCanvas({
           onLostPointerCapture={()=>{handle.current=null;resize(0,true)}}
           onKeyDown={e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.stopPropagation();resize(Math.min(400,Math.max(5,pos.scale+(e.key==='ArrowRight'?2:-2))),false)}}}/>
       </div>}
+      {selected?.props?.path&&!selected.props.follow&&!original&&!playing&&<PathPoints path={selected.props.path} aspect={portrait?9/16:16/9} onChange={onPath}/>}
       {original&&<>
         <div className="compare-guide" style={{left:division+'%'}}/>
         <input className="compare-slider" aria-label="Before and after divider" min={0} max={100} type="range" value={division} onChange={e=>divide(+e.target.value)}/>

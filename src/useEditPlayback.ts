@@ -111,13 +111,18 @@ export function useEditPlayback(doc: EditDocument | null) {
     align(at, false)
   }, [align])
 
+  /** A part being shown once: where it ends, and where the playhead goes afterwards. */
+  const part = useRef<{ to: number; back: number } | null>(null)
+
   const seek = useCallback((at: number) => {
     const current = docRef.current
     if (!current) return
+    part.current = null
     moveTo(Math.max(0, Math.min(editDuration(current), at)))
   }, [moveTo])
 
   const pause = useCallback(() => {
+    part.current = null
     setPlaying(false)
     setTime(timeRef.current)
     for (const player of players.current.values()) if (!player.paused) player.pause()
@@ -129,6 +134,15 @@ export function useEditPlayback(doc: EditDocument | null) {
     if (timeRef.current >= editDuration(current) - 0.05) timeRef.current = 0
     setPlaying(true)
   }, [])
+
+  const playPart = useCallback((from: number, to: number) => {
+    // What the person is playing goes on.
+    if (playing && !part.current) return
+    const back = part.current?.back ?? timeRef.current
+    moveTo(from)
+    part.current = { to, back }
+    setPlaying(true)
+  }, [moveTo, playing])
 
   useEffect(() => {
     if (!playing) return
@@ -157,6 +171,12 @@ export function useEditPlayback(doc: EditDocument | null) {
       last = now
       timeRef.current = at
       align(at, true)
+      const shownPart = part.current
+      if (shownPart && at >= Math.min(total, shownPart.to)) {
+        pause()
+        moveTo(Math.min(total, shownPart.back))
+        return
+      }
       if (at >= total) {
         setTime(total)
         pause()
@@ -168,7 +188,7 @@ export function useEditPlayback(doc: EditDocument | null) {
     }
     frame.current = requestAnimationFrame(step)
     return () => cancelAnimationFrame(frame.current)
-  }, [playing, align, pause, speed])
+  }, [playing, align, pause, moveTo, speed])
 
   // After an edit the picture must show what is now under the playhead. While paused,
   // the playhead follows its source moment into the new document (Phase 0 of the unified
@@ -202,5 +222,5 @@ export function useEditPlayback(doc: EditDocument | null) {
     pause(); moveTo(0)
   }, [id, pause, moveTo])
 
-  return { players, volume, setVolume, speed, setSpeed, time, playing, seek, play, pause, register, align, onFrame, toggle: () => (playing ? pause() : play()) }
+  return { players, volume, setVolume, speed, setSpeed, time, playing, seek, play, playPart, pause, register, align, onFrame, toggle: () => (playing ? pause() : play()) }
 }

@@ -463,7 +463,7 @@
   .edits-view .edit-transport {
     gap: 3px;
     padding: 3px;
-  }
+  }
 }
 @media (max-width: 980px) {
   .edits-view {
@@ -1567,3 +1567,42 @@ body.media-dragging { cursor: grabbing; user-select: none; }
   padding: 6px 8px;
   font-size: 12px;
 }
+
+/* Movement: the diamond beside a property, paths on the preview, and the bars of moves on the timeline. */
+.keyed { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 20px; align-items: center; column-gap: 4px; }
+.key-diamond { display: grid; place-items: center; width: 20px; height: 20px; margin-top: 12px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--ink); opacity: .45; cursor: pointer; }
+.edit-fields .keyed > .ui-slider, .edit-fields .keyed > .studio-choice { margin-top: 12px; }
+.edit-fields fieldset .key-diamond, .edit-fields fieldset .keyed > .ui-slider, .edit-fields fieldset .keyed > .studio-choice { margin-top: 0; }
+.key-diamond:hover, .key-diamond:focus-visible { opacity: 1; }
+.key-diamond.moving, .key-diamond[aria-pressed='true'] { color: var(--lime); opacity: 1; }
+.motion-more { border: 1px solid var(--hair); border-radius: var(--radius-md); padding: 8px 10px; }
+.motion-more summary { cursor: pointer; font-size: 12px; }
+.motion-more[open] { display: grid; gap: 8px; }
+.motion-save { display: flex; gap: 6px; }
+.motion-save input { flex: 1; min-width: 0; }
+.path-points { position: absolute; inset: 0; pointer-events: none; }
+.path-points svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.path-points polyline { fill: none; stroke: var(--lime); stroke-width: 1.5px; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+.path-points button { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; padding: 0; border: 2px solid #14150f; border-radius: 50%; background: var(--lime); cursor: move; pointer-events: auto; touch-action: none; }
+.path-points button:focus-visible { outline: 2px solid white; }
+.et-move i { position: absolute; bottom: 0; height: 4px; background: var(--lime); opacity: .75; pointer-events: none; }
+.et-move b { position: absolute; bottom: 0; width: 7px; height: 12px; margin-left: -3.5px; border-radius: 3px 3px 0 0; background: var(--lime); cursor: ew-resize; opacity: 0; z-index: 3; touch-action: none; }
+.et-block:hover .et-move b, .et-block.on .et-move b { opacity: 1; }
+.path-points i { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border: 1.5px solid #14150f; border-radius: 50%; background: var(--lime); opacity: .5; cursor: copy; pointer-events: auto; touch-action: none; }
+.path-points i:hover { opacity: 1; }
+.et-keys { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.et-keys b { position: absolute; bottom: 5px; width: 8px; height: 8px; margin-left: -4px; border: 1px solid #14150f; border-radius: 1px; background: var(--lime); opacity: .55; transform: rotate(45deg); touch-action: none; }
+.et-keys b::after { content: ''; position: absolute; inset: -4px; }
+.et-keys.on b { opacity: 1; cursor: ew-resize; pointer-events: auto; }
+.et-keys.on b:hover { background: #fff; }
+.et-keys em { position: absolute; bottom: 18px; transform: translateX(-50%); padding: 1px 5px; border-radius: 4px; background: #14150f; color: var(--lime); font: 600 11px/1.4 var(--mono); white-space: nowrap; }
+.key-steps { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+/* A figure brings its own frame, so its field has none of the panel's. */
+.edit-fields .ui-figure input:not([type="checkbox"]):not([type="range"]) { min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+.key-steps .button { flex: 1; }
+.move-picker { display: grid; gap: 8px; }
+.move-now { display: flex; align-items: center; justify-content: space-between; min-height: 32px; padding: 0 10px; border: 1px solid var(--edge); border-radius: var(--radius-sm); background: var(--card); color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
+.move-now:hover { background: var(--ui-hover); }
+.move-now:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 1px; }
+.move-now[aria-expanded="true"] svg { transform: rotate(180deg); }
+.move-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 8px 6px; }

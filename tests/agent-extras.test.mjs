@@ -44,7 +44,7 @@ for (const format of ['landscape', 'portrait']) test(`the closing frame blends i
   assert.equal(new Set(now().items.map(item => item.id)).size, now().items.length)
   for (const item of made) {
     assert.equal(item.start, 19.4)
-    assert.deepEqual(item.props.motion.map(key => [key.at, key.opacity]), [[0, 0], [0.6, 100]])
+    assert.deepEqual(item.props.keys.opacity.map(key => [key.at, key.v]), [[0, 0], [0.6, 100]])
   }
   assert.ok(made.some(item => item.text === BRAND.address))
   // The backdrop covers the video, and the logo lies over the backdrop.
@@ -69,7 +69,7 @@ test('anything seen can fade, and nothing that already moves is overwritten', as
   await worker.run('add-shape', { shape: 'rectangle', at: 5, length: 4, reason: 'x' })
   const id = now().items.at(-1).id
   assert.ok(!(await worker.run('fade', { items: [id], in: 1, out: 1, reason: 'x' })).error)
-  assert.deepEqual(now().items.at(-1).props.motion.map(key => [key.at, key.opacity]), [[0, 0], [1, 100], [3, 100], [4, 0]])
+  assert.deepEqual(now().items.at(-1).props.keys.opacity.map(key => [key.at, key.v]), [[0, 0], [1, 100], [3, 100], [4, 0]])
   assert.match((await worker.run('fade', { items: [id], in: 1, reason: 'x' })).text, /keyframes/)
   assert.ok((await worker.run('fade', { items: ['i1'], reason: 'x' })).error)
 })

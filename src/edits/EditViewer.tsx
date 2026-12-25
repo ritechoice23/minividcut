@@ -1,3 +1,4 @@
+import type { Path } from '../edit-path.ts'
 import { MoreHorizontal, Pause, Play, RectangleHorizontal, Scan, SkipBack, SkipForward, StepBack, StepForward, Volume1, Volume2, VolumeX } from 'lucide-react'
 import { useRef } from 'react'
 import type { EditDocument, Item } from '../edit-doc.ts'
@@ -24,7 +25,7 @@ export function EditViewer({ doc, screen, review, director, item, hidden, total,
   guide: Guide
   guides: (next: Guide) => void
   onFormat: (format: EditDocument['format']) => void
-  adjustCanvas: (patch: Props, done: boolean) => void
+  adjustCanvas: (patch: { x?: number; y?: number; scale?: number; path?: Path }, done: boolean) => void
   setNotice: (text: string) => void
 }) {
   const { run, playback } = director
@@ -55,7 +56,7 @@ export function EditViewer({ doc, screen, review, director, item, hidden, total,
     <div className="edit-frame">
       <div className={`edit-stage ${stage}`}>
         {!hidden && screen && <EditCanvas doc={screen} playback={playback} selected={review ? undefined : item} original={original} onError={setNotice}
-          guide={guide} resize={(scale,done)=>adjustCanvas({scale},done)} onChange={(x,y,done)=>adjustCanvas({x,y},done)}/>}
+          guide={guide} resize={(scale,done)=>adjustCanvas({scale},done)} onPath={(path,done)=>adjustCanvas({path},done)} onChange={(x,y,done)=>adjustCanvas({x,y},done)}/>}
         {run?.frame && !run.before && <span className="cut-overlay">{run.frame.label}</span>}
       </div>
     </div>

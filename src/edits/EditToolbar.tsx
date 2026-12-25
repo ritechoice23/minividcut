@@ -92,6 +92,7 @@ export function ShortcutsHelp({ onClose }: { onClose: () => void }) {
         <dt>T / M</dt><dd>Add text or a marker at the playhead</dd>
         <dt>[ and ]</dt><dd>Trim the start or end to the playhead</dd>
         <dt>Delete</dt><dd>Delete the selection, or cut picked words</dd>
+        <dt>Ctrl A</dt><dd>Select everything except locked tracks</dd>
         <dt>Ctrl Z / Ctrl Shift Z</dt><dd>Undo / redo (not during a preview)</dd>
         <dt>Shift click</dt><dd>Extend a word or item selection</dd>
         <dt>Ctrl scroll, Ctrl + / −</dt><dd>Zoom the timeline (Ctrl 0 fits it)</dd>

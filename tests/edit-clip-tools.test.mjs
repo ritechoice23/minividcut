@@ -26,13 +26,11 @@ test('a bezier curve eases like CSS: linear stays linear, ease-in starts slow, b
 })
 
 test('keyframes use the curve of the stretch they start', () => {
-  const a = { at: 0, x: 0, y: 0, scale: 100, rotation: 0, opacity: 100 }
-  const b = { at: 2, x: 100, y: 0, scale: 100, rotation: 0, opacity: 100 }
-  assert.equal(position({ motion: [a, b] }, 1).x, 50)
-  assert.ok(position({ motion: [{ ...a, curve: [0.42, 0, 1, 1] }, b] }, 1).x < 50)
-  assert.equal(position({ motion: [{ ...a, curve: [0.42, 0, 1, 1] }, b] }, 5).curve, undefined, 'a held position carries no curve')
-  assert.deepEqual(properties({ motion: [{ ...a, curve: [0.1, 0.2, 0.3, 0.4] }, b] }).motion[0].curve, [0.1, 0.2, 0.3, 0.4])
-  assert.throws(() => properties({ motion: [{ ...a, curve: [5, 0, 0, 0] }, b] }), /Invalid keyframe/)
+  const [a, b] = [{ at: 0, v: 0 }, { at: 2, v: 100 }]
+  assert.equal(position({ keys: { x: [a, b] } }, 1).x, 50)
+  assert.ok(position({ keys: { x: [{ ...a, curve: [0.42, 0, 1, 1] }, b] } }, 1).x < 50)
+  assert.deepEqual(properties({ keys: { x: [{ ...a, curve: [0.1, 0.2, 0.3, 0.4] }, b] } }).keys.x[0].curve, [0.1, 0.2, 0.3, 0.4])
+  assert.throws(() => properties({ keys: { x: [{ ...a, curve: [5, 0, 0, 0] }, b] } }), /Invalid keyframe/)
 })
 
 test('keyframe and curve actions animate an item and survive saving', () => {
@@ -44,18 +42,18 @@ test('keyframe and curve actions animate an item and survive saving', () => {
   d = runAction('add-keyframe', ctx(d, 4), { item: clip(d).id }).doc
   assert.throws(() => runAction('add-keyframe', ctx(d, 4), { item: clip(d).id }), /already a keyframe/)
   d = runAction('set-curve', ctx(d, 1), { item: clip(d).id, preset: 'ease-in-out' }).doc
-  assert.deepEqual(clip(d).props.motion[0].curve, [0.42, 0, 0.58, 1])
+  assert.deepEqual(clip(d).props.keys.x[0].curve, [0.42, 0, 0.58, 1])
   assert.throws(() => runAction('set-curve', ctx(d, 1), { item: clip(d).id, preset: 'ease-in-out' }), /Nothing changed/)
   d = runAction('set-curve', ctx(d, 1), { item: clip(d).id, x1: 0.2, y1: 0, x2: 0.8, y2: 1 }).doc
-  assert.deepEqual(clip(d).props.motion[0].curve, [0.2, 0, 0.8, 1])
+  assert.deepEqual(clip(d).props.keys.x[0].curve, [0.2, 0, 0.8, 1])
   assert.throws(() => runAction('set-curve', ctx(d, 1), { item: clip(d).id, x1: 3, y1: 0, x2: 0.8, y2: 1 }), /A curve needs/)
   assert.deepEqual(parseEdit(serializeEdit(d)).items, d.items)
   const cut = splitAt(d, clip(d).id, 2)
-  assert.deepEqual(sceneList(cut)[1].props.motion[0].curve, undefined, 'the new first keyframe is a held position')
+  assert.equal(sceneList(cut)[1].props.keys.x.length, 2, 'the second half goes on with the rest of the stretch')
   d = runAction('remove-keyframe', ctx(d, 4), { item: clip(d).id }).doc
-  assert.equal(clip(d).props.motion.length, 1)
+  assert.equal(clip(d).props.keys.x.length, 1)
   d = runAction('remove-keyframe', ctx(d, 0), { item: clip(d).id }).doc
-  assert.equal(clip(d).props.motion, undefined)
+  assert.equal(clip(d).props.keys, undefined)
   assert.throws(() => runAction('remove-keyframe', ctx(d, 0), { item: clip(d).id }), /no keyframe/)
 })
 

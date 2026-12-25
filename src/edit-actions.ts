@@ -24,8 +24,10 @@ import { MARK_STATES, type MarkState } from './shared/marks.ts'
 import { addMarker, clearMarkers, markerNear, markersOf, removeMarker, rippleRemove, setMarkerState, updateMarker } from './edit-markers.ts'
 import { findStyle, ownStyles, recipes, styleDraft, type Group } from './edit-styles.ts'
 import { CAPTION_CASES, CAPTION_EMPHASIS, CAPTION_MOTIONS, withCaptionStyle } from './edit-caption-look.ts'
-import { stickers, ALIGNS, BEHIND, captions, CURVE_PRESETS, FONTS, WEIGHTS, filters, MASK_SHAPES, parseCurve, position, ranges, titles, type Curve, type Mask, type MaskShape, type Numeric, type Props } from './edit-properties.ts'
+import { stickers, ALIGNS, BEHIND, captions, FONTS, WEIGHTS, filters, MASK_SHAPES, ranges, titles, type Mask, type MaskShape, type Numeric, type Props } from './edit-properties.ts'
 import { GRAPHICS, graphicOf } from './edit-graphics.ts'
+import { motionActions, motionSummary } from './edit-motion-actions.ts'
+import { settleMotion } from './edit-motion.ts'
 import { askLine } from './edit-lines.ts'
 import { MAX_THUMB_TITLE, putThumb, readTags, setPost, setThumbs, THUMB_PLACES, type Thumb } from './edit-post.ts'
 
@@ -752,50 +754,7 @@ export const ACTIONS: readonly ActionDef[] = [
       return JSON.stringify(old) === JSON.stringify(chroma) ? fail('Nothing changed.') : setProps(ctx.doc, item.id, { chroma })
     },
   },
-  {
-    id: 'add-keyframe', label: 'Add a keyframe', group: 'Motion', keys: ['k'], needs: 'item', keywords: 'animate motion position scale',
-    description: 'Record the item\'s position, scale, rotation and opacity at a time so they can change over time. Then change them at another time.', params: [...itemParams, at()],
-    run: (ctx, args) => {
-      const item = targetItem(ctx, args)
-      if (item.kind === 'audio') fail('Sound has no picture to animate.')
-      const local = Math.min(item.length, Math.max(0, num(args, 'at', ctx.time) - item.start))
-      const motion = item.props?.motion ?? []
-      if (motion.some(key => Math.abs(key.at - local) < 0.015)) fail('There is already a keyframe here.')
-      return setProps(ctx.doc, item.id, { motion: [...motion, { ...position(item.props ?? {}, local), at: round(local) }].sort((a, b) => a.at - b.at) })
-    },
-  },
-  {
-    id: 'remove-keyframe', label: 'Remove a keyframe', group: 'Motion', needs: 'item',
-    description: 'Remove the keyframe at a time (the playhead when left out). With none left the item stops animating.', params: [...itemParams, at()],
-    run: (ctx, args) => {
-      const item = targetItem(ctx, args)
-      const local = num(args, 'at', ctx.time) - item.start
-      const motion = item.props?.motion ?? []
-      const near = motion.find(key => Math.abs(key.at - local) < 0.05)
-      if (!near) fail('There is no keyframe there.')
-      const rest = motion.filter(key => key !== near)
-      return setProps(ctx.doc, item.id, { motion: rest.length ? rest : undefined })
-    },
-  },
-  {
-    id: 'set-curve', label: 'Shape the motion between keyframes', group: 'Motion', needs: 'item', keywords: 'ease bezier curve smooth bounce',
-    description: 'Choose how the motion eases from a keyframe to the next: a preset, or four numbers for a Bézier curve (x1, y1, x2, y2). Works on the stretch the time falls in.',
-    params: [...itemParams, at(), choose('preset', 'Easing preset', Object.keys(CURVE_PRESETS), true), { name: 'x1', type: 'number', hint: '0 to 1', optional: true, min: 0, max: 1 }, { name: 'y1', type: 'number', hint: '-2 to 3', optional: true, min: -2, max: 3 },
-      { name: 'x2', type: 'number', hint: '0 to 1', optional: true, min: 0, max: 1 }, { name: 'y2', type: 'number', hint: '-2 to 3', optional: true, min: -2, max: 3 }],
-    run: (ctx, args) => {
-      const item = targetItem(ctx, args)
-      const motion = item.props?.motion ?? []
-      if (motion.length < 2) fail('Add at least two keyframes first.')
-      const local = num(args, 'at', ctx.time) - item.start
-      const index = Math.min(motion.length - 2, Math.max(0, motion.filter(key => key.at <= local + 1e-6).length - 1))
-      const curve: Curve | undefined = has(args, 'preset') ? CURVE_PRESETS[oneOf(args, 'preset', Object.keys(CURVE_PRESETS))]
-        : parseCurve([num(args, 'x1'), num(args, 'y1'), num(args, 'x2'), num(args, 'y2')]) ?? fail('A curve needs x1 and x2 from 0 to 1 and y1 and y2 from -2 to 3.')
-      const key = motion[index]
-      if (JSON.stringify(key.curve) === JSON.stringify(curve)) fail('Nothing changed.')
-      const { curve: _old, ...rest } = key
-      return setProps(ctx.doc, item.id, { motion: motion.map((entry, i) => (i === index ? { ...rest, ...(curve ? { curve } : {}) } : entry)) })
-    },
-  },
+  ...motionActions({ itemParams, at, choose, num, str, flag, oneOf, has, targetItem }),
   {
     id: 'freeze-frame', label: 'Freeze frame', group: 'Timing', keys: ['f'], needs: 'clip', keywords: 'hold still pause picture',
     description: 'Hold the picture at a time for a few seconds. The clip is cut there and everything later on the track moves along.',
@@ -1003,7 +962,8 @@ export function unavailable(action: ActionDef, ctx: ActionContext): string | nul
 /** Runs one action. Throws a plain message when it cannot be done; never returns the document unchanged. */
 export function runAction(id: string, ctx: ActionContext, args: Args = {}): { doc: EditDocument; label: string } {
   const action = byId.get(id) ?? fail(`There is no action called “${id}”.`)
-  const next = action!.run(ctx, args)
+  const made = action!.run(ctx, args)
+  const next = made === ctx.doc ? made : settleMotion(ctx.doc, made)
   if (next === ctx.doc) fail(`${action!.label} changed nothing.`)
   if (lockedChange(ctx.doc, next)) fail('This change affects a locked track. Unlock it first.')
   return { doc: next, label: action!.label }
@@ -1071,6 +1031,7 @@ export function timelineSummary(ctx: ActionContext): string {
         item.kind === 'audio' && item.loop && 'repeats',
         isSound && props.enhance && 'sound cleaned up', isSound && props.duck && 'lowered under speech', props.fadeIn && `fades in ${props.fadeIn}s`, props.fadeOut && `fades out ${props.fadeOut}s`,
         isVisual(item) && item.transition && `enters with ${item.transition.kind}`, props.scale && props.scale !== 100 && `scale ${props.scale}%`,
+        motionSummary(item),
       ].filter(Boolean).join(', ')
       lines.push(`  ${item.id} ${item.kind}${scene} ${detail} ${sec(item.start)}-${sec(item.start + item.length)}${effects}${state ? ` (${state})` : ''}${ctx.selection.includes(item.id) ? ' [selected]' : ''}`)
     }

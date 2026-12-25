@@ -5,6 +5,7 @@
 
 import type { EditDocument } from './edit-doc.ts'
 import { lockedChange } from './edit-render.ts'
+import { settleMotion } from './edit-motion.ts'
 import { validLanes } from './edit-precision.ts'
 
 /** How many steps back a person can go. Older steps fall off the end. */
@@ -42,7 +43,8 @@ export function sameContent(a: EditDocument, b: EditDocument): boolean {
   return true
 }
 
-export function commitStep(history: History, current: EditDocument, next: EditDocument, run?: string): Step {
+export function commitStep(history: History, current: EditDocument, wanted: EditDocument, run?: string): Step {
+  const next = wanted.id === current.id && wanted !== current ? settleMotion(current, wanted) : wanted
   if (next === current || (next.id === current.id && sameContent(current, next))) return null
   // A result computed against a different edit is stale: the person has moved
   // on, and applying it would write one edit's work into another.

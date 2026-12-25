@@ -1,6 +1,7 @@
 import {sourceAt} from './edit-time.ts'
 import {type EditDocument, type ClipItem, isVisual, isTimed, mediaById,trackWords} from './edit-doc.ts'
-import {position,type Motion} from './edit-properties.ts'
+import {position} from './edit-properties.ts'
+import type {Keys} from './edit-keys.ts'
 import {recipes,type Recipe} from './edit-styles.ts'
 
 export const WIDTH=96, HEIGHT=54, FRAME=WIDTH*HEIGHT*3
@@ -68,13 +69,14 @@ export function centerFace(doc:EditDocument,clip:ClipItem,face:{x:number;y:numbe
  const offset=(fraction:number,size:number)=>Math.max(-100,Math.min(100,Math.max((1-size)*50,Math.min((size-1)*50,(.5-fraction)*100*size))))
  return {x:offset(face.x,w),y:offset(face.y,h)}
 }
-export function trackOverlay(doc:EditDocument,clip:ClipItem,id:string,bytes:Uint8Array,seconds:number):Motion[]{
+export function trackOverlay(doc:EditDocument,clip:ClipItem,id:string,bytes:Uint8Array,seconds:number):Keys{
  const target=doc.items.find(i=>i.id===id)!
  const p=position(target.props??{},0)
  const {w,h}=framing(doc,clip)
  const path=trackAnchor(bytes,seconds,.5+p.x/(100*w),.5+p.y/(100*h))
  if(path.length<2)throw Error('Could not follow that point. Try a more distinct object.')
- return path.map(({at,x,y})=>({...p,at,x:Math.max(-100,Math.min(100,(x-.5)*100*w)),y:Math.max(-100,Math.min(100,(y-.5)*100*h))}))
+ const inside=(v:number)=>Math.max(-100,Math.min(100,v))
+ return {...target.props?.keys,x:path.map(({at,x})=>({at,v:inside((x-.5)*100*w)})),y:path.map(({at,y})=>({at,v:inside((y-.5)*100*h)}))}
 }
 
 export function detectBeats(peaks:readonly number[],duration:number){

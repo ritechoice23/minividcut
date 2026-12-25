@@ -1,16 +1,18 @@
-import {elapsedAt,sourceAt,sourceEnd,sourceLength,timelineAt} from './edit-time.ts'
+import {elapsedAt,sourceAt,sourceLength} from './edit-time.ts'
 import { Choice, Slider } from './ui/controls'
 import {useEffect,useRef,useState} from 'react'
 import {Channel,invoke,isTauri} from '@tauri-apps/api/core'
 import {open,save} from '@tauri-apps/plugin-dialog'
-import {alignCuts,analyzeShots,centerFace,detectBeats,referenceRecipe,trackOverlay} from './edit-analysis'
+import {alignCuts,analyzeShots,centerFace,referenceRecipe,trackOverlay} from './edit-analysis'
 import {isClip,mediaById,topVisualAt,trackCaptions,type Item,type EditDocument} from './edit-doc'
 import {type Recipe} from './edit-styles'
 import {setProps} from './edit-render'
+import {unmoved} from './edit-motion'
 import type {InspectorTab} from './edit-workspace'
 import {filters} from './edit-properties'
 import {Sparkles} from 'lucide-react'
 import {cacheKey,cached} from './edit-cache'
+import {beatsOf} from './edits/beats.ts'
 import {toAss,toSrt} from './subtitles'
 
 import {presets as saved,presetKey as storage} from './edit-director'
@@ -69,12 +71,7 @@ export function AnalyzeItem({doc,item,tab,preview}:{doc:EditDocument;item:Item;t
    try{
     let next=doc
     if(action==='Sync cuts to music'&&item.kind==='audio'){
-      const m=mediaById(doc,item.media)!
-      const found=await cached(localStorage,cacheKey('beats',m),async()=>{
-        const peaks=await invoke<number[]>('audio_peaks',{path:m.path,duration:m.duration,count:4000})
-        return detectBeats(peaks,m.duration)
-      })
-      const beats=found.filter(t=>t>=item.sourceStart&&t<sourceEnd(item)).map(t=>timelineAt(item,t))
+      const beats=await beatsOf(doc,item)
       if(!beats.length)throw Error('No confident beat pattern. Try another track.')
       next=alignCuts(doc,beats)
     }else if(action==='Fit music to video'&&item.kind==='audio'){
@@ -95,15 +92,15 @@ export function AnalyzeItem({doc,item,tab,preview}:{doc:EditDocument;item:Item;t
       }else{
         const face=await invoke<{x:number;y:number;seen:number;looked:number}|null>('find_speaker',{path,span:{start,end:start+seconds},jobId:crypto.randomUUID(),progress:new Channel<number>()})
         if(!face||face.seen<face.looked*.25)throw Error('No consistent face found. Position the picture manually.')
-        next=setProps(doc,item.id,{...centerFace(doc,item,face),motion:[]})
+        next=setProps(doc,item.id,{...centerFace(doc,item,face),...unmoved(item.props)})
       }
     }else if(item.kind==='text'){
       const clip=topVisualAt(doc,item.start)
       if(!clip||!isClip(clip))throw Error('Place this overlay over a video first.')
       const seconds=Math.min(30,item.length,clip.start+clip.length-item.start)
       const bytes=await invoke<ArrayBuffer>('edit_samples',{path:mediaById(doc,clip.media)!.path,start:sourceAt(clip,item.start),seconds:sourceAt(clip,item.start+seconds)-sourceAt(clip,item.start),count:Math.min(180,Math.ceil(seconds*6))})
-      const motion=trackOverlay(doc,clip,item.id,new Uint8Array(bytes),seconds)
-      next=setProps(doc,item.id,{motion})
+      const keys=trackOverlay(doc,clip,item.id,new Uint8Array(bytes),seconds)
+      next=setProps(doc,item.id,{keys,path:undefined})
     }
     if(JSON.stringify(next.items)===JSON.stringify(doc.items))throw Error('No eligible changes found.')
     if(active.current){note('');preview(next,action)}

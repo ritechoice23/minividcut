@@ -47,7 +47,7 @@ import { StyleReview, type Proposal } from './edits/StyleReview'
 import { EditEmpty, NewEditDialog } from './edits/EditStart'
 import { message } from './edits/edits-format.ts'
 import { EditFileDrop } from './edits/EditFileDrop'; import { exportBlock, libraryBlock, type Showing } from './edits/blocked.ts'
-import { assistSelection, nextMulti, pickedRangeOf, pickWordAt, zoomViewBy } from './edits/edit-selection.ts'
+import { assistSelection, everyItem, nextMulti, pickedRangeOf, pickWordAt, zoomViewBy } from './edits/edit-selection.ts'
 
 /** A video open in Clips that Edits can bring in, with the words already heard there. */
 export type FromClips = { path: string; name: string; duration: number; width: number; height: number; previewPath: string; transcript: CaptionCue[] }
@@ -237,7 +237,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     setSelected(ids[0] ?? null)
   }, [])
   const chosenIds=useMemo(()=>screenDoc&&selected?selectionIds(screenDoc,multi.includes(selected)?multi:[selected]):[],[screenDoc,multi,selected])
-  const { act, runAsked, split, cutWords, remove, insertText, place, dropMedia, moveItem_, addTrack_, removeTrack_, resizeItem_, shapeVolume_, adjustCanvas, toggleTrack } = useTimelineActions({
+  const { act, runAsked, split, cutWords, remove, insertText, place, dropMedia, moveItem_, addTrack_, removeTrack_, resizeItem_, shapeVolume_, stretchMove_, moveKeys_, copyMotion, pasteMotion, adjustCanvas, toggleTrack } = useTimelineActions({
     targetDoc, applyEdit, time, item, top, picked, words, selected, multi, chosenIds, setSelected, setMulti, setWordSelection, setNotice, hint, seek, history, endRun, select, reveal, targetTrack })
   const { previewStyle, showDraft, applyProposalHere, applyProposal } = proposalActions({ doc, docRef, runRef, proposal, setProposal, setBefore, savingCopy, review, director, able, peaks, list, pause, seek, compare, commit, saveNew, open_, setNotice })
 
@@ -261,14 +261,14 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const locate = (id: string) => { const file=targetDoc()?.media.find(m=>m.id===id);if(file)void relink(file) }
   const openTrack = (id: string) => { settings(id); setSelected(null) }
   /** Everything a right-click menu can reach. */
-  const menus = (): EditMenuContext => ({ doc: targetDoc(), time, playing, chosen: chosenIds, picked: !!picked, view, axis, transcribing, assistant: able.assistant.on, guide, comparing: original, canUndo: history.current.past.length > 0,
+  const menus = (): EditMenuContext => ({ doc: targetDoc(), time, playing, chosen: chosenIds, copyMotion, pasteMotion, picked: !!picked, view, axis, transcribing, assistant: able.assistant.on, guide, comparing: original, canUndo: history.current.past.length > 0,
     act, select, seek, toggle: playback.toggle, inspect, shelf: setLibrary, transcript: () => { setPane('transcript'); director.open('Transcript') }, ask: text => { setLibrary(undefined); seedPrompt(text); setAskSignal(v => v + 1) },
     trackSettings: openTrack, toggleTrack, removeTrack: removeTrack_, addTrack: addTrack_, cutWords, remove, undo, zoomBy, fit: () => setView({ start: 0, zoom: 1 }), guides, compare, place, relink: locate, transcribe: hear, cancelTranscribe,
     removeMedia: id => { const current = targetDoc(); if (current) applyEdit(removeMedia(current, id), 'Remove media') } })
   const keymap = preferences.editKeys
   useEditKeys({ hidden, hasDoc: !!doc, review, run: !!run, picked: !!picked, keymap, runAsked,
     context: () => ({ doc: targetDoc() ?? ({ items: [], tracks: [], media: [] } as unknown as EditDocument), time, selection: chosenIds.length ? chosenIds : selected ? [selected] : [] }),
-    undo, redo, remove, act, toggle: playback.toggle, seek, pause, time, zoomBy, fit: () => setView({ start: 0, zoom: 1 }), toggleHelp: () => setHelp(open => !open) })
+    undo, redo, remove, selectAll: () => { const current = targetDoc(); if (current) { setWordSelection(null); selectMany(everyItem(current)) } }, act, toggle: playback.toggle, seek, pause, time, zoomBy, fit: () => setView({ start: 0, zoom: 1 }), toggleHelp: () => setHelp(open => !open) })
 
   // ----------------------------------------------------------------- render
   const fromClipsInfo = fromClips ? { name: fromClips.name } : null
@@ -336,7 +336,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
 
         <div className="edit-inspect" role="region" aria-label="Settings">
           <EditInspectorPane doc={doc} screenDoc={screenDoc} item={item} currentTrack={currentTrack} trackIndex={trackIndex} time={time} inspecting={inspecting} inspect={inspect} captioning={shelf==='Captions'} selectedCount={chosenIds.length}
-            targetDoc={targetDoc} applyEdit={applyEdit} act={act} endRun={endRun} seek={seek} split={split} remove={remove} setMenu={setMenu}
+            targetDoc={targetDoc} applyEdit={applyEdit} act={act} endRun={endRun} seek={seek} playPart={playback.playPart} split={split} remove={remove} setMenu={setMenu}
             preview={(draft,name)=>{if(run){director.amend(draft,name);return}showDraft(draft,name)}} />
         </div>
 
@@ -352,7 +352,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
           {changeNotes.length>0&&<div className="edit-diff" role="status" aria-live="polite"><strong>Changed by the preview</strong>{changeNotes.map(note=><span key={note}>{note}</span>)}</div>}
           {(pane==='transcript'||run)&&<div className={'cut-dock'+(pane==='transcript'?' only-words':'')}><Strip onReplace={next=>applyEdit(next,'Replace words')} only={pane==='transcript'} key={doc.id} d={director} doc={screen??doc} scope={scope} styles={able.styles.on} select={select} history={history.current.past} add={()=>void addFiles()} transcribe={id=>void transcribe(id)} picked={pickedRange} onPickWord={(start,extend)=>{const at=words.findIndex(w=>Math.abs(w.start-start)<1e-6);if(at>=0)pickWord(at,extend)}}/></div>}
           {!hidden&&pane==='timeline'&&<EditTimeline key="edit-timeline" missing={missing} onRelink={locate} onPickWord={pickOnLane} picked={pickedRange} changed={highlight} frame={frameBand} multi={chosenIds} snap={snap} onTrack={openTrack} onToggle={toggleTrack} doc={screen??doc} time={time} view={view} selected={selected} peaks={timelinePeaks} transcribing={transcribing}
-            onView={setView} onSeek={seek} onSelect={select} onMove={moveItem_} onResize={resizeItem_} onVolume={shapeVolume_} onDropMedia={dropMedia}
+            onView={setView} onSeek={seek} onSelect={select} onMove={moveItem_} onResize={resizeItem_} onVolume={shapeVolume_} onMoveLength={stretchMove_} onKeys={moveKeys_} onDropMedia={dropMedia}
             onAddTrack={addTrack_} onRemoveTrack={removeTrack_} onTranscribe={id => void transcribe(id)}
             onSelectMany={selectMany} onMarkerMenu={(id,event)=>setMenu(markerMenu(event,id,{doc:targetDoc,apply:applyEdit,remove:id=>act('remove-marker',{id})}))} onMarker={(id,what)=>{const marker=doc.markers?.find(m=>m.id===id);if(!marker)return;if(what==='remove')act('remove-marker',{id});else{const label=window.prompt('Marker name',marker.label);if(label!==null)act('rename-marker',{at:marker.at,label:label.trim()})}}} />}
         </div>

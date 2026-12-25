@@ -1,3 +1,7 @@
+import { ranges, type Numeric } from './edit-ranges.ts'
+import { parseKeys, splitOldKeys, valueAt, type Keys } from './edit-keys.ts'
+import { parseMoves, type Moves } from './edit-moves.ts'
+import { parsePath, type Path } from './edit-path.ts'
 import { GRAPHICS, parseParts, type PartColors } from './edit-graphics.ts'
 import { TITLE_LOOKS } from './edit-title-styles.ts'
 import { filters } from './edit-filters.ts'
@@ -10,45 +14,10 @@ export const titles: string[] = TITLE_LOOKS.map(look => look.name)
 export const captions = [...captionStyles, 'Off']
 export const stickers = ['Alpine stamp', 'Location', 'Explore', 'Compass', 'Sunshine', 'Flight', 'Camera', 'Arrow']
 export const symbols = ['⛰', '📍', 'Explore!', '🧭', '☀️', '✈️', '📷', '↗']
-export const ranges = {
-  x: [-100, 100, 0],
-  y: [-100, 100, 0],
-  scale: [5, 400, 100],
-  rotation: [-180, 180, 0],
-  opacity: [0, 100, 100],
-  warmth: [-100, 100, 0],
-  contrast: [-100, 100, 0],
-  saturation: [-100, 100, 0],
-  brightness: [-100, 100, 0],
-  intensity: [0, 100, 100],
-  size: [8, 200, 56],
-  gain: [-60, 12, 0],
-  fadeIn: [0, 30, 0],
-  fadeOut: [0, 30, 0],
-  rate: [0.25, 4, 1],
-  crop: [0, 45, 0],
-  duckLevel: [-40, 0, -12],
-  /** How much noise is taken out, in dB, when the sound is cleaned up. */
-  noise: [3, 30, 10],
-  /** Size of the captions against how they are normally drawn, in percent. */
-  captionSize: [50, 200, 100],
-  /** How far down the picture captions sit, in percent. */
-  captionY: [5, 95, 84],
-  /** The most caption words shown at once; 0 shows the whole line. */
-  captionWords: [0, 12, 0],
-  captionOutline: [0, 30, 0],
-  captionShadow: [0, 100, 70],
-  captionBox: [0, 100, 0],
-  captionRound: [0, 50, 0],
-  captionSpacing: [-10, 50, 0],
-  tracking: [-10, 50, 0],
-  outline: [0, 30, 0],
-  boxOpacity: [0, 100, 0],
-}
-export type Numeric = keyof typeof ranges
-/** A cubic Bézier easing for the stretch from one keyframe to the next: the two inner control points, as in CSS. */
-export type Curve = [number, number, number, number]
-export type Motion = { at: number; x: number; y: number; scale: number; rotation: number; opacity: number; curve?: Curve }
+export { ranges, type Numeric } from './edit-ranges.ts'
+export { bezierEase, CURVE_PRESETS, parseCurve, type Curve } from './edit-ease.ts'
+/** Where an item is and how it shows, at one moment of it. */
+export type Pose = { at: number; x: number; y: number; scale: number; rotation: number; opacity: number }
 /** Take out a colour (usually a green or blue screen) so what is beneath shows through. */
 export type Chroma = { color: string; tolerance: number; softness: number }
 /**
@@ -66,34 +35,17 @@ export const MASK_SHAPES = ['rectangle', 'ellipse', 'diamond', 'heart', 'star', 
 export type MaskShape = (typeof MASK_SHAPES)[number]
 /** Shows only part of a picture. x and y move the mask, size is a percent of the frame. */
 export type Mask = { shape: MaskShape; x: number; y: number; size: number; rotation: number; feather: number; invert: boolean; text?: string }
-export const CURVE_PRESETS: Record<string, Curve | undefined> = {
-  linear: undefined,
-  'ease-in': [0.42, 0, 1, 1],
-  'ease-out': [0, 0, 0.58, 1],
-  'ease-in-out': [0.42, 0, 0.58, 1],
-  back: [0.34, 1.56, 0.64, 1],
-  snap: [0.9, 0, 0.1, 1],
-}
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
-export function parseCurve(raw: unknown): Curve | undefined {
-  if (!Array.isArray(raw) || raw.length !== 4 || !raw.every(finite)) return undefined
-  const [x1, y1, x2, y2] = raw as number[]
-  if (x1 < 0 || x1 > 1 || x2 < 0 || x2 > 1 || y1 < -2 || y1 > 3 || y2 < -2 || y2 > 3) return undefined
-  return [x1, y1, x2, y2]
-}
-/** The eased progress (0 to 1, possibly overshooting) of a Bézier curve at linear progress `t`. */
-export function bezierEase([x1, y1, x2, y2]: Curve, t: number): number {
-  if (t <= 0) return 0
-  if (t >= 1) return 1
-  const at = (a: number, b: number, s: number) => 3 * a * (1 - s) * (1 - s) * s + 3 * b * (1 - s) * s * s + s * s * s
-  let lo = 0, hi = 1, s = t
-  for (let i = 0; i < 24; i++) {
-    const x = at(x1, x2, s)
-    if (Math.abs(x - t) < 1e-6) break
-    if (x < t) lo = s; else hi = s
-    s = (lo + hi) / 2
-  }
-  return at(y1, y2, s)
+/**
+ * Moves, turns and grows with another item. The numbers are where that one was when it began to be followed.
+ * `fade` also takes its opacity, as the parts of a group do.
+ */
+export type Follow = { item: string; x: number; y: number; scale: number; rotation: number; fade?: boolean }
+const ITEM_ID = /^[a-zA-Z0-9_-]{1,64}$/
+function parseFollow(value: unknown): Follow | undefined {
+  const { item, x, y, scale, rotation, fade } = (value ?? {}) as Record<string, unknown>
+  if (typeof item !== 'string' || !ITEM_ID.test(item) || ![x, y, scale, rotation].every(finite) || (scale as number) <= 0 || (fade !== undefined && typeof fade !== 'boolean')) return undefined
+  return { item, x: x as number, y: y as number, scale: scale as number, rotation: rotation as number, ...(fade ? { fade } : {}) }
 }
 export type Props = Partial<Record<Numeric, number>> & {
   filter?: string
@@ -129,7 +81,15 @@ export type Props = Partial<Record<Numeric, number>> & {
   freeze?: boolean
   duck?: boolean
   enhance?: boolean
-  motion?: Motion[]
+  /** Keyframes, for each property on its own. */
+  keys?: Keys
+  /** How it arrives, leaves, and moves while it is on screen. */
+  moves?: Moves
+  /** A curved way through the frame, in place of its position. */
+  path?: Path
+  follow?: Follow
+  /** The item this one was cut from, so that what follows that one goes on following. */
+  partOf?: string
   /** The volume at chosen moments of the item, on top of `gain`. */
   levels?: Level[]
   /** The speed at chosen moments of the item, used in place of `rate`. */
@@ -175,6 +135,7 @@ const COLORS = ['color', 'outlineColor', 'boxColor', 'captionColor', 'captionAcc
 export function properties(raw: unknown): Props {
   if (!raw || typeof raw !== 'object') throw Error('Invalid item properties')
   const out: Props = {}
+  let still: Props = {}
   for (const [k, v] of Object.entries(raw)) {
     // Edits saved before these were removed carried them. They never did anything, so they are dropped.
     if (k === 'blur' || k === 'duration') continue
@@ -208,16 +169,30 @@ export function properties(raw: unknown): Props {
       out.fxOff = [...new Set(v as string[])]
     } else if (COLORS.includes(k) && typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) out[k as 'color'] = v
     else if ((k === 'muted' || k === 'duck' || k === 'enhance' || k === 'fit' || k === 'reverse' || k === 'freeze' || k === 'italic' || k === 'captionItalic') && typeof v === 'boolean') out[k] = v
-    else if (k === 'motion' && Array.isArray(v) && v.length <= 2000) {
-      out.motion = v
-        .map(({ at, x, y, scale, rotation, opacity, curve }) => {
-          if (!Number.isFinite(at) || at < 0) throw Error('Invalid keyframe')
-          properties({ x, y, scale, rotation, opacity })
-          const eased = parseCurve(curve)
-          if (curve !== undefined && !eased) throw Error('Invalid keyframe')
-          return { at, x, y, scale, rotation, opacity, ...(eased ? { curve: eased } : {}) }
-        })
-        .sort((a, b) => a.at - b.at)
+    else if (k === 'keys') {
+      const keys = parseKeys(v)
+      if (!keys) throw Error('Invalid keyframe')
+      if (Object.keys(keys).length) out.keys = keys
+    } else if (k === 'motion' && Array.isArray(v)) {
+      // Edits from before each property had keyframes of its own.
+      const old = splitOldKeys(v)
+      if (!old) throw Error('Invalid keyframe')
+      still = old.still
+      if (Object.keys(old.keys).length) out.keys = old.keys
+    } else if (k === 'moves') {
+      const moves = parseMoves(v)
+      if (!moves) throw Error('Invalid move')
+      if (Object.keys(moves).length) out.moves = moves
+    } else if (k === 'path') {
+      const path = parsePath(v)
+      if (!path) throw Error('Invalid path')
+      out.path = path
+    } else if (k === 'follow') {
+      const follow = parseFollow(v)
+      if (!follow) throw Error('Invalid item to follow')
+      out.follow = follow
+    } else if (k === 'partOf' && typeof v === 'string' && ITEM_ID.test(v)) {
+      out.partOf = v
     } else if (k === 'levels') {
       const levels = parseLevels(v)
       if (!levels) throw Error('Invalid volume point')
@@ -228,7 +203,7 @@ export function properties(raw: unknown): Props {
       if (speeds.length) out.speeds = speeds
     } else throw Error('Unknown property')
   }
-  return out
+  return Object.assign(out, still)
 }
 /** The CSS filter for a picture's look, warmth, contrast, saturation and brightness. */
 export function colorFilter(p: Props) {
@@ -247,18 +222,13 @@ export function colorFilter(p: Props) {
     .filter(Boolean)
     .join(' ')
 }
-export function position(p: Props, at: number): Motion {
-  const { x = 0, y = 0, rotation = 0, scale = 100, opacity = 100, motion = [] } = p
-  const base = { x, y, rotation, scale, opacity, at }
-  if (!motion.length) return base
-  const index = motion.findIndex((key) => key.at > at)
-  const held = (key: Motion): Motion => { const { curve: _curve, ...rest } = key; return { ...rest, at } }
-  if (index < 0) return held(motion[motion.length - 1])
-  if (!index) return held(motion[0])
-  const a = motion[index - 1],
-    b = motion[index]
-  const f = (at - a.at) / (b.at - a.at)
-  const t = a.curve ? bezierEase(a.curve, f) : p.easing === 'Hold' ? 0 : p.easing === 'Smooth' ? f * f * (3 - 2 * f) : f
-  for (const key of ['x', 'y', 'rotation', 'scale', 'opacity'] as const) base[key] = a[key] + (b[key] - a[key]) * t
-  return base
+/** Where its settings and keyframes put an item at a moment of it, before any move, path or item it follows. */
+export function position(p: Props, at: number): Pose {
+  const { x = 0, y = 0, rotation = 0, scale = 100, opacity = 100 } = p
+  const pose = { x, y, rotation, scale, opacity, at }
+  for (const name of ['x', 'y', 'rotation', 'scale', 'opacity'] as const) {
+    const keys = p.keys?.[name]
+    if (keys?.length) pose[name] = valueAt(keys, at, p.easing) as number
+  }
+  return pose
 }

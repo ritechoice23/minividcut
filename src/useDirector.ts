@@ -15,6 +15,7 @@ import { toolDraft, tools as quickTools } from './edit-tools'
 import { hearEdit } from './hearing'
 import { presets } from './edit-director'
 import { shotCommand } from './edit-shotops'
+import { settleMotion } from './edit-motion'
 import { useEditPlayback } from './useEditPlayback'
 
 type Version = { draft: Doc; recipe: Recipe }
@@ -304,8 +305,9 @@ export function useDirector(
       })
     }
   }
-  const amend = (draft: Doc, label: string) => {
+  const amend = (changed: Doc, label: string) => {
     if (!run || run.stream || run.before) return false
+    const draft = settleMotion(run.draft, changed)
     try {
       if (!validate(run.draft, draft, pins)) throw Error('This change is already in the preview.')
       if (!validate(run.base, draft, [])) throw Error('This returns to the original. Discard the preview to revert.')

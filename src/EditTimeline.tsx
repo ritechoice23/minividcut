@@ -11,6 +11,9 @@ import {
 import { MAX_TIMELINE_ZOOM, panTimeline, snapTime, timelineWindow, zoomAround } from './timeline.ts'
 import { stripShots } from './edit-film.ts'
 import { useFilm } from './edits/useFilm.ts'
+import { MoveBars } from './edits/MoveBars'
+import { KeyMarks } from './edits/KeyMarks'
+import type { Keys } from './edit-keys.ts'
 import { VolumeLine } from './edits/VolumeLine'
 import type { Level } from './edit-levels.ts'
 import { played, sourceAt, sourceEnd } from './edit-time.ts'
@@ -58,6 +61,9 @@ type Props = {
   onMove: (id: string, start: number, track: string, done: boolean) => void
   /** Drags one edge of an item to a timeline time; `done` ends the gesture. */
   onVolume?: (id: string, levels: Level[] | undefined, done: boolean) => void
+  onMoveLength?: (id: string, phase: 'in' | 'out', length: number, done: boolean) => void
+  /** A keyframe was dragged to another time. */
+  onKeys?: (id: string, keys: Keys, done: boolean) => void
   onResize?: (id: string, edge: 'in' | 'out', at: number, done: boolean) => void
   /** Media whose file is no longer where the edit remembers it, and the way to point it at the file again. */
   missing?: ReadonlySet<string>
@@ -210,6 +216,13 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     trimCtx.current = { id: item.id, edge }
     onSelect(item.id)
   }
+  /** The time under the pointer for a keyframe, kept to the playhead, a marker or an edge when one is near. */
+  const keyTimeAt = (x: number, near: boolean) => {
+    const wanted = timeAt(x), wide = body.current?.getBoundingClientRect().width
+    const at = near && snap && wide ? snapTime(wanted, snapPoints(doc, new Set(), time), SNAP_PIXELS / wide * span) : wanted
+    setSnapLine(near && at !== wanted ? at : null)
+    return at
+  }
   const moveTrim = (event: ReactPointerEvent<HTMLElement>, item: Item) => {
     const state = trimCtx.current
     if (!state || state.id !== item.id) return
@@ -307,6 +320,8 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
         view={{ start: sourceStart, end: 'sourceStart' in item ? sourceAt(item, to) : slice }} bend={'sourceStart' in item && item.props?.speeds ? Array.from({ length: BENDS + 1 }, (_, at) => sourceAt(item, from + slice * at / BENDS)) : undefined} range={{ start: 0, end: 0 }} highlight={false} loop={item.kind === 'audio' && item.loop} />}
       {lane === 'audio' && isTimed(item) && props.onVolume && !item.props?.muted && !item.props?.freeze && (selected === item.id || !!item.props?.levels?.length)
         && <VolumeLine item={item} from={from} to={to} onChange={(levels, done) => props.onVolume!(item.id, levels, done)} />}
+      {lane !== 'audio' && props.onMoveLength && <MoveBars item={item} from={from} to={to} timeAt={timeAt} onChange={(phase, length, done) => props.onMoveLength!(item.id, phase, length, done)} />}
+      {lane !== 'audio' && props.onKeys && <KeyMarks item={item} from={from} to={to} pixel={span / width} on={selected === item.id} timeAt={keyTimeAt} onKeys={(keys, done) => props.onKeys!(item.id, keys, done)} onSeek={onSeek} />}
       {props.onResize&&from<=item.start+0.001&&<span className="et-trim in" aria-hidden="true" onPointerDown={e=>startTrim(e,item,'in')} onPointerMove={e=>moveTrim(e,item)} onPointerUp={()=>endTrim(item)} onPointerCancel={()=>endTrim(item)} />}
       {props.onResize&&to>=item.start+item.length-0.001&&<span className="et-trim out" aria-hidden="true" onPointerDown={e=>startTrim(e,item,'out')} onPointerMove={e=>moveTrim(e,item)} onPointerUp={()=>endTrim(item)} onPointerCancel={()=>endTrim(item)} />}
       {media && props.missing?.has(media.id) && <button type="button" className="et-missing" title={`${media.name} was moved or deleted. Locate it again.`}

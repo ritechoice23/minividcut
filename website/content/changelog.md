@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+**Animation in Edits**
+
+- Choose how a picture, text or shape arrives, leaves and moves while it is shown, from 17 ready moves under **Motion**. Each one plays on your own item before you choose it. Text can move by line, word or letter.
+- Drag a bar on the timeline to change how long arriving or leaving takes. When you trim the item, its way of leaving stays at the end.
+- Each property has its own keyframes, set with the diamond beside its slider. Colors, blur, crop, masks and effect strengths can change over time too. Drag a keyframe on the timeline to change its time, or hold **Alt** to copy it. Older edits keep their keyframes.
+- Send an item along a curved path. Drag its points on the picture, and add or remove bends.
+- Select several items and let them arrive one after another, or copy the movement of one item to another. **Ctrl A** selects everything except items on locked tracks.
+- Let one item follow another, or press **Ctrl G** to move, turn, resize and fade several as a group.
+- Put a repeating move on every beat of your music, or every second or fourth one, add motion blur, and save a movement to use again.
+- Ask the AI to animate something, for example "bring the title in letter by letter when I say welcome".
+
 ## 2.5.0
 
 **Export and post from Edits**

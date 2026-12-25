@@ -2,6 +2,7 @@
 
 import { addTrack, isClip, isText, isVisual, mediaById, placeMedia, splitAt, type ClipItem, type EditDocument, type Item } from '../edit-doc.ts'
 import { centerFace } from '../edit-analysis.ts'
+import { unmoved } from '../edit-motion.ts'
 import { setProps } from '../edit-render.ts'
 import type { Props } from '../edit-properties.ts'
 import type { Range } from '../clip'
@@ -79,7 +80,7 @@ export function arrange(doc: EditDocument, given: { layout: string; first: strin
     const [w, h] = ratio > frame ? [100, 100 * frame / ratio] : [100 * ratio / frame, 100]
     const [fill, whole] = [Math.max(part.w / w, part.h / h), Math.min(part.w / w, part.h / h)]
     const spills = part.w >= 100 && w * fill >= part.w && h * fill <= part.h + 0.01
-    return { fit: true, x: part.x, y: part.y, scale: round(Math.min(400, (spills ? fill : whole) * 100)), crop: 0, rotation: 0, motion: undefined }
+    return { fit: true, x: part.x, y: part.y, scale: round(Math.min(400, (spills ? fill : whole) * 100)), crop: 0, rotation: 0, ...unmoved(item.props, ['x', 'y', 'scale', 'rotation', 'crop']) }
   }
   let parts: [Props, Props]
   if (given.layout === 'stacked') parts = [into(first, { x: 0, y: -25, w: 100, h: 50 }), into(second, { x: 0, y: 25, w: 100, h: 50 })]
@@ -143,7 +144,7 @@ export async function centerSpeaker(doc: EditDocument, clips: readonly ClipItem[
     const place = before.find(other => Math.abs(other.x - face.x) < JUMP && Math.abs(other.y - face.y) < JUMP) ?? face
     if (place === face) seen.set(clip.media, [...before, face])
     // A keyframed move would override the place.
-    next = setProps(next, clip.id, { ...centerFace(next, clip, place), motion: [] })
+    next = setProps(next, clip.id, { ...centerFace(next, clip, place), ...unmoved(clip.props) })
     found++
   }
   return { doc: next, found, unsure }

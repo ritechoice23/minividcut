@@ -11,6 +11,7 @@ import { joinRanges, touches } from '../listening.ts'
 import { spokenWords } from './speech.ts'
 import { voicesAndMusic, type Balance } from '../edit-balance.ts'
 import type { Colour } from './picture.ts'
+import { animates, restingPlace } from '../edit-motion.ts'
 import { quietParts, type Sounds } from './sound.ts'
 
 export type Problem = { kind: 'cut-word' | 'no-picture' | 'long-pause' | 'text-short' | 'text-wide' | 'text-overlap' | 'flash' | 'music-loud' | 'length' | 'tail' | 'text-off' | 'jump-cut' | 'same-length' | 'dark' | 'still' | 'uneven' | 'faint'; at: number; text: string }
@@ -32,7 +33,7 @@ function bareCuts(doc: EditDocument): number[] {
   const clips = seen.filter(isClip)
   return clips.flatMap(clip => {
     const next = clips.find(other => other !== clip && other.track === clip.track && other.media === clip.media && Math.abs(other.start - endOf(clip)) < 0.02)
-    if (!next || next.transition || framing(clip) !== framing(next) || clip.props?.motion?.length || next.props?.motion?.length) return []
+    if (!next || next.transition || framing(clip) !== framing(next) || animates(clip.props) || animates(next.props)) return []
     const jump = next.sourceStart - sourceEnd(clip)
     // Further apart it is most likely another shot of the same file.
     if (Math.abs(jump) < 0.1 || Math.abs(jump) > 60) return []
@@ -145,6 +146,8 @@ export function checkEdit(doc: EditDocument, sounds: Sounds = new Map(), target?
   }
 
   const texts = doc.items.filter(isText).filter(item => shown(item.track) && !item.props?.sticker)
+    // Judged where they come to rest, not where a move or keyframe has them for a moment.
+    .map(item => ({ ...item, props: { ...item.props, ...restingPlace(doc, item) } }))
   const captions: Range[] = doc.tracks.filter(track => !track.hidden && !track.captionsHidden).flatMap(track => trackCaptions(doc, track.id).filter(cue =>
     clips.some(clip => clip.track === track.id && clip.props?.caption !== 'Off' && cue.start >= clip.start - 0.01 && cue.start < clip.start + clip.length)))
   // Bigger captions wrap. Low ones grow upwards and high ones downwards from where a single line sits.

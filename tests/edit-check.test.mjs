@@ -49,10 +49,10 @@ test('more words than before stay inside the lines they replace', () => {
 
 test('movement goes on where it was after a stretch is cut from inside a shot', () => {
   const doc = edit(footage())
-  const moving = setProps(doc, doc.items[0].id, { motion: [{ at: 0, x: 0, y: 0, scale: 100 }, { at: 20, x: 100, y: 0, scale: 100 }] })
+  const moving = setProps(doc, doc.items[0].id, { keys: { x: [{ at: 0, v: 0 }, { at: 20, v: 100 }] } })
   const after = rippleDelete(moving, { start: 5, end: 10 }).items[1]
-  assert.deepEqual(after.props.motion, splitAt(moving, doc.items[0].id, 10).items[1].props.motion)
-  assert.ok(Math.abs(after.props.motion[0].x - 50) < 1e-6)
+  assert.deepEqual(after.props.keys, splitAt(moving, doc.items[0].id, 10).items[1].props.keys)
+  assert.ok(Math.abs(after.props.keys.x[0].v - 50) < 1e-6)
 })
 
 test('changing a reversed or held shot leaves the playhead where it was', () => {

@@ -4,11 +4,13 @@ import {
   AlignCenterHorizontal, ArrowLeftToLine, ArrowRightToLine, AudioLines, Blend, Captions, Copy, CopyPlus, Diamond, Eye, EyeOff, Flag, FlagOff, FoldHorizontal,
   Gauge, Link2, Lock, LockOpen, Maximize, MessageCircle, Mic, Music2, Palette, Pause, Pencil, Play, Plus, RectangleHorizontal, RectangleVertical, Repeat,
   RotateCcw, Scissors, Search, Settings2, Shapes, SlidersHorizontal, Snowflake, Split, Trash2, Type, Undo2, UserRound, Volume2, VolumeX, WandSparkles, ZoomIn, ZoomOut,
+  ClipboardPaste, Group,
 } from 'lucide-react'
 import type { MouseEvent, ReactNode } from 'react'
 import type { MenuItem, MenuState } from '../ContextMenu'
 import { findItem, isClip, isLayer, isShape, isText, isTimed, isVisual, mediaById, topVisualAt, trackHasWords, type EditDocument, type Item, type Media, type TrackSwitch } from '../edit-doc.ts'
 import type { Args } from '../edit-actions'
+import { animates } from '../edit-motion.ts'
 import { graphicOf } from '../edit-graphics.ts'
 import { itemTabs, type InspectorTab } from '../edit-workspace'
 import { setCaptionView } from './caption-scope'
@@ -16,6 +18,7 @@ import { timelineWindow } from '../timeline.ts'
 import type { TimelineView } from '../EditTimeline'
 import type { Shelf } from '../EditShelf'
 import { GUIDES, GUIDE_LABELS, type Guide } from '../edit-guides'
+import { copiedMove } from './saved-moves.ts'
 import { clock } from './edits-format.ts'
 
 const S = 14
@@ -50,6 +53,9 @@ export type EditMenuContext = {
   removeTrack: (id: string) => void
   addTrack: () => void
   cutWords: () => void
+  /** Copies how an item moves, and gives that to others. */
+  copyMotion: (id: string) => void
+  pasteMotion: (ids: readonly string[]) => void
   /** Deletes everything selected. */
   remove: () => void
   undo: () => void
@@ -82,6 +88,11 @@ function severalMenu(c: EditMenuContext): Built {
     [
       { label: 'Duplicate them', icon: <CopyPlus size={S} />, shortcut: 'Ctrl D', run: () => c.act('duplicate') },
       { label: 'Link or unlink them', icon: <Link2 size={S} />, shortcut: 'Ctrl L', run: () => c.act('link', { items: c.chosen.join(',') }) },
+      { label: 'Group or ungroup them', icon: <Group size={S} />, shortcut: 'Ctrl G', run: () => c.act('group', { items: c.chosen.join(',') }) },
+    ],
+    [
+      { label: 'Arrive one after another', icon: <Diamond size={S} />, run: () => c.act('stagger', { items: c.chosen.join(',') }) },
+      !!copiedMove() && { label: 'Paste the movement', icon: <ClipboardPaste size={S} />, run: () => c.pasteMotion(c.chosen) },
     ],
     [{ label: `Delete ${count} items`, icon: <Trash2 size={S} />, shortcut: 'Del', danger: true, run: c.remove }],
   ) }
@@ -114,8 +125,13 @@ export function itemMenu(doc: EditDocument, item: Item, c: EditMenuContext): Bui
       tab('Design', 'Design layers…', <Pencil size={S} />),
       item.start > 0 && { label: 'Transition…', icon: <Blend size={S} />, run: () => { c.select(item.id); c.shelf('Transitions') } },
       tab('Layout', 'Position and size…', <AlignCenterHorizontal size={S} />),
+      tab('Motion', 'Animation…', <Diamond size={S} />),
       (isClip(item) || item.kind === 'image') && { label: item.props?.behind ? 'Show the background again' : 'Remove the background', icon: <UserRound size={S} />, run: () => { c.act('remove-background', { ...on, with: item.props?.behind ? 'none' : 'below' }); if (!item.props?.behind) { c.select(item.id); c.inspect('Cutout') } } },
     ] : [tab('Motion', 'Animation…', <Diamond size={S} />)],
+    item.kind !== 'audio' && item.kind !== 'layer' ? [
+      (animates(item.props) || !!item.props?.animation) && { label: 'Copy the movement', icon: <Copy size={S} />, run: () => c.copyMotion(item.id) },
+      !!copiedMove() && { label: 'Paste the movement', icon: <ClipboardPaste size={S} />, run: () => c.pasteMotion([item.id]) },
+    ] : [],
     isTimed(item) && !held ? [
       { label: muted ? 'Unmute' : 'Mute', icon: muted ? <Volume2 size={S} /> : <VolumeX size={S} />, run: () => c.act('mute-item', { ...on, on: !muted }) },
       tab('Audio', 'Volume and fades…', <SlidersHorizontal size={S} />),

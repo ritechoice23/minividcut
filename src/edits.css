@@ -1457,7 +1457,10 @@
 /* A library file being dragged to the timeline by pointer. */
 .media-drag-ghost { position: fixed; left: 0; top: 0; z-index: 9999; pointer-events: none; padding: 4px 10px; border-radius: 6px; background: var(--ui-pop, #1b1916); border: 1px solid var(--lime-ink, #92af52); color: #eee; font-size: 12px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body.media-dragging { cursor: grabbing; user-select: none; }
-.et-lane.drop-target { outline: 2px dashed var(--lime-ink, #92af52); outline-offset: -2px; }
+.et-lane.drop-target { outline: 2px dashed var(--lime); outline-offset: -2px; }
+/* Files from the computer held over Edits. The pointer goes through to the timeline underneath. */
+.edit-file-drop { position: fixed; inset: 0; z-index: 90; pointer-events: none; display: grid; place-items: center; border: 2px dashed var(--lime); }
+.edit-file-drop span { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 8px; background: var(--ui-pop, #1b1916); border: 1px solid var(--lime); color: #eee; font-size: 14px; }
 
 /* Unified workspace: one timeline in both modes. In AI mode the dock holds the scene
    strip above the timeline instead of replacing it, so the row needs timeline height. */

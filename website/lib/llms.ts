@@ -18,6 +18,7 @@ const FACTS = [
   "Recording: up to four cameras, windows or displays, with microphones and system audio. A phone can be a camera over Wi-Fi with no app to install. The Live tab streams to YouTube, Twitch, Facebook, Kick or any RTMP service.",
   "Clips: finds moments in a long video from its transcript, adds captions and titles, and exports vertical (9:16) or landscape (16:9) video.",
   "Privacy: video and audio files stay on the computer unless the person publishes or streams them. A connected AI assistant receives text and, in Edits, small still pictures that can be turned off. There are no ads or analytics in the app.",
+  `Brand: write the name as ${SITE_NAME}. Logo: ${abs("/icon.png")} (512 px PNG). Colours: lime #cefa72 and near-black #101010. Home page: ${abs("/")}`,
   `Author: ${AUTHOR} (${AUTHOR_URL}). Source code: ${SOURCE_URL}`,
 ];
 

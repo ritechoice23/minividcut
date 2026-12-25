@@ -34,6 +34,9 @@ export const READ_TOOLS: readonly ToolDef[] = [
   tool('find-retakes', 'Sentences that were started or said again shortly after, with word numbers. Judge each one: some repeats are meant. Songs are left out.', object({})),
   tool('find-beats', 'The beats of a music item, in seconds on the timeline.', object({ item: text('Id of the music item') }, ['item'])),
   tool('measure-colour', 'Brightness, darkest and lightest parts, warmth and colour strength of clips, measured from their footage without filters. For matching shots, measure instead of judging by eye.', object({ items: ids('Ids of video clips') }, ['items'])),
+  tool('about-minividcut', 'MiniVidCut, the app you work in: its name, description, web addresses, colours and logo. For videos about it, or when asked to credit it.', object({})),
+  tool('find-music', 'Searches the free library for music or sound effects. Downloads nothing; add-music does.', object({ words: text('One to three words, such as calm piano'), kind: { type: 'string', enum: ['music', 'effect'], description: 'music when left out' }, page: { type: 'integer', description: 'For more results', minimum: 1, maximum: 50 } }, ['words'])),
+  tool('listen-again', 'Listens afresh to up to 30 seconds of the edit exactly as cut, and compares that with the known words. For a first or last word that may be clipped, or a phrase that looks misheard.', object({ from: time('From this second'), to: time('To this second') }, ['from', 'to'])),
   tool('check-edit', 'Looks for mistakes: words cut in half, gaps in the picture, long pauses, text that is too short, too wide, off the frame or on top of captions, music over speech. Also finds black or frozen pictures, voices far apart in volume, bare cuts within a shot and shots of one length.', object({ target: time('Length asked for in seconds, if any') })),
 ]
 
@@ -83,6 +86,22 @@ const EDIT_TOOLS: readonly ToolDef[] = [
   }, ['name'])),
   tool('center-speaker', 'Finds the face in video clips and moves the picture so that it sits in the middle of the frame. For wide footage in a tall video.', change({ items: ids('Ids of video clips') }, ['items'])),
   tool('match-volume', 'Measures how loud the recordings are and turns the louder ones down to the quietest. Music without words is left alone.', change({})),
+  tool('fade', 'Fades pictures, texts or shapes in or out, so that they blend with what is under them. For sounds use set-fade.', change({
+    items: ids('Item ids'), in: { type: 'number', description: 'Seconds to fade in', minimum: 0, maximum: 10 }, out: { type: 'number', description: 'Seconds to fade out', minimum: 0, maximum: 10 },
+  }, ['items'])),
+  tool('add-logo', 'Shows the MiniVidCut logo. Only when the person asks for it or the video is about MiniVidCut. Shapes are always drawn over pictures, so do not put one behind it.', change({
+    at: time('Second on the timeline'), length: { type: 'number', description: 'Seconds to show', minimum: 0.2, maximum: MAX_TIME }, size: { type: 'number', description: 'Percent of the shorter side; 30 when left out', minimum: 5, maximum: 100 },
+    x: { type: 'number', description: 'Position, -100 to 100', minimum: -100, maximum: 100 }, y: { type: 'number', description: 'Position, -100 to 100', minimum: -100, maximum: 100 },
+  }, ['at', 'length'])),
+  tool('add-end-card', 'Adds a closing frame that blends in over the end: logo, name, a line and a web address on a dark background. With no title it is MiniVidCut\'s own. For anyone else give title, line, link and their logo; never put MiniVidCut on a video unasked.', change({
+    title: text('Name to show'), line: text('One short line'), link: text('Address as written on screen'), logo: text('Media id of their logo picture'),
+    at: time('Where it starts; over the last moment when left out'), length: { type: 'number', description: 'Seconds; 5 when left out', minimum: 1, maximum: 30 }, blend: { type: 'number', description: 'Seconds to blend in; 0.6 when left out', minimum: 0, maximum: 5 },
+  })),
+  tool('add-music', 'Downloads a track from find-music and lays it under the edit, repeating to the end and lower under speech. Effects play once.', change({
+    track: text('Track id from find-music'), kind: { type: 'string', enum: ['music', 'effect'], description: 'music when left out' }, at: time('Where it starts; 0 when left out'),
+    length: { type: 'number', description: 'Seconds; to the end when left out', minimum: 0.2, maximum: MAX_TIME }, volume: { type: 'number', description: 'In dB; -18 for music and -8 for effects when left out', minimum: -60, maximum: 0 },
+  }, ['track'])),
+  tool('export-video', 'Only when the person asks you to export. When you are done, their Save window opens for the finished draft; they choose where it goes.', object({})),
   tool('step-back', 'Takes back your last change, when it went too far. It never touches what the person did.', object({})),
   tool('remember', 'Keeps a short note about what the person likes, for next time. For all their videos only when they say so, such as “always do it like this”: then note exact values from this edit, such as caption style, title size and place, pace and music level.', object({
     note: text('One sentence, or a few for all videos'), where: { type: 'string', enum: ['this-video', 'all-videos'], description: 'this-video when left out' },

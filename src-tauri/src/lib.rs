@@ -188,6 +188,8 @@ pub fn run() {
             edit_assets::edit_subtitles,
             edit_assets::edit_read_subtitles,
             edit_assets::edit_missing_media,
+            edit_assets::brand_files,
+            captions::listen_again,
             edit_render::edit_export_start,
             edit_render::edit_export_frame,
             edit_render::edit_export_end,

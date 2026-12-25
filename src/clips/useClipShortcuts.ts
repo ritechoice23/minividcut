@@ -10,7 +10,8 @@ import { selectCaptionsOpen, setMomentsOpen, setPaletteOpen, setPanel, setShortc
 import { exportLock, setExportChecked, setExportOpen, useExportState } from './export-store'
 import { useApp } from '../app-store'
 import { redoEdit, undoEdit } from './edit-actions'
-import { zoomTimelineTo } from './timeline-actions'
+import { jumpPlayhead, zoomTimelineTo } from './timeline-actions'
+import { ownsJumpKeys } from '../timeline-jump'
 import { askInput } from './find-store'
 import { clipActions } from './action-registry'
 
@@ -57,6 +58,12 @@ export function useClipShortcuts(context: ClipShortcutsContext) {
         if (target?.closest('input[type="range"]')) break
         event.preventDefault()
         seekPlayback((id.includes('back') ? -1 : 1) * (id.endsWith('5') ? 5 : 1))
+        break
+      case 'go-start': case 'go-end': case 'frame-back': case 'frame-forward':
+      case 'cut-back': case 'cut-forward': case 'marker-back': case 'marker-forward':
+        if (event.defaultPrevented || ownsJumpKeys(target)) break
+        event.preventDefault()
+        jumpPlayhead(id)
         break
       case 'zoom-in': zoomTimelineTo(timelineZoom * 2); break
       case 'zoom-out': zoomTimelineTo(timelineZoom / 2); break

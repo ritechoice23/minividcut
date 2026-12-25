@@ -54,3 +54,12 @@ test('footage that starts late shows its first frame, and going back opens it ag
 test('footage without a picture is an error, so the export can use another way', async () => {
   await assert.rejects(new FrameReader(footage([]).file).at(0))
 })
+
+test('a file that stumbles once is opened again, and given up on the second time', async () => {
+  const { Footage } = await import('../src/edit-reader.ts')
+  const footage = new Footage()
+  assert.equal(footage.distrust('a.mp4'), true)
+  assert.equal(footage.distrust('a.mp4'), false)
+  assert.equal(footage.distrust('b.mp4'), true, 'another file has its own chance')
+  footage.close()
+})

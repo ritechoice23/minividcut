@@ -7,7 +7,7 @@ import test from 'node:test'
 const LIMITS = {
   'src/App.tsx': 168,
   'src/clips/ClipsScreen.tsx': 523,
-  'src/EditsView.tsx': 370,
+  'src/EditsView.tsx': 365,
   'src/clips/useClipsProject.ts': 296,
   'src/clips/useTimelineEditing.ts': 284,
   'src/recording/RecordView.tsx': 278,

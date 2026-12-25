@@ -23,9 +23,11 @@ export function keyOf(event: KeyEvent): string {
   return parts.join('+')
 }
 
+const KEY_LABELS: Readonly<Record<string, string>> = { arrowleft: '←', arrowright: '→', arrowup: '↑', arrowdown: '↓', pageup: 'Page Up', pagedown: 'Page Down' }
+
 export function keysLabel(keys: readonly string[] | undefined): string {
   if (!keys?.length) return ''
-  return keys[0].split('+').map(part => part === 'ctrl' ? 'Ctrl' : part.length === 1 ? part.toUpperCase() : part[0].toUpperCase() + part.slice(1)).join(' ')
+  return keys[0].split('+').map(part => part === 'ctrl' ? 'Ctrl' : KEY_LABELS[part] ?? (part.length === 1 ? part.toUpperCase() : part[0].toUpperCase() + part.slice(1))).join(' ')
 }
 
 /** The keys an action answers to now: the person's own, or its defaults. */

@@ -5,6 +5,7 @@ import { addMedia, addTrack, editDuration, mediaById, placeMedia, relinkMedia, s
 import type { FromClips } from '../EditsView'
 import { fileName, MEDIA_TYPES, mediaKindOf, message } from './edits-format.ts'
 import type { MediaInfo } from './edit-store.ts'
+import type { TimelineSpot } from '../media-drag.ts'
 
 /** Waveforms for every sound in the edit, keyed by edit id and file path. */
 export function useMediaPeaks(doc: EditDocument | null, hidden: boolean) {
@@ -40,6 +41,13 @@ export function useMissingMedia(doc: EditDocument | null, hidden: boolean) {
   return missing
 }
 
+/** The files picked in the system's file window, or none. Throws when the window cannot open. */
+export async function chooseMedia(title: string): Promise<string[]> {
+  if (!isTauri()) throw 'Open MiniVidCut as a desktop app to choose files.'
+  const chosen = await open({ title, multiple: true, filters: [{ name: 'Videos, sounds and pictures', extensions: MEDIA_TYPES }] })
+  return chosen === null ? [] : Array.isArray(chosen) ? chosen : [chosen]
+}
+
 /** Bringing files into the open edit: from disk, from Clips, a recorded take, or a relinked file. */
 export function useEditMedia({ doc, docRef, previewing, commit, queueImports, setNotice, setAdding, fromClips, time, select }: {
   doc: EditDocument | null
@@ -54,13 +62,21 @@ export function useEditMedia({ doc, docRef, previewing, commit, queueImports, se
   time: number
   select: (id: string) => void
 }) {
-  const addPaths = async (paths: string[], startTimeline = false) => {
-    if (previewing()) { setNotice('Keep or discard the preview before changing media.'); return }
-    if (!docRef.current) return
+  /**
+   * Adds files to the edit's media. With `startTimeline` pictures and videos also join the end of the
+   * timeline; with `spot` everything goes on that track from that time, one file after another.
+   * Resolves to how many files were added, or null when it said why nothing could be.
+   */
+  const addPaths = async (paths: string[], startTimeline = false, spot?: TimelineSpot): Promise<number | null> => {
+    if (previewing()) { setNotice('Keep or discard the preview before changing media.'); return null }
+    if (!docRef.current) return null
     setAdding(true)
     const initial = docRef.current
     const failures: string[] = []
     let next = docRef.current
+    let added = 0, placed: string | null = null
+    // Sounds have a lane of their own, so a song dropped with a video starts with it.
+    const from = { audio: spot?.start ?? 0, picture: spot?.start ?? 0 }
     try {
       for (const path of paths) {
         if (!mediaKindOf(path)) { failures.push(`${fileName(path)} is not a video, sound or picture I can use.`); continue }
@@ -69,17 +85,28 @@ export function useEditMedia({ doc, docRef, previewing, commit, queueImports, se
           const result = addMedia(next, { kind: info.kind, path: info.path, name: info.name, duration: info.duration, width: info.width, height: info.height })
           if (!result) { failures.push('This edit already holds as many files as it can.'); continue }
           next = result.doc
-          if (startTimeline && info.kind !== 'audio') {
+          added++
+          if (spot) {
+            const lane = info.kind === 'audio' ? 'audio' : 'picture'
+            const landed = placeMedia(next, result.id, { track: spot.track, start: from[lane] })
+            const item = landed?.doc.items.find(entry => entry.id === landed.id)
+            if (!landed || !item) { failures.push(`${fileName(path)} is in Media, but there was no room for it on the timeline.`); continue }
+            next = landed.doc
+            from[lane] = item.start + item.length
+            placed ??= landed.id
+          } else if (startTimeline && info.kind !== 'audio') {
             const onTimeline = placeMedia(next, result.id, { track: next.tracks[next.tracks.length - 1].id, start: editDuration(next) })
             if (onTimeline) next = onTimeline.doc
           }
         } catch (error) { failures.push(`${fileName(path)}: ${message(error)}`) }
       }
     } finally { setAdding(false) }
-    if (docRef.current !== initial) { setNotice("Edit changed during import. Please import again."); return }
-    commit(next)
+    if (docRef.current !== initial) { setNotice("Edit changed during import. Please import again."); return null }
+    if (next !== initial) commit(next)
     queueImports(initial, next)
     setNotice(failures.join(' '))
+    if (placed) select(placed)
+    return failures.length ? null : added
   }
 
   const relink=async(media:Media)=>{
@@ -95,10 +122,9 @@ export function useEditMedia({ doc, docRef, previewing, commit, queueImports, se
   }
 
   const addFiles = async () => {
-    if (!isTauri()) { setNotice('Open MiniVidCut as a desktop app to choose files.'); return }
     try {
-      const chosen = await open({ title: 'Add files to this edit', multiple: true, filters: [{ name: 'Videos, sounds and pictures', extensions: MEDIA_TYPES }] })
-      if (chosen) await addPaths(Array.isArray(chosen) ? chosen : [chosen])
+      const paths = await chooseMedia('Add files to this edit')
+      if (paths.length) await addPaths(paths)
     } catch (error) { setNotice(message(error)) }
   }
 

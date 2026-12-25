@@ -4,7 +4,8 @@ import type { Clip } from '../clip.ts'
 import { playbackClock } from '../editor-store.ts'
 import { MAX_TIMELINE_ZOOM, timelineWindow, zoomTimeline } from '../timeline.ts'
 import { timelineScaleNow } from './derived.ts'
-import { documentSetters } from './document-store.ts'
+import { jumpTime, type Jump } from '../timeline-jump.ts'
+import { clipDocument, documentSetters } from './document-store.ts'
 import { seek, stopSequence } from './playback-actions.ts'
 import { videoElement } from './session-store.ts'
 import { playingMoment } from './speech-store.ts'
@@ -42,6 +43,19 @@ export function revealTimelineTime(sourceTime: number) {
   if (timeInView(sourceTime)) return
   const { scale, zoom } = visibleNow()
   setTimelineStart(zoomTimeline(scale.duration, zoom, scale.toView(sourceTime)))
+}
+
+/** Moves the playhead to the start, the end, or the nearest frame, clip edge or marker, and scrolls to it. */
+export function jumpPlayhead(jump: Jump) {
+  const { scale } = visibleNow()
+  const { clips, range, marks } = clipDocument.getState()
+  const edges = [range, ...clips].flatMap(part => [scale.toView(part.start), scale.toView(part.end)])
+  const to = jumpTime(jump, scale.toView(playbackClock.get()), scale.duration, edges, marks.map(mark => scale.toView(mark.at)))
+  if (to === null) return
+  const source = scale.toSource(to)
+  videoElement.current?.pause()
+  revealTimelineTime(source)
+  seek(source)
 }
 
 export function closeClipPreview() {

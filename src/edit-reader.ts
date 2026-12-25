@@ -6,8 +6,8 @@ import type { Input, InputVideoTrack, VideoSample } from 'mediabunny'
 
 /** Two times closer than this are the same moment: file times are fractions, timeline times are not. */
 export const SAME_MOMENT = 0.0005
-/** How long one frame may take before the reader is given up. */
-const PATIENCE_MS = 15000
+/** How long one read may take before it is tried again. A busy computer or a sleeping disk can need many seconds. */
+export const PATIENCE_MS = 30000
 
 export type Frame = VideoFrame | HTMLCanvasElement
 
@@ -99,6 +99,7 @@ export class FrameReader {
 /** The files of one export. Each is opened once, however many pieces were cut from it. */
 export class Footage {
   private readonly files = new Map<string, Promise<Open | undefined>>()
+  private readonly stumbled = new Set<string>()
 
   /** A reader for a file, or undefined when it has to be shown by a video element. */
   async reader(url: string): Promise<FrameReader | undefined> {
@@ -109,8 +110,17 @@ export class Footage {
     return open && new FrameReader(open)
   }
 
-  /** Stops using readers for a file that failed part way. */
-  distrust(url: string) { this.files.set(url, Promise.resolve(undefined)) }
+  /**
+   * After a reader failed part way: the file is opened afresh the first time, since a slow moment passes.
+   * The second time readers are not used for it any more. True when it is worth asking for a reader again.
+   */
+  distrust(url: string): boolean {
+    void this.files.get(url)?.then(open => open?.input.dispose()).catch(() => {})
+    if (this.stumbled.has(url)) { this.files.set(url, Promise.resolve(undefined)); return false }
+    this.stumbled.add(url)
+    this.files.delete(url)
+    return true
+  }
 
   close() {
     for (const file of this.files.values()) void file.then(open => open?.input.dispose()).catch(() => {})

@@ -3,7 +3,6 @@ import { attachSpeech, type InspectorTab } from './edit-workspace'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { isTauri } from '@tauri-apps/api/core'
-import { open } from '@tauri-apps/plugin-dialog'
 import { X } from 'lucide-react'
 import { EditAssistant } from './EditAssistant'
 import { EditLibrary, type WordSelection } from './EditLibrary'
@@ -35,7 +34,7 @@ import { proposalActions } from './edits/proposals.ts'
 import { assetPicker } from './edits/pick-asset.ts'
 import { usePreviewChanges } from './edits/usePreviewChanges.ts'
 import { useAssistantRequests } from './edits/useAssistantRequests.ts'
-import { useEditMedia, useMediaPeaks, useMissingMedia } from './edits/useEditMedia.ts'
+import { chooseMedia, useEditMedia, useMediaPeaks, useMissingMedia } from './edits/useEditMedia.ts'
 import { mediaMenu, openEditMenu, type EditMenuContext } from './edits/edit-menus'
 import { useFollowPlayhead, useReveal, useStalePick } from './edits/usePlayheadView'
 import { EditInspectorPane } from './edits/EditInspectorPane'
@@ -46,7 +45,8 @@ import { EditCrumbs, EditSaveState, ExportButton } from './edits/EditTitleBar'
 import { EditViewer } from './edits/EditViewer'
 import { StyleReview, type Proposal } from './edits/StyleReview'
 import { EditEmpty, NewEditDialog } from './edits/EditStart'
-import { MEDIA_TYPES, message } from './edits/edits-format.ts'
+import { message } from './edits/edits-format.ts'
+import { EditFileDrop } from './edits/EditFileDrop'
 import { assistSelection, nextMulti, pickedRangeOf, pickWordAt, zoomViewBy } from './edits/edit-selection.ts'
 
 /** A video open in Clips that Edits can bring in, with the words already heard there. */
@@ -128,7 +128,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   useEffect(()=>{setLibrary(undefined)},[doc?.id,review,!!run])
   useEffect(()=>{if(proposal&&proposal.base!==doc)setProposal(null)},[doc,proposal])
   const { time, playing, seek, pause } = playback
-  const { exporting, render, renderAll } = useEditExport({ doc, able, preferences, pause, setNotice })
+  const { exporting, render, renderAll, renderDraft } = useEditExport({ doc, able, preferences, pause, setNotice })
 
   const { transcribing, queueImports, transcribe, cancelTranscribe } = useEditSpeech({
     doc, automatic: preferences.autoTranscribe && isTauri(), defer: !!run || !!review || adding,
@@ -190,13 +190,8 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
 
   /** "Edit a video" on the home screen: choose the files first, then open an edit holding them. */
   const [briefing,setBriefing]=useState(false)
-  const startFromFiles = async (brief: Brief | null = null) => {
-    if (!isTauri()) { setNotice('Open MiniVidCut as a desktop app to choose files.'); return }
-    let chosen: string | string[] | null
-    try {
-      chosen = await open({ title: 'Choose what to edit', multiple: true, filters: [{ name: 'Videos, sounds and pictures', extensions: MEDIA_TYPES }] })
-    } catch (error) { setNotice(message(error)); return }
-    const paths = chosen === null ? [] : Array.isArray(chosen) ? chosen : [chosen]
+  const startFromFiles = async (brief: Brief | null = null, dropped?: string[]) => {
+    const paths = dropped ?? await chooseMedia('Choose what to edit').catch(error => { setNotice(message(error)); return [] })
     if (!paths.length) return
     const title = datedName('Edit')
     startEdit(title, brief ? setFormat(newEdit({ id: crypto.randomUUID(), name: title, now: Date.now() }), brief.format) : undefined)
@@ -273,7 +268,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const keymap = preferences.editKeys
   useEditKeys({ hidden, hasDoc: !!doc, review, run: !!run, picked: !!picked, keymap, runAsked,
     context: () => ({ doc: targetDoc() ?? ({ items: [], tracks: [], media: [] } as unknown as EditDocument), time, selection: chosenIds.length ? chosenIds : selected ? [selected] : [] }),
-    undo, redo, remove, act, toggle: playback.toggle, seek, time, zoomBy, fit: () => setView({ start: 0, zoom: 1 }), toggleHelp: () => setHelp(open => !open) })
+    undo, redo, remove, act, toggle: playback.toggle, seek, pause, time, zoomBy, fit: () => setView({ start: 0, zoom: 1 }), toggleHelp: () => setHelp(open => !open) })
 
   // ----------------------------------------------------------------- render
   const fromClipsInfo = fromClips ? { name: fromClips.name } : null
@@ -333,7 +328,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             scope:<Scope d={director} doc={screen??doc} scope={scope} select={select}/>
           }} seed={seed} key={doc.id} onPreview={showDraft} onStyle={previewStyle} doc={run?.draft??doc} selected={selected} time={time} selection={aiSelection} peaks={timelinePeaks} focusSignal={askSignal}
             preferences={preferences} onPreferences={onPreferences} onOpenAiSettings={onOpenAiSettings}
-            onClearSelection={() => setWordSelection(null)} transcribe={{ run: onTranscribe, cancel: onCancelTranscribe }} onSaveVideo={saveVideo} missing={missing}
+            onClearSelection={() => setWordSelection(null)} transcribe={{ run: onTranscribe, cancel: onCancelTranscribe }} onSaveVideo={saveVideo} onExportDraft={isTauri()?draft=>void renderDraft(draft):undefined} missing={missing}
             videos={working=><VideoSet list={list} open={doc.id} busy={working||!!run||exporting!==null} onOpen={id=>void open_(id)} onExport={isTauri()?ids=>void renderAll(ids):undefined} />} />
           </div>}
           {!able.assistant.on&&!review&&<div className="cut-panel">{bin}</div>}
@@ -362,6 +357,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             onSelectMany={selectMany} onMarkerMenu={(id,event)=>setMenu(markerMenu(event,id,{doc:targetDoc,apply:applyEdit,remove:id=>act('remove-marker',{id})}))} onMarker={(id,what)=>{const marker=doc.markers?.find(m=>m.id===id);if(!marker)return;if(what==='remove')act('remove-marker',{id});else{const label=window.prompt('Marker name',marker.label);if(label!==null)act('rename-marker',{at:marker.at,label:label.trim()})}}} />}
         </div>
       </>}
+    <EditFileDrop hidden={hidden} doc={doc} blocked={review ? 'Resolve this preview before adding files.' : run ? 'Keep or discard the preview before adding files.' : adding ? 'Wait for the last files to finish loading.' : ''} say={hint} add={addPaths} start={paths => void startFromFiles(null, paths)} />
     {notice && <div className="edit-toast" role="status"><span>{notice}</span>
       <button type="button" className="icon-button compact" aria-label="Dismiss" onClick={() => setNotice('')}><X size={12} aria-hidden="true" /></button></div>}
     <ContextMenu menu={menu} onClose={() => setMenu(null)} />

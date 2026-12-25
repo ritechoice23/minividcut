@@ -7,6 +7,18 @@ export const ROOM = { width: 1080, height: 600 }
 /** Below this, words are too small to read. The window's own smallest size keeps it from being needed. */
 export const LEAST_ZOOM = .7
 
+/** How large the app is drawn now. */
+let shown = 1
+
+/**
+ * Where a file dragged over the window is, in page pixels. Windows gives screen pixels, which the page's
+ * own pixel ratio already turns into page pixels, zoom included. Mac and Linux leave only the zoom to undo.
+ */
+export function pagePoint(at: { x: number; y: number }, windows = navigator.userAgent.includes('Windows'), ratio = devicePixelRatio, zoom = shown) {
+  const scale = windows ? ratio : zoom
+  return { x: at.x / scale, y: at.y / scale }
+}
+
 /** How large to draw everything in a window of this size. Never above 1, so a roomy window looks as it always has. */
 export function fitZoom(width: number, height: number) {
   const zoom = Math.min(1, width / ROOM.width, height / ROOM.height)
@@ -21,7 +33,6 @@ export function fitZoom(width: number, height: number) {
 export function installWindowFit() {
   if (!isTauri()) return
   const window = getCurrentWindow()
-  let shown = 1
   let running = false
   let again = false
   const fit = async () => {

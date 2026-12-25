@@ -84,6 +84,10 @@ export function ShortcutsHelp({ onClose }: { onClose: () => void }) {
       <dl>
         <dt>Space</dt><dd>Play or pause</dd>
         <dt>← →</dt><dd>Step 1 s (Shift 5 s)</dd>
+        <dt>Home / End</dt><dd>Go to the start or end</dd>
+        <dt>, and .</dt><dd>Step one frame</dd>
+        <dt>↑ ↓</dt><dd>Go to the previous or next cut</dd>
+        <dt>Page Up / Down</dt><dd>Go to the previous or next marker</dd>
         <dt>S</dt><dd>Split at the playhead</dd>
         <dt>T / M</dt><dd>Add text or a marker at the playhead</dd>
         <dt>[ and ]</dt><dd>Trim the start or end to the playhead</dd>

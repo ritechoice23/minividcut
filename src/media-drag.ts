@@ -5,6 +5,11 @@
 export const MEDIA_DROP = 'minividcut:media-drop'
 export type MediaDrop = { media: string; clientX: number; title?: string }
 
+/** Asks the timeline which track and time a point on one of its lanes stands for. It answers by filling `spot`. */
+export const TIMELINE_SPOT = 'minividcut:timeline-spot'
+export type TimelineSpot = { track: string; start: number }
+export type SpotQuestion = { clientX: number; spot?: TimelineSpot }
+
 /** How far the pointer must move before a press becomes a drag, so a plain click still clicks. */
 export const DRAG_DISTANCE = 6
 

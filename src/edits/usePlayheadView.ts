@@ -1,14 +1,23 @@
 import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react'
 import type { Item } from '../edit-doc.ts'
 import type { TimelineView } from '../EditTimeline'
+import { timelineWindow, zoomTimeline } from '../timeline.ts'
 
-/** While playing, a zoomed timeline follows the playhead. */
+/** A zoomed timeline follows the playhead while playing, and scrolls to it when a key or button moves it out of sight. */
 export function useFollowPlayhead(playing: boolean, time: number, view: TimelineView, axis: number, setView: Dispatch<SetStateAction<TimelineView>>) {
   useEffect(() => {
     if (!playing || view.zoom <= 1) return
     const span = axis / view.zoom
     if (time < view.start || time > view.start + span * 0.92) setView(current => ({ zoom: current.zoom, start: Math.max(0, Math.min(axis - span, time - span * 0.1)) }))
   }, [playing, time, view, axis])
+  // Only a move of the playhead scrolls here, so the timeline can still be scrolled away from it.
+  useEffect(() => {
+    if (playing) return
+    setView(current => {
+      const shown = timelineWindow(axis, current.zoom, current.start)
+      return current.zoom <= 1 || (time >= shown.start && time <= shown.end) ? current : { zoom: current.zoom, start: zoomTimeline(axis, current.zoom, time) }
+    })
+  }, [time])
 }
 
 /** An item to bring the playhead to once playback has adopted the new duration, including drops past the old end. */

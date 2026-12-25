@@ -245,6 +245,42 @@ pub fn edit_subtitles(path: PathBuf, text: String) -> Result<(), String> {
     Ok(())
 }
 
+/// The app's own logo and the plain picture behind a closing frame.
+#[derive(serde::Serialize)]
+pub struct BrandFiles {
+    logo: PathBuf,
+    backdrop: PathBuf,
+}
+
+/// Puts the logo where an edit can use it like any other picture. An edit remembers the path,
+/// so the files stay in one place from one version to the next.
+#[tauri::command]
+pub async fn brand_files(app: AppHandle) -> Result<BrandFiles, String> {
+    video::background(move || {
+        let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("brand");
+        write_brand(&dir)
+    })
+    .await
+}
+
+fn write_brand(dir: &std::path::Path) -> Result<BrandFiles, String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let put = |name: &str, bytes: &[u8]| -> Result<PathBuf, String> {
+        let path = dir.join(name);
+        if std::fs::read(&path).is_ok_and(|there| there == bytes) {
+            return Ok(path);
+        }
+        let mut file = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
+        file.write_all(bytes).map_err(|e| e.to_string())?;
+        file.persist(&path).map_err(|e| format!("Could not save the logo: {e}"))?;
+        Ok(path)
+    };
+    Ok(BrandFiles {
+        logo: put("minividcut-logo.png", include_bytes!("../brand/minividcut-logo.png"))?,
+        backdrop: put("minividcut-backdrop.png", include_bytes!("../brand/minividcut-backdrop.png"))?,
+    })
+}
+
 /// Which of these media files are no longer where the edit remembers them. Only paths
 /// are read; nothing is opened, and an unreadable folder counts as missing.
 #[tauri::command]
@@ -269,6 +305,17 @@ mod tests {
             edit_missing_media(vec![here.clone(), gone.clone(), dir.path().to_path_buf()]),
             vec![gone, dir.path().to_path_buf()]
         );
+    }
+    #[test]
+    fn the_logo_is_written_once_and_put_back_when_damaged() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = write_brand(dir.path()).unwrap();
+        let logo = std::fs::read(&files.logo).unwrap();
+        assert!(logo.starts_with(b"\x89PNG"));
+        assert!(std::fs::read(&files.backdrop).unwrap().starts_with(b"\x89PNG"));
+        std::fs::write(&files.logo, b"broken").unwrap();
+        assert_eq!(std::fs::read(write_brand(dir.path()).unwrap().logo).unwrap(), logo);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
     }
     /// The audition and the export share one filter. It must be one FFmpeg accepts,
     /// and it must change the sound, or the audition would play nothing different.

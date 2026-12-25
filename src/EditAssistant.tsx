@@ -109,7 +109,7 @@ const clock = (seconds: number) => {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
 }
 
-export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, time, selection, focusSignal, preferences, onPreferences, onOpenAiSettings, peaks, onClearSelection, transcribe, onSaveVideo, videos, missing }: {
+export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, time, selection, focusSignal, preferences, onPreferences, onOpenAiSettings, peaks, onClearSelection, transcribe, onExportDraft, onSaveVideo, videos, missing }: {
   director:{view:Director;pass?:{text:string}|null;panel?:ReactElement;ask:(text:string)=>boolean;chat:ReactElement;review:ReactElement;add:()=>void;scope:ReactElement}
   seed:string
   onPreview:(draft:EditDocument,label:string)=>void
@@ -129,6 +129,8 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
   onClearSelection: () => void
   /** Lets the assistant find out what is said in a file. */
   transcribe: Transcribe
+  /** Exports a finished draft, when the assistant was asked to. */
+  onExportDraft?: (draft: EditDocument) => void
   /** Saves a finished draft as an edit of its own. */
   onSaveVideo: (draft: EditDocument, name: string) => Promise<{ id: string; name: string }>
   /** The videos made from this recording; `working` while a request still runs. */
@@ -161,8 +163,8 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
 
   // The queue's work reads the latest preferences when it runs, not when it was asked.
   const view = director.view
-  const latest = useRef({ preferences, doc, peaks, view, onSaveVideo, missing })
-  latest.current = { preferences, doc, peaks, view, onSaveVideo, missing }
+  const latest = useRef({ preferences, doc, peaks, view, onSaveVideo, onExportDraft, missing })
+  latest.current = { preferences, doc, peaks, view, onSaveVideo, onExportDraft, missing }
 
   const chat = useChat(doc.id, id => { const job = queue.current?.list.find(entry => entry.id === id); return job && cardOf(job, progress[id], picks[id]) }, useMemo(() => [jobs, progress, picks], [jobs, progress, picks]))
   const { feed, turns, planned } = chat
@@ -208,7 +210,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
         const result = await workOn({
           line, request: [payload.request, explainMentions(base, payload.request)].filter(Boolean).join('\n'), stage: payload.stage, words: payload.context.selection?.text, time: payload.time, selection: payload.selection, pins,
           locks: pins.map(pin => pinName(base, pin)), missing: [...latest.current.missing], pictures: seesEdit(latest.current.preferences, payload.agent), turns: turns.current, current, label: job.label,
-          show: stage, save: async (draft, name) => { const made = await latest.current.onSaveVideo(draft, name); saved.push(made.name); return made }, transcribe, progress: state => setProgress(all => ({ ...all, [job.id]: state })),
+          show: stage, save: async (draft, name) => { const made = await latest.current.onSaveVideo(draft, name); saved.push(made.name); return made }, onExport: latest.current.onExportDraft, transcribe, progress: state => setProgress(all => ({ ...all, [job.id]: state })),
         })
         if (line.stopped()) throw Error(AGENT_CANCELED)
         // Until something was done, the plan is still what is being talked about.

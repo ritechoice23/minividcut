@@ -38,6 +38,11 @@ There is one editor. The AI chat lives in the left dock beside the player, the s
 - Press **Up** in the message box to bring back what you sent before, and **Down** to return. Change it or send it again as it is.
 - Type **@** to point at a file, a shot, a track or a marker by name.
 - It can also move wide footage so that the speaker's face is in the middle, even out the volume between recordings, and match colours by measuring them. Faces, loudness and colours are measured on your computer.
+- **Closing sequence**: ask for one and the assistant adds a frame that blends in over the end, with a logo, a name, a line and a web address. It has MiniVidCut's own logo, description and links. For your brand, add your logo to the edit and say which name and address to show. It never adds MiniVidCut unless you ask.
+- **Music**: ask for music and it searches the free library, downloads a track and lays it under the edit, lower while someone speaks. It picks by title, so listen before you keep it.
+- **Listen again**: it can hear up to 30 seconds afresh, exactly as cut, to check a clipped word or a misheard phrase. This is speech recognition on your computer, so your own ears have the last word. It needs the speech model.
+- **Export**: say “and export it”, and the Save window opens when the assistant is done. Nothing is exported until you choose a place.
+- Nothing inside a video can be tapped. The assistant shows an address as text and gives you the full link for your post's description.
 - If MiniVidCut closes in the middle of a request, open the same edit and type **continue** to see what was done so far. What the assistant notes about your taste for a video, what you asked for when you started the edit, and a short list of what was asked and done on it, stay on this computer and go to it with later requests for that edit.
 - Say “always do it like this” to have it note the exact style of an edit, such as captions, titles and pace, for all your videos. Those notes go to your assistant with every request in Edits. Say “forget what you noted for all my videos” to remove them.
 - Choose the model and how much it thinks beside the assistant's name, or in Settings → AI. More thinking is slower and uses more of your plan.
@@ -58,7 +63,10 @@ Select a clip and press **S** to split it. **Trim start** keeps everything after
 | Play or pause | Space |
 | Jump one second | Left or right arrow |
 | Jump five seconds | Shift plus an arrow |
-| Step by one output frame | Arrow buttons beside Play |
+| Go to the start or end | Home or End |
+| Step by one frame | Comma or full stop, or the arrow buttons beside Play |
+| Go to the previous or next cut | Up or down arrow |
+| Go to the previous or next marker | Page Up or Page Down |
 | Select several items | Shift-click, then Link to move them together |
 | Zoom the timeline | Ctrl or Command plus mouse wheel |
 | Undo or redo | Ctrl or Command plus Z or Shift+Z |
@@ -130,6 +138,7 @@ Finish or dismiss the draft preview, then choose **Export** and a new MP4 filena
 
 ## Editing by hand
 
+- Drag videos, sounds and pictures from a folder onto a track to place them where you let go. Several files go one after another in name order, and sounds go on the track's sound lane. Drop them anywhere else in Edits to add them to **Media**, or drop them with no edit open to start a new one. A locked track takes no files.
 - Drag either end of a clip, picture or sound on the timeline to trim it. Dragging outward reveals more of the file when there is some. **[** and **]** trim the selected item's start or end to the playhead, **S** splits, and **Delete** removes it or cuts picked words. Press **?** for the full list.
 - Select a clip or sound and use **Starts at** and **Length** under **Timing** for exact values.
 - Click a word on the captions lane to pick it, Shift-click to extend, then press Delete to cut those words.

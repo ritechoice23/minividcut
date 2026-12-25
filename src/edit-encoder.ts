@@ -100,7 +100,7 @@ export async function planEncoder(size: Size): Promise<EncoderPlan | undefined> 
 const WAITING = 6
 /** Encoded bytes waiting for the desktop side. */
 const UNSENT = 32 * 1024 * 1024
-const STUCK_MS = 20000
+const STUCK_MS = 60000
 
 export class FrameEncoder {
   private readonly encoder: VideoEncoder

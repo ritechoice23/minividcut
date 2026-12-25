@@ -1,5 +1,36 @@
 # Changelog
 
+## 2.4.0
+
+**The AI in Edits can do more by itself**
+
+These work with every assistant you can connect: Claude Code, Codex and OpenCode.
+
+- **Closing frame:** ask for a closing sequence and it blends in over the end of your video, with a logo, a name, a line and a web address. It knows MiniVidCut's own logo, description and links. For your own brand, add your logo to the edit and give it the name and address. MiniVidCut is never put on your video unless you ask.
+- **Music:** it can search the free music and sound-effect library, download a track and lay it under the edit, lower while someone speaks.
+- **A second listen:** it can listen again to a few seconds exactly as they are cut, to check a first word that may be clipped or a phrase that looks misheard.
+- **Fades:** pictures, texts and shapes can fade in and out, so one blends into the next.
+- **Export:** ask it to export, and the Save window opens when it is done. You still choose where the video goes.
+- Links cannot be tapped inside a video. The assistant shows the address on screen and gives you the full link for your post's description.
+
+**Move around the timeline from the keyboard**
+
+- In Clips and Edits, **Home** goes to the start and **End** goes to the end.
+- The up and down arrows go to the previous or next cut, **Page Up** and **Page Down** go to the previous or next marker, and comma and full stop step one frame.
+- When the timeline is zoomed in, it scrolls to where you jumped.
+- In Clips you can change these keys in Settings → Shortcuts.
+
+**Drag files into Edits**
+
+- Drag videos, sounds and pictures from a folder straight onto a track, and they land where you let go. Several files go one after another in name order.
+- Drop them anywhere else in Edits and they are added to Media. With no edit open, dropping files starts one.
+- While you hold files over the window, a label says what letting go will do.
+
+**Fixed: an export could stop with “Unable to decode source video”**
+
+- When the computer was busy, one slow read of a perfectly good video could end the whole export. It now waits longer, opens the file again and carries on.
+- If a file really cannot be read, the message names the file and says what to try.
+
 ## 2.3.0
 
 **Pairing a phone**

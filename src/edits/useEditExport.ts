@@ -60,20 +60,24 @@ export function useEditExport({ doc, able, preferences, pause, setNotice }: {
   }
   const render=async()=>{
     if(controller.current){if(exporting?.stage!=='canceling'){controller.current.abort();setExporting({stage:'canceling'})}return}
-    if(!doc)return
+    if(doc)await renderDraft(doc)
+  }
+  /** Exports this edit, saved or not. It never disturbs an export that is already running. */
+  const renderDraft=async(edit:EditDocument)=>{
+    if(controller.current){setNotice('Another export is still running. Export this one when it is done.');return}
     if(!able.renderer.on){setNotice(able.renderer.why);return}
     pause()
     const job=new AbortController()
     controller.current=job
     setExporting({stage:'rendering',percent:0})
     try{
-      const path=await exportEdit(doc,job.signal,stage=>{if(!job.signal.aborted)setExporting(stage)},options())
+      const path=await exportEdit(edit,job.signal,stage=>{if(!job.signal.aborted)setExporting(stage)},options())
       if(path){
-        const credits=await saveCredits(doc,path)
+        const credits=await saveCredits(edit,path)
         setNotice('Exported to '+path+(credits==='saved'?'. Credits for the sounds used are saved beside it.':credits?'. Some sounds in this edit need a credit; use Copy credits in the Audio shelf.':''))
       }
     }catch(error){setNotice(job.signal.aborted?'Export cancelled.':message(error))}
     finally{controller.current=null;setExporting(null)}
   }
-  return { exporting, render, renderAll }
+  return { exporting, render, renderAll, renderDraft }
 }

@@ -66,12 +66,12 @@ export function EditViewer({ doc, screen, review, director, item, hidden, total,
       <span className="mono edit-clock"><span className="now">{preciseClock(time)}</span> <span className="total">/ {preciseClock(total)}</span></span>
       <div className="titlebar-space" />
       <div className="transport-keys">
-        <button className="icon-button" aria-label="Go to start" title="Go to start" onClick={()=>{pause();seek(0)}}><SkipBack size={16} aria-hidden="true" /></button>
-        <button className="icon-button" aria-label="Previous frame" title="Previous frame" onClick={()=>{pause();seek(time-1/30)}}><StepBack size={16} aria-hidden="true" /></button>
+        <button className="icon-button" aria-label="Go to start" title="Go to start (Home)" onClick={()=>{pause();seek(0)}}><SkipBack size={16} aria-hidden="true" /></button>
+        <button className="icon-button" aria-label="Previous frame" title="Previous frame (comma)" onClick={()=>{pause();seek(time-1/30)}}><StepBack size={16} aria-hidden="true" /></button>
         <button type="button" className="icon-button play" aria-label={playing ? 'Pause' : 'Play'} title="Play / pause (Space)" disabled={total <= 0} onClick={playback.toggle}>
           {playing ? <Pause size={18} aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}</button>
-        <button className="icon-button" aria-label="Next frame" title="Next frame" onClick={()=>{pause();seek(time+1/30)}}><StepForward size={16} aria-hidden="true" /></button>
-        <button className="icon-button" aria-label="Go to end" title="Go to end" onClick={()=>{pause();seek(total)}}><SkipForward size={16} aria-hidden="true" /></button>
+        <button className="icon-button" aria-label="Next frame" title="Next frame (full stop)" onClick={()=>{pause();seek(time+1/30)}}><StepForward size={16} aria-hidden="true" /></button>
+        <button className="icon-button" aria-label="Go to end" title="Go to end (End)" onClick={()=>{pause();seek(total)}}><SkipForward size={16} aria-hidden="true" /></button>
       </div>
       <div className="titlebar-space" />
       <Choice inline label="Preview speed" title="Playback speed" value={playback.speed}

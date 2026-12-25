@@ -10,6 +10,9 @@ import { isFiller, MOMENT, wordsIn } from '../tighten.ts'
 import { breathOf, songsIn, touches, without } from '../listening.ts'
 import type { Range } from '../clip'
 import { checkEdit, checkFootage, isAdvice } from './check.ts'
+import { aboutBrand, BRAND } from '../brand.ts'
+import type { HandoffFile } from '../edit-handoff.ts'
+import { addEndCard, addLogo, addSound, fadeItems, soundingParts, type BrandFiles, type EndCard, type FoundTrack } from './extras.ts'
 import type { Heard } from './hear.ts'
 import { LOOK_TOOLS, READ_TOOLS, readArgs, toolList } from './catalog.ts'
 import { addFootage, arrange, centerSpeaker, copyLook, itemOf, lineUp, matchVolume, switchCamera, type Face } from './moves.ts'
@@ -21,6 +24,7 @@ import { cutAround, findRetakes, joinSpans, removeRanges, sameWords, sourceOf, s
 
 export type Step = { id: string; label: string; detail: string; doc: EditDocument }
 export type Answer = { text: string; images?: string[]; error?: boolean }
+export type SoundKind = 'music' | 'effect'
 export type Helpers = {
   /** Loudness of a media every 20 ms, or nothing when it cannot be measured. */
   sound: (media: string) => Promise<Uint8Array | undefined>
@@ -42,6 +46,15 @@ export type Helpers = {
   forget?: (everywhere: boolean) => void
   /** Writes down what is said in a file; how far it is when that takes longer than one answer may. */
   hear?: (file: Media) => Promise<Heard>
+  /** The logo and backdrop of MiniVidCut, as files an edit can hold. */
+  brand?: () => Promise<BrandFiles>
+  findMusic?: (words: string, kind: SoundKind, page: number) => Promise<{ tracks: FoundTrack[]; more: boolean }>
+  /** Downloads a found track, unless it is here already. */
+  getMusic?: (id: string, kind: SoundKind) => Promise<HandoffFile>
+  /** What is heard in a stretch of a file, without looking at what was heard before. */
+  relisten?: (file: Media, start: number, seconds: number) => Promise<string>
+  /** Whether the finished draft can be exported for the person. */
+  canExport?: boolean
   /** Saves a draft as a video of its own, next to the open edit. */
   save?: (draft: EditDocument, name: string) => Promise<{ id: string; name: string }>
 }
@@ -84,6 +97,7 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
   let calls = 0
   let looks = 0
   let taken = false
+  let exporting = false
   let reading = known
   let checked: EditDocument | undefined
   let last = { key: '', doc: undefined as EditDocument | undefined }
@@ -218,6 +232,14 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       const here = beats.map(beat => item.start + (beat - item.sourceStart) / rate).filter(beat => beat >= item.start && beat <= item.start + item.length)
       return { text: here.length ? here.slice(0, 400).map(beat => beat.toFixed(2)).join(', ') : 'No steady beat found.' }
     }
+    if (name === 'about-minividcut') return { text: aboutBrand() }
+    if (name === 'find-music') {
+      if (!helpers.findMusic) throw Error('The music library cannot be reached here.')
+      const page = (args.page as number) ?? 1
+      const { tracks, more } = await helpers.findMusic(args.words as string, (args.kind as SoundKind) ?? 'music', page)
+      return { text: tracks.length ? `${tracks.slice(0, 40).map(track => `${track.id} "${track.title}"`).join('\n')}${more ? `\n(More on page ${page + 1}.)` : ''}\nYou only know the titles, so tell the person which one you used.` : 'Nothing was found. Try fewer or plainer words.' }
+    }
+    if (name === 'listen-again') return { text: await listenAgain(doc, range.start, Math.min(range.end, editDuration(doc))) }
     if (name === 'check-edit') {
       const all = [...checkEdit(doc, await listen(doc), args.target as number | undefined, await songs(doc)), ...await checkFootage(doc, helpers)]
       const problems = [...lost(doc), ...all.filter(problem => !isAdvice(problem)).map(problem => problem.text)]
@@ -262,6 +284,31 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
     looks += seen.images.length
     if (!seen.images.length) throw Error('No picture could be drawn there.')
     return { text: `The edit, in this order, with what shows from top to bottom:\n${seen.times.map(at => `${sec(at)}: ${showing(doc, at) || 'nothing'}`).join('\n')}`, images: seen.images }
+  }
+
+  /** What a fresh listen hears in each piece of recording, next to the words that are known for it. */
+  async function listenAgain(doc: EditDocument, from: number, to: number): Promise<string> {
+    if (!helpers.relisten) throw Error('Nothing can be listened to here.')
+    if (to - from < 0.3 || to - from > 30) throw Error('Give a stretch of the edit from 0.3 to 30 seconds long.')
+    const parts = soundingParts(doc, from, to)
+    if (!parts.length) throw Error('No recording can be heard there.')
+    if (parts.length > 8) throw Error('That goes over more than 8 clips. Give a shorter stretch.')
+    const heard = await listen(doc, [...new Set(parts.map(part => part.clip.media))])
+    const lines: string[] = []
+    for (const { clip, at, start, seconds } of parts) {
+      if (helpers.stopped()) throw Error('This request was stopped.')
+      const media = mediaById(doc, clip.media)!
+      const fresh = await helpers.relisten(media, start, seconds)
+      const known = wordsIn(media.transcript, { start, end: start + seconds }).map(word => word.text.trim()).join(' ')
+      const levels = heard.get(clip.media)
+      const loud = (time: number) => !!levels?.length && levels[Math.floor(time / STEP)] > levelsOf(levels).speech * 0.6
+      const edges = [
+        ...(Math.abs(at - clip.start) < 0.01 && loud(start) ? ['It begins in the middle of sound, so its first word may be clipped.'] : []),
+        ...(Math.abs(start + seconds - clip.sourceStart - clip.length * (clip.props?.rate ?? 1)) < 0.01 && loud(start + seconds - STEP) ? ['It ends in the middle of sound, so its last word may be clipped.'] : []),
+      ]
+      lines.push(`${clip.id} from ${sec(at)}: heard now “${fresh || '(no words)'}”. Known words: “${known || '(none)'}”.${edges.length ? ` ${edges.join(' ')}` : ''}`)
+    }
+    return `${lines.join('\n')}\nWhere the two differ, the words are unclear or cut. This is speech recognition, which can be wrong both times: it does not tell how a word was said.`
   }
 
   // ------------------------------------------------------------------ changing
@@ -349,6 +396,25 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       const media = mediaById(doc, args.media as string)
       return { doc: addFootage(doc, { media: args.media as string, at: args.at as number, from: (args.from as number) ?? 0, length: args.length as number, sound: args.sound === true }), label: `Show ${media?.name ?? args.media} at ${sec(args.at as number)}` }
     }
+    if (name === 'fade') return { doc: fadeItems(doc, args.items as string[], { in: args.in as number | undefined, out: args.out as number | undefined }), label: `Fade ${(args.items as string[]).length === 1 ? 'an item' : `${(args.items as string[]).length} items`}` }
+    if (name === 'add-logo' || name === 'add-end-card') {
+      if (!helpers.brand) throw Error('The logo cannot be reached here.')
+      const files = await helpers.brand()
+      if (name === 'add-logo') return { doc: addLogo(doc, files.logo, args as Parameters<typeof addLogo>[2]).doc, label: `Show the ${BRAND.name} logo` }
+      return { doc: addEndCard(doc, files, args as EndCard), label: `Close with “${((args.title as string) ?? BRAND.name).slice(0, 40)}”` }
+    }
+    if (name === 'add-music') {
+      if (!helpers.getMusic) throw Error('The music library cannot be reached here.')
+      const kind = (args.kind as SoundKind) ?? 'music'
+      const at = (args.at as number) ?? 0
+      const file = await helpers.getMusic(args.track as string, kind)
+      const music = kind === 'music'
+      const length = (args.length as number) ?? (music ? total - at : file.duration)
+      return {
+        doc: addSound(doc, file, { at, length, volume: (args.volume as number) ?? (music ? -18 : -8), fadeIn: music ? 1 : 0, fadeOut: music ? 2 : 0, duck: music, loop: music }),
+        label: `Add ${music ? 'the music' : 'the sound'} “${file.name.slice(0, 50)}”`,
+      }
+    }
     if (name === 'match-cutaways') return { doc: bRoll(doc), label: 'Add matching cutaways' }
     if (name === 'copy-look') return { doc: copyLook(doc, args.from as string, args.items as string[], args.what as string), label: `Copy the ${args.what} to ${(args.items as string[]).length} item${(args.items as string[]).length === 1 ? '' : 's'}` }
     if (name === 'arrange') return { doc: arrange(doc, args as { layout: string; first: string; second: string; corner?: string }), label: args.layout === 'corner' ? 'Put one picture in the corner' : `Show two pictures ${args.layout === 'stacked' ? 'stacked' : 'side by side'}` }
@@ -420,6 +486,13 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
     if (name === 'forget') { helpers.forget?.(args.where === 'all-videos'); return { text: 'Forgotten.' } }
     if (planning) throw Error('Nothing may be changed yet. Answer with your plan; the person will say when to start.')
     if (taken) throw Error(TAKEN)
+    if (name === 'export-video') {
+      if (!helpers.canExport) throw Error('Videos cannot be exported here. The person can use the Export button.')
+      if (videos.length) throw Error('Several videos were saved. The person exports them together with “Export all” in the chat.')
+      if (!editDuration(now())) throw Error('There is nothing on the timeline to export.')
+      exporting = true
+      return { text: 'The Save window opens as soon as you finish. The person picks the place there, so say that the export starts after that, not that it is done.' }
+    }
     if (name === 'step-back') {
       const undone = steps.at(-1)
       if (!undone) throw Error('You have not changed anything yet.')
@@ -512,6 +585,8 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
     get steps() { return steps },
     get videos() { return videos },
     get taken() { return taken },
+    /** The draft to export now that the work is done, if that was asked for. */
+    get toExport() { return exporting && !taken && !videos.length ? now() : undefined },
   }
 }
 export type Worker = ReturnType<typeof createWorker>

@@ -3,7 +3,7 @@ import { Captions, Eye, EyeOff, Film, Layers, Lock, LockOpen, Music2, Plus, Type
 import { SoundLane } from './SoundLane'
 import { WordsLane } from './WordsLane'
 import { MEDIA_DRAG, mediaUrl } from './edit-url.ts'
-import { MEDIA_DROP, type MediaDrop } from './media-drag.ts'
+import { MEDIA_DROP, type MediaDrop, TIMELINE_SPOT, type SpotQuestion } from './media-drag.ts'
 import {
   editDuration, EFFECTS, isClip, isTimed, isOverlay, isText, isVisual, LAYER_EFFECTS, SHAPES, laneOf, mediaById, trackHasWords, trackWords, TRANSITIONS,
   type EditDocument, type Item, type Lane, type Media, type Track, type TrackSwitch,
@@ -238,8 +238,15 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
       const track = (event.target as HTMLElement).closest<HTMLElement>('.et-lane[data-track]')?.dataset.track
       if (track) landing.current.onDropMedia(media, track, landing.current.timeAt(clientX), title)
     }
+    // Files dragged in from the computer ask where they are before they land.
+    const answer = (event: Event) => {
+      const question = (event as CustomEvent<SpotQuestion>).detail
+      const track = (event.target as HTMLElement).closest<HTMLElement>('.et-lane[data-track]')?.dataset.track
+      if (track) question.spot = { track, start: landing.current.timeAt(question.clientX) }
+    }
     element.addEventListener(MEDIA_DROP, land)
-    return () => element.removeEventListener(MEDIA_DROP, land)
+    element.addEventListener(TIMELINE_SPOT, answer)
+    return () => { element.removeEventListener(MEDIA_DROP, land); element.removeEventListener(TIMELINE_SPOT, answer) }
   }, [])
 
   const dropOver = (event: ReactDragEvent) => { if (event.dataTransfer.types.includes(MEDIA_DRAG)) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy' } }

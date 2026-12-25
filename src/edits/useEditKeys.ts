@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react'
-import type { EditDocument } from '../edit-doc.ts'
+import { editDuration, type EditDocument } from '../edit-doc.ts'
+import { markersOf } from '../edit-markers.ts'
+import { JUMP_KEYS, jumpTime, ownsJumpKeys } from '../timeline-jump.ts'
 import { actionForKey, keyOf, type Args } from '../edit-actions'
 import { setEditHost } from '../edit-bridge'
 import { isTextEditing } from '../playback-shortcut.ts'
@@ -12,7 +14,7 @@ type Keymap = Record<string, readonly string[]>
  * editor actions. Both read the latest handlers through refs, so they subscribe only when
  * Edits is shown or hidden, or a preview or a word pick starts or ends.
  */
-export function useEditKeys({ hidden, hasDoc, review, run, picked, keymap, context, runAsked, undo, redo, remove, act, toggle, seek, time, zoomBy, fit, toggleHelp }: {
+export function useEditKeys({ hidden, hasDoc, review, run, picked, keymap, context, runAsked, undo, redo, remove, act, toggle, seek, pause, time, zoomBy, fit, toggleHelp }: {
   hidden: boolean
   hasDoc: boolean
   /** The proposal under review, if any; no keys work while one is open. */
@@ -30,6 +32,7 @@ export function useEditKeys({ hidden, hasDoc, review, run, picked, keymap, conte
   act: (id: string, args?: Args) => boolean
   toggle: () => void
   seek: (time: number) => void
+  pause: () => void
   time: number
   zoomBy: (factor: number) => void
   fit: () => void
@@ -42,8 +45,8 @@ export function useEditKeys({ hidden, hasDoc, review, run, picked, keymap, conte
     setEditHost({ context: () => live.current.context(), run: (id, args) => live.current.runAsked(id, args), get keymap() { return live.current.keymap } })
     return () => setEditHost(null)
   }, [hidden, hasDoc])
-  const keys = useRef({ undo, redo, remove, act, keymap, toggle, seek, time, zoomBy, fit })
-  keys.current = { undo, redo, remove, act, keymap, toggle, seek, time, zoomBy, fit }
+  const keys = useRef({ undo, redo, remove, act, keymap, toggle, seek, pause, time, zoomBy, fit })
+  keys.current = { undo, redo, remove, act, keymap, toggle, seek, pause, time, zoomBy, fit }
   useEffect(() => {
     if (hidden||review) return
     const onKey = (event: KeyboardEvent) => {
@@ -76,6 +79,11 @@ export function useEditKeys({ hidden, hasDoc, review, run, picked, keymap, conte
         if (target?.closest('input, select')) return
         event.preventDefault()
         state.seek(state.time + (key === 'arrowleft' ? -1 : 1) * (event.shiftKey ? 5 : 1))
+      } else if (Object.hasOwn(JUMP_KEYS, key) && !event.shiftKey && !event.defaultPrevented && !ownsJumpKeys(target)) {
+        event.preventDefault()
+        const { doc } = live.current.context()
+        const to = jumpTime(JUMP_KEYS[key], state.time, editDuration(doc), doc.items.flatMap(item => [item.start, item.start + item.length]), markersOf(doc).map(marker => marker.at))
+        if (to !== null) { state.pause(); state.seek(to) }
       }
     }
     window.addEventListener('keydown', onKey)

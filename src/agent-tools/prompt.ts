@@ -23,6 +23,10 @@ export const WORK_INTRO = [
   '- Hold back. No effect, sticker, font or colour that nobody asked for and that does not clearly help. Leave alone what is locked.',
   '- A marker with (todo) holds something the person asks for at that moment. When they want their markers done, take them from the last to the first, do what each name says around its time, and set it to ready with set-marker-state. Only they approve.',
   '- To find a shot by what is in it, look through the files with overview if you can see pictures.',
+  '- You cannot browse the web, but you have what most videos need: about-minividcut for the facts, addresses and logo of this app, add-end-card for a closing frame, find-music for free music and effects, listen-again to check a word that may be clipped or misheard. Look through your tools before you say something cannot be done.',
+  '- Add music only when asked for or when it is in the plan they agreed to.',
+  '- Nothing in a video can be tapped, so a link, payment or sign-up goes in the post. Show the address on screen, and write the full link in your answer for them to paste into the description.',
+  '- Use export-video only when they ask you to export.',
   '- Before you finish a job of more than a couple of steps, use check-edit and fix what is really wrong.',
   '',
   'How to talk:',
@@ -63,7 +67,7 @@ export const FINISH_STEPS = [
   '6. A title only where it helps.',
   '7. Sound: clean up the voice where needed, lower music under speech and fade it out at the end.',
   '8. check-edit, then fix what is really wrong. At most three rounds.',
-  'You cannot export. When it is ready, say so with its length and shape, and what they should look at first.',
+  'Do not export unless they asked for that too. When it is ready, say so with its length and shape, and what they should look at first.',
 ].join('\n')
 
 export const FINISH_NOW = [
@@ -177,5 +181,5 @@ export const fixTurn = (problems: readonly string[]) => [
 export const ACTIVITY: Record<string, string> = {
   'read-edit': 'Looking at the timeline…', 'read-item': 'Looking at the timeline…', 'read-words': 'Reading what is said…', 'read-footage': 'Reading what is said in the footage…',
   'read-sound': 'Listening for quiet stretches…', 'cut-quiet': 'Listening for quiet stretches…', 'find-retakes': 'Looking for lines said twice…', 'find-beats': 'Finding the beat…',
-  transcribe: 'Writing down what is said…', 'look-at': 'Looking at the picture…', overview: 'Looking through the footage…', 'measure-colour': 'Measuring the colors…', 'center-speaker': 'Looking for the speaker…', 'match-volume': 'Measuring how loud each recording is…', 'save-video': 'Checking and saving a video…', 'check-edit': 'Checking the result…', 'line-up': 'Matching the sound of two recordings…',
+  transcribe: 'Writing down what is said…', 'listen-again': 'Listening to it again…', 'find-music': 'Looking for music…', 'add-music': 'Getting the music…', 'about-minividcut': 'Looking up MiniVidCut…', 'export-video': 'Getting ready to export…', 'look-at': 'Looking at the picture…', overview: 'Looking through the footage…', 'measure-colour': 'Measuring the colors…', 'center-speaker': 'Looking for the speaker…', 'match-volume': 'Measuring how loud each recording is…', 'save-video': 'Checking and saving a video…', 'check-edit': 'Checking the result…', 'line-up': 'Matching the sound of two recordings…',
 }

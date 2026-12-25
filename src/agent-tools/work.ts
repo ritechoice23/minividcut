@@ -2,6 +2,7 @@
 // from, what it is told, and how each step reaches the preview.
 
 import { Channel, invoke } from '@tauri-apps/api/core'
+import { brandFiles, findMusic, getMusic, relisten } from './sources.ts'
 import { answerTool, askEditor, type AgentLine } from '../edit-agent'
 import { askHistory, type AskProgress, type AskResult } from '../edit-ask.ts'
 import { mediaById, type ClipItem, type EditDocument } from '../edit-doc.ts'
@@ -77,7 +78,7 @@ const STEPS = { finish: FINISH_STEPS, thorough: FINISH_STEPS, several: SERIES_ST
 const PLANS = { finish: FINISH_PLAN, thorough: FINISH_PLAN, several: SERIES_PLAN, review: REVIEW_PLAN }
 const extraFor = ({ job, part }: NonNullable<Stage>) => part === 'plan' ? PLANS[job] : part === 'now' ? FINISH_NOW : part === 'go' ? STEPS[job] : aboutPlan(STEPS[job])
 
-export async function workOn({ line, request, stage: phase, words, time, selection, pins, locks, missing, pictures, turns, current, show, save, transcribe, progress, label }: {
+export async function workOn({ line, request, stage: phase, words, time, selection, pins, locks, missing, pictures, turns, current, show, save, onExport, transcribe, progress, label }: {
   line: AgentLine
   request: string
   stage: Stage
@@ -94,6 +95,8 @@ export async function workOn({ line, request, stage: phase, words, time, selecti
   show: (draft: EditDocument, live: boolean) => boolean
   /** Saves a draft as an edit of its own. */
   save: (draft: EditDocument, name: string) => Promise<{ id: string; name: string }>
+  /** Exports a finished draft to a place the person picks. */
+  onExport?: (draft: EditDocument) => void
   transcribe?: Transcribe
   progress: (state: AskProgress) => void
   label: string
@@ -108,7 +111,7 @@ export async function workOn({ line, request, stage: phase, words, time, selecti
       stopped: line.stopped,
       board: pictures ? (doc, media, times, loud) => storyboard(media ? onlyFile(doc, media) : doc, line.stopped, times, loud) : undefined,
       colour: colourOf, face: faceOf, loudness: loudnessOf,
-      save,
+      save, canExport: !!onExport, brand: brandFiles, findMusic, getMusic, relisten,
       hear: transcribe && createHearing(transcribe, line.stopped),
       remember: (note, everywhere) => addNote(localStorage, everywhere ? ALL_VIDEOS : doc.id, note),
       forget: everywhere => forgetNotes(localStorage, everywhere ? ALL_VIDEOS : doc.id),
@@ -141,6 +144,8 @@ export async function workOn({ line, request, stage: phase, words, time, selecti
       show(worker.steps.at(-1)!.doc, false)
       addPast(localStorage, doc.id, label, worker.steps.map(step => step.label))
     }
+    const finished = worker.toExport
+    if (finished && !line.stopped()) onExport?.(finished)
     return result
   } finally { lastRead = { edit: doc.id, reading: worker.reading }; forgetRun(localStorage) }
 }

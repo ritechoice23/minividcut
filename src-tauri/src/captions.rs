@@ -691,6 +691,29 @@ pub async fn generate_captions(
     .await
 }
 
+/// Listens to a short stretch as if for the first time. The saved transcript is neither read nor
+/// changed, so a word lost to a cut is not filled in from what was heard before the cut.
+#[tauri::command]
+pub async fn listen_again(app: AppHandle, path: PathBuf, duration: f64, range: Clip) -> Result<Vec<Cue>> {
+    if !app.asset_protocol_scope().is_allowed(&path) {
+        return Err("Choose a stretch of a file that is open in this edit.".into());
+    }
+    let seconds = range.end - range.start;
+    if !seconds.is_finite() || !(0.05..=130.).contains(&seconds) {
+        return Err("Choose a shorter stretch.".into());
+    }
+    let model = model_path(&app)?;
+    background(move || {
+        if !installed(&model) {
+            return Err("The speech model is not on this computer yet. Transcribe a file first.".into());
+        }
+        let engine = app.state::<CaptionEngine>();
+        let job = engine.begin()?;
+        transcribe_stretch(&engine, &model, &path, duration, range, &job.cancel, &|_| {}).map(|(cues, _)| cues)
+    })
+    .await
+}
+
 /// Downloads the speech model ahead of time, for someone who wants to dictate.
 #[tauri::command]
 pub async fn download_speech_model(app: AppHandle, progress: Channel<CaptionProgress>) -> Result<()> {

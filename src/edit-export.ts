@@ -7,12 +7,12 @@ import { mediaById, timelineToSource, type EditDocument } from './edit-doc.ts'
 import { frameLayers, renderSpec, type ExportOptions } from './edit-render.ts'
 import { mediaUrl } from './edit-url.ts'
 import { FastExportError, FrameEncoder, planEncoder, type EncoderPlan } from './edit-encoder.ts'
-import { Footage, FrameReader, SAME_MOMENT } from './edit-reader.ts'
+import { Footage, FrameReader, PATIENCE_MS, SAME_MOMENT } from './edit-reader.ts'
 import { renderingPercent, type ExportStage } from './export-state.ts'
 
 function waitFor(el: HTMLVideoElement, event: string, signal: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
-    const timeout = setTimeout(fail, 15000)
+    const timeout = setTimeout(fail, PATIENCE_MS)
     function cleanup() {
       clearTimeout(timeout)
       el.removeEventListener('error', fail)
@@ -50,6 +50,15 @@ export function releasePictures(pool: Pictures) {
   for (const id of pool.keys()) release(pool, id)
 }
 
+/** Runs a step on a source file, once more if it fails, and names the file when it fails again. */
+async function twice<T>(name: string, signal: AbortSignal, step: () => Promise<T>): Promise<T> {
+  try { return await step() } catch { signal.throwIfAborted() }
+  try { return await step() } catch {
+    signal.throwIfAborted()
+    throw Error(`Could not read “${name}”. Close other heavy apps and export again. If it stops at the same place, the file may be damaged or in a format that cannot be played here.`)
+  }
+}
+
 /** Footage that plays forwards can be read in order; a held frame or one played backwards cannot. */
 const inOrder = (item: { props?: Props }) => !item.props?.freeze && !item.props?.reverse
 
@@ -67,26 +76,38 @@ export async function syncPictures(pool: Pictures, doc: EditDocument, t: number,
     let el = pool.get(item.id)
     if (footage && item.kind === 'clip' && inOrder(item) && (!el || el instanceof FrameReader)) {
       const url = mediaUrl(source.path)
-      const reader = el ?? (await footage.reader(url))
-      if (reader) {
+      let again = true
+      while (again) {
+        again = false
+        const reader = el ?? (await footage.reader(url))
+        if (!reader) break
         pool.set(item.id, reader)
         try {
           shown.set(item.id, await reader.at(timelineToSource(item, Math.min(t, item.start + item.length - 0.001))))
-          continue
         } catch {
-          // The rest of the export asks a video element for this file.
+          // A file that fails twice is shown by a video element for the rest of the export.
           release(pool, item.id)
-          footage.distrust(url)
           el = undefined
+          signal.throwIfAborted()
+          again = footage.distrust(url)
         }
       }
+      if (shown.has(item.id)) continue
     }
-    if (el instanceof FrameReader) continue
-    if (!el) {
+    shown.set(item.id, await twice(source.name, signal, () => seeked(pool, item, mediaUrl(source.path), t, signal)))
+  }
+  return shown
+}
+
+/** A picture, or a video element showing the moment of a clip at `t`. A failed one is let go, so the next try starts afresh. */
+async function seeked(pool: Pictures, item: ReturnType<typeof frameLayers>[number]['item'], url: string, t: number, signal: AbortSignal) {
+  try {
+    let el = pool.get(item.id)
+    if (!el || el instanceof FrameReader) {
       el = item.kind === 'clip' ? document.createElement('video') : new Image()
       pool.set(item.id, el)
       el.crossOrigin = 'anonymous'
-      el.src = mediaUrl(source.path)
+      el.src = url
       if (el instanceof HTMLVideoElement) {
         el.preload = 'auto'
         el.muted = true
@@ -105,9 +126,11 @@ export async function syncPictures(pool: Pictures, doc: EditDocument, t: number,
         await ready
       }
     }
-    shown.set(item.id, el)
+    return el
+  } catch (error) {
+    release(pool, item.id)
+    throw error
   }
-  return shown
 }
 
 const inFolder = (folder: string, name: string) => `${folder.replace(/[\\/]+$/, '')}${folder.includes('\\') ? '\\' : '/'}${name}.mp4`

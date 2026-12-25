@@ -1,6 +1,8 @@
 // Runs the app in a plain browser with a faked desktop backend: `npm run dev`, then open /smoke/.
 // Every backend call is kept in `window.smoke.calls`, so two builds can be compared.
 // Not part of the build: Vite only builds the root index.html.
+import brandLogo from '../src-tauri/brand/minividcut-logo.png'
+import brandBackdrop from '../src-tauri/brand/minividcut-backdrop.png'
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import { addMedia, editFileId, newEdit, placeMedia } from '../src/edit-doc'
 import { runSmoke } from './run'
@@ -61,6 +63,14 @@ async function pretendEditor({ request, events }: any) {
     return say('The video is ready, and the title now comes sooner.')
   }
   if (request.turn.includes('Do not change anything yet')) return say('My plan:\n1. Take out the long pauses.\n2. Add a short title.\nSay “go”, or tell me what to change.')
+  if (request.turn.includes('closing sequence')) {
+    await use('about-minividcut', {})
+    await use('add-end-card', { reason: 'Closes the video' })
+    await use('find-music', { words: 'calm piano' })
+    await use('add-music', { track: 'smoke-music', reason: 'Asked for' })
+    if (request.turn.includes('export')) await use('export-video', {})
+    return say('The video now closes with the MiniVidCut logo and its address.')
+  }
   if (request.turn.includes('save-video')) {
     for (const [at, name] of ['The one thing', 'An hour saved'].entries()) {
       await use('delete-range', { start: 0, end: 10 + at * 10, reason: 'Only the part this video is about' })
@@ -181,7 +191,11 @@ const answers: Record<string, (args: any) => unknown> = {
   // Opening a clip in Edits makes a short video of just that clip.
   clip_to_edit: ({ parts }) => ({ ...source, path: 'C:/smoke/clip.mp4', name: 'clip.mp4',
     duration: parts.reduce((sum: number, part: { start: number; end: number }) => sum + part.end - part.start, 0) }),
-  probe_media: ({ path }) => ({ ...source, kind: 'video', path, name: path.split('/').pop() }),
+  probe_media: ({ path }) => path === brandLogo || path === brandBackdrop ? { kind: 'image', path, name: path.split('/').pop(), duration: 1, width: 1024, height: 1024, bytes: 1000 }
+    : path.endsWith('.mp3') ? { kind: 'audio', path, name: path.split('/').pop(), duration: 20, width: 0, height: 0, bytes: 1000 } : ({ ...source, kind: 'video', path, name: path.split('/').pop() }),
+  brand_files: () => ({ logo: brandLogo, backdrop: brandBackdrop }),
+  search_kaino: () => ({ tracks: [{ id: 'smoke-music', title: 'Calm piano' }], nextPage: null }),
+  download_kaino: ({ id }) => ({ id, title: 'Calm piano' }),
   discard_caption_overlays: () => null,
   'plugin:dialog|open': args => (JSON.stringify(args).includes('mp3') ? track.path : intro),
 }
@@ -199,7 +213,7 @@ if (new URLSearchParams(location.search).has('record')) Object.assign(answers, (
 const internals = (window as any).__TAURI_INTERNALS__
 internals.metadata.currentWebview = { label: 'main', windowLabel: 'main' }
 const media = silence(source.duration)
-internals.convertFileSrc = (path: string) => path.startsWith('data:') || path.startsWith('C:/gone') ? path : media
+internals.convertFileSrc = (path: string) => path.startsWith('data:') || path === brandLogo || path.startsWith('C:/gone') ? path : media
 
 // Never clear or overwrite real drafts and preferences on the dev server's origin.
 const data = new Map<string, string>()

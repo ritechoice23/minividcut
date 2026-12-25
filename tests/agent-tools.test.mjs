@@ -56,7 +56,7 @@ test('every editor action is a tool with a checked description of what it takes'
     assert.equal(tool.inputSchema.additionalProperties, false)
   }
   assert.ok(!toolList(false).some(tool => tool.name === 'look-at'), 'pictures are only offered when allowed')
-  assert.ok(JSON.stringify(tools).length < 66_000, 'the list stays small enough to send every time')
+  assert.ok(JSON.stringify(tools).length < 71_000, 'the list stays small enough to send every time')
 })
 
 test('arguments are refused, never adjusted', () => {

@@ -388,22 +388,26 @@ fn a_server_that_is_not_there_is_said_in_words_without_the_key() {
 
 #[test]
 fn a_server_that_takes_the_connection_but_never_answers_is_tried_again() {
-    // Takes the connection and reads nothing, as a service that hangs does.
+    // Takes every connection and reads nothing, as a service that hangs does. Nobody accepts: the
+    // system completes the connection by itself, and goes on doing so for as long as this is open.
     let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = silent.local_addr().unwrap().port();
-    let held = std::thread::spawn(move || silent.accept().map(|(socket, _)| socket));
     let stream = Stream::start(640, 360, 30, 1000).unwrap();
     let health = stream.send("hung", format!("rtmp://127.0.0.1:{port}/live/{KEY}"), "127.0.0.1".into());
-    let mut seen = Link::Connecting;
-    feed(&stream, 10, |_| {
-        if matches!(seen, Link::Connecting) {
-            seen = link_of(&health);
+    // The first wait before trying again lasts a second, so it is looked for far more often.
+    let watch = std::thread::spawn(move || {
+        let end = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < end && matches!(link_of(&health), Link::Connecting) {
+            std::thread::sleep(Duration::from_millis(20));
         }
+        link_of(&health)
     });
+    feed(&stream, 10, |_| {});
+    let seen = watch.join().unwrap();
     assert!(matches!(seen, Link::Retrying { .. }), "still {seen:?}");
     stream.unsend("hung");
     stream.stop();
-    drop(held);
+    drop(silent);
 }
 
 #[test]

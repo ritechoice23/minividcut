@@ -23,11 +23,32 @@ struct Studio {
     revision: u64,
     /// The moment every generated device counts from.
     origin: i64,
+    /// The most any generated device overslept, to tell a slow computer from a fault in the engine.
+    overslept: Arc<AtomicI64>,
     /// The app only ever has one session, and timing means little with several at once.
     _alone: std::sync::MutexGuard<'static, ()>,
 }
 
 use super::super::usage::ALONE;
+
+/// Runs a generated device. A real one is driven by its hardware, but an ordinary sleeping thread
+/// on a Mac can wake up to 170 ms late, longer than the engine waits for a picture or a sound, and
+/// the take then rightly goes without it. So these wake the way the engine's own thread does.
+fn device(work: impl FnOnce() + Send + 'static) {
+    std::thread::spawn(move || {
+        machine::prioritize();
+        work();
+    });
+}
+
+/// Sleeps until `due`, and notes in `overslept` how far past it that went.
+fn sleep_until(due: i64, overslept: &AtomicI64) {
+    let wait = due - now();
+    if wait > 0 {
+        std::thread::sleep(Duration::from_nanos(wait as u64 * 100));
+        overslept.fetch_max(now() - due, Relaxed);
+    }
+}
 
 /// Generated devices share one flash and tone per second, each on its own clock.
 impl Studio {
@@ -36,19 +57,16 @@ impl Studio {
         let folder = tempfile::tempdir().unwrap();
         let engine = Engine::new(folder.path().join("out"), folder.path().join("index.json"), Box::new(|_| {}));
         let (running, muted) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicBool::new(false)));
-        let origin = now();
+        let (origin, overslept) = (now(), Arc::new(AtomicI64::new(0)));
         let mut video = Vec::new();
         for index in 0..cameras {
             let feed = VideoFeed::new(true);
-            let (target, run) = (feed.clone(), running.clone());
-            std::thread::spawn(move || {
+            let (target, run, overslept) = (feed.clone(), running.clone(), overslept.clone());
+            device(move || {
                 for number in 0u64.. {
                     // Each camera delivers a little later than it captured.
                     let captured = tick(origin, number, 30);
-                    let wait = captured + SECOND / 25 + index as i64 * SECOND / 100 - now();
-                    if wait > 0 {
-                        std::thread::sleep(Duration::from_nanos(wait as u64 * 100));
-                    }
+                    sleep_until(captured + SECOND / 25 + index as i64 * SECOND / 100, &overslept);
                     if !run.load(Relaxed) || target.line.stopping() {
                         return;
                     }
@@ -63,14 +81,11 @@ impl Studio {
         }
         for index in 0..microphones {
             let feed = Arc::new(AudioFeed { steady: true, ..AudioFeed::default() });
-            let (target, run) = (feed.clone(), running.clone());
-            std::thread::spawn(move || {
+            let (target, run, overslept) = (feed.clone(), running.clone(), overslept.clone());
+            device(move || {
                 for number in 0u64.. {
                     let captured = tick(origin, number, 30);
-                    let wait = captured + SECOND / 20 - now();
-                    if wait > 0 {
-                        std::thread::sleep(Duration::from_nanos(wait as u64 * 100));
-                    }
+                    sleep_until(captured + SECOND / 20, &overslept);
                     if !run.load(Relaxed) {
                         return;
                     }
@@ -83,7 +98,7 @@ impl Studio {
             });
             engine.add(Origin::FakeAudio(feed), "Fixture".into(), format!("mic{index}"), format!("Mic {index}")).unwrap();
         }
-        let mut studio = Self { engine, folder, running, muted, video, revision: 0, origin, _alone };
+        let mut studio = Self { engine, folder, running, muted, video, revision: 0, origin, overslept, _alone };
         studio.output(720, false, 30, Container::Mp4);
         studio.side_by_side();
         until(|| studio.engine.snapshot().sources.iter().all(|source| source.status == Status::Live));
@@ -146,6 +161,10 @@ impl Studio {
         until(|| self.engine.snapshot().phase == phase);
     }
 
+    fn overslept_ms(&self) -> i64 {
+        self.overslept.load(Relaxed) * 1000 / SECOND
+    }
+
     fn finish(&self) -> Saved {
         self.engine.stop().unwrap();
         self.phase(Phase::Setup);
@@ -201,7 +220,7 @@ fn two_cameras_and_two_microphones_stay_in_sync() {
         saved.duration, worst * 1000.0, seen.len(), seen, heard.len(), heard, studio.engine.snapshot().progress
     );
     // Other tests can starve this debug build, and a repeated frame hides a flash. `sustained_load` counts them all.
-    assert!((saved.width, saved.height) == (1280, 720) && markers >= 4, "{markers} markers, {:?}", saved.note);
+    assert!((saved.width, saved.height) == (1280, 720) && markers >= 4, "{markers} markers, devices overslept {} ms, {:?}", studio.overslept_ms(), saved.note);
     assert!(worst < 0.05, "{worst}");
     assert!(saved.note.is_none() && studio.leftovers() == 0);
 }
@@ -501,12 +520,13 @@ fn a_very_slow_phone_stays_with_the_sound() {
     let late = SECOND * 7 / 10;
     link.latency.store(late, Relaxed);
     let (phone, feed, run, origin) = (link.clone(), link.feed.clone(), studio.running.clone(), studio.origin);
-    std::thread::spawn(move || {
+    let overslept = studio.overslept.clone();
+    device(move || {
         for number in ((now() - origin) * 30 / SECOND) as u64.. {
             let captured = tick(origin, number, 30);
             // A few in every second take longer still, the ones that flash among them.
             let extra = if number * 7 % 30 < 6 { SECOND / 10 } else { 0 };
-            std::thread::sleep(Duration::from_nanos((captured + late + extra - now()).max(0) as u64 * 100));
+            sleep_until(captured + late + extra, &overslept);
             if !run.load(Relaxed) || feed.line.stopping() {
                 return;
             }
@@ -528,7 +548,7 @@ fn a_very_slow_phone_stays_with_the_sound() {
         "{:.2} s, {markers} markers, worst offset {:.1} ms, flashes at {seen:.2?}, clicks at {heard:.2?}, {} frames late",
         saved.duration, worst * 1000.0, studio.engine.snapshot().progress.late
     );
-    assert!(markers >= 3 && worst < 0.05, "{markers} markers, {worst}");
+    assert!(markers >= 3 && worst < 0.05, "{markers} markers, {worst}, devices overslept {} ms", studio.overslept_ms());
 }
 
 #[test]
@@ -1061,7 +1081,7 @@ fn a_take_and_a_stream_run_side_by_side_and_neither_stops_the_other() {
     // for a slow computer that drops frames to show several sync marks.
     let saved = studio.record(Duration::from_secs(8));
     let (count, worst) = worst_sync(&saved.path, f64::from(saved.fps));
-    assert!(count >= 2 && worst < 0.05, "the take drifted while streaming: {count} markers, {worst:.3} s");
+    assert!(count >= 2 && worst < 0.05, "the take drifted while streaming: {count} markers, {worst:.3} s, devices overslept {} ms", studio.overslept_ms());
     assert_eq!(live_state(&studio), "live", "stopping the take touched the stream");
     // Ending the stream mid-take leaves the take alone.
     studio.engine.start(0, false).unwrap();

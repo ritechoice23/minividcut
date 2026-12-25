@@ -179,3 +179,17 @@ test('reused assets stay independent on the timeline, missing assets fail before
     /separate/,
   )
 })
+
+test('a sped-up clip opens in Edits at its speed, with its words, extras and full footage', () => {
+  const track = [cue(word('first', 30, 32), word('second', 32, 34))]
+  const selection = prepareHandoff({ ...clip, rate: 2 }, null, 100, track)
+  const doc = parseEdit(serializeEdit(editFromShort(input, 'landscape', short, selection)))
+  assert.equal(doc.items[0].props.rate, 2)
+  assert.equal(doc.items[0].length, 2)
+  assert.equal(doc.media[0].duration, 4)
+  assert.deepEqual(trackWords(doc, 't1'), [word('first', 0, 1), word('second', 1, 2)])
+  const slow = parseEdit(serializeEdit(editFromShort(input, 'landscape', short, prepareHandoff({ ...clip, rate: 0.5 }, null, 100, track))))
+  assert.equal(slow.items[0].length, 8)
+  const normal = editFromShort(input, 'landscape', short, prepareHandoff(clip, null, 100, track))
+  assert.equal('rate' in (normal.items[0].props ?? {}), false)
+})

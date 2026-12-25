@@ -462,14 +462,76 @@ pub struct ExportOptions {
     framing: Framing,
     position: FramePosition,
     quality: Quality,
-    /// Evens out the loudness of every clip. Off for files from older drafts.
-    #[serde(default, rename = "levelAudio")]
-    level_audio: bool,
+    /// The shorter side of the picture in pixels. Missing means 1080.
+    #[serde(default)]
+    height: Option<u32>,
+    /// Frames per second. Missing keeps the video's own.
+    #[serde(default)]
+    fps: Option<u32>,
+    /// The loudness every clip is brought to, in LUFS. Missing leaves the sound as it is.
+    #[serde(default)]
+    loudness: Option<f64>,
 }
 
-/// Social platforms play at about -14 LUFS, so clips are brought to that.
+/// The size artwork is drawn at, and the export size unless another is chosen.
+const BASE_HEIGHT: u32 = 1080;
+
+impl ExportOptions {
+    fn height(&self) -> u32 {
+        self.height.unwrap_or(BASE_HEIGHT)
+    }
+
+    /// How the file is finished, or why these settings cannot be used.
+    fn finish(&self) -> Result<Finish> {
+        if ![720, 1080, 1440, 2160].contains(&self.height()) {
+            return Err("Choose an export size of 720p, 1080p, 1440p or 4K.".into());
+        }
+        if self.fps.is_some_and(|fps| ![24, 30, 60].contains(&fps)) {
+            return Err("Choose a frame rate of 24, 30 or 60.".into());
+        }
+        if self.loudness.is_some_and(|target| !(-30.0..=-9.0).contains(&target)) {
+            return Err("Choose a loudness between -30 and -9 LUFS.".into());
+        }
+        Ok(Finish {
+            loudness: self.loudness,
+            fps: self.fps,
+            artwork_scale: f64::from(self.height()) / f64::from(BASE_HEIGHT),
+        })
+    }
+}
+
+/// The last choices about a file, after its picture and sound are put together.
+#[derive(Clone, Copy)]
+struct Finish {
+    /// Evens out the sound to this many LUFS, so clips from quiet and loud parts sound alike.
+    loudness: Option<f64>,
+    fps: Option<u32>,
+    /// Caption and design artwork is drawn for a 1080p frame and sized to the frame by this much.
+    artwork_scale: f64,
+}
+
+impl Default for Finish {
+    fn default() -> Self {
+        Self { loudness: None, fps: None, artwork_scale: 1.0 }
+    }
+}
+
+impl Finish {
+    /// Puts artwork over the picture, sized and placed for the exported frame.
+    fn overlay(&self, base: &str, input: usize, (x, y): (u32, u32), rest: &str, label: &str) -> String {
+        let scale = self.artwork_scale;
+        if (scale - 1.0).abs() < 1e-9 {
+            return format!("{base}[{input}:v]overlay=x={x}:y={y}:{rest}[{label}]");
+        }
+        let at = |value: u32| (f64::from(value) * scale).round();
+        format!("[{input}:v]scale=iw*{scale:.6}:ih*{scale:.6}[{label}_art];{base}[{label}_art]overlay=x={}:y={}:{rest}[{label}]", at(x), at(y))
+    }
+}
+
 /// The leveling works at 192 kHz inside, so the sound is brought back to the usual rate after it.
-const LOUDNESS_FILTER: &str = "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000";
+fn loudness_filter(target: f64) -> String {
+    format!("loudnorm=I={target:.1}:TP=-1.5:LRA=11,aresample=48000")
+}
 
 /// The most times one export opens its source. Windows limits how long a command may be, and
 /// every opening repeats the whole path, so a clip with more cuts shares each opening.
@@ -966,11 +1028,16 @@ impl VideoIdentity {
 
 #[cfg(test)]
 #[test]
-fn the_loudness_setting_arrives_from_the_interface() {
-    let sent = r#"{"format":"portrait","framing":"fit","position":{"x":50,"y":50},"quality":"compact","levelAudio":true}"#;
-    assert!(serde_json::from_str::<ExportOptions>(sent).unwrap().level_audio);
-    let older = sent.replace(r#","levelAudio":true"#, "");
-    assert!(!serde_json::from_str::<ExportOptions>(&older).unwrap().level_audio);
+fn size_frame_rate_and_loudness_arrive_from_the_interface() {
+    let sent = r#"{"format":"portrait","framing":"fit","position":{"x":50,"y":50},"quality":"compact","height":1440,"fps":24,"loudness":-16}"#;
+    let options = serde_json::from_str::<ExportOptions>(sent).unwrap();
+    assert_eq!((options.height, options.fps, options.loudness), (Some(1440), Some(24), Some(-16.0)));
+    let plain = sent.replace(r#","height":1440,"fps":24,"loudness":-16"#, "");
+    let options = serde_json::from_str::<ExportOptions>(&plain).unwrap();
+    assert_eq!((options.height(), options.fps, options.loudness), (1080, None, None));
+    for (from, to) in [("1440", "1000"), (":24", ":25"), ("-16", "-3")] {
+        assert!(serde_json::from_str::<ExportOptions>(&sent.replace(from, to)).unwrap().finish().is_err(), "{to}");
+    }
 }
 
 #[cfg(test)]
@@ -1660,19 +1727,26 @@ fn validate_export_footage(clips: &mut [ExportClip], duration: f64, partial: boo
     Ok(())
 }
 
-pub(crate) fn filter(format: Format, framing: Framing, position: FramePosition) -> Result<String> {
-    graded_filter(format, framing, position, None)
+#[cfg(test)]
+fn filter(format: Format, framing: Framing, position: FramePosition) -> Result<String> {
+    graded_filter(format, BASE_HEIGHT, framing, position, None)
+}
+
+/// `height` is the shorter side of the frame.
+pub(crate) fn sized_filter(format: Format, height: u32, framing: Framing, position: FramePosition) -> Result<String> {
+    graded_filter(format, height, framing, position, None)
 }
 
 /// The framing with a clip's colour in it. The bars around a fitted picture stay black, as they do in the preview.
-fn graded_filter(format: Format, framing: Framing, position: FramePosition, grade: Option<&Grade>) -> Result<String> {
+fn graded_filter(format: Format, height: u32, framing: Framing, position: FramePosition, grade: Option<&Grade>) -> Result<String> {
     let FramePosition { x, y } = position;
     if x > 100 || y > 100 {
         return Err("Frame position must be between 0% and 100%.".into());
     }
+    let long = height * 16 / 9;
     let (width, height) = match format {
-        Format::Portrait => (1080, 1920),
-        Format::Landscape => (1920, 1080),
+        Format::Portrait => (height, long),
+        Format::Landscape => (long, height),
     };
     let (scale, frame) = match framing {
         Framing::Fill => (
@@ -1759,7 +1833,7 @@ fn encode_with(
         cancel,
         DEFAULT_JOB_THREADS,
         false,
-        false,
+        Finish::default(),
         1.0,
         on_progress,
     )
@@ -1782,8 +1856,7 @@ fn encode_with_threads(
     threads: usize,
     // Written so it can be read while still being made: pieces are only ever appended.
     fragmented: bool,
-    // Evens out the loudness so clips from quiet and loud parts sound alike.
-    level_audio: bool,
+    finish: Finish,
     // Playback speed of the footage: the file is `clip` length divided by this long.
     rate: f64,
     on_progress: impl Fn(f64),
@@ -1813,7 +1886,7 @@ fn encode_with_threads(
     let duration = (clip.end - clip.start) / rate;
     let sped_filter;
     let filter = if (rate - 1.0).abs() > 1e-9 {
-        let fps = source_frame_rate(path);
+        let fps = finish.fps.map_or_else(|| source_frame_rate(path), f64::from);
         sped_filter = format!("{filter},setpts=PTS/{rate:.6},fps={fps:.3}");
         &sped_filter
     } else {
@@ -1941,7 +2014,8 @@ fn encode_with_threads(
     if let Some(overlay) = captions.overlay {
         let overlay_input = next_input;
         next_input += 1;
-        graph.push(format!("{main_video_label}{filter}[video];[video][{overlay_input}:v]overlay=x={}:y={}:eof_action=pass:repeatlast=0[captioned]", overlay.x, overlay.y));
+        graph.push(format!("{main_video_label}{filter}[video]"));
+        graph.push(finish.overlay("[video]", overlay_input, (overlay.x, overlay.y), "eof_action=pass:repeatlast=0", "captioned"));
         cmd.current_dir(overlay.directory.path()).args([
             "-f",
             "concat",
@@ -1963,10 +2037,7 @@ fn encode_with_threads(
         });
         cmd.args(["-f", "png_pipe"]);
         input(&mut cmd, &design.directory.path().join("0.png"));
-        graph.push(format!(
-            "{base}[{overlay_input}:v]overlay=x={}:y={}:eof_action=repeat:repeatlast=1[designed]",
-            design.x, design.y
-        ));
+        graph.push(finish.overlay(base, overlay_input, (design.x, design.y), "eof_action=repeat:repeatlast=1", "designed"));
         artwork_video = Some("[designed]");
     }
     if let Some(music) = music {
@@ -2025,12 +2096,12 @@ fn encode_with_threads(
         None
     };
     // A sound made inside the graph is leveled there; the source's own sound is leveled on output.
-    let final_audio = match final_audio {
-        Some(label) if level_audio => {
-            graph.push(format!("{label}{LOUDNESS_FILTER}[leveled]"));
+    let final_audio = match (final_audio, finish.loudness) {
+        (Some(label), Some(target)) => {
+            graph.push(format!("{label}{}[leveled]", loudness_filter(target)));
             Some("[leveled]")
         }
-        other => other,
+        (other, _) => other,
     };
     // The graph goes in a file, because it can be longer than a command may be on Windows.
     let mut graph_file = tempfile::NamedTempFile::new().map_err(|error| error.to_string())?;
@@ -2071,8 +2142,11 @@ fn encode_with_threads(
         "-1",
     ])
     .args(&encoder);
-    if level_audio && final_audio.is_none() {
-        cmd.args(["-af", LOUDNESS_FILTER]);
+    if let (Some(target), None) = (finish.loudness, final_audio) {
+        cmd.args(["-af", &loudness_filter(target)]);
+    }
+    if let Some(fps) = finish.fps {
+        cmd.args(["-r", &fps.to_string()]);
     }
     cmd.args([
         "-threads:v",
@@ -2234,7 +2308,7 @@ fn resolve_clip_media(
     assets: &mut AssetCache,
     music_paths: &mut HashMap<MusicTrack, Result<PathBuf>>,
     source_audio: bool,
-    format: Format,
+    options: ExportOptions,
 ) -> Result<ClipMedia> {
     let music = clip
         .music
@@ -2261,7 +2335,7 @@ fn resolve_clip_media(
             })
         })
         .transpose()?;
-    let assembly = bookends::resolve(&clip.bookends, assets, source_audio, format)?;
+    let assembly = bookends::resolve(&clip.bookends, assets, source_audio, options.format, options.height())?;
     Ok(ClipMedia { music, assembly })
 }
 
@@ -2277,7 +2351,8 @@ fn encode_batch(
     workers: usize,
     mut progress: impl FnMut(Progress),
 ) -> Result<Vec<ClipExport>> {
-    let filter = filter(options.format, options.framing, options.position)?;
+    let finish = options.finish()?;
+    let filter = sized_filter(options.format, options.height(), options.framing, options.position)?;
     let matrix = if clips.iter().all(|clip| clip.color.is_empty()) { "" } else { source_color_matrix(path) };
     let stem: String = path
         .file_stem()
@@ -2312,7 +2387,7 @@ fn encode_batch(
             let graded;
             let filter = match grade(&clip.color, matrix)? {
                 Some(grade) => {
-                    graded = graded_filter(options.format, options.framing, options.position, Some(&grade))?;
+                    graded = graded_filter(options.format, options.height(), options.framing, options.position, Some(&grade))?;
                     &graded
                 }
                 None => &filter,
@@ -2379,7 +2454,7 @@ fn encode_batch(
                     stop,
                     job_threads,
                     growth.is_some(),
-                    options.level_audio,
+                    finish,
                     export_rate(clip.rate),
                     |fraction| {
                         if fraction > furthest.get() {
@@ -2526,7 +2601,7 @@ fn render_edit_clip(
     encode_with_threads(
         &path, range, (parts.len() > 1).then_some(parts.as_slice()), filter,
         Quality::Compatible.args(), &file, CaptionLayers::default(), None, None,
-        cancel, threads_per_job(cpus, 1), false, false, 1.0, progress,
+        cancel, threads_per_job(cpus, 1), false, Finish::default(), 1.0, progress,
     )?;
     let info = probe(file.to_path_buf())?;
     check_export(cancel)?;
@@ -2560,7 +2635,7 @@ pub async fn clip_to_edit(
         let _job = ExportJob(&exports.batch);
         let _ = progress.send(0.0);
         let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("edit-clips");
-        let frame = filter(options.format, options.framing, options.position)?;
+        let frame = sized_filter(options.format, BASE_HEIGHT, options.framing, options.position)?;
         let (file, info) = render_edit_clip(&path, parts, duration, &frame, &dir, &cancel, |fraction| {
             let _ = progress.send(fraction);
         })?;
@@ -2601,6 +2676,7 @@ pub async fn export_clips(
             });
         }
         let _job = ExportJob(&exports.batch);
+        options.finish()?;
         let _ = progress.send(None);
         let path = source(&path)?;
         if !duration.is_finite() || duration <= 0.0 {
@@ -2685,7 +2761,7 @@ pub async fn export_clips(
                     &mut assets,
                     &mut music_paths,
                     source_audio,
-                    options.format,
+                    options,
                 )
             })
             .collect::<Vec<_>>();
@@ -2869,7 +2945,7 @@ mod tests {
                 ExportOptions {
                     format: Format::Landscape, framing: Framing::Fill,
                     position: FramePosition { x: 50, y: 50 },
-                    quality: Quality::Compact, level_audio: false,
+                    quality: Quality::Compact, height: None, fps: None, loudness: None,
                 },
                 None, &EncoderCache::default(), &AtomicBool::new(false), &ExportControl::default(), 1, |_| {},
             ).unwrap();
@@ -3035,7 +3111,7 @@ mod tests {
             &AtomicBool::new(false),
             DEFAULT_JOB_THREADS,
             false,
-            false,
+            Finish::default(),
             rate,
             |_| {},
         )
@@ -3107,6 +3183,56 @@ mod tests {
     }
 
     #[test]
+    fn a_clip_exports_at_the_chosen_size_frame_rate_and_loudness() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = joined_test_source(folder.path(), "320x180", 4, true);
+        let export = |title: &str, change: &dyn Fn(&mut ExportOptions)| {
+            let mut options = compact_landscape();
+            change(&mut options);
+            let clips = [plain_export_clip(0.0, 3.0, title)];
+            let units = [AtomicBool::new(false)];
+            // An empty list of hardware encoders, so every computer makes these the same way.
+            let encoders = Mutex::new(HashMap::from([((options.quality, options.format), Vec::new())]));
+            let made = encode_batch(&source, folder.path(), &clips, options, None, &encoders, &AtomicBool::new(false),
+                &ExportControl { units: &units, stream: None }, 1, |_| {});
+            made.map(|states| match states.into_iter().next() {
+                Some(ClipExport::Saved { path, .. }) => PathBuf::from(path),
+                _ => panic!("{title} was not saved"),
+            })
+        };
+        let size = |path: &Path| probe(path.to_path_buf()).map(|info| (info.width, info.height)).unwrap();
+        let small = export("Small", &|options| { options.height = Some(720); options.fps = Some(24); options.loudness = Some(-23.0); }).unwrap();
+        assert_eq!(size(&small), (1280, 720));
+        let frames: f64 = stream_fact(&small, "v:0", "stream=nb_read_frames", true).parse().unwrap();
+        assert!((frames - 72.0).abs() <= 1.0, "{frames} frames");
+        let tall = export("Tall", &|options| { options.format = Format::Portrait; options.height = Some(1440); options.loudness = Some(-14.0); }).unwrap();
+        assert_eq!(size(&tall), (1440, 2560));
+        let loudness = |path: &Path| crate::edit_assets::measure_loudness(path, 0.0, 3.0).unwrap().unwrap();
+        let gap = loudness(&tall) - loudness(&small);
+        assert!((gap - 9.0).abs() < 2.0, "the two loudness targets are 9 apart, got {gap}");
+        assert!(export("Odd", &|options| options.height = Some(1000)).is_err());
+    }
+
+    /// Captions and designs are drawn for a 1080p frame, so another size must move and resize them with it.
+    #[test]
+    fn artwork_keeps_its_place_and_share_of_the_frame_at_every_size() {
+        let finish = |height| ExportOptions { height: Some(height), ..compact_landscape() }.finish().unwrap();
+        assert_eq!(finish(1080).overlay("[a]", 1, (100, 60), "eof_action=pass", "b"), "[a][1:v]overlay=x=100:y=60:eof_action=pass[b]");
+        assert_eq!(finish(2160).overlay("[a]", 1, (100, 60), "eof_action=pass", "b"),
+            "[1:v]scale=iw*2.000000:ih*2.000000[b_art];[a][b_art]overlay=x=200:y=120:eof_action=pass[b]");
+        let folder = tempfile::tempdir().unwrap();
+        let picture = folder.path().join("out.png");
+        // A white 200x100 box at 300,150 on black, exported at 720p, covers two thirds of that at 200,100.
+        let graph = format!("{};[done]null[out]", finish(720).overlay("[0:v]", 1, (300, 150), "eof_action=repeat", "done"));
+        output(ffmpeg().args(["-f", "lavfi", "-i", "color=black:s=1280x720:d=1", "-f", "lavfi", "-i", "color=white:s=200x100:d=1"])
+            .args(["-filter_complex", &graph, "-map", "[out]", "-frames:v", "1"]).arg(&picture), "ffmpeg", "Could not draw").unwrap();
+        let light = |x: u32, y: u32| output(ffmpeg().arg("-i").arg(&picture)
+            .args(["-vf", &format!("crop=2:2:{x}:{y},format=gray"), "-f", "rawvideo", "pipe:1"]), "ffmpeg", "Could not read").unwrap().stdout[0];
+        assert!(light(204, 104) > 200 && light(326, 160) > 200, "the box is inside its place");
+        assert!(light(192, 104) < 50 && light(340, 104) < 50 && light(204, 172) < 50, "and nowhere else");
+    }
+
+    #[test]
     fn a_clip_exports_with_the_colors_its_preview_shows() {
         // Sepia, more saturation, a turn of the hue, less contrast and more brightness, as `colorSteps` sends them.
         let steps: Vec<ColorStep> = serde_json::from_value(serde_json::json!([
@@ -3137,7 +3263,7 @@ mod tests {
             let frame = |color: Vec<ColorStep>, title: &str| {
                 let clips = [ExportClip { color, ..plain_export_clip(0.0, 0.5, title) }];
                 let result = encode_batch(&source, folder.path(), &clips,
-                    ExportOptions { format: Format::Portrait, framing: Framing::Fit, position: FramePosition { x: 50, y: 50 }, quality: Quality::Lossless, level_audio: false },
+                    ExportOptions { format: Format::Portrait, framing: Framing::Fit, position: FramePosition { x: 50, y: 50 }, quality: Quality::Lossless, height: None, fps: None, loudness: None, },
                     None, &EncoderCache::default(), &AtomicBool::new(false), &ExportControl::default(), 1, |_| {}).unwrap();
                 assert!(matches!(result[0], ClipExport::Saved { .. }));
                 let mut read = ffmpeg();
@@ -3755,7 +3881,7 @@ mod tests {
                 &AtomicBool::new(false),
                 DEFAULT_JOB_THREADS,
                 false,
-                false,
+                Finish::default(),
                 1.0,
                 |_| {},
             )
@@ -3809,7 +3935,7 @@ mod tests {
                 &AtomicBool::new(false),
                 DEFAULT_JOB_THREADS,
                 false,
-                true,
+                Finish { loudness: Some(-14.0), ..Finish::default() },
                 1.0,
                 |_| {},
             )
@@ -3860,7 +3986,7 @@ mod tests {
                 &AtomicBool::new(false),
                 DEFAULT_JOB_THREADS,
                 false,
-                false,
+                Finish::default(),
                 1.0,
                 |_| {},
             )
@@ -3882,7 +4008,7 @@ mod tests {
         let destination = folder.path().join("cuts.mp4");
         encode_with_threads(
             &source, Clip { start: 0.0, end: 20.0 }, Some(&parts), "scale=320:180", Quality::Compact.args(), &destination,
-            CaptionLayers::default(), None, None, &AtomicBool::new(false), DEFAULT_JOB_THREADS, false, true, 1.0, |_| {},
+            CaptionLayers::default(), None, None, &AtomicBool::new(false), DEFAULT_JOB_THREADS, false, Finish { loudness: Some(-14.0), ..Finish::default() }, 1.0, |_| {},
         ).unwrap();
         let info = probe(destination.clone()).unwrap();
         assert!((info.duration - 20.0).abs() < 0.2, "got {}", info.duration);
@@ -3927,7 +4053,7 @@ mod tests {
             &cancel,
             DEFAULT_JOB_THREADS,
             false,
-            false,
+            Finish::default(),
             1.0,
             |fraction| {
                 seen.borrow_mut().push(fraction);
@@ -3963,7 +4089,7 @@ mod tests {
             framing: Framing::Fill,
             position: FramePosition { x: 50, y: 50 },
             quality: Quality::Compatible,
-            level_audio: false,
+            height: None, fps: None, loudness: None,
         }
     }
 
@@ -4166,7 +4292,7 @@ mod tests {
                 "outro": { "path": outro, "transition": effect }
             }))
             .unwrap();
-            let assembly = bookends::resolve(&settings, &mut cache, false, Format::Landscape)
+            let assembly = bookends::resolve(&settings, &mut cache, false, Format::Landscape, BASE_HEIGHT)
                 .unwrap()
                 .unwrap();
             let destination = directory.path().join(format!("{effect}.mp4"));
@@ -4254,7 +4380,7 @@ mod tests {
             &settings,
             &mut AssetCache::default(),
             false,
-            Format::Landscape,
+            Format::Landscape, BASE_HEIGHT,
         )
         .unwrap()
         .unwrap();
@@ -4360,7 +4486,7 @@ mod tests {
                 framing: Framing::Fill,
                 position: FramePosition { x: 50, y: 50 },
                 quality: Quality::Compact,
-                level_audio: false,
+                height: None, fps: None, loudness: None,
             },
             None,
             &EncoderCache::default(),
@@ -4495,7 +4621,7 @@ mod tests {
                 framing: Framing::Fill,
                 position: FramePosition { x: 50, y: 50 },
                 quality: Quality::Compact,
-                level_audio: false,
+                height: None, fps: None, loudness: None,
             },
             None,
             &EncoderCache::default(),
@@ -4603,7 +4729,7 @@ mod tests {
             &bookends,
             &mut AssetCache::default(),
             false,
-            Format::Landscape,
+            Format::Landscape, BASE_HEIGHT,
         )
         .unwrap();
         let exported = folder.path().join("Full.mp4");
@@ -4623,7 +4749,7 @@ mod tests {
             &AtomicBool::new(false),
             DEFAULT_JOB_THREADS,
             false,
-            false,
+            Finish::default(),
             1.0,
             |_| {},
         )
@@ -4730,7 +4856,7 @@ mod tests {
                 framing: Framing::Fit,
                 position: FramePosition { x: 50, y: 50 },
                 quality: Quality::Compatible,
-                level_audio: false,
+                height: None, fps: None, loudness: None,
             },
             None,
             &cache,
@@ -4914,7 +5040,7 @@ mod tests {
                 framing: Framing::Fit,
                 position: FramePosition { x: 50, y: 50 },
                 quality: Quality::Lossless,
-                level_audio: false,
+                height: None, fps: None, loudness: None,
             },
             None,
             &EncoderCache::default(),

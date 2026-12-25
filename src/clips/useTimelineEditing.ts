@@ -32,7 +32,7 @@ import { useTimelineMarks } from './useTimelineMarks'
 import { useFraming } from './useFraming'
 
 export type TimelineEditingContext = {
-  activeFormat: { ratio: string; aspect: number; size: string; label: string; icon: LucideIcon; } | { ratio: string; aspect: number; size: string; label: string; icon: LucideIcon; }
+  activeFormat: { ratio: string; aspect: number; label: string; icon: LucideIcon }
   localDesign: DesignLayer[] | undefined
   resetWheelZoom: () => void
   sendSpeakerCancellation: (jobId: string) => void

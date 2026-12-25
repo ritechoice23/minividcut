@@ -102,7 +102,7 @@ export function useClipMusic(context: ClipMusicContext) {
   }, [syncMusic, musicPath])
 
   // Plays the footage at the selected clip's speed only while the playhead is inside it; outside the clip it is normal.
-  // The joined preview (intro, outro or cuts) is drawn by its own clock and plays at normal speed.
+  // The joined preview (intro, outro or cuts) has its own clock and sets the speed of each part itself.
   useEffect(() => {
     const player = video.current
     if (!player) return

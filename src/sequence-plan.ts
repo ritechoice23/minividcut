@@ -4,6 +4,7 @@ import type { Framing, FramePosition } from './framing'
 import type { Music } from './music'
 import type { CaptionTrack } from './captions'
 import { captionsForKept } from './captions.ts'
+import { captionsAtSpeed, clipRate, outputSeconds, type RatedRange } from './clip-speed.ts'
 
 // Mirrors src-tauri/src/bookends.rs so browser previews and FFmpeg exports use
 // the same segment lengths, overlap caps and transition positions.
@@ -25,7 +26,8 @@ export type PlanLayer = {
   overlap: number
 }
 
-export type MainSegment = { start: number; sourceStart: number; length: number }
+/** `length` is how long the part plays; at another speed it covers `length * rate` seconds of source. */
+export type MainSegment = { start: number; sourceStart: number; length: number; rate: number }
 
 export type CompositionPlan = {
   total: number
@@ -55,7 +57,7 @@ export function buildCompositionPlan({
 }: {
   path: string
   range: Range
-  segments?: Range[]
+  segments?: RatedRange[]
   bookends: Bookends
   media: Record<string, BookendMedia>
   format: Format
@@ -66,10 +68,10 @@ export function buildCompositionPlan({
   musicPath: string
   muted: boolean
 }): CompositionPlan {
-  const sourceSegments = (segments?.length ? segments : [range])
-    .map(segment => ({ start: segment.start, end: segment.end }))
+  const sourceSegments = (segments?.length ? segments : [range] as RatedRange[])
+    .map(segment => ({ start: segment.start, end: segment.end, rate: clipRate(segment) }))
     .sort((first, second) => first.start - second.start)
-  const mainLength = Math.max(0.05, sourceSegments.reduce((total, segment) => total + segment.end - segment.start, 0))
+  const mainLength = Math.max(0.05, sourceSegments.reduce((total, segment) => total + outputSeconds(segment, segment), 0))
   const mainFrames = frames(mainLength)
   const introInfo = bookends.intro
   const outroInfo = bookends.outro
@@ -89,8 +91,8 @@ export function buildCompositionPlan({
   const mainSegments: MainSegment[] = []
   let segmentStart = mainStart
   for (const segment of sourceSegments) {
-    const length = segment.end - segment.start
-    mainSegments.push({ start: segmentStart, sourceStart: segment.start, length })
+    const length = outputSeconds(segment, segment)
+    mainSegments.push({ start: segmentStart, sourceStart: segment.start, length, rate: segment.rate })
     segmentStart += length
   }
 
@@ -110,26 +112,28 @@ export function buildCompositionPlan({
       position: outroInfo.position, preview: outroMedia.preview,
       length: outroLength, start: outroStart, overlap: seconds(lastOverlap),
     } : null,
-    captions: captionsForKept(captions, sourceSegments), music, musicPath, muted,
+    captions: captionsAtSpeed(captionsForKept(captions, sourceSegments), sourceSegments), music, musicPath, muted,
   }
 }
 
+/** Where a part's footage ends in the source. */
+const sourceEnd = (segment: MainSegment) => segment.sourceStart + segment.length * segment.rate
+
 /** Inverse of the main-layer mapping: where a source-time position plays. */
 export function sourceToPlanTime(plan: CompositionPlan, sourceTime: number) {
-  const segments = plan.main.segments?.length ? plan.main.segments
-    : [{ start: plan.main.start, sourceStart: plan.main.sourceStart, length: plan.main.length }]
+  const segments = plan.main.segments
   const first = segments[0]
   const last = segments[segments.length - 1]
   if (sourceTime <= first.sourceStart) return Math.max(0, Math.min(plan.total, sourceTime))
   for (const segment of segments) {
     if (sourceTime < segment.sourceStart) return segment.start
-    if (sourceTime >= segment.sourceStart && sourceTime <= segment.sourceStart + segment.length) {
-      return segment.start + (sourceTime - segment.sourceStart)
+    if (sourceTime >= segment.sourceStart && sourceTime <= sourceEnd(segment)) {
+      return segment.start + (sourceTime - segment.sourceStart) / segment.rate
     }
   }
   return Math.min(
     plan.total,
-    last.start + last.length + Math.max(0, sourceTime - (last.sourceStart + last.length)),
+    last.start + last.length + Math.max(0, sourceTime - sourceEnd(last)),
   )
 }
 
@@ -139,8 +143,8 @@ export function mainSegmentAt(plan: CompositionPlan, time: number) {
 
 export function mainClockTime(plan: CompositionPlan, time: number, sourceTime: number) {
   const part = mainSegmentAt(plan, time)
-  if (!part || sourceTime < part.sourceStart || sourceTime >= part.sourceStart + part.length) return undefined
-  return part.start + sourceTime - part.sourceStart
+  if (!part || sourceTime < part.sourceStart || sourceTime >= sourceEnd(part)) return undefined
+  return part.start + (sourceTime - part.sourceStart) / part.rate
 }
 
 export type LayerState = { active: boolean; local: number; alpha: number; slide: number }
@@ -151,7 +155,7 @@ export function planSourceTime(plan: CompositionPlan, time: number) {
   if (state.active) return state.local
   if (time < plan.main.start) return plan.main.sourceStart
   const last = plan.main.segments.at(-1)
-  return last ? last.sourceStart + last.length : plan.main.sourceStart + plan.main.length
+  return last ? sourceEnd(last) : plan.main.sourceStart + plan.main.length
 }
 
 export function layerState(layer: PlanLayer | 'main', plan: CompositionPlan, time: number): LayerState {
@@ -169,7 +173,7 @@ export function layerState(layer: PlanLayer | 'main', plan: CompositionPlan, tim
       ?? plan.main.segments[plan.main.segments.length - 1]
     return {
       active: true,
-      local: segment ? segment.sourceStart + clamp(time - segment.start, 0, segment.length) : plan.main.sourceStart,
+      local: segment ? segment.sourceStart + clamp(time - segment.start, 0, segment.length) * segment.rate : plan.main.sourceStart,
       alpha: fadeIn * fadeOut,
       slide: slideIn + slideOut,
     }

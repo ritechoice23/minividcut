@@ -78,7 +78,7 @@ pub async fn edit_loudness(app: AppHandle, path: PathBuf, start: f64, seconds: f
     video::background(move || measure_loudness(&video::source(&path)?, start, seconds)).await
 }
 
-fn measure_loudness(path: &std::path::Path, start: f64, seconds: f64) -> Result<Option<f64>, String> {
+pub(crate) fn measure_loudness(path: &std::path::Path, start: f64, seconds: f64) -> Result<Option<f64>, String> {
     let mut cmd = video::ffmpeg();
     // The result is written to the log, which is otherwise kept to errors.
     cmd.args(["-nostats", "-loglevel", "info", "-ss", &start.to_string(), "-t", &seconds.to_string()]);

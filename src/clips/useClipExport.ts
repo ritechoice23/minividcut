@@ -7,6 +7,7 @@ import { prepareCaptionOverlay, prepareDesignOverlay } from '../caption-export'
 import { captionSlice, clipsNeedingCaptions } from '../captions'
 import { clipSegments, keptDuration, type Clip, type Range } from '../clip'
 import { prepareClipExport } from '../clip-export'
+import { outputOptions } from '../clip-output'
 import { clipRate, outputSeconds, scaleCaptions } from '../clip-speed'
 import { designLayersFor, designVisible } from '../design-layers'
 import { footageOf } from '../duplicates'
@@ -67,7 +68,7 @@ export function useClipExport(context: ClipExportContext) {
       activeCaptions, rangeCaptions: draftCaptions.range, design: draftDesign })
     if (!plan) return
     const { batch, joined: isJoined } = plan
-    const options = { format: draftFormat, framing: draftFraming, position: positions[draftFormat], quality: draftQuality, levelAudio: preferences.levelAudio }
+    const options = { format: draftFormat, framing: draftFraming, position: positions[draftFormat], quality: draftQuality, ...outputOptions(preferences) }
     exportLock.current = true
     setNotice(skippedNotice(plan.skipped))
     setEditStatus('')
@@ -264,7 +265,7 @@ export function useClipExport(context: ClipExportContext) {
     const states = new Map(exportBatch?.ranges.map((clip, index) => [clip.id, exportBatch.states[index]]))
     const clipRows = clips.map((clip, index) => ({
       id: clip.id, title: clipName(clip), number: index + 1,
-      duration: clipSegments(clip).reduce((sum, part) => sum + part.end - part.start, 0),
+      duration: clipSegments(clip).reduce((sum, part) => sum + outputSeconds(part, clip), 0),
       thumbnail: clipFrames[clip.start], needsCaptions: clipsNeedingCaptions([clip]).length > 0,
       state: states.get(clip.id), publish: publisher.byClip.get(clip.id),
       publishTitle: defaultPublishTitle({ title: clip.title, whole: false }, baseName, index + 1),

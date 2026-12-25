@@ -8,7 +8,7 @@ import { useSession } from './session-store'
 import { setNotice } from './ui-store'
 import { selectBusy, setExportChecked, setExportOpen, useExportState } from './export-store'
 import { selectSelectedClip, useClipDocument } from './document-store'
-import { setFormat, setQuality, setSettingsOpen, setSettingsSection, useApp } from '../app-store'
+import { setFormat, setPreferences, setQuality, setSettingsOpen, setSettingsSection, useApp } from '../app-store'
 import { useExportSummary } from './derived'
 import { clipActions } from './action-registry'
 import { useActiveFormat } from './ViewerParts'
@@ -37,7 +37,7 @@ export function ClipsExportDialog(props: ClipsExportDialogProps) {
   return (
     <ExportDialog open={exportOpen} items={exportItems} checked={checkedExports} aspect={activeFormat.aspect}
       episodeUrl={source?.episodeUrl} episodeProjectId={source?.episodeProjectId}
-      selectedId={selectedClip?.id ?? null} format={draftFormat} quality={draftQuality} folder={exportFolder}
+      selectedId={selectedClip?.id ?? null} format={draftFormat} quality={draftQuality} output={preferences} onOutput={output => setPreferences({ ...preferences, ...output })} folder={exportFolder}
       fileNameParts={preferences.fileNameParts} running={busy} canceling={cancelingExport} summary={summary && (busy || exportIsCurrent) ? summary : null}
       publish={{
         configured: publisher.configured, accounts: publisher.accounts, selected: publisher.selectedKeys, onToggleTarget: publisher.toggleTarget,

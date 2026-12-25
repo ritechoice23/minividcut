@@ -3,6 +3,7 @@ import type { ReactNode, Ref } from 'react'
 import { useEditor } from './editor-store'
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import type { Range } from './clip'
+import type { RatedRange } from './clip-speed'
 import type { Bookends } from './bookends'
 import type { CaptionTrack } from './captions'
 import { captionAt } from './captions'
@@ -16,7 +17,8 @@ import type { BookendMedia, CompositionPlan, Format, LayerState, MainSegment } f
 export type Sequence = {
   path: string
   range: Range
-  segments?: Range[]
+  /** The footage to play back to back, each part at its own speed. */
+  segments?: RatedRange[]
   captions?: CaptionTrack
   music: Music | null
   musicPath: string
@@ -125,6 +127,8 @@ export function useSequenceCompositor(key: string, onError: (message: string) =>
     // A cut always seeks, even if its source gap is shorter than the usual drift threshold.
     if (lastMainSegment.current !== segment) visible.current.main = false
     lastMainSegment.current = segment
+    const rate = segment?.rate ?? 1
+    if (mainRef.current && mainRef.current.playbackRate !== rate) mainRef.current.playbackRate = rate
     applyLayer(mainRef.current, main, main.local, 'main', false, mainLayerRef.current)
     if (mainRef.current && main.active) mainRef.current.style.filter = colorRef.current?.(main.local) ?? ''
     if (current.intro) {

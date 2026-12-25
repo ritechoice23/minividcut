@@ -100,10 +100,21 @@ test('the graphics card is used for on-device AI unless turned off', () => {
   assert.equal(parsePreferences(JSON.stringify({ aiUseGpu: 'no' })).aiUseGpu, true)
 })
 
-test('loudness leveling is on unless the person turned it off', () => {
-  assert.equal(parsePreferences(null).levelAudio, true)
-  assert.equal(parsePreferences('{"levelAudio":false}').levelAudio, false)
-  assert.equal(parsePreferences('{"levelAudio":"no"}').levelAudio, true)
+test('clips are leveled for social apps unless the person turned that off, before or since there was a choice', () => {
+  const loudness = saved => parsePreferences(JSON.stringify(saved)).clipLoudness
+  assert.equal(parsePreferences(null).clipLoudness, -14)
+  assert.equal(loudness({ levelAudio: true }), -14)
+  assert.equal(loudness({ levelAudio: false }), 0)
+  assert.equal(loudness({ levelAudio: false, clipLoudness: -16 }), -16)
+  assert.equal(loudness({ clipLoudness: 0 }), 0)
+  assert.equal(loudness({ clipLoudness: 5 }), -14)
+})
+
+test('clip size and frame rate are kept, and an unusable one goes back to the standard', () => {
+  const kept = parsePreferences(JSON.stringify({ clipResolution: 2160, clipFps: 24 }))
+  assert.deepEqual([kept.clipResolution, kept.clipFps], [2160, 24])
+  const odd = parsePreferences(JSON.stringify({ clipResolution: 999, clipFps: 25 }))
+  assert.deepEqual([odd.clipResolution, odd.clipFps], [1080, 0])
 })
 
 test('videos are transcribed automatically unless switched off', () => {

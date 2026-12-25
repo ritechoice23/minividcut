@@ -1,3 +1,4 @@
+import { STANDARD_OUTPUT, type ClipOutput } from './clip-output.ts'
 import { DEFAULT_SWITCHES, parseSwitches, type EditSwitches } from './edit-capabilities.ts'
 import { parseKeyMap } from './shared/keys.ts'
 
@@ -29,13 +30,11 @@ export const PRIVACIES: readonly Privacy[] = ['private', 'unlisted', 'public']
 export type Destination = 'youtube' | 'tiktok' | 'facebook' | 'instagram'
 export const DESTINATIONS: readonly Destination[] = ['youtube', 'tiktok', 'facebook', 'instagram']
 
-export type Preferences = {
+export type Preferences = ClipOutput & {
   defaultFormat: Format
   defaultQuality: Quality
   fileNameParts: FileNameParts
   openFolderAfterExport: boolean
-  /** Brings every exported clip to the same loudness so none is much quieter than the rest. */
-  levelAudio: boolean
   backgroundUpdates: boolean
   snapDefault: boolean
   /** Transcribe every video as soon as it opens, so words are ready without pressing Transcribe. */
@@ -112,7 +111,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   defaultQuality: 'compact',
   fileNameParts: { video: false, number: false, title: true },
   openFolderAfterExport: false,
-  levelAudio: true,
+  ...STANDARD_OUTPUT,
   backgroundUpdates: true,
   snapDefault: true,
   autoTranscribe: true,
@@ -248,7 +247,10 @@ export function parsePreferences(raw: string | null): Preferences {
     defaultQuality: pick(saved.defaultQuality, QUALITIES, base.defaultQuality),
     fileNameParts: parseFileNameParts(saved),
     openFolderAfterExport: flag(saved.openFolderAfterExport, base.openFolderAfterExport),
-    levelAudio: flag(saved.levelAudio, base.levelAudio),
+    clipResolution: pick(saved.clipResolution, [720, 1080, 1440, 2160], base.clipResolution),
+    clipFps: pick(saved.clipFps, [0, 24, 30, 60], base.clipFps),
+    // Before there was a choice of loudness, evening it out was on or off.
+    clipLoudness: pick(saved.clipLoudness, [0, -14, -16, -23], saved.levelAudio === false ? 0 : base.clipLoudness),
     backgroundUpdates: flag(saved.backgroundUpdates, base.backgroundUpdates),
     snapDefault: flag(saved.snapDefault, base.snapDefault),
     autoTranscribe: flag(saved.autoTranscribe, base.autoTranscribe),

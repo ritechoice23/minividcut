@@ -51,8 +51,8 @@ test('a clip with internal cuts previews its segments back to back', () => {
     segments: [{ start: 10, end: 12 }, { start: 13, end: 14 }], bookends: {} })
   assert.equal(plan.total, 3)
   assert.deepEqual(plan.main.segments, [
-    { start: 0, sourceStart: 10, length: 2 },
-    { start: 2, sourceStart: 13, length: 1 },
+    { start: 0, sourceStart: 10, length: 2, rate: 1 },
+    { start: 2, sourceStart: 13, length: 1, rate: 1 },
   ])
   assert.equal(layerState('main', plan, 1.5).local, 11.5)
   assert.equal(layerState('main', plan, 2.5).local, 13.5, 'playback jumps over the removed middle')
@@ -121,4 +121,21 @@ test('layer states expose crossfade alpha, slide travel and source-local time', 
   assert.equal(outroLayerState(plan, 3.25).alpha, 0.5)
   assert.equal(outroLayerState(plan, 3.25).slide, 50)
   assert.equal(outroLayerState(plan, 3).slide, 100)
+})
+
+test('a sped-up clip previews as long as its exported file, and its clock maps both ways', () => {
+  const plan = buildCompositionPlan({ ...base, bookends: { intro: { path: 'intro.mp4', name: 'intro', transition: 'cut' } },
+    segments: [{ start: 10, end: 14, rate: 2 }, { start: 20, end: 21, rate: 0.5 }] })
+  assert.equal(plan.main.start, 2)
+  assert.equal(plan.main.length, 4)
+  assert.equal(plan.total, 6)
+  // One second into the first part is two seconds of footage; one second into the second is half of one.
+  assert.equal(layerState('main', plan, 3).local, 12)
+  assert.equal(layerState('main', plan, 5).local, 20.5)
+  for (const time of [2.5, 3, 4.5, 5.5]) {
+    const source = planSourceTime(plan, time)
+    assert.equal(sourceToPlanTime(plan, source), time)
+    assert.equal(mainClockTime(plan, time, source), time)
+  }
+  assert.equal(planSourceTime(plan, 6), 21)
 })

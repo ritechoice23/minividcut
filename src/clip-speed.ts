@@ -3,7 +3,7 @@
 // slower, is shorter or longer, so the export maps clip-relative seconds to file seconds by dividing by the rate.
 
 import type { CaptionTrack } from './captions.ts'
-import type { Clip, Range } from './clip.ts'
+import { clipSegments, type Clip, type Range } from './clip.ts'
 
 export const CLIP_SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4] as const
 export const MIN_RATE = 0.25
@@ -30,6 +30,47 @@ export function scaleCaptions(track: CaptionTrack | undefined, rate: number): Ca
   if (!track || rate === 1 || !(rate > 0)) return track
   const scale = <T extends Range>(item: T) => ({ ...item, start: item.start / rate, end: item.end / rate })
   return { ...track, cues: track.cues.map(cue => ({ ...scale(cue), ...(cue.words ? { words: cue.words.map(scale) } : {}) })) }
+}
+
+/** A stretch of source footage and the speed it plays at; no `rate` means normal speed. */
+export type RatedRange = Range & { rate?: number }
+
+/** The ranges with each part that belongs to one of these clips playing at that clip's speed. */
+export function atClipSpeed(ranges: readonly Range[], clips: readonly Clip[]): RatedRange[] {
+  if (clips.every(clip => clipRate(clip) === 1)) return [...ranges]
+  const owned = clips.flatMap(clip => clipSegments(clip).map(part => ({ start: part.start, end: part.end, rate: clipRate(clip) })))
+  const edges = [...new Set(owned.flatMap(part => [part.start, part.end]))].sort((first, second) => first - second)
+  return ranges.flatMap(range => {
+    const marks = [range.start, ...edges.filter(edge => edge > range.start && edge < range.end), range.end]
+    const parts: RatedRange[] = []
+    for (let index = 1; index < marks.length; index++) {
+      const [start, end] = [marks[index - 1], marks[index]]
+      const middle = (start + end) / 2
+      const rate = owned.find(part => middle >= part.start && middle < part.end)?.rate ?? 1
+      const last = parts.at(-1)
+      // Footage that carries on at the same speed stays one part, so the preview does not seek inside it.
+      if (last && clipRate(last) === rate) last.end = end
+      else parts.push({ start, end, ...(rate === 1 ? {} : { rate }) })
+    }
+    return parts
+  })
+}
+
+/** Captions on joined footage moved to when each part really plays, where parts can have different speeds. */
+export function captionsAtSpeed(track: CaptionTrack | undefined, parts: readonly RatedRange[]): CaptionTrack | undefined {
+  if (!track || parts.every(part => clipRate(part) === 1)) return track
+  const playedAt = (time: number) => {
+    let [footage, played] = [0, 0]
+    for (const part of parts) {
+      const length = part.end - part.start
+      if (time <= footage + length) return played + (time - footage) / clipRate(part)
+      footage += length
+      played += length / clipRate(part)
+    }
+    return played
+  }
+  const move = <T extends Range>(item: T) => ({ ...item, start: playedAt(item.start), end: playedAt(item.end) })
+  return { ...track, cues: track.cues.map(cue => ({ ...move(cue), ...(cue.words ? { words: cue.words.map(move) } : {}) })) }
 }
 
 /** "2×", "0.5×": how a speed reads on a button or a badge. */

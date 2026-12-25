@@ -3,6 +3,8 @@ import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useState } from 'react'
 import { ArrowDownToLine, CalendarClock, Check, ChevronDown, ChevronRight, Copy, ExternalLink, FolderOpen, Link, LoaderCircle, Monitor, Smartphone, Subtitles, TriangleAlert, Upload, X } from 'lucide-react'
 import { clipDuration } from './clip'
+import { ClipOutputFields } from './ClipOutputFields'
+import { frameSize, type ClipOutput } from './clip-output'
 import { exportPlan } from './export-plan'
 import { fileSize } from './export-progress'
 import type { ExportState } from './export-progress'
@@ -267,15 +269,16 @@ function ProgressRow({ label, detail, percent, problems, channel }: {
 // always says what will happen, and it never blocks editing: closing the window
 // leaves the export (and any uploads) running.
 export function ExportDialog({
-  open, items, checked, aspect, selectedId, format, quality, folder, fileNameParts, running, canceling, summary, publish, episodeUrl, episodeProjectId,
-  onClose, onToggle, onCheckAll, onFormat, onQuality, onChangeFolder, onExport, onCancel, onShowFolder, onAddCaptions, onCancelClip,
+  open, items, checked, aspect, selectedId, format, quality, output, folder, fileNameParts, running, canceling, summary, publish, episodeUrl, episodeProjectId,
+  onClose, onToggle, onCheckAll, onFormat, onQuality, onOutput, onChangeFolder, onExport, onCancel, onShowFolder, onAddCaptions, onCancelClip,
 }: {
   open: boolean; items: ExportItem[]; checked: Set<number>; aspect: number; selectedId: number | null
-  format: Format; quality: Quality; folder: string; fileNameParts: FileNameParts
+  format: Format; quality: Quality; output: ClipOutput; folder: string; fileNameParts: FileNameParts
   running: boolean; canceling: boolean; summary: ExportSummary | null; publish: PublishPanel
   episodeUrl?: string; episodeProjectId?: string
   onClose: () => void; onToggle: (id: number) => void; onCheckAll: (ids: number[]) => void
   onFormat: (format: Format) => void; onQuality: (quality: Quality) => void
+  onOutput: (output: ClipOutput) => void
   onChangeFolder: () => void; onExport: () => void; onCancel: () => void
   onShowFolder: () => void; onAddCaptions: (id: number) => void
   /** Stops one clip's export while the rest carry on. */
@@ -482,7 +485,7 @@ export function ExportDialog({
                 <button aria-pressed={format === 'portrait'} disabled={running} onClick={() => onFormat('portrait')}><Smartphone size={14} /> Vertical 9:16</button>
                 <button aria-pressed={format === 'landscape'} disabled={running} onClick={() => onFormat('landscape')}><Monitor size={14} /> 16:9</button>
               </div>
-              <small>{format === 'portrait' ? '1080 × 1920 · for Shorts, Reels and TikTok' : '1920 × 1080 · for YouTube and TVs'}</small>
+              <small>{frameSize(format, output.clipResolution)} · {format === 'portrait' ? 'for Shorts, Reels and TikTok' : 'for YouTube and TVs'}</small>
             </div>
             <div className="xd-field">
               <span className="xd-label">Quality</span>
@@ -492,6 +495,8 @@ export function ExportDialog({
               </div>
               <small>{QUALITY_OPTIONS.find(option => option.value === quality)?.detail}</small>
             </div>
+            <ClipOutputFields output={output} disabled={running} onChange={onOutput}
+              row={(title, detail, control) => <div className="xd-field"><span className="xd-label">{title}</span>{control}<small>{detail}</small></div>} />
           </section>
 
           <section className="xd-section">

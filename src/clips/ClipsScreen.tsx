@@ -10,7 +10,7 @@ import { clipSegments, keptParts, segmentAt } from '../clip'
 import { clipKeyLabel } from '../clip-actions'
 import { clipColorCss } from '../clip-color'
 import type { Draft } from '../clip-draft'
-import { clipRate } from '../clip-speed'
+import { atClipSpeed, clipRate } from '../clip-speed'
 import { CommandPalette } from '../CommandPalette'
 import { ContextMenu } from '../ContextMenu'
 import { DesignPreview } from '../DesignPreview'
@@ -236,13 +236,14 @@ export function ClipsScreen(props: ClipsScreenProps) {
   const playingSavedClip = clipPreview !== null && clipPreview.id === selectedId
   const previewEditedClip = Boolean(selectedClip && (compact || selectedClip.transcriptEdited || clipSegments(selectedClip).length > 1))
   const joinedPreview = compact && !selectedClip && !reviewed && !momentsOpen
-  const previewSegments = useMemo(() => {
+  const previewRanges = useMemo(() => {
     if (joinedPreview) return joined
     if ((playingSavedClip || previewEditedClip) && selectedClip && hasKeptEdit) return keptParts(selectedClip, keptRanges, duration)
     if (playingSavedClip && selectedId === 0) return keptRanges
     if (hasKeptEdit) return keptRanges
     return selectedClip ? clipSegments(selectedClip) : [{ start: range.start, end: range.end }]
   }, [joinedPreview, joined, playingSavedClip, previewEditedClip, selectedId, hasKeptEdit, keptRanges, selectedClip, range, duration])
+  const previewSegments = useMemo(() => atClipSpeed(previewRanges, selectedClip ? [selectedClip] : joinedPreview ? clips : []), [previewRanges, selectedClip, joinedPreview, clips])
   const musicStructure = activeMusic ? musicTrackKey(activeMusic.track) : ''
   const sequenceKey = useMemo(() => source && (joinedPreview || playingSavedClip || previewEditedClip || hasKeptEdit || bookends.intro || bookends.outro)
     ? JSON.stringify([musicSourceRevision, selectedId, previewSegments, format, framing, position, activeCaptions, musicStructure, bookends, musicCacheRevision])
@@ -470,9 +471,7 @@ export function ClipsScreen(props: ClipsScreenProps) {
       listening={listening} musicSourceRevision={musicSourceRevision} transcript={transcript}
       transcriptLocked={transcriptLocked} transcriptSegments={transcriptSegments} unheard={unheard}
     />
-    <ClipsFramePanel
-      sequenceActive={sequenceActive}
-    />
+    <ClipsFramePanel />
 
     <ClipsColorPanel
       clipFrames={clipFrames}

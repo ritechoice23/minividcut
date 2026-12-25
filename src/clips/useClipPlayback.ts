@@ -2,6 +2,7 @@
 // music mix, and stepping the playhead.
 import { useCallback } from 'react'
 import type { Bookends } from '../bookends'
+import type { RatedRange } from '../clip-speed'
 import { validRange, type Range } from '../clip'
 import { activeTime, playbackClock } from '../editor-store'
 import { message } from './editor-shared'
@@ -19,7 +20,7 @@ import { registerClipActions } from './action-registry'
 
 export type ClipPlaybackContext = {
   bookends: Bookends
-  previewSegments: Range[]
+  previewSegments: RatedRange[]
   sequenceActive: boolean
   sequenceKey: string
 }

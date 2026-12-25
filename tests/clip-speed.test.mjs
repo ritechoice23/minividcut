@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { clipRate, outputSeconds, rateLabel, scaleCaptions, withRate, CLIP_SPEEDS } from '../src/clip-speed.ts'
+import { atClipSpeed, captionsAtSpeed, clipRate, outputSeconds, rateLabel, scaleCaptions, withRate, CLIP_SPEEDS } from '../src/clip-speed.ts'
 import { parseDraft } from '../src/clip-draft.ts'
 import { exportedCues } from '../src/clip-subtitles.ts'
 
@@ -70,4 +70,24 @@ test('labels read as a person would say them', () => {
   assert.equal(rateLabel(2), '2×')
   assert.equal(rateLabel(0.5), '0.5×')
   assert.equal(rateLabel(1.25), '1.25×')
+})
+
+test('only the footage of a sped-up clip plays at its speed, and footage at one speed stays in one part', () => {
+  const fast = { id: 1, start: 10, end: 20, rate: 2 }
+  assert.deepEqual(atClipSpeed([{ start: 0, end: 30 }], [fast]),
+    [{ start: 0, end: 10 }, { start: 10, end: 20, rate: 2 }, { start: 20, end: 30 }])
+  assert.deepEqual(atClipSpeed([{ start: 10, end: 12 }, { start: 15, end: 20 }], [fast]),
+    [{ start: 10, end: 12, rate: 2 }, { start: 15, end: 20, rate: 2 }])
+  const normal = { id: 2, start: 20, end: 30 }
+  assert.deepEqual(atClipSpeed([{ start: 5, end: 30 }], [normal]), [{ start: 5, end: 30 }])
+  assert.deepEqual(atClipSpeed([{ start: 20, end: 30 }], [fast, normal]), [{ start: 20, end: 30 }])
+})
+
+test('captions follow parts that play at different speeds', () => {
+  const track = { style, cues: [cue(1, 3, 'a b', [{ start: 1, end: 2, text: 'a' }, { start: 2, end: 3, text: 'b' }])] }
+  const parts = [{ start: 10, end: 12, rate: 2 }, { start: 20, end: 24, rate: 0.5 }]
+  const moved = captionsAtSpeed(track, parts)
+  assert.deepEqual([moved.cues[0].start, moved.cues[0].end], [0.5, 3])
+  assert.deepEqual(moved.cues[0].words.map(w => [w.start, w.end]), [[0.5, 1], [1, 3]])
+  assert.equal(captionsAtSpeed(track, [{ start: 0, end: 4 }]), track)
 })

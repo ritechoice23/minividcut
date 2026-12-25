@@ -20,7 +20,8 @@ import { ModelPicker } from './recording/ModelPicker'
 import { EditKeysSettings } from './EditKeysSettings'
 import { KeysSettings } from './KeysSettings'
 import { CLIP_ACTIONS, CLIP_FIXED_KEYS, clipKeyOf } from './clip-actions'
-import { EXPORT_PRESETS, presetFor } from './edit-presets'
+import { ClipOutputFields } from './ClipOutputFields'
+import { EXPORT_PRESETS, LOUDNESS_OPTIONS, presetFor, SIZE_OPTIONS } from './edit-presets'
 
 const MODEL_INFO = {
   speech: { name: 'Speech · Parakeet TDT 0.6B', description: 'Transcript, captions and the timeline Words lane', icon: AudioLines },
@@ -181,7 +182,7 @@ export function Settings({
     quality: match('default quality compact compatible lossless'),
     names: match('file names title number'),
     openFolder: match('open folder when export finishes'),
-    levelAudio: match('even out loudness volume normalize audio sound quiet loud'),
+    clipOutput: match('export preset size resolution 4k 720p 1080p frame rate fps even out loudness volume normalize audio sound quiet loud'),
     youtube: match('youtube channel connect publish upload google account sign in disconnect shorts'),
     tiktok: match('tiktok account connect publish upload drafts sign in disconnect shorts'),
     meta: match('facebook instagram meta page account connect publish upload reels sign in disconnect'),
@@ -196,7 +197,7 @@ export function Settings({
     about: match('about version creator license notices recording check camera microphone diagnostics'),
   }
   const visible = {
-    exporting: show.folder || show.format || show.quality || show.names || show.openFolder || show.levelAudio,
+    exporting: show.folder || show.format || show.quality || show.names || show.openFolder || show.clipOutput,
     youtube: show.youtube,
     tiktok: show.tiktok,
     meta: show.meta,
@@ -251,9 +252,8 @@ export function Settings({
             <Row hidden={!show.openFolder} title="Open folder when export finishes">
               <Switch label="Open folder when export finishes" checked={preferences.openFolderAfterExport} onChange={() => set('openFolderAfterExport', !preferences.openFolderAfterExport)} />
             </Row>
-            <Row hidden={!show.levelAudio} title="Even out loudness" detail="Brings every clip to the level social apps play at, so none is much quieter than the rest.">
-              <Switch label="Even out loudness" checked={preferences.levelAudio} onChange={() => set('levelAudio', !preferences.levelAudio)} />
-            </Row>
+            {show.clipOutput && <ClipOutputFields output={preferences} onChange={output => onPreferences({ ...preferences, ...output })}
+              row={(title, detail, control) => <Row title={title} detail={detail}>{control}</Row>} />}
           </section>}
           {shown.youtube && <section className="settings-card" id="settings-youtube">
             <h2>YouTube</h2><p className="lead">Connect your channels to publish clips straight from the export window. You can connect more than one.</p>
@@ -344,7 +344,7 @@ export function Settings({
                 onChange={value => { const preset = EXPORT_PRESETS.find(entry => entry.id === value); if (preset) onPreferences({ ...preferences, editResolution: preset.height, editFps: preset.fps, editLoudness: preset.loudness }) }} />
             </Row>
             <Row title="Export size" detail="The height of an exported edit. A wide edit is as wide as it is for 16:9, a tall one the other way around. Larger takes longer.">
-              <Choice label="Export size" value={preferences.editResolution} options={[720, 1080, 1440, 2160].map(value => ({ value, label: value === 2160 ? '4K (2160p)' : value + 'p' }))}
+              <Choice label="Export size" value={preferences.editResolution} options={SIZE_OPTIONS}
                 onChange={value => set('editResolution', value)} />
             </Row>
             <Row title="Export frame rate" detail="24 for a film look, 30 for most things, 60 for fast motion and screen recordings.">
@@ -352,7 +352,7 @@ export function Settings({
                 onChange={value => set('editFps', value)} />
             </Row>
             <Row title="Export loudness" detail="Levels the whole mix of an exported edit to one volume, so a quiet voice and a loud song sit together. 14 LUFS suits TikTok, Reels and YouTube; 23 LUFS suits TV.">
-              <Choice label="Export loudness" value={preferences.editLoudness} options={[{ value: 0, label: 'Keep as mixed' }, { value: -14, label: '-14 LUFS (online video)' }, { value: -16, label: '-16 LUFS (podcast)' }, { value: -23, label: '-23 LUFS (broadcast)' }]}
+              <Choice label="Export loudness" value={preferences.editLoudness} options={[{ value: 0, label: 'Keep as mixed' }, ...LOUDNESS_OPTIONS]}
                 onChange={value => set('editLoudness', value)} />
             </Row>
           </section>}

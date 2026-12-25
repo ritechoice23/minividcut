@@ -12,3 +12,8 @@ export const EXPORT_PRESETS: readonly ExportPreset[] = [
 /** The preset that matches these settings exactly, or undefined when they were set by hand. */
 export const presetFor = (settings: { editResolution: number; editFps: number; editLoudness: number }) =>
   EXPORT_PRESETS.find(preset => preset.height === settings.editResolution && preset.fps === settings.editFps && preset.loudness === settings.editLoudness)
+
+export const SIZE_OPTIONS = [720, 1080, 1440, 2160].map(value => ({ value, label: value === 2160 ? '4K (2160p)' : `${value}p` }))
+export const LOUDNESS_OPTIONS = [
+  { value: -14, label: '-14 LUFS (online video)' }, { value: -16, label: '-16 LUFS (podcast)' }, { value: -23, label: '-23 LUFS (broadcast)' },
+]

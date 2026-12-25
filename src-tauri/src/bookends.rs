@@ -58,6 +58,8 @@ pub fn resolve(
     cache: &mut AssetCache,
     source_audio: bool,
     format: Format,
+    // The shorter side of the exported frame.
+    height: u32,
 ) -> Result<Option<Assembly>> {
     let mut resolve = |bookend: &Bookend| -> Result<PreparedBookend> {
         let segment = cache.0.entry(bookend.path.clone()).or_insert_with(|| {
@@ -84,8 +86,9 @@ pub fn resolve(
             }
             segment.frames = frame_count(duration);
         }
-        let filter = video::filter(
+        let filter = video::sized_filter(
             format,
+            height,
             Framing::Fit,
             bookend.position.unwrap_or(FramePosition { x: 50, y: 50 }),
         )?;

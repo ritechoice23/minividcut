@@ -6,8 +6,8 @@ import { ClockDisplay } from './playback'
 import { useOutputFormat } from './derived'
 
 export const FORMATS = {
-  landscape: { ratio: '16:9', aspect: 16 / 9, size: '1920 × 1080', label: 'Landscape', icon: Monitor },
-  portrait: { ratio: '9:16', aspect: 9 / 16, size: '1080 × 1920', label: 'Portrait', icon: Smartphone },
+  landscape: { ratio: '16:9', aspect: 16 / 9, label: 'Landscape', icon: Monitor },
+  portrait: { ratio: '9:16', aspect: 9 / 16, label: 'Portrait', icon: Smartphone },
 }
 
 /** The size and shape of the format the selected clip exports in. */

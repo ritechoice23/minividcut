@@ -15,6 +15,7 @@ import { DEFAULT_FADE_SECONDS, type Music } from './music.ts'
 import type { Bookends } from './bookends.ts'
 import type { DesignLayer } from './design-layers.ts'
 import { readColor } from './clip-color.ts'
+import { clipRate } from './clip-speed.ts'
 import { setProps } from './edit-render.ts'
 import { setLook } from './edit-workspace.ts'
 
@@ -91,7 +92,7 @@ export function prepareHandoff(clip: Clip, kept: readonly Range[] | null, durati
           : preset === 'serif'
             ? 'Serif'
             : 'Minimal'
-  return { parts, cues, caption }
+  return { parts, cues, caption, rate: clipRate(clip) }
 }
 
 export function editFromShort(
@@ -117,8 +118,11 @@ export function editFromShort(
   )
   const placed = media && placeMedia(media.doc, media.id, { track: doc.tracks[0].id, start: 0 })
   if (!placed) throw new Error('The short could not be placed on the timeline.')
-  const main = placed.doc.items[0]
-  if (main.kind !== 'clip') throw Error('Expected a video.')
+  const footage = placed.doc.items[0]
+  if (footage.kind !== 'clip') throw Error('Expected a video.')
+  // The file holds the footage at normal speed. Its speed is set on the timeline, where it can still be changed.
+  const { rate } = selection
+  const main = { ...footage, length: footage.length / rate }
   const plan = buildCompositionPlan({
     path,
     format,
@@ -137,6 +141,7 @@ export function editFromShort(
   const intro = plan.intro?.overlap ?? 0
   const outro = plan.outro?.overlap ?? 0
   const props = {
+    ...(rate !== 1 ? { rate } : {}),
     ...(selection.cues.length ? { caption: selection.caption } : {}),
     ...(intro ? { fadeIn: intro } : {}),
     ...(outro ? { fadeOut: outro } : {}),

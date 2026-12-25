@@ -8,7 +8,7 @@ import type { CaptionCue } from '../captions'
 import { MAX_CLIPS, type Clip, type Range } from '../clip'
 import type { VideoInfo } from '../clip-draft'
 import { keptClipIds, reviewPosition, type ClipReviewStatus } from '../clip-review'
-import { clipRate, rateLabel } from '../clip-speed'
+import type { RatedRange } from '../clip-speed'
 import type { ClipRowActions } from '../ClipRow'
 import { designLayersFor } from '../design-layers'
 import { editFromShort, prepareHandoff, resolveExtras, withClipColor, type HandoffFile } from '../edit-handoff'
@@ -32,7 +32,7 @@ import { registerClipActions } from './action-registry'
 export type ClipListContext = {
   bookends: Bookends
   clipPreview: { id: number; remaining: number[]; } | null
-  previewSegments: Range[]
+  previewSegments: RatedRange[]
   renameClip: (id: number, title: string) => void
 }
 
@@ -205,7 +205,6 @@ export function useClipList(context: ClipListContext) {
       if (revision !== sourceRequest.current) return
       const draft = editFromShort({ id: crypto.randomUUID(), name, now: Date.now() }, draftFormat, short, selection, extras)
       askEdits({ kind: 'clip', draft: withClipColor(draft, clip) })
-      if (clipRate(clip) !== 1) setNotice(`${name} opened at normal speed. Edits does not take over the ${rateLabel(clipRate(clip))} speed, so set it again there.`)
     } catch (error) {
       if (revision === sourceRequest.current && message(error) !== 'Export canceled.') setNotice(message(error))
     } finally {

@@ -40,8 +40,18 @@ mod backend;
 pub(super) mod cutout;
 
 pub(super) use backend::{audio, camera, clock, decode, devices, disk, machine, monitor, pipes, ready, screen, shortcuts};
+
+/// A picture of our own window as a JPEG, on systems that let an app draw it without asking.
 #[cfg(windows)]
-pub(super) use backend::screen::own_window;
+pub(super) fn own_window(window: &tauri::WebviewWindow) -> Result<Vec<u8>, String> {
+    let handle = window.hwnd().map_err(|error| error.to_string())?.0 as isize;
+    backend::screen::own_window(handle).ok_or_else(|| "The window could not be drawn. It may be minimized.".into())
+}
+
+#[cfg(not(windows))]
+pub(super) fn own_window(_: &tauri::WebviewWindow) -> Result<Vec<u8>, String> {
+    Err("Pictures of the window are only possible on Windows.".into())
+}
 
 /// One window or display this computer will let us capture.
 ///

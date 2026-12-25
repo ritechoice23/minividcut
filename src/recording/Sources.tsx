@@ -21,7 +21,7 @@ export type SourceActions = MixerActions & {
 
 const deviceIcon = (input: Input, size: number) => input.kind === 'camera' ? <Webcam size={size} /> : <Mic size={size} />
 
-function Thumbnail({ source }: { source: Source }) {
+export function Thumbnail({ source }: { source: Source }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [seen, setSeen] = useState(false)
   useEffect(() => paint(source.id, picture => {

@@ -69,6 +69,52 @@ test('swapping trades places and keeps each source\'s own crop', () => {
   assert.deepEqual(layout.swap({ ...scene, preset: 'solo' }).order, ['a', 'b'])
 })
 
+test('one source is shown alone and the layout comes back as it was', () => {
+  const scene = { ...layout.emptyArrangement(), preset: 'spotlight', order: ['a', 'b', 'c'], framing: { b: { ...layout.defaultFraming(false), zoom: 2 } } }
+  const alone = layout.cut(scene, 'b')
+  assert.deepEqual(layout.arrange(alone, false, none).map(tile => [tile.source, tile.rect, tile.zoom]), [['b', layout.FULL, 2]])
+  // Going straight from one to another still leaves the same layout underneath.
+  assert.deepEqual(layout.whole(layout.cut(alone, 'c')), scene)
+  assert.equal(layout.whole(scene), scene)
+  // Places set by hand survive as well.
+  const manual = { ...scene, manual: layout.arrange(scene, false, none) }
+  assert.equal(layout.arrange(layout.cut(manual, 'c'), false, none).length, 1)
+  assert.deepEqual(layout.whole(layout.cut(manual, 'c')), manual)
+})
+
+test('in Solo, choosing a source changes who Solo shows', () => {
+  const solo = { ...layout.emptyArrangement(), order: ['a', 'b', 'c'] }
+  const next = layout.cut(solo, 'c')
+  assert.deepEqual([next.order, next.alone], [['c', 'a', 'b'], undefined])
+  assert.equal(layout.cut(next, 'c'), next)
+  // The one on screen stays on screen when the layout changes to Solo.
+  const from = layout.withPreset(layout.cut({ ...solo, preset: 'spotlight' }, 'b'), 'solo')
+  assert.deepEqual([from.preset, from.order[0], from.alone], ['solo', 'b', undefined])
+  assert.deepEqual(layout.withPreset(layout.cut({ ...solo, preset: 'grid' }, 'b'), 'spotlight').order, ['a', 'b', 'c'])
+})
+
+test('swapping goes round every source when one fills the frame', () => {
+  const order = ['a', 'b', 'c']
+  for (const start of [{ ...layout.emptyArrangement(), order }, layout.cut({ ...layout.emptyArrangement(), preset: 'spotlight', order }, 'a')]) {
+    const seen = []
+    for (let scene = start, turn = 0; turn < 4; turn++, scene = layout.swap(scene)) seen.push(layout.arrange(scene, false, none)[0].source)
+    assert.deepEqual(seen, ['a', 'b', 'c', 'a'])
+  }
+})
+
+test('a source shown alone that leaves brings the layout back, and a new one does not interrupt it', () => {
+  const alone = layout.cut({ ...layout.emptyArrangement(), preset: 'grid', order: ['a', 'b'] }, 'b')
+  const shown = scene => layout.arrange(scene, false, none).map(tile => tile.source)
+  assert.deepEqual(shown(layout.exclude(alone, 'b')), ['a'])
+  assert.deepEqual(shown(layout.exclude(alone, 'a')), ['b'])
+  assert.deepEqual(shown(layout.prune(alone, id => id === 'a')), ['a'])
+  assert.deepEqual(shown(layout.include(alone, 'c', false, none)), ['b'])
+  // One that the layout hides can be shown for a moment, and is hidden again afterwards.
+  const hidden = layout.cut(layout.exclude(layout.whole(alone), 'b'), 'b')
+  assert.deepEqual([shown(hidden), shown(layout.whole(hidden))], [['b'], ['a']])
+  assert.deepEqual(shown(layout.prune(hidden, id => id === 'a')), ['a'])
+})
+
 test('a hidden or missing source leaves the frame', () => {
   const scene = { ...layout.emptyArrangement(), preset: 'grid', order: ['a', 'b', 'c'] }
   assert.deepEqual(layout.exclude(scene, 'b').order, ['a', 'c'])

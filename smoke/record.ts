@@ -21,6 +21,11 @@ const session = {
   live: { on: false, quality: 'full', destinations: [], seconds: 0, needed: 0, sending: 0, dropped: 0, encoder: null, problem: null },
 } as unknown as Session
 
+// `&cameras` adds two more, so there are several to switch between.
+if (new URLSearchParams(location.search).has('cameras')) session.sources.push(one('c2', 'camera', 'Balcony camera'), one('c3', 'phone', 'Choir phone with a long name'))
+
+// With `&rolling` a take keeps going until it is stopped.
+const rolling = new URLSearchParams(location.search).has('rolling')
 const next = (change: Partial<Session> = {}) => Object.assign(session, change, { sequence: session.sequence + 1 }) && structuredClone(session)
 const set = (id: string, change: Partial<Source>) => next({ sources: session.sources.map(source => source.id === id ? { ...source, ...change } : source) })
 
@@ -38,5 +43,6 @@ export const recording: Record<string, (args: any) => unknown> = {
   ...Object.fromEntries(['cancel_pairing', 'shield', 'focus', 'monitor', 'monitor_level', 'master', 'clean', 'cancel', 'boost', 'cutout', 'control', 'cursor', 'hear', 'level', 'rename', 'balance', 'remove', 'dismiss', 'live_quality', 'monitor_delay', 'mark'].map(name => [`recording_${name}`, () => next()])),
   recording_output: ({ output }) => next({ output }),
   // A take is over as soon as it starts, saved under the name it was given.
-  recording_start: () => next({ saved: { fps: 30, path: `C:/Videos/${session.output.name}.mp4`, name: `${session.output.name}.mp4`, duration: 5, bytes: 1e6, width: 1920, height: 1080, note: null, marks: [], trackSources: [] } }),
+  recording_start: () => rolling ? next({ phase: 'recording' }) : next({ saved: { fps: 30, path: `C:/Videos/${session.output.name}.mp4`, name: `${session.output.name}.mp4`, duration: 5, bytes: 1e6, width: 1920, height: 1080, note: null, marks: [], trackSources: [] } }),
+  recording_stop: () => next({ phase: 'setup' }),
 }

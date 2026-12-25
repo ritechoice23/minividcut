@@ -24,6 +24,8 @@ export type Arrangement = {
   framing: Record<string, Framing>
   /** Places set by hand. Empty while the preset decides. */
   manual: Tile[] | null
+  /** The one source shown full frame for now. The layout underneath is kept, and comes back as it was. */
+  alone?: string
 }
 
 export const emptyArrangement = (): Arrangement => ({ preset: 'solo', order: [], framing: {}, manual: null })
@@ -75,8 +77,29 @@ export function presetRects(preset: Preset, count: number, portrait: boolean): R
   return [...split(top, 2, true, portrait), ...split(bottom, shown - 2, true, portrait)]
 }
 
+/** The layout itself, with nothing shown alone. Returns the same object when nothing was. */
+export function whole(arrangement: Arrangement): Arrangement {
+  if (!arrangement.alone) return arrangement
+  const { alone: _, ...rest } = arrangement
+  return rest
+}
+
+/** Shows one source full frame. Solo changes who it shows; every other layout waits underneath. */
+export function cut(arrangement: Arrangement, id: string): Arrangement {
+  if (arrangement.preset !== 'solo' || arrangement.manual) return { ...arrangement, alone: id }
+  return arrangement.order[0] === id ? arrangement : promote(arrangement, id)
+}
+
+/** Changes the preset. Going to Solo keeps the source that is already on its own. */
+export function withPreset(arrangement: Arrangement, preset: Preset): Arrangement {
+  const { alone } = arrangement
+  return { ...(preset === 'solo' && alone ? promote(arrangement, alone) : whole(arrangement)), preset, manual: null }
+}
+
 /** The pictures to draw right now. */
 export function arrange(arrangement: Arrangement, portrait: boolean, isScreen: (id: string) => boolean): Tile[] {
+  const { alone } = arrangement
+  if (alone) return [{ source: alone, rect: FULL, ...(arrangement.framing[alone] ?? defaultFraming(isScreen(alone))), circle: false, border: false }]
   if (arrangement.manual) return arrangement.manual
   const rects = presetRects(arrangement.preset, arrangement.order.length, portrait)
   return rects.map((rect, index) => {
@@ -111,16 +134,18 @@ export function includeArea(scene: Arrangement, id: string, portrait: boolean, s
 export function exclude(arrangement: Arrangement, id: string): Arrangement {
   const order = arrangement.order.filter(item => item !== id)
   const manual = arrangement.manual?.filter(tile => tile.source !== id) ?? null
-  return { ...arrangement, order, manual: manual?.length ? manual : null }
+  return { ...(arrangement.alone === id ? whole(arrangement) : arrangement), order, manual: manual?.length ? manual : null }
 }
 
 /** Shows a source the current preset has no room for by giving it the first place. */
 export function promote(arrangement: Arrangement, id: string): Arrangement {
-  return { ...arrangement, order: [id, ...arrangement.order.filter(item => item !== id)], manual: null }
+  return { ...whole(arrangement), order: [id, ...arrangement.order.filter(item => item !== id)], manual: null }
 }
 
-/** Every picture takes the next one's place, so two people trade seats. */
+/** Every picture takes the next one's place, so two people trade seats. One shown alone gives way to the next. */
 export function swap(arrangement: Arrangement): Arrangement {
+  const { alone, order: all } = arrangement
+  if (alone) return all.length ? { ...arrangement, alone: all[(all.indexOf(alone) + 1) % all.length] } : arrangement
   const turn = <T>(items: T[]) => items.length < 2 ? items : [...items.slice(1), items[0]]
   if (!arrangement.manual) {
     const shown = Math.min(arrangement.order.length, capacity(arrangement.preset))
@@ -164,7 +189,8 @@ export function turnFraming(arrangement: Arrangement, id: string, degrees: Turn)
 
 /** Forgets sources that are gone. Returns the same object when nothing changed. */
 export function prune(arrangement: Arrangement, known: (id: string) => boolean): Arrangement {
-  return arrangement.order.filter(id => !known(id)).reduce(exclude, arrangement)
+  const { alone } = arrangement
+  return arrangement.order.filter(id => !known(id)).reduce(exclude, alone && !known(alone) ? whole(arrangement) : arrangement)
 }
 
 const SMALLEST = .06

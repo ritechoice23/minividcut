@@ -139,7 +139,7 @@ input[type="range"] { accent-color: var(--lime); }
 @media (max-width: 1280px) { .topbar .pill kbd { display: none; } }
 @media (max-width: 1100px) {
   .ask { flex: 1 1 auto; min-width: 160px; margin: 0 4px; }
-  .titlebar-space { flex: 0 0 8px; }
+  .topbar .titlebar-space { flex: 1 1 8px; }
   .pill:not(.pill-icon):not(.settings-back) { font-size: 0; gap: 0; padding: 0 10px; }
   .pill:not(.pill-icon):not(.settings-back) svg { width: 16px; height: 16px; }
 }
@@ -1557,7 +1557,7 @@ button.ask kbd { color: var(--mute); }
 .projects-empty h2 { margin: 0; font-size: clamp(22px, 2.4vw, 30px); letter-spacing: -.8px; }
 .projects-empty p { margin: 8px 0 20px; color: var(--mute); font-size: var(--type-base); }
 .projects-empty > span { margin-top: 12px; color: var(--dim); font-size: var(--type-sm); }
-@media (max-width: 900px) { .project-stats { display: none; } }
+@media (max-width: 1000px) { .project-stats { display: none; } }
 
 /* Libraries: folders of videos with IDs */
 .home-tabs { display: flex; gap: 2px; width: max-content; margin: 0 0 18px; padding: 3px; border: 1px solid var(--edge); border-radius: 20px; }

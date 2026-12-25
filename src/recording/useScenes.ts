@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type RefObject } from 'react'
 import { latest, recorder } from './client'
 import {
-  arrange, capacity, defaultFraming, exclude, expand, include, isFull, promote, prune, reframe, reorder, rounded, swap, turnFraming,
+  arrange, capacity, cut, defaultFraming, exclude, expand, include, isFull, promote, PRESETS, prune, reframe, reorder, rounded, swap, turnFraming, whole, withPreset,
   type Arrangement, type Framing, type Preset,
 } from './layout'
 import type { Question } from './parts'
@@ -23,6 +23,7 @@ export function useScenes({ sources, portrait, preferences, remember, ask }: {
 }) {
   const [scenes, setScenes] = useState<Scenes>(emptyScenes)
   const [selected, setSelected] = useState<string | null>(null)
+  const [arranging, setPlacing] = useState(false)
   const [past, setPast] = useState<Arrangement[]>([])
   const side = portrait ? 'portrait' : 'landscape'
   const isScreenId = useCallback((id: string) => isScreen(sources?.find(source => source.id === id)?.kind ?? 'camera'), [sources])
@@ -42,13 +43,30 @@ export function useScenes({ sources, portrait, preferences, remember, ask }: {
 
   /** Applies one change to the layout and keeps the previous one for Undo. */
   const commit = (next: Arrangement, remembered = true) => {
-    if (remembered) setPast(items => [...items.slice(-49), scene])
+    if (remembered) setPast(items => [...items.slice(-49), whole(scene)])
     setScenes(all => ({ ...all, [side]: next }))
   }
-  const manual = (change: (tiles: Tile[]) => Tile[]) => commit({ ...scene, manual: change(tiles) })
+  // Placing by hand works on the whole layout, never on a source that is shown alone.
+  const manual = (change: (tiles: Tile[]) => Tile[]) => {
+    const layout = whole(scene)
+    commit({ ...layout, manual: change(arrange(layout, portrait, isScreenId)) })
+  }
+  const back = () => { if (scene.alone) commit(whole(scene), false) }
+  const setArranging = useCallback((on: boolean) => {
+    if (on) setScenes(all => ({ ...all, [side]: whole(all[side]) }))
+    setPlacing(on)
+  }, [side])
+  /** One click puts a source on screen by itself. Not kept for Undo: it changes nothing in the layout. */
+  const showAlone = (id: string) => {
+    setPlacing(false)
+    setSelected(id)
+    const next = cut(scene, id)
+    if (next !== scene) commit(next, false)
+  }
   /** Shows or hides a source in the current orientation, making room for it when the preset is full. */
   const toggle = (id: string) => {
     if (shown.includes(id)) commit(exclude(scene, id))
+    else if (scene.alone) { showAlone(id); return }
     else if (scene.order.includes(id) || tiles.length >= capacity(scene.preset)) commit(promote(scene, id))
     else commit(include(scene, id, portrait, isScreenId))
     setSelected(id)
@@ -63,7 +81,7 @@ export function useScenes({ sources, portrait, preferences, remember, ask }: {
   }
   const choose = (preset: Preset) => {
     const apply = () => {
-      commit({ ...scene, preset, manual: null })
+      commit(withPreset(scene, preset))
       if (preset !== 'solo') remember({ presets: { ...preferences.presets, [side]: preset } })
     }
     if (!scene.manual) { apply(); return }
@@ -72,11 +90,15 @@ export function useScenes({ sources, portrait, preferences, remember, ask }: {
       actions: [{ label: 'Keep mine', run: () => {} }, { label: 'Replace', primary: true, run: apply }],
     })
   }
+  // From Solo, the way back is to the layout that was last used with several pictures.
+  const wide = scene.preset === 'solo' && !scene.manual ? preferences.presets[side] : scene.preset
+  const layoutName = scene.manual ? 'My arrangement' : PRESETS.find(item => item.id === wide)!.label
   const expandSource = (id: string) => { setSelected(id); manual(items => expand(items, id)) }
 
   const actions = {
-    choose, swap: () => commit(swap(scene)), select: setSelected, hide: toggle,
-    place: (next, first) => commit({ ...scene, manual: next }, first),
+    choose, alone: showAlone, layout: () => { if (scene.alone) back(); else if (!scene.manual && scene.preset !== wide) choose(wide) },
+    swap: () => commit(swap(scene), !scene.alone), select: setSelected, hide: toggle,
+    place: (next, first) => commit({ ...whole(scene), manual: next }, first),
     // Placing the picture belongs to the source, and each orientation keeps its own.
     pan: (id, panX, panY, first) => commit(reframe(scene, id, { panX, panY }, isScreenId(id)), first),
     expand: expandSource,
@@ -86,12 +108,14 @@ export function useScenes({ sources, portrait, preferences, remember, ask }: {
       setPast(items => items.slice(0, -1))
       commit(last, false)
     },
-    reset: () => commit({ ...scene, manual: null }),
+    reset: () => commit({ ...whole(scene), manual: null }),
     raise: (id, forward) => manual(items => reorder(items, id, forward)),
     round: (id, circle) => manual(items => items.map(tile => tile.source === id ? rounded(tile, circle, portrait) : tile)),
   } satisfies Partial<StageActions>
 
   return {
+    /** A single source fills the frame, in Solo or on its own over another layout. */
+    single: Boolean(scene.alone) || (scene.preset === 'solo' && !scene.manual), layoutName, arranging, setArranging,
     selected, setSelected, scene, tiles, shown, isScreenId, framingOf, cropped, canUndo: past.length > 0,
     commit, toggle, reframeSource, actions,
     /** Forgets every earlier layout, after a change Undo could not take back cleanly. */

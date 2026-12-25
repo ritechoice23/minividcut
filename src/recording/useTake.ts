@@ -97,6 +97,14 @@ export function useCloseGuard({ session, active, run, stop, ask, onShow }: {
   }
 }
 
+/** Whether a key press belongs to something being typed or chosen, so a shortcut must leave it alone. */
+export const typing = (event: KeyboardEvent) => {
+  // Our drop-down is a button, not a <select>, so it has to be named here too or a
+  // shortcut would fire while its list is open.
+  const field = (event.target as HTMLElement).closest?.('input:not([type="range"]), select, textarea, dialog, [role="combobox"]')
+  return Boolean(field) || event.repeat || event.ctrlKey || event.altKey || event.metaKey
+}
+
 /** M marks a moment while a take runs, unless something is being typed or a region is being chosen. */
 export function useMarkShortcut({ hidden, cropping, capturing, mark }: {
   hidden: boolean; cropping: string | null; capturing: boolean; mark: () => void
@@ -104,10 +112,7 @@ export function useMarkShortcut({ hidden, cropping, capturing, mark }: {
   useEffect(() => {
     if (hidden || cropping || !capturing) return
     const key = (event: KeyboardEvent) => {
-      // Our drop-down is a button, not a <select>, so it has to be named here too or a
-      // shortcut would fire while its list is open.
-      const typing = (event.target as HTMLElement).closest?.('input:not([type="range"]), select, textarea, dialog, [role="combobox"]')
-      if (typing || event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.key.toLowerCase() !== 'm') return
+      if (typing(event) || event.key.toLowerCase() !== 'm') return
       event.preventDefault()
       mark()
     }

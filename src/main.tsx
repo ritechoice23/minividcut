@@ -15,8 +15,10 @@ import './edits/chat.css'
 import './edits/panels.css'
 import './clips/panels.css'
 import { installSlimScrollbars } from './slim-scrollbars'
+import { installWindowFit } from './window-fit'
 
 installSlimScrollbars()
+installWindowFit()
 
 function Desktop() {
   const [capture, setCapture] = useState<Capture>()

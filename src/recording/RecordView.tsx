@@ -49,14 +49,13 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const recording = useRecorderSession()
   const { session, setSession, error, setError, revision, accept, run, patchSource } = recording
   const { preferences, remember } = useRecordPreferences()
-  const [arranging, setArranging] = useState(false)
   const [question, setQuestion] = useState<Question | null>(null)
   const [drawer, setDrawer] = useState<'left' | 'right' | null>(null)
   const sources = session?.sources
   const before = sources ?? []
   const portrait = session?.output.portrait ?? preferences.portrait
   const scenes = useScenes({ sources, portrait, preferences, remember, ask: setQuestion })
-  const { selected, setSelected, scene, tiles, shown, isScreenId, framingOf, cropped, commit, toggle, reframeSource } = scenes
+  const { selected, setSelected, scene, tiles, shown, arranging, setArranging, isScreenId, framingOf, cropped, commit, toggle, reframeSource } = scenes
   const phone = usePhonePairing({ session, hidden, accept, run, setError, onStart: () => setDrawer(null), onPaired: next => addTo(next, before) })
   const [naming, setNaming] = useState<string | null>(null)
   const [copied, setCopied] = useState<Look | null>(null)
@@ -217,17 +216,17 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const context: MenuContext = {
     capture,
     studioVoice: transportActions.studioVoice,
-    session, inputs, tiles, order: scene.order, preset: scene.manual ? null : scene.preset, portrait, arranging, canUndo: scenes.canUndo,
+    session, inputs, tiles, order: scene.order, preset: scene.manual ? null : scene.preset, shownAlone: scene.alone, single: scenes.single, layoutName: scenes.layoutName, portrait, arranging, canUndo: scenes.canUndo,
     minimize: preferences.minimize, copied, canStart,
     phone: sourceActions.phone, add: sourceActions.add, addSystem: sourceActions.addSystem, addCamera: stageActions.addCamera, share: sourceActions.share, shareArea: sourceActions.shareArea, refresh: sourceActions.refresh,
     toggle, crop: stageActions.crop, expand: stageActions.expand, frame: reframeSource, turn: settings.turn, round: stageActions.round, raise: stageActions.raise,
-    place: () => setArranging(value => !value), undo: stageActions.undo, reset: stageActions.reset,
+    place: () => setArranging(!arranging), undo: stageActions.undo, reset: stageActions.reset,
     auto, look: inspectorActions.look, copy: setCopied, cursor: inspectorActions.cursor, pickScreen: inspectorActions.pickScreen,
     rename: id => { if (pictures.some(source => source.id === id)) { setSelected(id); if (window.innerWidth <= 1120) setDrawer('right') } setNaming(id) },
     reconnect, remove, mix: sourceActions.mix, clean: sourceActions.clean, cancel: sourceActions.cancel, boost: sourceActions.boost, level: sourceActions.level,
     alone: id => sounds.forEach(source => { if (source.muted !== (source.id !== id)) sourceActions.mix(source.id, source.gain, source.id !== id) }),
     muteAll: muted => sounds.forEach(source => { if (source.muted !== muted) sourceActions.mix(source.id, source.gain, muted) }),
-    master: sourceActions.master, monitor: sourceActions.monitor, hear: sourceActions.hear, canMonitor: Boolean(listening.output) && !wouldEcho(before, listening), choose: stageActions.choose, swap: stageActions.swap, orient: stageActions.orient,
+    master: sourceActions.master, monitor: sourceActions.monitor, hear: sourceActions.hear, canMonitor: Boolean(listening.output) && !wouldEcho(before, listening), choose: stageActions.choose, showAlone: stageActions.alone, layout: stageActions.layout, swap: stageActions.swap, orient: stageActions.orient,
     fullScreen: () => void frame.current?.requestFullscreen(), start: () => start(), stop, pause: transportActions.pause, mark, folder: transportActions.chooseFolder, reveal: transportActions.reveal,
     shield: inspectorActions.shield, setMinimize: inspectorActions.minimize, recommended: inspectorActions.recommended,
   }
@@ -263,7 +262,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     <section className={`rec-view${drawer ? ` open-${drawer}` : ''}`} hidden={hidden} aria-label="Record" onContextMenu={openMenu}>
       <Sources session={pendingArea ? { ...session, sources: session.sources.filter(item => item.id !== pendingArea) } : session} inputs={inputs} outputs={outputs} listening={listening} shown={shown} hiding={hiding} selected={selected} cropped={cropped} screenSupported={screenSupported} scanning={scanning}
         naming={naming} setNaming={setNaming} actions={sourceActions} live={live} />
-      <Stage session={session} portrait={portrait} preset={scene.manual ? null : scene.preset} order={scene.order} tiles={tiles} selected={selected}
+      <Stage session={session} portrait={portrait} preset={scene.manual || scene.alone ? null : scene.preset} single={scenes.single} layoutName={scenes.layoutName} order={scene.order} tiles={tiles} selected={selected}
         arranging={arranging} canUndo={scenes.canUndo} setArranging={setArranging} frame={frame} actions={stageActions}
         cropper={cropSource && <CropTool key={cropSource.id} source={cropSource} crop={framingOf(cropSource.id).crop} space={space(cropSource.id)}
           onApply={crop => applyCrop(cropSource.id, crop)} onCancel={cancelCrop} />} />

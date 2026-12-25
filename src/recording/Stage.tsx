@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import { paint } from './client'
 import { canPan, capacity, drag, framingSlack, isFull, panBy, PRESETS, snap, type Guide, type Handle, type Preset, type Slack } from './layout'
+import { Switcher } from './Switcher'
 import { isPicture, type Session, type Tile } from './types'
 
 const DIAGRAMS: Record<Preset, number[][]> = {
@@ -18,7 +19,9 @@ const DIAGRAMS: Record<Preset, number[][]> = {
 }
 
 export type StageActions = {
-  orient: (portrait: boolean) => void; choose: (preset: Preset) => void; swap: () => void; select: (id: string) => void
+  orient: (portrait: boolean) => void; choose: (preset: Preset) => void
+  /** Shows one source by itself, and goes back to the layout. */
+  alone: (id: string) => void; layout: () => void; swap: () => void; select: (id: string) => void
   /** `first` marks the start of a drag, so the whole drag is undone at once. */
   place: (tiles: Tile[], first: boolean) => void
   /** Moves the picture inside its tile, rather than the tile inside the frame. */
@@ -27,10 +30,12 @@ export type StageActions = {
   hide: (id: string) => void; crop: (id: string) => void; expand: (id: string) => void; addCamera: () => void; share: () => void; reconnect: (id: string) => void; panel: (side: 'left' | 'right') => void
 }
 
-export function Stage({ session, portrait, preset, order, tiles, selected, arranging, canUndo, setArranging, frame, cropper, actions }: {
+export function Stage({ session, portrait, preset, single, layoutName, order, tiles, selected, arranging, canUndo, setArranging, frame, cropper, actions }: {
   session: Session; portrait: boolean
-  /** Empty once places were set by hand. */
+  /** Empty once places were set by hand, or while one source is shown alone. */
   preset: Preset | null
+  /** One source fills the frame. */
+  single: boolean; layoutName: string
   order: string[]; tiles: Tile[]; selected: string | null
   arranging: boolean; canUndo: boolean; setArranging: (on: boolean) => void
   frame: RefObject<HTMLDivElement | null>
@@ -129,7 +134,7 @@ export function Stage({ session, portrait, preset, order, tiles, selected, arran
     if (event.key === 'Escape') { event.stopPropagation(); setArranging(false) }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); event.stopPropagation(); actions.undo() }
   }}>
-    <div className="rec-tools" inert={Boolean(cropper)}>
+    <div className="rec-head-bar" inert={Boolean(cropper)}>
       <button type="button" className="ui-icon rec-drawer left" aria-label="Video, audio and live" title="Video, audio and live" onClick={() => actions.panel('left')}><PanelLeft size={16} /></button>
       <strong className={phase === 'recording' ? 'live' : phase === 'paused' ? 'held' : undefined} role="status">
         {phase === 'recording' ? '● Recording' : phase === 'paused' ? 'Paused' : session.live.on ? 'Not recording' : 'Live preview'}</strong>
@@ -178,7 +183,8 @@ export function Stage({ session, portrait, preset, order, tiles, selected, arran
         {phase === 'countdown' && <div className="rec-countdown" role="timer" aria-live="assertive">{session.countdown || 1}</div>}
       </div>
     </div>
-    {!cropper && <><div className="rec-row rec-layout-head"><strong>Layout</strong><i />
+    {!cropper && <><Switcher sources={sources} tiles={tiles} single={single} layoutName={layoutName} arranging={arranging} show={actions.alone} layout={actions.layout} />
+    <div className="rec-row rec-layout-head"><strong>Layout</strong><i />
       {arranging ? <>
         <button type="button" className="ui-link" disabled={!canUndo} onClick={actions.undo}><Undo2 size={16} /> Undo</button>
         <button type="button" className="ui-link" disabled={!chosen || tiles.length < 2} onClick={() => chosen && actions.raise(chosen.source, !front)}>
@@ -188,7 +194,7 @@ export function Stage({ session, portrait, preset, order, tiles, selected, arran
         <button type="button" className="ui-link" disabled={!chosen} title="Choose which part of this source is recorded" onClick={() => chosen && actions.crop(chosen.source)}><Crop size={16} /> Crop</button>
         <button type="button" className="ui-link" disabled={!chosen || isFull(chosen.rect)} title="Fill the whole frame, behind the others" onClick={() => chosen && actions.expand(chosen.source)}><Expand size={16} /> Expand</button>
         <button type="button" className="ui-link" onClick={actions.reset}><RotateCcw size={16} /> Reset</button>
-      </> : <button type="button" className="ui-link" disabled={order.length < 2} onClick={actions.swap}><ArrowLeftRight size={16} /> Swap sources</button>}
+      </> : <button type="button" className="ui-link" disabled={order.length < 2} onClick={actions.swap}><ArrowLeftRight size={16} /> {single ? 'Next source' : 'Swap sources'}</button>}
       <button type="button" className={`ui-link${arranging ? ' on' : ''}`} aria-pressed={arranging} disabled={!tiles.length} onClick={() => setArranging(!arranging)}>
         <Move size={16} /> {arranging ? 'Done' : 'Arrange'}</button>
     </div>

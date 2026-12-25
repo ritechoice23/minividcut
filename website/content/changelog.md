@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.2.0
+
+**Switch cameras with a click while you record**
+
+- With two or more cameras, phones, windows or screens, a new row under the preview has a button for each. Click a source to show only that one, before or during a recording.
+- The first button in the row brings your layout back, such as Spotlight, with every picture where you left it.
+- Keys **1** to **4** pick a source, and **0** brings the layout back.
+- While one source is showing, **Swap sources** becomes **Next source** and goes through every connected source in turn.
+- If a phone was hidden when the recording started, its picture can look soft for a moment the first time you show it.
+
+**Fits smaller screens**
+
+- On a small screen or in a small window, Home, Clips, Edits, Record and Settings scale down so buttons are no longer cut off. Larger windows keep their size.
+- The window can be made smaller than before, and opens within the screen.
+- Record gives the preview more room when the window is short.
+
 ## 2.1.0
 
 **Much faster exports in Edits, on Windows**

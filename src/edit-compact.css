@@ -20,6 +20,7 @@
 .edits-view .edit-chat { padding: 10px 12px; }
 .edits-view .preview-head { height: 38px; padding: 0 6px; gap: 8px; font-size: 12px; }
 .edits-view .edit-transport { height: 42px; padding: 0 8px; gap: 8px; }
+.edits-view .preview-head .ui-menu > .ui-icon { margin: 0; }
 .transport-keys { gap: 10px; }
 .edit-frame { flex: 1; min-height: 0; container-type: size; display: grid; place-items: center; }
 .edit-frame .edit-stage.landscape { width: min(98cqw, 100cqh * 16 / 9); }

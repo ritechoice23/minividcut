@@ -12,7 +12,7 @@ import { isScreen, type Input, type Look, type Session, type Source, type Tile, 
 export type MenuContext = {
   capture: import('../workspace').Capture
   studioVoice: (track: number) => void
-  session: Session; inputs: Input[]; tiles: Tile[]; order: string[]; preset: Preset | null; portrait: boolean; arranging: boolean; canUndo: boolean
+  session: Session; inputs: Input[]; tiles: Tile[]; order: string[]; preset: Preset | null; shownAlone?: string; single: boolean; layoutName: string; portrait: boolean; arranging: boolean; canUndo: boolean
   minimize: boolean; copied: Look | null; canStart: boolean
   add: (input: Input) => void; addSystem: () => void; phone: () => void; addCamera: () => void; share: () => void; shareArea: () => void; refresh: () => void
   toggle: (id: string) => void; crop: (id: string) => void; expand: (id: string) => void; frame: (id: string, change: Partial<Pick<Tile, 'fit' | 'mirror' | 'crop' | 'panX' | 'panY'>>) => void
@@ -23,7 +23,7 @@ export type MenuContext = {
   mix: (id: string, gain: number, muted: boolean) => void; clean: (id: string, on: boolean) => void; cancel: (id: string, on: boolean) => void
   boost: (id: string, boost: number) => void; level: (id: string, on: boolean) => void; alone: (id: string) => void; muteAll: (muted: boolean) => void
   master: (gain: number) => void; monitor: (on: boolean) => void; canMonitor: boolean; hear: (ids: string[], on: boolean) => void
-  choose: (preset: Preset) => void; swap: () => void; orient: (portrait: boolean) => void; fullScreen: () => void
+  choose: (preset: Preset) => void; showAlone: (id: string) => void; layout: () => void; swap: () => void; orient: (portrait: boolean) => void; fullScreen: () => void
   start: () => void; stop: () => void; pause: (paused: boolean) => void; mark: (undo?: boolean) => void; folder: () => void; reveal: () => void
   shield: (on: boolean) => void; setMinimize: (on: boolean) => void; recommended: () => void
 }
@@ -51,6 +51,17 @@ const crop = (source: Source, c: MenuContext, cropped: boolean): (MenuItem | fal
   cropped && { label: isScreen(source.kind) ? 'Record the whole screen' : 'Use the whole picture', icon: <Maximize size={S} />, run: () => c.frame(source.id, { crop: { x: 0, y: 0, w: 1, h: 1 } }) },
 ]
 
+/** One source by itself, and the way back to the layout. */
+const solo = (id: string, c: MenuContext): (MenuItem | false)[] => {
+  const alone = c.single && c.tiles[0]?.source === id
+  return [
+    !alone && { label: 'Show only this', icon: <Maximize size={S} />, run: () => c.showAlone(id) },
+    alone && c.order.length > 1 && { label: `Back to ${c.layoutName}`, icon: <LayoutGrid size={S} />, shortcut: '0', run: c.layout },
+  ]
+}
+/** Swapping seats, or going to the next source when one fills the frame. */
+const swapping = (c: MenuContext): MenuItem => ({ label: c.single ? 'Next source' : 'Swap sources', icon: <ArrowLeftRight size={S} />, disabled: c.order.length < 2, run: c.swap })
+
 const rotate = (source: Source, c: MenuContext): (MenuItem | false)[] => [
   { label: 'Rotate right', icon: <RotateCw size={S} />, run: () => c.turn(source.id, turnBy(source.turn, 90)) },
   { label: 'Rotate left', icon: <RotateCcw size={S} />, run: () => c.turn(source.id, turnBy(source.turn, -90)) },
@@ -68,7 +79,7 @@ function sourceRow(source: Source, c: MenuContext, cropped: boolean): MenuItem[]
   const shown = c.tiles.some(tile => tile.source === source.id)
   const screen = isScreen(source.kind)
   return groups(
-    [{ label: shown ? 'Hide from the recording' : 'Show in the recording', icon: shown ? <EyeOff size={S} /> : <Eye size={S} />, run: () => c.toggle(source.id) }, ...crop(source, c, cropped)],
+    [{ label: shown ? 'Hide from the recording' : 'Show in the recording', icon: shown ? <EyeOff size={S} /> : <Eye size={S} />, run: () => c.toggle(source.id) }, ...solo(source.id, c), ...crop(source, c, cropped)],
     rotate(source, c),
     screen ? [
       c.capture.screenControls && { label: source.cursor ? 'Hide the pointer' : 'Show the pointer', icon: <MousePointer2 size={S} />, run: () => c.cursor(source.id, !source.cursor) },
@@ -84,6 +95,7 @@ function tile(picture: Tile, source: Source, c: MenuContext): MenuItem[] {
   const index = c.tiles.indexOf(picture)
   const several = c.tiles.length > 1
   return groups(
+    solo(id, c),
     [
       ...crop(source, c, !isFull(picture.crop)),
       !isFull(picture.rect) && { label: 'Expand to the whole frame', icon: <Expand size={S} />, run: () => c.expand(id) },
@@ -165,7 +177,7 @@ function stage(c: MenuContext): MenuItem[] {
     c.tiles.length ? [
       { label: c.arranging ? 'Finish arranging' : 'Arrange', icon: <Move size={S} />, run: c.place },
       c.arranging && { label: 'Undo', icon: <Undo2 size={S} />, shortcut: 'Ctrl Z', disabled: !c.canUndo, run: c.undo },
-      { label: 'Swap sources', icon: <ArrowLeftRight size={S} />, disabled: c.order.length < 2, run: c.swap },
+      swapping(c),
       !c.preset && { label: 'Undo my arrangement', icon: <RotateCcw size={S} />, run: c.reset },
       { label: 'Full screen preview', icon: <Maximize size={S} />, run: c.fullScreen },
     ] : [],
@@ -227,8 +239,8 @@ export function menuFor(place: string, cropped: (id: string) => boolean, c: Menu
   if (kind === 'layout') {
     const preset = PRESETS.find(item => item.id === id)
     return preset ? { title: preset.label, items: groups(
-      [{ label: 'Use this layout', icon: <LayoutGrid size={S} />, disabled: c.preset === preset.id, run: () => c.choose(preset.id) }],
-      [{ label: 'Swap sources', icon: <ArrowLeftRight size={S} />, disabled: c.order.length < 2, run: c.swap }, { label: 'Arrange by hand', icon: <Move size={S} />, disabled: !c.tiles.length || c.arranging, run: c.place }],
+      [{ label: 'Use this layout', icon: <LayoutGrid size={S} />, disabled: c.preset === preset.id && !c.shownAlone, run: () => c.choose(preset.id) }],
+      [swapping(c), { label: 'Arrange by hand', icon: <Move size={S} />, disabled: !c.tiles.length || c.arranging, run: c.place }],
     ) } : null
   }
   if (kind === 'transport') return { title: 'Recording', items: transport(c) }

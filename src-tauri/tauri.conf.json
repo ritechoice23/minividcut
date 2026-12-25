@@ -1,6 +1,6 @@
 {
   "productName": "MiniVidCut",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "identifier": "com.minividcut.editor",
   "build": {
     "beforeDevCommand": "node scripts/prepare-binaries.mjs && npm run dev",
@@ -16,8 +16,9 @@
         "decorations": false,
         "width": 1240,
         "height": 820,
-        "minWidth": 820,
-        "minHeight": 650,
+        "minWidth": 760,
+        "minHeight": 440,
+        "preventOverflow": true,
         "backgroundColor": "#101010"
       }
     ],

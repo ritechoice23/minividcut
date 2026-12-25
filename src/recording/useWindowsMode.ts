@@ -34,7 +34,8 @@ export function useWindowsMode({ sources, scene, commit, paused, accept, setErro
     return () => { void off.then(stop => stop()) }
   }, [])
   focusMoved.current = id => {
-    if (!following || paused) return
+    // A source picked to show alone stays until it is let go of.
+    if (!following || paused || scene.alone) return
     const main = sources?.find(source => source.id === scene.order[0])
     if (id === null) { setHeld(isChosenWindow(main) ? main?.id ?? null : null); return }
     setHeld(null)
@@ -62,7 +63,7 @@ export function useWindowsMode({ sources, scene, commit, paused, accept, setErro
   return {
     choosing, busy, problem, share,
     /** The window the picture is staying on, while focus follows. */
-    held: following ? held : null,
+    held: following && !scene.alone ? held : null,
     open: () => { setProblem(''); setChoosing(true) },
     close: () => setChoosing(false),
     /** The switch for following focus, shown while windows chosen in Windows mode are in the session. */

@@ -147,6 +147,19 @@ midtones and highlights. Exposure and white balance sliders drive the camera its
 appear on Windows only. On macOS and Linux a camera keeps its automatic exposure and white
 balance, and the look and the colour balance still apply to the picture.
 
+## Switching between sources
+
+With two or more pictures connected, a row under the preview has a button for each. Click a
+source to show only that one, then click another to change to it. The first button brings back
+your layout as you left it. This works before and during a recording, and the recording carries on.
+
+Keys **1** to **4** pick a source and **0** brings the layout back. While one source is showing,
+**Swap sources** becomes **Next source** and goes through every connected source in turn. A source
+that has lost its picture cannot be picked until it is back.
+
+If a phone was hidden when the recording started, its picture can look soft for a moment the
+first time you show it.
+
 ## Sound
 
 Every microphone and the system audio get a fader on their own live meter, with a master

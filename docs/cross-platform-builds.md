@@ -5,7 +5,7 @@ MiniVidCut ships for **Windows (x64)**, **macOS (Apple Silicon and Intel)** and 
 | Workflow | When it runs | What it does |
 | --- | --- | --- |
 | `ci.yml` | every push to `main` and every pull request | Type-checks, runs the JavaScript tests, and runs `cargo test` on Windows, Linux, macOS (Apple Silicon) and macOS (Intel) |
-| `release.yml` | a pushed tag `v*`, or run by hand | Builds all four installers, signs the updates, writes and verifies `latest.json`, and creates a **draft** release |
+| `release.yml` | a pushed tag `v*`, or run by hand | Builds all four installers, signs the updates, writes and verifies `latest.json`, and creates a **draft** release if CI passed for the tagged commit |
 | `mirror-build-dependencies.yml` | run by hand, and when `scripts/binaries.lock.json` changes | Copies the pinned third-party downloads to this repository (see below) |
 | `sign-windows.yml`, `sign-with-signpath.yml` | by hand | Optional Authenticode signing of an existing release's Windows installer |
 
@@ -28,7 +28,11 @@ The files always hold all three numbers (`2.1.0`, tag `v2.1.0`), because the ins
    - the update archives and `.sig` files the in-app updater downloads;
    - `latest.json`, which lists every platform;
    - version-free copies (`MiniVidCut-windows-x64.exe`, `MiniVidCut-macos-apple-silicon.dmg`, …) so a link to `releases/latest/download/<name>` never needs editing.
-4. Open the draft, install it on each system you can, then publish. The updater reads `releases/latest/download/latest.json`, so only publish a release you are ready for everyone to receive. Never replace files on a release that is already the latest.
+4. The draft is made only if CI passed for the tagged commit. **Release** waits for CI while the installers build, so you can push the commit and the tag together. If it stops at *CI passed*:
+   - **the code is at fault:** fix it and release a new commit;
+   - **CI failed for another reason, or was cancelled:** re-run CI, wait for it to pass, then choose *Re-run failed jobs* on the release run. The installers are kept;
+   - **CI never ran for that commit:** run **CI** from the Actions tab with the tag selected, then do the same.
+5. Open the draft, install it on each system you can, then publish. The updater reads `releases/latest/download/latest.json`, so only publish a release you are ready for everyone to receive. Never replace files on a release that is already the latest.
 
 To prove a change builds everywhere without publishing, run **Release** from the Actions tab (*Run workflow*). It builds and verifies everything and uploads the files as workflow artifacts only.
 

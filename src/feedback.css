@@ -1,0 +1,13 @@
+.feedback-dialog { width: min(560px, 92%); margin: auto; color: inherit; }
+.feedback-dialog::backdrop { background: #0d0c0bc4; }
+.feedback-form, .feedback-form fieldset { display: grid; gap: 6px; justify-items: start; }
+.feedback-form { margin-top: 12px; }
+.feedback-form fieldset { width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; }
+.feedback-form label { margin-top: 8px; font-size: var(--type-base); font-weight: 600; }
+.feedback-form label small { color: var(--mute); font-weight: 400; }
+.feedback-form :is(input[type="text"], textarea) { width: 100%; padding: 8px 10px; border: 1px solid var(--edge); border-radius: var(--radius-md); background: #171511; color: var(--ink); font-size: var(--type-base); line-height: 1.45; }
+.feedback-form textarea { resize: vertical; user-select: text; }
+.feedback-form .feedback-system { display: flex; align-items: center; gap: 8px; color: var(--mute); font-weight: 400; }
+.feedback-form .feedback-system input { margin: 0; }
+.feedback-form .feedback-notice { color: var(--ink); }
+.feedback-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }

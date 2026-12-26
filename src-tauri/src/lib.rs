@@ -15,6 +15,7 @@ mod edit_outline;
 mod edit_tempo;
 mod edit_render;
 mod export_batch;
+mod feedback;
 mod freesound;
 mod import_link;
 mod kaino;
@@ -289,6 +290,7 @@ pub fn run() {
             youtube::thumbnail::youtube_set_thumbnail,
             edit_assets::show_exported_video,
             open_external,
+            feedback::send_feedback,
             tiktok::tiktok_status,
             tiktok::tiktok_connect,
             tiktok::tiktok_cancel_connect,

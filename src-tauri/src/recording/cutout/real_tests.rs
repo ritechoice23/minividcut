@@ -48,6 +48,36 @@ fn save(path: &std::path::Path, frame: &Frame) {
     encoder.write_header().unwrap().write_image_data(&small).unwrap();
 }
 
+/// Downloads the engine and the models this computer would, and has each find nobody in a grey
+/// picture: `cargo test --lib the_engine_starts -- --ignored --nocapture`.
+/// `MINIVIDCUT_CUTOUT_TEST_ONLY` names the models, separated by commas.
+#[test]
+#[ignore = "downloads the background engine and its models"]
+fn the_engine_starts_on_this_computer() {
+    use super::runtime::{environment, Matter};
+    let root = tempfile::tempdir().unwrap();
+    let only = std::env::var("MINIVIDCUT_CUTOUT_TEST_ONLY").unwrap_or_default();
+    for model in catalog::MODELS.iter().filter(|model| only.is_empty() || only.split(',').any(|id| id == model.id)) {
+        install::install(root.path(), model, &|_| {}).unwrap();
+        let engine = environment(&install::library(root.path())).unwrap();
+        for card in [true, false] {
+            let size = model.sizes[0];
+            // The app itself goes on without the graphics card when that will not run a model.
+            let mut matter = match Matter::open(engine, model, &install::model_path(root.path(), model), size, card, 2) {
+                Ok(matter) => matter,
+                Err(problem) if card => { eprintln!("{}: not on the graphics card: {problem}", model.name); continue }
+                Err(problem) => panic!("{}: {problem}", model.name),
+            };
+            let started = Instant::now();
+            let mut matte = Vec::new();
+            matter.infer(&vec![0.5; size.0 * size.1 * 3], &mut matte).unwrap();
+            let kept = matte.iter().sum::<f32>() / matte.len() as f32;
+            eprintln!("{} at {}x{}, graphics card {}: {:.0} ms, kept {kept:.3}", model.name, size.0, size.1, matter.on_card, started.elapsed().as_secs_f32() * 1000.0);
+            assert!(kept < 0.5, "it saw a person in grey");
+        }
+    }
+}
+
 #[test]
 #[ignore]
 fn real_footage() {

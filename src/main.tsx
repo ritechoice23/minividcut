@@ -19,9 +19,11 @@ import './edit-compact.css'
 import './edits/chat.css'
 import './edits/panels.css'
 import './clips/panels.css'
+import { installCanvasFilter } from './canvas-filter'
 import { installSlimScrollbars } from './slim-scrollbars'
 import { installWindowFit } from './window-fit'
 
+installCanvasFilter()
 watchProblems()
 // Outside React, so the window still closes properly after a screen has failed.
 if (isTauri()) void listen<number>('app-closing', ({ payload }) => void closeWindow({

@@ -8,6 +8,9 @@ export type KeyAction = { id: string; label: string; group: string; keys?: reado
 /** Custom bindings: action id to the keys that now run it. A missing id keeps the action's defaults. */
 export type KeyMap = Record<string, readonly string[]>
 
+/** What the main shortcut key is called here. Both Ctrl and Command work on a Mac, where people look for Command. */
+export const MOD = typeof navigator !== 'undefined' && /Macintosh/.test(navigator.userAgent) ? '⌘' : 'Ctrl'
+
 type KeyEvent = { key: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }
 
 /** The canonical key string for a keyboard event, such as "s", "ctrl+d" or "ctrl+shift+z". */
@@ -27,7 +30,7 @@ const KEY_LABELS: Readonly<Record<string, string>> = { arrowleft: '←', arrowri
 
 export function keysLabel(keys: readonly string[] | undefined): string {
   if (!keys?.length) return ''
-  return keys[0].split('+').map(part => part === 'ctrl' ? 'Ctrl' : KEY_LABELS[part] ?? (part.length === 1 ? part.toUpperCase() : part[0].toUpperCase() + part.slice(1))).join(' ')
+  return keys[0].split('+').map(part => part === 'ctrl' ? MOD : KEY_LABELS[part] ?? (part.length === 1 ? part.toUpperCase() : part[0].toUpperCase() + part.slice(1))).join(' ')
 }
 
 /** The keys an action answers to now: the person's own, or its defaults. */

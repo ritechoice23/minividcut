@@ -131,7 +131,7 @@ fn compile_capture(target: &str) {
     assert!(Command::new("xcrun").args(["ar", "rcs"]).arg(out.join("libmvc_capture.a")).arg(object).status().unwrap().success());
     println!("cargo:rustc-link-search=native={}", out.display());
     println!("cargo:rustc-link-lib=static=mvc_capture");
-    for framework in ["AppKit", "AVFoundation", "CoreMedia", "CoreAudio", "CoreVideo", "AudioToolbox", "CoreGraphics"] {
+    for framework in ["AppKit", "AVFoundation", "CoreMedia", "CoreAudio", "CoreVideo", "AudioToolbox", "CoreGraphics", "WebKit", "IOKit"] {
         println!("cargo:rustc-link-lib=framework={framework}");
     }
     println!("cargo:rustc-link-arg=-Wl,-weak_framework,ScreenCaptureKit");

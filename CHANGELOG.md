@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+**Mac and Linux catch up with Windows**
+
+- Color looks, blurs, soft-edged masks and effects in Edits now show in the preview and the exported video on Mac and Linux.
+- Voiceover records on Linux. The assistant can see the MiniVidCut window, and AI assistants you have installed are found, on Mac and Linux.
+- Stop a recording with **Ctrl Shift F9** and mark a moment with **Ctrl Shift F10** from any app on Mac and Linux. A Wayland desktop may ask you to allow it first.
+- Record several chosen windows on Mac and Linux.
+- Set exposure, white balance and focus of a USB camera on Mac and Linux.
+- Mac: Retina screens are recorded sharp, exports use the Mac's video hardware, Command Q asks before it ends a recording or an export, and smart background removal works on Intel Macs with macOS 13.4 or later.
+- Linux: webcams run at the size and speed you choose, and the screen stays awake while you record.
+
 ## 2.7.0
 
 **Your work is safer**

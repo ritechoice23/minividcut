@@ -32,6 +32,25 @@ pub fn app_busy(app: tauri::AppHandle) -> Option<&'static str> {
     }
 }
 
+/// Command-Q, Quit in the Dock and logging out would end the app on a Mac without closing its window,
+/// and so without the questions below. This turns them into closing the window.
+#[cfg(target_os = "macos")]
+pub(crate) fn guard_quit(app: &tauri::AppHandle) {
+    static APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+    extern "C" {
+        fn mvc_guard_quit(asked: extern "C" fn() -> bool) -> bool;
+    }
+    extern "C" fn asked() -> bool {
+        let Some(window) = APP.get().and_then(|app| app.get_webview_window("main")) else { return false };
+        // Not from in here: the system is still waiting for the answer.
+        std::thread::spawn(move || window.close());
+        true
+    }
+    let _ = APP.set(app.clone());
+    // SAFETY: setup runs on the main thread, and the callback lives as long as the app.
+    unsafe { mvc_guard_quit(asked) };
+}
+
 /// The window has started saving, and closes itself with `app_leave`.
 #[tauri::command]
 pub fn app_leaving(asked: u64) {

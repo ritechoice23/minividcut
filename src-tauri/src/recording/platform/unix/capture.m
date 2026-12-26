@@ -7,6 +7,11 @@
 #import <AVFoundation/AVFoundation.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <AudioToolbox/AudioToolbox.h>
+#import <WebKit/WebKit.h>
+#import <objc/runtime.h>
+#include <IOKit/IOKitLib.h>
+#include <IOKit/IOCFPlugIn.h>
+#include <IOKit/usb/IOUSBLib.h>
 
 #include <mach/mach.h>
 #include <mach/mach_time.h>
@@ -50,7 +55,47 @@ int mvc_level(void) {
     return 1;
 }
 
-typedef void (*Found)(void *, const char *, const char *, bool);
+// Bytes this process holds now, counted the way Activity Monitor does.
+uint64_t mvc_memory(void) {
+    task_vm_info_data_t info;
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count) != KERN_SUCCESS) return 0;
+    return info.phys_footprint;
+}
+
+// ---- Quitting ----------------------------------------------------------------------------
+// Command-Q, Quit in the Dock and logging out end an app without closing its window first, which
+// skipped every question about a running recording or export. They now ask to close the window.
+static bool (*quit_asked)(void);
+static NSUInteger quit_reply(id self, SEL command, NSApplication *app) {
+    return quit_asked && quit_asked() ? NSTerminateCancel : NSTerminateNow;
+}
+bool mvc_guard_quit(bool (*asked)(void)) {
+    id<NSApplicationDelegate> delegate = NSApp.delegate;
+    if (!delegate) return false;
+    quit_asked = asked;
+    class_replaceMethod(object_getClass(delegate), @selector(applicationShouldTerminate:), (IMP)quit_reply, "Q@:@");
+    // The system looks up what a delegate can do when it is set.
+    NSApp.delegate = nil;
+    NSApp.delegate = delegate;
+    return true;
+}
+
+// ---- A picture of our own window ---------------------------------------------------------
+// The web view draws itself, so this needs no Screen Recording permission. Main thread only.
+void mvc_snapshot(void *view, void *context, void (*done)(void *, const uint8_t *, size_t)) {
+    WKWebView *web = (__bridge WKWebView *)view;
+    WKSnapshotConfiguration *config = [WKSnapshotConfiguration new];
+    config.snapshotWidth = @(MIN(1600.0, MAX(1.0, web.bounds.size.width)));
+    [web takeSnapshotWithConfiguration:config completionHandler:^(NSImage *image, NSError *error) {
+        NSData *tiff = image.TIFFRepresentation;
+        NSBitmapImageRep *rep = tiff ? [NSBitmapImageRep imageRepWithData:tiff] : nil;
+        NSData *jpeg = [rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @0.8}];
+        done(context, jpeg.bytes, jpeg.length);
+    }];
+}
+
+typedef void (*Found)(void *, const char *, const char *, bool, bool);
 void mvc_devices(int kind, void *context, Found found) {
     @autoreleasepool {
         if (kind == 2) {
@@ -73,8 +118,13 @@ void mvc_devices(int kind, void *context, Found found) {
                 if (AudioObjectGetPropertyData(device,&identity,0,NULL,&bytes,&uid)) continue;
                 identity.mSelector = kAudioObjectPropertyName;
                 AudioObjectGetPropertyData(device,&identity,0,NULL,&bytes,&name);
+                UInt32 transport = 0;
+                bytes = sizeof(transport);
+                identity.mSelector = kAudioDevicePropertyTransportType;
+                AudioObjectGetPropertyData(device,&identity,0,NULL,&bytes,&transport);
+                BOOL wireless = transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE || transport == kAudioDeviceTransportTypeAirPlay;
                 NSString *key = CFBridgingRelease(uid), *label = CFBridgingRelease(name);
-                if (key && label) found(context,key.UTF8String,label.UTF8String,current == device);
+                if (key && label) found(context,key.UTF8String,label.UTF8String,current == device,wireless);
             }
             return;
         }
@@ -90,7 +140,7 @@ void mvc_devices(int kind, void *context, Found found) {
             discoverySessionWithDeviceTypes:types mediaType:kind ? AVMediaTypeAudio : AVMediaTypeVideo
             position:AVCaptureDevicePositionUnspecified];
         for (AVCaptureDevice *device in discovery.devices) {
-            found(context, device.uniqueID.UTF8String, device.localizedName.UTF8String, false);
+            found(context, device.uniqueID.UTF8String, device.localizedName.UTF8String, false, false);
         }
     }
 }
@@ -176,6 +226,31 @@ int64_t mvc_pick(void) {
     }
 }
 
+// Screens and windows are measured in points, and a Retina display has two or more pixels to each.
+// Everything up to 4K is captured pixel for pixel. Beyond that only the points are certain.
+static void size(SCStreamConfiguration *config, CGSize points, CGFloat scale) API_AVAILABLE(macos(12.3)) {
+    CGFloat longest = MAX(1, MAX(points.width, points.height));
+    scale = MAX(1, MIN(scale, 3840 / longest));
+    config.width = MAX(2, ((size_t)(points.width * scale)) & ~(size_t)1);
+    config.height = MAX(2, ((size_t)(points.height * scale)) & ~(size_t)1);
+}
+static CGFloat density(CGDirectDisplayID display) {
+    CGDisplayModeRef mode = CGDisplayCopyDisplayMode(display);
+    if (!mode) return 1;
+    CGFloat scale = (CGFloat)CGDisplayModeGetPixelWidth(mode) / MAX(1, CGDisplayModeGetWidth(mode));
+    CGDisplayModeRelease(mode);
+    return scale;
+}
+// The sharpest of the displays a window lies on.
+static CGFloat densest(CGRect frame) {
+    CGDirectDisplayID displays[8];
+    uint32_t count = 0;
+    CGFloat scale = 1;
+    if (CGGetDisplaysWithRect(frame, 8, displays, &count) == kCGErrorSuccess)
+        for (uint32_t i = 0; i < count; i++) scale = MAX(scale, density(displays[i]));
+    return scale;
+}
+
 static MVCInput *share(int64_t idNumber, int fps, bool cursor, bool shield) API_AVAILABLE(macos(12.3)) {
     SCShareableContent *list = content(idNumber < 0);
     if (!list) return nil;
@@ -191,15 +266,14 @@ static MVCInput *share(int64_t idNumber, int fps, bool cursor, bool shield) API_
         for (SCRunningApplication *app in list.applications)
             if (shield && app.processID == getpid()) [excluded addObject:app];
         filter = [[SCContentFilter alloc] initWithDisplay:display excludingApplications:excluded exceptingWindows:@[]];
-        config.width = audio ? 2 : display.width;
-        config.height = audio ? 2 : display.height;
+        if (audio) config.width = config.height = 2;
+        else size(config, CGSizeMake(display.width, display.height), density(display.displayID));
         break;
     }
     for (SCWindow *window in list.windows) {
         if (idNumber != -(int64_t)window.windowID || window.owningApplication.processID == getpid()) continue;
         filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow:window];
-        config.width = MAX(2,((int)window.frame.size.width)&~1);
-        config.height = MAX(2,((int)window.frame.size.height)&~1);
+        size(config, window.frame.size, densest(window.frame));
         break;
     }
     if (!filter) return nil;
@@ -303,6 +377,141 @@ int64_t mvc_front(bool *ours) {
     }
 }
 
+// The presets run at 30. A faster camera is asked for a format of the same size that keeps up.
+// The device stays locked until the session runs, which would otherwise put its own format back.
+static BOOL hasten(AVCaptureDevice *device, int fps) {
+    if (fps <= 30 || ![device lockForConfiguration:nil]) return NO;
+    CMVideoDimensions wanted = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription);
+    AVCaptureDeviceFormat *best = nil;
+    AVFrameRateRange *rate = nil;
+    for (AVCaptureDeviceFormat *format in device.formats) {
+        CMVideoDimensions has = CMVideoFormatDescriptionGetDimensions(format.formatDescription);
+        if (has.width != wanted.width || has.height != wanted.height) continue;
+        for (AVFrameRateRange *range in format.videoSupportedFrameRateRanges)
+            if (range.maxFrameRate > (rate ? rate.maxFrameRate : 31) && (!rate || rate.maxFrameRate < fps - 1)) { best = format; rate = range; }
+    }
+    if (!best) { [device unlockForConfiguration]; return NO; }
+    device.activeFormat = best;
+    // The range's own durations are exact. One worked out from a rounded rate is refused with an exception.
+    CMTime step = CMTimeMake(1, fps);
+    if (CMTIME_COMPARE_INLINE(step, <, rate.minFrameDuration)) step = rate.minFrameDuration;
+    if (CMTIME_COMPARE_INLINE(step, >, rate.maxFrameDuration)) step = rate.maxFrameDuration;
+    device.activeVideoMinFrameDuration = step;
+    device.activeVideoMaxFrameDuration = step;
+    return YES;
+}
+
+// ---- A USB camera's own knobs -------------------------------------------------------------
+// AVFoundation has no exposure, white balance or focus values on a Mac, so the camera is asked over
+// USB in the language every webcam speaks (USB Video Class 1.5, chapter 4). It keeps sending its
+// pictures meanwhile. Cameras that are not on USB, such as a built-in one, simply have no knobs.
+typedef struct {
+    IOUSBInterfaceInterface220 **link;
+    uint8_t number, lens, colour;       // the interface, and the units that hold the knobs
+    uint32_t lensHas, colourHas;        // one bit for each knob the camera says it has
+} Dials;
+// The same order as Knob in controls.rs.
+static const struct { BOOL lens; uint8_t selector, bytes, bit; } knobs[] = {
+    {YES, 0x02, 1, 1}, {YES, 0x03, 1, 2}, {YES, 0x04, 4, 3}, {NO, 0x0B, 1, 12}, {NO, 0x0A, 2, 6}, {YES, 0x08, 1, 17}, {YES, 0x06, 2, 5},
+};
+
+static void *plugged(io_service_t service, CFUUIDRef type, CFUUIDRef wanted) {
+    IOCFPlugInInterface **plugin = NULL;
+    SInt32 score = 0;
+    void *found = NULL;
+    if (IOCreatePlugInInterfaceForService(service, type, kIOCFPlugInInterfaceID, &plugin, &score) != kIOReturnSuccess || !plugin) return NULL;
+    (*plugin)->QueryInterface(plugin, CFUUIDGetUUIDBytes(wanted), (LPVOID *)&found);
+    IODestroyPlugInInterface(plugin);
+    return found;
+}
+
+static uint32_t mask(const uint8_t *bytes, uint8_t count) {
+    uint32_t all = 0;
+    for (uint8_t i = 0; i < count && i < 4; i++) all |= (uint32_t)bytes[i] << (8 * i);
+    return all;
+}
+
+void mvc_dials_close(Dials *dials) {
+    if (!dials) return;
+    if (dials->link) (*dials->link)->Release(dials->link);
+    free(dials);
+}
+
+void *mvc_dials(const char *key) {
+    // A USB camera's identity is its place on the bus, its maker and its model, as one hexadecimal number.
+    if (strncmp(key, "0x", 2)) return NULL;
+    char *end = NULL;
+    uint32_t place = (uint32_t)(strtoull(key, &end, 16) >> 32);
+    if (!end || *end || !place) return NULL;
+    io_iterator_t devices = 0;
+    if (IOServiceGetMatchingServices(MACH_PORT_NULL, IOServiceMatching(kIOUSBDeviceClassName), &devices) != kIOReturnSuccess) return NULL;
+    IOUSBDeviceInterface **device = NULL;
+    for (io_service_t service; !device && (service = IOIteratorNext(devices)); IOObjectRelease(service)) {
+        CFTypeRef at = IORegistryEntryCreateCFProperty(service, CFSTR("locationID"), kCFAllocatorDefault, 0);
+        int64_t where = 0;
+        if (at && CFGetTypeID(at) == CFNumberGetTypeID()) CFNumberGetValue(at, kCFNumberSInt64Type, &where);
+        if (at) CFRelease(at);
+        if ((uint32_t)where == place) device = plugged(service, kIOUSBDeviceUserClientTypeID, kIOUSBDeviceInterfaceID);
+    }
+    IOObjectRelease(devices);
+    if (!device) return NULL;
+    // Class 14 is video, and subclass 1 its controls.
+    IOUSBFindInterfaceRequest video = {14, 1, kIOUSBFindInterfaceDontCare, kIOUSBFindInterfaceDontCare};
+    io_iterator_t interfaces = 0;
+    Dials *dials = calloc(1, sizeof(Dials));
+    if (dials && (*device)->CreateInterfaceIterator(device, &video, &interfaces) == kIOReturnSuccess) {
+        io_service_t service = IOIteratorNext(interfaces);
+        if (service) {
+            dials->link = plugged(service, kIOUSBInterfaceUserClientTypeID, kIOUSBInterfaceInterfaceID220);
+            IOObjectRelease(service);
+        }
+        IOObjectRelease(interfaces);
+    }
+    (*device)->Release(device);
+    if (!dials || !dials->link || (*dials->link)->GetInterfaceNumber(dials->link, &dials->number) != kIOReturnSuccess) {
+        mvc_dials_close(dials);
+        return NULL;
+    }
+    // 0x24 marks the parts that describe the camera's units.
+    IOUSBDescriptorHeader *part = NULL;
+    while ((part = (*dials->link)->FindNextAssociatedDescriptor(dials->link, part, 0x24))) {
+        const uint8_t *bytes = (const uint8_t *)part;
+        uint8_t length = bytes[0];
+        if (length > 15 && bytes[2] == 2 && bytes[4] == 0x01 && bytes[5] == 0x02 && length >= 15 + bytes[14]) {
+            dials->lens = bytes[3];
+            dials->lensHas = mask(bytes + 15, bytes[14]);
+        } else if (length > 8 && bytes[2] == 5 && length >= 8 + bytes[7]) {
+            dials->colour = bytes[3];
+            dials->colourHas = mask(bytes + 8, bytes[7]);
+        }
+    }
+    return dials;
+}
+
+// `request` is one of the camera language's own: 0x01 sets, 0x81 reads, 0x82 and 0x83 give the
+// limits, and 0x84 the step.
+bool mvc_dial(Dials *dials, int knob, int request, int32_t *value) {
+    if (knob < 0 || knob >= (int)(sizeof(knobs) / sizeof(knobs[0]))) return false;
+    uint8_t unit = knobs[knob].lens ? dials->lens : dials->colour;
+    if (!unit || !((knobs[knob].lens ? dials->lensHas : dials->colourHas) >> knobs[knob].bit & 1)) return false;
+    uint8_t bytes[4] = {0};
+    uint8_t count = knobs[knob].bytes;
+    if (request == 0x01) for (int i = 0; i < count; i++) bytes[i] = (uint8_t)((uint32_t)*value >> (8 * i));
+    IOUSBDevRequest ask = {
+        .bmRequestType = request == 0x01 ? 0x21 : 0xA1, .bRequest = (UInt8)request, .wValue = (UInt16)(knobs[knob].selector << 8),
+        .wIndex = (UInt16)(unit << 8 | dials->number), .wLength = count, .pData = bytes,
+    };
+    IOUSBInterfaceInterface220 **link = dials->link;
+    IOReturn result = (*link)->ControlRequest(link, 0, &ask);
+    if (result == kIOReturnNotOpen && (*link)->USBInterfaceOpen(link) == kIOReturnSuccess) {
+        result = (*link)->ControlRequest(link, 0, &ask);
+        (*link)->USBInterfaceClose(link);
+    }
+    if (result != kIOReturnSuccess) return false;
+    if (request != 0x01) *value = count == 2 ? (int32_t)(uint16_t)mask(bytes, 2) : (int32_t)mask(bytes, count);
+    return true;
+}
+
 void *mvc_open(int kind, const char *key, int64_t screen, int resolution, int fps, bool cursor, bool shield) {
     @autoreleasepool {
         if (kind >= 2) {
@@ -349,7 +558,9 @@ void *mvc_open(int kind, const char *key, int64_t screen, int resolution, int fp
             [session addOutput:audio];
         }
         input.camera = session;
+        BOOL held = kind == 0 && hasten(device, fps);
         [session startRunning];
+        if (held) [device unlockForConfiguration];
         return (__bridge_retained void *)input;
     }
 }

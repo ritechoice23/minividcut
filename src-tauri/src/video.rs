@@ -303,6 +303,7 @@ impl Quality {
                     "-tag:v",
                     "hvc1",
                 ],
+                &["-c:v", "hevc_videotoolbox", "-q:v", "60", "-tag:v", "hvc1"],
                 &[
                     "-c:v", "hevc_amf", "-quality", "quality", "-rc", "cqp", "-qp_i", "22",
                     "-qp_p", "24", "-tag:v", "hvc1",
@@ -341,6 +342,8 @@ impl Quality {
                     "-global_quality",
                     "19",
                 ],
+                // Quality by number works on Apple Silicon. An Intel Mac refuses it and uses the processor.
+                &["-c:v", "h264_videotoolbox", "-q:v", "68"],
                 &[
                     "-c:v", "h264_amf", "-quality", "quality", "-rc", "cqp", "-qp_i", "17",
                     "-qp_p", "19",

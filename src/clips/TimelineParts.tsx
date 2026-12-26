@@ -1,4 +1,5 @@
 /** The bars above and below the Clips timeline. */
+import { MOD } from '../shared/keys.ts'
 import type { CSSProperties, ReactNode } from 'react'
 import { Ellipsis, Plus, Redo2, RotateCcw, ScissorsLineDashed, Undo2, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { Choice } from '../ui/controls'
@@ -45,8 +46,8 @@ export function TimelineToolbar(props: TimelineToolbarProps) {
   const zoomLevel = Math.max(0, ZOOM_STEPS.findIndex(step => step >= zoom - 0.0001))
   return <div className="timeline-heading">
     {props.loadingNote !== null && <span className="timeline-loading-range">{props.loadingNote}</span>}
-    <button className="icon-button compact boxed" title="Undo (Ctrl Z)" aria-label="Undo" disabled={!canUndo} onClick={props.onUndo}><Undo2 size={15} /></button>
-    <button className="icon-button compact boxed" title="Redo (Ctrl Shift Z)" aria-label="Redo" disabled={!canRedo} onClick={props.onRedo}><Redo2 size={15} /></button>
+    <button className="icon-button compact boxed" title={`Undo (${MOD} Z)`} aria-label="Undo" disabled={!canUndo} onClick={props.onUndo}><Undo2 size={15} /></button>
+    <button className="icon-button compact boxed" title={`Redo (${MOD} Shift Z)`} aria-label="Redo" disabled={!canRedo} onClick={props.onRedo}><Redo2 size={15} /></button>
     <span className="divider" />
     <button className="button outline small trim-section" disabled={!props.canTrim}
       title="Remove the In–Out selection from the video and close the gap" onClick={props.onTrim}><ScissorsLineDashed size={14} /> Delete range</button>
@@ -60,13 +61,13 @@ export function TimelineToolbar(props: TimelineToolbarProps) {
         onClick={props.selectedLocked ? props.onResetRange : props.onAddClip}><Plus size={14} /> {props.selectedLocked ? 'New clip' : 'Add clip'}</button>
     </div>
     <div className="timeline-zoom" role="group" aria-label="Timeline zoom">
-      <button className="icon-button compact" aria-label="Zoom out timeline" title="Zoom out (Ctrl -)"
+      <button className="icon-button compact" aria-label="Zoom out timeline" title={`Zoom out (${MOD} -)`}
         disabled={disabled || zoom === 1} onClick={() => props.onZoom(zoom / 2)}><ZoomOut size={15} /></button>
       <input type="range" className="slim-range" style={{ '--fill': zoomLevel / (ZOOM_STEPS.length - 1) } as CSSProperties} aria-label="Timeline zoom" min={0} max={ZOOM_STEPS.length - 1} step={1} value={zoomLevel} disabled={disabled}
         onChange={event => props.onZoom(ZOOM_STEPS[event.target.valueAsNumber])} />
-      <button className="icon-button compact" aria-label="Zoom in timeline" title="Zoom in (Ctrl +)"
+      <button className="icon-button compact" aria-label="Zoom in timeline" title={`Zoom in (${MOD} +)`}
         disabled={disabled || zoom === MAX_TIMELINE_ZOOM} onClick={() => props.onZoom(zoom * 2)}><ZoomIn size={15} /></button>
-      <button className="button outline small" aria-label="Fit entire timeline" title="Fit entire timeline (Ctrl 0)"
+      <button className="button outline small" aria-label="Fit entire timeline" title={`Fit entire timeline (${MOD} 0)`}
         disabled={disabled || zoom === 1} onClick={() => props.onZoom(1)}>Fit</button>
       <button type="button" className="icon-button compact boxed" title="Timeline actions" aria-label="Timeline actions"
         aria-expanded={props.menuOpen} aria-controls={props.menuOpen ? 'timeline-toolbar-actions' : undefined}
@@ -127,8 +128,8 @@ export function TimelineStatus(props: TimelineStatusProps) {
       <span className="status-text" role="status" title={props.status}>{props.status}</span>
       {props.progress !== null && <progress className="activity-progress status-progress" aria-label="Export progress in timeline" max={100}
         value={props.progress} />}
-      {props.onRedo && <button type="button" className="status-action" onClick={props.onRedo}>Redo <kbd>Ctrl Shift Z</kbd></button>}
-      {props.onUndo && <button type="button" className="status-action" onClick={props.onUndo}>Undo <kbd>Ctrl Z</kbd></button>}
+      {props.onRedo && <button type="button" className="status-action" onClick={props.onRedo}>Redo <kbd>{MOD} Shift Z</kbd></button>}
+      {props.onUndo && <button type="button" className="status-action" onClick={props.onUndo}>Undo <kbd>{MOD} Z</kbd></button>}
       <ActivityPanel jobs={props.jobs} />
     </div>
   </footer>

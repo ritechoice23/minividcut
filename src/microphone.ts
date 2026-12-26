@@ -1,4 +1,19 @@
 // The microphone, for voiceovers. Nothing is kept or sent anywhere here.
+import { Channel, invoke } from '@tauri-apps/api/core'
+import type { Heard } from './dictation'
+
+/** Only the Windows app's web view records dependably. Elsewhere the app itself does (src-tauri/src/voiceover.rs). */
+const pageRecords = () => /Windows/.test(navigator.userAgent)
+
+/** The microphones to choose from. `value` is what `openMicrophone` takes as its device. */
+export async function microphones(): Promise<{ value: string; label: string }[]> {
+  if (!pageRecords()) {
+    const { inputs } = await invoke<{ inputs: { name: string; kind: string }[] }>('recording_inputs')
+    return inputs.filter(input => input.kind === 'microphone').map(({ name }) => ({ value: name, label: name }))
+  }
+  const found = await navigator.mediaDevices?.enumerateDevices() ?? []
+  return found.filter(input => input.kind === 'audioinput' && input.deviceId).map((input, at) => ({ value: input.deviceId, label: input.label || `Input ${at + 1}` }))
+}
 
 export type Microphone = {
   /** Starts recording; listening for the level begins as soon as the microphone opens. */
@@ -9,13 +24,50 @@ export type Microphone = {
   close: () => void
 }
 
-export async function openMicrophone({ device, onLevel, onEnd }: {
+type Listener = {
   device?: string
   /** 0 to 255, about ten times a second. */
   onLevel: (level: number) => void
   /** Called once, whichever way it ends. No recording means nothing was captured, or it was thrown away. */
   onEnd: (end: { take?: Blob; canceled?: boolean; failed?: boolean }) => void
-}): Promise<Microphone> {
+}
+
+export const openMicrophone = (listener: Listener): Promise<Microphone> => pageRecords() ? openInPage(listener) : openInApp(listener)
+
+/** The app listens, and hands over the take as a file once it ends. */
+export function openInApp({ device, onLevel, onEnd }: Listener): Promise<Microphone> {
+  return new Promise((resolve, reject) => {
+    let opened = false, started = false, ended = false
+    const end = (result: Parameters<Listener['onEnd']>[0]) => { if (!ended) { ended = true; onEnd(result) } }
+    const close = () => { void invoke('voiceover_cancel').catch(() => {}); end({ canceled: true }) }
+    const stop = () => {
+      if (!started) return close()
+      if (ended) return
+      ended = true
+      void invoke<ArrayBuffer>('voiceover_finish')
+        .then(bytes => onEnd(bytes.byteLength ? { take: new Blob([bytes], { type: 'audio/wav' }) } : {}), () => onEnd({ failed: true }))
+    }
+    const events = new Channel<Heard>()
+    events.onmessage = heard => {
+      if (heard.event === 'ended') {
+        if (!opened) { opened = true; reject(heard.message) }
+        // What was said before a microphone was pulled out is still a take.
+        else if (heard.kept && started) stop()
+        else end({ failed: true })
+        return
+      }
+      if (heard.event !== 'sound' || ended) return
+      onLevel(Math.round(heard.level * 255))
+      if (opened) return
+      // Only now has the person allowed it, so the countdown never runs over a permission question.
+      opened = true
+      resolve({ start: () => { started = true; void invoke('voiceover_start').catch(() => {}) }, stop, close })
+    }
+    invoke('voiceover_open', { microphone: device || null, events }).catch(error => { opened = true; reject(error) })
+  })
+}
+
+async function openInPage({ device, onLevel, onEnd }: Listener): Promise<Microphone> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: device ? { deviceId: { exact: device } } : true })
   const tracks = stream.getTracks()
   try {

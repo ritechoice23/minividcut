@@ -32,6 +32,10 @@ install the GStreamer PipeWire plugin and a ScreenCast portal for your desktop.
 The desktop chooser controls what is shared. MiniVidCut and notifications can appear
 in a shared display. Share a window to limit what viewers see.
 
+A webcam that sends JPEG pictures is read that way when its raw pictures would be slower, as most
+are at 1080p. System audio and the monitor follow the output chosen in the system's sound settings.
+The screen stays awake during a take when the desktop offers the ScreenSaver or logind service.
+
 ## Check recording
 
 In **Settings → About**, run **Recording check**. It encodes and decodes a five-second
@@ -70,7 +74,7 @@ you land. Turn it off under Video to arrange the windows by hand.
   in the list instead of a picture.
 - Protected video, such as some streaming sites, records as black. That is Windows' rule.
 - A window that runs as administrator can only be shared when MiniVidCut runs as administrator too.
-- Windows mode (several chosen windows at once, following the one in front) now works on a Mac too. It is checked only by the build, not on a Mac, and it needs Screen Recording permission. Linux still shares one window or a display, because the system portal does not let an app list or follow windows.
+- Windows mode (several chosen windows at once, following the one in front) works on Windows and on a Mac, where it needs Screen Recording permission. The Mac side is checked only by the build, not on a Mac. It works in a Linux X11 session too. In a Wayland session no app may list or follow windows, so there you tick several in the desktop's own chooser, under **Screen or window**, on desktops that allow it.
 
 ## A phone as a camera
 
@@ -147,8 +151,8 @@ to move it more finely. Every value beside a slider can be typed in exactly.
 
 Each camera has its own colour: a look, automatic correction, and colour balance for shadows,
 midtones and highlights. Exposure and white balance sliders drive the camera itself, so they
-appear on Windows only. On macOS and Linux a camera keeps its automatic exposure and white
-balance, and the look and the colour balance still apply to the picture.
+appear for cameras that offer them: most USB cameras on every system. A Mac's built-in camera
+keeps its automatic exposure and white balance, and the look and the colour balance still apply.
 
 ## Switching between sources
 
@@ -225,7 +229,7 @@ The file is larger, and to continue a recording you have to record the same soun
 
 - Press **M** to mark a good moment, or on Windows use Ctrl + Shift + F10 from any other app. Each mark
   opens afterwards as a ready-made clip.
-- On Windows and on a Mac, Ctrl + Shift + F9 stops the recording from any app and Ctrl + Shift + F10 marks a moment. Linux has no system-wide keys that work everywhere, so the window stays in view there and you stop from it. The Mac keys are checked only by the build, not on a Mac.
+- Ctrl + Shift + F9 stops the recording from any app and Ctrl + Shift + F10 marks a moment, on every system. In a Wayland session the desktop itself passes the keys on, may ask you to allow them the first time you open Record, and lets you choose others in its settings. A desktop without that feature, or a no, keeps the window in view so you can stop from it. The Mac keys are checked only by the build, not on a Mac.
 - **Pause** holds the take; **Continue** after stopping carries on into the same file
   rather than starting a new one.
 - The activity corner shows what the recording is costing: processor and memory, and the
@@ -289,7 +293,7 @@ for you.
 
 **Slow computers.** In Automatic quality MiniVidCut lowers the model's size first, then how often
 it looks, and tells you when the computer cannot keep up. The recording is never slowed down by
-this. On a Mac with an Intel processor, on Windows or Linux computers with an ARM processor, the smart mode is not available yet; Color key still is.
+this. On Windows or Linux computers with an ARM processor the smart mode is not available yet; Color key still is. A Mac with an Intel processor needs macOS 13.4 for it.
 Windows and macOS (Apple silicon) use the graphics hardware when it works. Linux uses the processor, and so does *Steady* on every system.
 
 ## Afterwards

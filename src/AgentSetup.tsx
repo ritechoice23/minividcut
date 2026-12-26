@@ -4,7 +4,7 @@ import { confirm } from '@tauri-apps/plugin-dialog'
 import { ArrowUpRight, Cpu, LoaderCircle, LogIn, Sparkles } from 'lucide-react'
 import { AGENTS, agentMessage, agentMeta, rowState } from './agents'
 import type { AgentStatus, Health, RowState, Signin, TestResult } from './agents'
-import { AGENT_IDS, canShowWindow } from './preferences'
+import { AGENT_IDS } from './preferences'
 import { Toggle } from './ui/controls'
 import { AgentChoice } from './AgentChoice'
 import { agentChoice, useAgentModels } from './agent-choice'
@@ -234,8 +234,8 @@ export function AgentSetup({ preferences, onPreferences, localReady, only, onDon
     </div>}
     {chosen && <Toggle label="Let it see your edit" detail={`In Edits, sends small still pictures of your edit and its files to ${agentMeta(chosen).name} when it asks to look, up to 48 for each request, so it can find a shot, judge the picture and check its work. The model has to be one that reads images.`}
       on={preferences.aiFrames[chosen]} onChange={on => onPreferences({ ...latest.current, aiFrames: { ...latest.current.aiFrames, [chosen]: on }, aiFramesTold: true })} />}
-    {chosen && canShowWindow() && <Toggle label="Let it see this window" detail={`In Edits, lets ${agentMeta(chosen).name} take one picture of the MiniVidCut window when you ask about something on screen. File names, project names and account names in the window can show in it. Other apps and the rest of your screen never do.`}
+    {chosen && <Toggle label="Let it see this window" detail={`In Edits, lets ${agentMeta(chosen).name} take one picture of the MiniVidCut window when you ask about something on screen. File names, project names and account names in the window can show in it. Other apps and the rest of your screen never do.`}
       on={preferences.aiWindow} onChange={on => onPreferences({ ...latest.current, aiWindow: on })} />}
-    {!only && <p className="agent-note">An assistant receives text: what is said, and in Edits your request, file names, the timeline, measurements, the names of your own styles and its notes about your taste. It never receives your video or audio files{chosen && preferences.aiFrames[chosen] ? '. In Edits it also gets small still pictures when it asks to look, unless you turn that off above' : ', or any picture of your edit unless you turn that on'}.{preferences.aiWindow && canShowWindow() ? ' When you ask about the window it may take a picture of it.' : ''} MiniVidCut never sees your sign-in.</p>}
+    {!only && <p className="agent-note">An assistant receives text: what is said, and in Edits your request, file names, the timeline, measurements, the names of your own styles and its notes about your taste. It never receives your video or audio files{chosen && preferences.aiFrames[chosen] ? '. In Edits it also gets small still pictures when it asks to look, unless you turn that off above' : ', or any picture of your edit unless you turn that on'}.{preferences.aiWindow ? ' When you ask about the window it may take a picture of it.' : ''} MiniVidCut never sees your sign-in.</p>}
   </div>
 }

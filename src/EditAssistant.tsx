@@ -43,7 +43,7 @@ import { isClip, type EditDocument } from './edit-doc.ts'
 import type { CaptionCue } from './captions'
 import { sourceAt, sourceRange } from './edit-time.ts'
 import type { Range } from './clip'
-import { canShowWindow, seesEdit } from './preferences'
+import { seesEdit } from './preferences'
 import type { AgentId, Preferences } from './preferences'
 import { isTightenRequest, songsKept } from './tighten'
 import { capabilityHint } from './edit-shotops'
@@ -215,7 +215,7 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
         const result = await workOn({
           line, request: [payload.request, explainMentions(base, payload.request)].filter(Boolean).join('\n'), stage: payload.stage, words: payload.context.selection?.text, time: payload.time, selection: payload.selection, pins,
           locks: pins.map(pin => pinName(base, pin)), missing: [...latest.current.missing], pictures: seesEdit(latest.current.preferences, payload.agent), turns: turns.current, current, label: job.label,
-          show: stage, save: async (draft, name) => { const made = await latest.current.onSaveVideo(draft, name); saved.push(made.name); return made }, onExport: latest.current.onExportDraft, transcribe, screen: () => latest.current.screen(), seesWindow: canShowWindow() && latest.current.preferences.aiWindow, progress: state => setProgress(all => ({ ...all, [job.id]: state })),
+          show: stage, save: async (draft, name) => { const made = await latest.current.onSaveVideo(draft, name); saved.push(made.name); return made }, onExport: latest.current.onExportDraft, transcribe, screen: () => latest.current.screen(), seesWindow: latest.current.preferences.aiWindow, progress: state => setProgress(all => ({ ...all, [job.id]: state })),
         })
         if (line.stopped()) throw Error(AGENT_CANCELED)
         // Until something was done, the plan is still what is being talked about.

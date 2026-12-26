@@ -41,7 +41,10 @@ export function toVideoLevels(ctx: CanvasRenderingContext2D, picture: HTMLCanvas
   ctx.drawImage(picture, 0, 0)
 }
 
-/** Encodes and decodes one test picture, to know the encoder works and what it does to colour. */
+/** Enough pictures for an encoder that sends some out of order to do it now, and not in an export. */
+const TRIAL = 8
+
+/** Encodes and decodes a few test pictures, to know the encoder works, keeps their order and what it does to colour. */
 async function tryEncoder(config: VideoEncoderConfig): Promise<EncoderPlan | undefined> {
   const canvas = document.createElement('canvas')
   canvas.width = config.width
@@ -60,10 +63,14 @@ async function tryEncoder(config: VideoEncoderConfig): Promise<EncoderPlan | und
   const decoder = new VideoDecoder({ output: frame => { decoded?.close(); decoded = frame }, error: fail })
   try {
     encoder.configure(config)
-    const frame = new VideoFrame(canvas, { timestamp: 0 })
-    encoder.encode(frame, { keyFrame: true })
-    frame.close()
+    for (let n = 0; n < TRIAL; n++) {
+      const frame = new VideoFrame(canvas, { timestamp: Math.round((n * 1e6) / (config.framerate ?? 30)) })
+      encoder.encode(frame, { keyFrame: n === 0 })
+      frame.close()
+    }
     await encoder.flush()
+    // The desktop side numbers the frames as they come, so each has to come, and in order.
+    if (chunks.length !== TRIAL || chunks.some((chunk, n) => n > 0 && chunk.timestamp <= chunks[n - 1].timestamp)) return undefined
     decoder.configure({ codec: config.codec })
     for (const chunk of chunks) decoder.decode(chunk)
     await decoder.flush()
@@ -83,8 +90,8 @@ async function tryEncoder(config: VideoEncoderConfig): Promise<EncoderPlan | und
 /** How this computer encodes an export on its graphics card, or undefined when it should not. */
 export async function planEncoder(size: Size): Promise<EncoderPlan | undefined> {
   const codec = h264Codec(size)
-  // Checked on Windows only. Elsewhere exports keep the way that is known to work.
-  if (!codec || typeof VideoEncoder === 'undefined' || !/Windows/.test(navigator.userAgent)) return undefined
+  // Linux keeps the other way: its web view encodes on the processor, which measured no faster and looks worse.
+  if (!codec || typeof VideoEncoder === 'undefined' || !/Windows|Macintosh/.test(navigator.userAgent)) return undefined
   const config: VideoEncoderConfig = {
     codec, width: size.width, height: size.height, framerate: size.fps, bitrate: exportBitrate(size), bitrateMode: 'variable',
     hardwareAcceleration: 'prefer-hardware', latencyMode: 'quality', avc: { format: 'annexb' },

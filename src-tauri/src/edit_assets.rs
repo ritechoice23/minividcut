@@ -167,7 +167,7 @@ pub async fn edit_voice(app: AppHandle, request: Request<'_>) -> Result<PathBuf,
 }
 
 /// Turns a browser recording into a WAV: one channel, 16 bits, 48000 samples a second.
-fn write_voice(dir: PathBuf, data: &[u8]) -> Result<PathBuf, String> {
+pub(crate) fn write_voice(dir: PathBuf, data: &[u8]) -> Result<PathBuf, String> {
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file = tempfile::Builder::new()
         .prefix("Voice-")
@@ -179,7 +179,7 @@ fn write_voice(dir: PathBuf, data: &[u8]) -> Result<PathBuf, String> {
             "-protocol_whitelist",
             "pipe",
             "-format_whitelist",
-            "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,ogg",
+            "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,ogg,wav",
             "-i",
             "pipe:0",
             "-vn",

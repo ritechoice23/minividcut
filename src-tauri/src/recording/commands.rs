@@ -133,24 +133,39 @@ pub(crate) async fn recording_add(engine: Shared<'_>, device: String, label: Str
     .await
 }
 
-/// Shows the Windows picker. Nothing but the chosen window or display can be captured.
+/// Shows the system's picker. Nothing but what is chosen there can be captured. Some systems let
+/// several be chosen at once, unless the choice replaces a source or an area of it is wanted.
 #[tauri::command]
-pub(crate) async fn recording_pick_screen(app: AppHandle, window: WebviewWindow, engine: Shared<'_>, replace: Option<String>) -> Reply {
-    let Some((item,name)) = screen::select(app,&window).await? else { return Ok(engine.snapshot()) };
+pub(crate) async fn recording_pick_screen(app: AppHandle, window: WebviewWindow, engine: Shared<'_>, replace: Option<String>, single: bool) -> Reply {
+    let chosen = screen::select(app, &window, replace.is_none() && !single).await?;
+    if chosen.is_empty() {
+        return Ok(engine.snapshot());
+    }
     let own = window.title().unwrap_or_default();
     off_thread(engine, move |engine| {
-        let (kind, label) = match screen::is_display(&item) {
-            true => (Kind::Display, "Display".into()),
-            false => (Kind::Window, name.clone()),
-        };
-        if kind == Kind::Window && name == own && engine.snapshot().shield {
-            return Err("MiniVidCut is kept out of recordings. Turn that off in Recording settings to share this window.".into());
+        let room = engine.picture_room();
+        if replace.is_none() && chosen.len() > 1 && chosen.len() > room {
+            return Err(format!("{} were chosen, and only {room} more fit. Remove a camera or a screen, or choose fewer.", chosen.len()));
         }
-        let origin = Origin::Screen(item, kind);
-        match replace {
-            Some(id) => engine.reopen(&id, Some((origin, name, String::new()))),
-            None => engine.add(origin, name, String::new(), label),
+        let mut view = engine.snapshot();
+        for (item, name) in chosen {
+            let (kind, label) = match screen::is_display(&item) {
+                true => (Kind::Display, "Display".into()),
+                false => (Kind::Window, name.clone()),
+            };
+            if kind == Kind::Window && name == own && engine.snapshot().shield {
+                return Err("MiniVidCut is kept out of recordings. Turn that off in Recording settings to share this window.".into());
+            }
+            let origin = Origin::Screen(item, kind);
+            view = match &replace {
+                Some(id) => engine.reopen(id, Some((origin, name, String::new())))?,
+                None => engine.add(origin, name, String::new(), label)?,
+            };
+            if replace.is_some() {
+                break;
+            }
         }
+        Ok(view)
     })
     .await
 }
@@ -351,6 +366,9 @@ pub(crate) async fn recording_output(engine: Shared<'_>, output: Output) -> Repl
 
 #[tauri::command]
 pub(crate) async fn recording_show(engine: Shared<'_>, visible: bool) -> Reply {
+    if visible {
+        super::platform::shortcuts::prepare();
+    }
     off_thread(engine, move |engine| engine.show(visible)).await
 }
 

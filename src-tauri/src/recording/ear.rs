@@ -1,4 +1,4 @@
-//! One microphone, heard for a spoken request. It uses the same capture as a recording, so
+//! One microphone, heard for a spoken request or a voiceover. It uses the same capture as a recording, so
 //! nothing depends on the web view or its permissions, and what was heard is never lost: a
 //! microphone that is pulled out ends the take instead of throwing it away.
 use super::{
@@ -19,7 +19,7 @@ use std::{
 };
 
 /// Long enough for any request, short enough that a forgotten microphone does not run all day.
-const LONGEST: usize = 120 * RATE as usize;
+const REQUEST: Duration = Duration::from_secs(120);
 /// Less than this before a microphone fails is not a take. The next one is tried instead.
 const TAKE: usize = RATE as usize / 4;
 const POLL: Duration = Duration::from_millis(40);
@@ -71,6 +71,8 @@ struct Shared {
     stop: AtomicBool,
     canceled: AtomicBool,
     take: Mutex<Vec<f32>>,
+    /// How many samples it listens for at most.
+    longest: usize,
 }
 
 /// Listens until it is finished or dropped.
@@ -82,11 +84,21 @@ pub(crate) struct Ear {
 impl Ear {
     /// `wanted` is the name of the microphone that worked last time, if it is not the default.
     pub fn open(wanted: Option<String>, report: impl Fn(Heard) + Send + 'static) -> Result<Self, String> {
-        Self::within(Room::real(), wanted, report)
+        Self::within(Room::real(), wanted, REQUEST, report)
     }
 
-    fn within(room: Room, wanted: Option<String>, report: impl Fn(Heard) + Send + 'static) -> Result<Self, String> {
-        let shared = Arc::new(Shared::default());
+    /// The same for a take of up to `longest`.
+    pub fn open_for(longest: Duration, wanted: Option<String>, report: impl Fn(Heard) + Send + 'static) -> Result<Self, String> {
+        Self::within(Room::real(), wanted, longest, report)
+    }
+
+    /// Forgets what was heard so far, for a take that starts after a countdown.
+    pub fn restart(&self) {
+        lock(&self.shared.take).clear();
+    }
+
+    fn within(room: Room, wanted: Option<String>, longest: Duration, report: impl Fn(Heard) + Send + 'static) -> Result<Self, String> {
+        let shared = Arc::new(Shared { longest: longest.as_secs() as usize * RATE as usize, ..Shared::default() });
         let ours = shared.clone();
         let worker = std::thread::Builder::new()
             .name("dictation".into())
@@ -193,8 +205,8 @@ fn listen(room: &Room, feed: &AudioFeed, choice: &Choice, shared: &Shared, repor
             let reason = feed.line.failure().map_or_else(|| "The microphone stopped working.".to_string(), |failure| failure.message);
             return if count >= TAKE { End::Kept(reason) } else { End::Failed(reason) };
         }
-        if count >= LONGEST {
-            return End::Kept("That is the longest request I can take in one go.".into());
+        if count >= shared.longest {
+            return End::Kept("That is as long as one take can be.".into());
         }
         if count == 0 && opened.elapsed() > room.patience {
             return End::Failed("The microphone did not answer. Unplug it and connect it again, or choose another one in your computer’s sound settings.".into());
@@ -308,7 +320,7 @@ mod tests {
 
     fn start(room: Room, wanted: Option<&str>) -> (Ear, mpsc::Receiver<Heard>) {
         let (send, events) = mpsc::channel();
-        (Ear::within(room, wanted.map(str::to_owned), move |event| { let _ = send.send(event); }).unwrap(), events)
+        (Ear::within(room, wanted.map(str::to_owned), REQUEST, move |event| { let _ = send.send(event); }).unwrap(), events)
     }
 
     /// The first event that is not about how loud it is.

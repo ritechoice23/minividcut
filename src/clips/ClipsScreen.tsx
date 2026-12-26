@@ -1,5 +1,6 @@
 // The Clips screen: everything that cuts a long video into clips, wired together. App renders it
 // once; it stays mounted on every tab so its background jobs (captions, listening, Find Clips) keep running.
+import { MOD } from '../shared/keys.ts'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, type Dispatch, type SetStateAction } from 'react'
@@ -391,7 +392,7 @@ export function ClipsScreen(props: ClipsScreenProps) {
 
   const totalClipSeconds = clips.reduce((sum, clip) => sum + clipSegments(clip).reduce((part, segment) => part + segment.end - segment.start, 0), 0)
   const captionStyle = activeCaptions?.style
-  const hint = hasSource ? 'Drag edges to trim · I / O mark in and out · Space plays · Ctrl K for every action' : 'Open a video to start'
+  const hint = hasSource ? `Drag edges to trim · I / O mark in and out · Space plays · ${MOD} K for every action` : 'Open a video to start'
   const linkPercent = useSession(selectLinkPercent)
   const activityJobs = clipsActivity({
     export: busy ? { cancel: cancelExport, canceling: cancelingExport, preparingArtwork: preparingExportArtwork, percent: summary?.percent } : null,

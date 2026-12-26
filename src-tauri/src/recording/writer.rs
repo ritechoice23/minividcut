@@ -94,16 +94,19 @@ impl Profile {
     }
 }
 
-pub(super) const SOFTWARE: usize = 4;
-const ENCODERS: [(&str, &[&str]); 8] = [
+pub(super) const SOFTWARE: usize = 5;
+const ENCODERS: [(&str, &[&str]); 10] = [
     ("h264_nvenc", &["-preset", "p4", "-rc", "vbr", "-no-scenecut", "1", "-forced-idr", "1"]),
     ("h264_qsv", &["-preset", "fast", "-forced_idr", "1"]),
     ("h264_amf", &["-quality", "balanced", "-rc", "vbr_peak", "-forced_idr", "1"]),
+    // Every Mac has it. Without it a Mac could not record 8K at all, which needs a hardware encoder.
+    ("h264_videotoolbox", &["-realtime", "1", "-allow_sw", "0"]),
     ("libx264", &["-preset", "veryfast", "-tune", "zerolatency", "-sc_threshold", "0"]),
     ("libx264", &["-preset", "ultrafast", "-tune", "zerolatency", "-sc_threshold", "0"]),
     ("hevc_nvenc", &["-preset", "p4", "-rc", "vbr", "-forced-idr", "1"]),
     ("hevc_qsv", &["-preset", "fast", "-forced_idr", "1"]),
     ("hevc_amf", &["-quality", "balanced", "-rc", "vbr_peak", "-forced_idr", "1"]),
+    ("hevc_videotoolbox", &["-realtime", "1", "-allow_sw", "0"]),
 ];
 
 /// Arguments shared by the speed test and the real take, so both run the same encode.
@@ -487,6 +490,35 @@ fn only_tested_profiles_are_accepted() {
     assert!(Profile::new(8640, false, 30, "high").is_err());
     assert!(Profile::new(1080, false, 25, "high").is_err());
     assert!(Profile::new(1080, false, 30, "ultra").is_err());
+}
+
+/// A take is saved in parts that must each play alone, so a key picture every two seconds is owed by
+/// every encoder this computer can use. Which those are is printed.
+#[test]
+fn every_usable_encoder_starts_each_part_afresh() {
+    let folder = tempfile::tempdir().unwrap();
+    assert_eq!(ENCODERS[SOFTWARE].0, "libx264");
+    for (index, (name, _)) in ENCODERS.iter().enumerate() {
+        let profile = Profile { width: 1280, height: 720, fps: 30, megabits: 6 };
+        let file = folder.path().join(format!("{index}.mp4"));
+        let made = command("ffmpeg")
+            .args(["-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30", "-frames:v", "150"])
+            .args(encoder_args(index, &profile).into_iter().map(|arg| if arg == "high" && name.starts_with("hevc") { "main".into() } else { arg }))
+            .arg(&file)
+            .output()
+            .unwrap();
+        if !made.status.success() {
+            assert_ne!(*name, "libx264", "{}", String::from_utf8_lossy(&made.stderr));
+            continue;
+        }
+        let packets = command("ffprobe").args(["-v", "error", "-select_streams", "v", "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0"]).arg(&file).output().unwrap();
+        let text = String::from_utf8(packets.stdout).unwrap();
+        let keys: Vec<f64> = text.lines().filter(|line| line.contains(",K")).filter_map(|line| line.split(',').next()?.parse().ok()).collect();
+        eprintln!("{name}: usable, key pictures at {keys:?}");
+        for at in [0.0, 2.0, 4.0] {
+            assert!(keys.iter().any(|key| (key - at).abs() < 0.02), "{name} has no key picture at {at}: {keys:?}");
+        }
+    }
 }
 
 #[test]

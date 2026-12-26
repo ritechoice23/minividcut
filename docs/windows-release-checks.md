@@ -63,7 +63,12 @@ picture. Close the app and verify that the devices are released.
 - **Windows** — verify the screen picker, private network phone pairing and stop shortcut.
 - **macOS** — verify first launch, declined and granted permissions, then restart.
   Check that screen capture appears from 12.3 and system audio from 13. Test both
-  Intel and Apple Silicon packages.
+  Intel and Apple Silicon packages. Check that a Retina screen is sharp, that Command-Q asks
+  before ending a recording or an export, and that an AI assistant installed with Homebrew is
+  found when the app is started from the Dock.
 - **Linux** — test X11 and Wayland portal selection and cancellation. Check capture
   with PulseAudio and PipeWire. Without the PipeWire plugin, check that camera and
-  microphone capture still work and screen sharing is unavailable.
+  microphone capture still work and screen sharing is unavailable. On X11, stop a take with
+  Ctrl + Shift + F9 from another app.
+- **macOS and Linux** — in Edits, put a colour look, a blur and a soft-edged mask on a clip, export
+  it, and compare the file with the preview. Record a voiceover and play it.

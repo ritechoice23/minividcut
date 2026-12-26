@@ -35,6 +35,7 @@ mod tiktok;
 mod titles;
 mod transcripts;
 mod video;
+mod voiceover;
 mod youtube;
 
 /// Opens a web address in the person's browser. Only secure web addresses are
@@ -74,6 +75,7 @@ pub fn run() {
         .manage(video::Exports::default())
         .manage(captions::CaptionEngine::default())
         .manage(dictation::Dictation::default())
+        .manage(voiceover::Voiceover::default())
         .manage(titles::TitleEngine::default())
         .manage(speaker::SpeakerSearch::default())
         .manage(agents::AgentEngine::default())
@@ -89,6 +91,8 @@ pub fn run() {
         .setup(|_app| {
             problem_log::install(_app.handle());
             recording::commands::install(_app.handle());
+            #[cfg(target_os = "macos")]
+            closing::guard_quit(_app.handle());
             Ok(())
         })
         .on_window_event(|_window, _event| {
@@ -178,6 +182,10 @@ pub fn run() {
             dictation::dictation_start,
             dictation::dictation_finish,
             dictation::dictation_cancel,
+            voiceover::voiceover_open,
+            voiceover::voiceover_start,
+            voiceover::voiceover_finish,
+            voiceover::voiceover_cancel,
             captions::set_speech_gpu,
             transcripts::transcript_cache_bytes,
             transcripts::clear_transcript_cache,

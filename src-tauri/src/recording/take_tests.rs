@@ -1,6 +1,6 @@
 use super::super::{
     fixtures::{render, tone},
-    writer::{Track, Writer},
+    writer::{Track, Writer, SOFTWARE},
 };
 use super::*;
 use std::{
@@ -9,7 +9,6 @@ use std::{
 };
 
 const SMALL: Profile = Profile { width: 320, height: 180, fps: 30, megabits: 1 };
-const SOFTWARE: usize = 4;
 
 /// Encodes a flash and a tone on every whole second, as fast as the encoder allows.
 fn record(folder: &Path, frames: u32, container: Container) -> (Take, Writer) {

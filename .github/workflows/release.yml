@@ -1,7 +1,7 @@
 name: Release
 
 # Push a tag like v1.33.0 to build MiniVidCut for Windows, macOS (Apple Silicon and Intel) and Linux and attach
-# everything to a DRAFT release. Run it by hand (Actions -> Release -> Run workflow) to prove every platform builds
+# everything to a DRAFT release, which is made only if CI passed for the tagged commit. Run it by hand (Actions -> Release -> Run workflow) to prove every platform builds
 # and signs without publishing anything.
 #
 # Secrets (Settings -> Secrets and variables -> Actions):
@@ -42,6 +42,28 @@ jobs:
             echo "::error::Add TAURI_SIGNING_PRIVATE_KEY as a repository secret. Without it the build produces updates nobody can install (docs/in-app-updates.md)."
             exit 1
           fi
+
+  # Runs beside the builds, so waiting for CI adds no time. When CI fails for a reason outside the code, re-run it,
+  # then re-run the failed jobs here: the finished installers are kept.
+  checks:
+    name: CI passed
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # A run by hand publishes nothing, so it does not need CI.
+      - name: Wait for CI to pass on this commit
+        if: github.ref_type == 'tag'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/check-ci-passed.mjs --repository "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA"
 
   build:
     name: build (${{ matrix.name }})
@@ -225,7 +247,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: build
+    needs: [build, checks]
     runs-on: ubuntu-latest
     permissions:
       contents: write

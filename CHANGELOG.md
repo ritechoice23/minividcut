@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.7.0
+
+**Your work is safer**
+
+- MiniVidCut finishes saving before it closes, and asks you first if saving failed.
+- Up to five earlier versions of each project and edit are kept. If a project cannot be read, the app offers the newest version that can.
+- If a screen fails, you see what happened with **Try again**, **Reload** and **Copy details**, and the other screens keep working.
+- Opening MiniVidCut again shows the window that is already open, so two copies cannot save over each other.
+- A failed export now says why, including when the disk is full.
+- Errors are noted in a small file on your computer, which you can copy from **Settings → About**. Nothing is sent.
+- On macOS and Linux, **Restart now** opens the app again after an update. This starts with the update after this one, so open MiniVidCut yourself this time.
+
+**Send feedback**
+
+- Report a problem or ask for a feature from any screen with **Send feedback** in the top bar, the **Ctrl K** search or **Settings → About**. If it cannot be sent from the app, you can finish it as a filled-in draft on GitHub, which needs a GitHub account.
+
 ## 2.6.0
 
 **Animation in Edits**

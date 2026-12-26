@@ -179,6 +179,21 @@ export async function runSmoke() {
   const inEdits = await until(() => tab() === 'Edits')
   check('opens a clip in Edits', inEdits, inEdits)
 
+  // Search by picture: get a model, wait for the footage, find a shot and put it on the timeline.
+  labelled('Media')?.click(); button('Media')?.click(); await wait(300)
+  button('Set up')?.click(); await wait(200)
+  labelled('Download SigLIP 2')?.click()
+  const box = await until(() => document.querySelector<HTMLInputElement>('[aria-label="Search shots and files"]'))
+  if (box) {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, 'a red car')
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  const tiles = () => document.querySelectorAll('.shot-tile').length
+  check('finds a shot by its picture', await until(() => tiles() > 0) && tiles(), tiles() > 0)
+  document.querySelector<HTMLElement>('.shot-tile .media-tools button')?.click()
+  const cut = await until(() => smoke.calls.some(call => call.command === 'project_save' && /"sourceStart":2\b/.test(JSON.stringify(call.args).replaceAll('\\', ''))))
+  check('puts just that shot on the timeline', cut, cut)
+
   // A change made in Edits is on disk before the window closes, however soon it is closed.
   const { emit } = await import('@tauri-apps/api/event')
   await wait(1000)

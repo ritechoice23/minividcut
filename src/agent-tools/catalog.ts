@@ -71,7 +71,7 @@ const EDIT_TOOLS: readonly ToolDef[] = [
     media: text('Media id such as m2'), at: time('Second on the timeline'), from: time('Start within the file; 0 when left out'),
     length: { type: 'number', description: 'Seconds to show', minimum: 0.2, maximum: MAX_TIME }, sound: { type: 'boolean', description: 'Keep its sound' },
   }, ['media', 'at', 'length'])),
-  tool('match-cutaways', 'Finds unused footage and pictures whose name or words fit what is said, and lays them over it.', change({})),
+  tool('match-cutaways', 'Finds unused footage and pictures that fit what is said, by how they look when search by picture is set up and else by name, and lays them over it. Check what it chose.', change({})),
   tool('copy-look', 'Copies settings from one item to others.', change({
     from: text('Id of the item to copy'), items: ids('Ids of the items to change'),
     what: { type: 'string', enum: ['colour', 'framing', 'lettering'], description: 'colour: filter and adjustments. framing: position, size, crop. lettering: font, size, style and place of a text' },
@@ -144,8 +144,13 @@ const actionTools = (): ToolDef[] => ACTIONS.filter(action => !LEFT_OUT.has(acti
 /** Only offered when the person allowed it. */
 export const WINDOW_TOOL = tool('look-at-window', 'One picture of the MiniVidCut window as it is on their screen. Only when they ask about the window and read-screen does not explain it, such as text that overlaps or a button that is cut off.', object({}))
 
-export function toolList(pictures: boolean, window = false): ToolDef[] {
-  const own = [...READ_TOOLS, ...(window ? [WINDOW_TOOL] : []), ...(pictures ? LOOK_TOOLS : []), ...EDIT_TOOLS]
+/** Only offered when a model for search by picture is on this computer. */
+export const SHOT_TOOL = tool('find-shot', 'Finds where something can be seen in the footage and pictures, by describing it: things, places, people, actions, light. Gives files and seconds in them, for add-footage or place-media. It cannot hear, read small text, or know people by name.', object({
+  what: text('What the picture shows, in a few words, such as a red car at night'), media: text('Media id such as m2, to search only that file'), count: { type: 'integer', description: 'How many shots; 8 when left out', minimum: 1, maximum: 24 },
+}, ['what']))
+
+export function toolList(pictures: boolean, window = false, shots = false): ToolDef[] {
+  const own = [...READ_TOOLS, ...(shots ? [SHOT_TOOL] : []), ...(window ? [WINDOW_TOOL] : []), ...(pictures ? LOOK_TOOLS : []), ...EDIT_TOOLS]
   const names = new Set(own.map(entry => entry.name))
   return [...own, ...actionTools().filter(entry => !names.has(entry.name))]
 }

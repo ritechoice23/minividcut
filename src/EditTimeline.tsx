@@ -3,7 +3,7 @@ import { Captions, Eye, EyeOff, Film, Layers, Lock, LockOpen, Music2, Plus, Type
 import { BENDS, SoundLane } from './SoundLane'
 import { WordsLane } from './WordsLane'
 import { MEDIA_DRAG, mediaUrl } from './edit-url.ts'
-import { MEDIA_DROP, type MediaDrop, TIMELINE_SPOT, type SpotQuestion } from './media-drag.ts'
+import { MEDIA_DROP, type MediaDrop, type MediaPart, TIMELINE_SPOT, type SpotQuestion } from './media-drag.ts'
 import {
   editDuration, EFFECTS, isClip, isTimed, isOverlay, isText, isVisual, LAYER_EFFECTS, SHAPES, laneOf, mediaById, trackHasWords, trackWords, TRANSITIONS,
   type EditDocument, type Item, type Lane, type Media, type Track, type TrackSwitch,
@@ -72,7 +72,7 @@ type Props = {
   onPickWord?: (track: string, start: number, extend: boolean) => void
   /** The picked words as a time range on one track, shown selected on its captions lane. */
   picked?: { track: string; start: number; end: number } | null
-  onDropMedia: (media: string, track: string, start: number, title?: string) => void
+  onDropMedia: (media: string, track: string, start: number, title?: string, part?: MediaPart) => void
   onToggle:(id:string,key:TrackSwitch)=>void
   /** Off when the magnet in the toolbar is released, so an item lands exactly where it is dropped. */
   snap: boolean
@@ -249,9 +249,9 @@ export const EditTimeline = memo(function EditTimeline(props: Props) {
     const element = root.current
     if (!element) return
     const land = (event: Event) => {
-      const { media, clientX, title } = (event as CustomEvent<MediaDrop>).detail
+      const { media, clientX, title, part } = (event as CustomEvent<MediaDrop>).detail
       const track = (event.target as HTMLElement).closest<HTMLElement>('.et-lane[data-track]')?.dataset.track
-      if (track) landing.current.onDropMedia(media, track, landing.current.timeAt(clientX), title)
+      if (track) landing.current.onDropMedia(media, track, landing.current.timeAt(clientX), title, part)
     }
     // Files dragged in from the computer ask where they are before they land.
     const answer = (event: Event) => {

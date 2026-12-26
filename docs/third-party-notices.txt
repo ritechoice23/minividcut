@@ -128,3 +128,8 @@ MediaPipe Selfie Segmentation (Apache-2.0, Google), as converted at onnx-communi
 MODNet (Apache-2.0, ZHKKKe), as converted at Xenova/modnet.
 Robust Video Matting (GPL-3.0, Peter Lin), an optional download from https://github.com/PeterL1n/RobustVideoMatting.
 It is fetched on request, never bundled with or linked into MiniVidCut, and run as data by ONNX Runtime.
+
+Search by picture downloads a model when you choose one, and shares the runtime above. None is shipped in the installer.
+SigLIP 2 (Apache-2.0, Google), as converted at onnx-community/siglip2-base-patch16-224-ONNX.
+SigLIP (Apache-2.0, Google), as converted at Xenova/siglip-base-patch16-224.
+Words are split with tokenizers 0.22 (Apache-2.0, Hugging Face): https://github.com/huggingface/tokenizers

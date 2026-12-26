@@ -10,7 +10,7 @@ MiniVidCut is a free desktop app for turning long videos into short clips. It ru
 
 ## The short version
 
-- Your videos stay on your PC. Editing, speech recognition, finding the speaker's face and the default clip finder run on your computer.
+- Your videos stay on your PC. Editing, speech recognition, finding the speaker's face, search by picture and the default clip finder run on your computer.
 - MiniVidCut has no account system, no ads and no analytics. The developer does not receive your videos, your transcripts or your usage.
 - A clip leaves your PC only when **you** choose to publish it to a YouTube channel, TikTok account, Facebook Page or Instagram account that you connected yourself.
 
@@ -19,6 +19,7 @@ MiniVidCut is a free desktop app for turning long videos into short clips. It ru
 Edits stores media references, timeline changes, caption text, accepted microphone takes, your chat with the AI and saved style settings locally. Right-click the chat and choose **Clear the chat** to remove it. Reference analysis samples frames locally. A saved reference style keeps its settings without the sampled frames. Keep the original media available to reopen and export an edit.
 
 - **Your project and settings**, such as clips, titles, captions and preferences. These stay in the app's own data folder on your PC.
+- **What search by picture knows of your footage**, as numbers that stand for stills of it. No pictures are kept. Clear it in **Settings → AI**.
 - **Earlier versions of your projects**, up to five of each, so one that is damaged can be brought back. Deleting a project deletes them too.
 - **A short list of errors** the app ran into, for bug reports. It can include file names. It is never sent; you can copy it in **Settings → About**.
 - **Sign-in tokens** for the YouTube channels, TikTok accounts, Facebook Pages and Instagram accounts you connect. They are kept in your system’s secure credential store (Windows Credential Manager, the macOS Keychain, or the Linux Secret Service keyring), not in a plain file. MiniVidCut never sees your Google, TikTok or Facebook password, because you sign in on the official Google, TikTok or Facebook page in your browser.
@@ -43,7 +44,7 @@ The phone downloads the camera page from our website and can cache the page for 
 | You pair a phone | Room ID, encrypted connection details, and the pairing key, deleted after two minutes | MiniVidCut pairing service on Cloudflare |
 | You publish a clip | The exported video, its title, description, publishing options and, from Edits, the thumbnail you chose for YouTube | YouTube (Google), TikTok, or Facebook and Instagram (Meta), for the account you connected |
 | You connect an account | A standard sign-in request, and your account's name and picture are read back | Google, TikTok or Meta (Facebook) |
-| First use of a speech or clip-finding model | A one-time download of the model file to your PC. No personal data is sent | The model's download host |
+| First use of a speech or clip-finding model, or you download a model for background removal or search by picture | A one-time download of the model file to your PC. No personal data is sent | The model's download host |
 | Checking for app updates | A request for the latest release | GitHub |
 | You send a problem report or feature request | What you typed and, unless you untick it, the app version and the name of your system. It becomes a public GitHub issue without your name. The service uses your IP address for a one-hour limit and never adds it to the issue. If you choose to finish on GitHub instead, the text goes straight there | MiniVidCut feedback service on Cloudflare, and GitHub |
 | You, or an assistant at your request, search the free music and sound-effect library | The search words, and which track to download | Kaino (kaino.dev) |

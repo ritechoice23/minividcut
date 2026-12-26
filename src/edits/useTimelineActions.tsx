@@ -11,6 +11,7 @@ import type { Level } from '../edit-levels.ts'
 import { shiftItems, resizeItem, selectionIds } from '../edit-precision'
 import { setProps } from '../edit-render'
 import type { WordSelection } from '../EditLibrary'
+import type { MediaPart } from '../media-drag.ts'
 import { selectionRange } from '../transcript-edit.ts'
 import { message } from './edits-format.ts'
 import type { WordPick } from './edit-selection.ts'
@@ -106,10 +107,10 @@ export function useTimelineActions({ targetDoc, applyEdit, time, item, top, pick
     if (!applyEdit(added.doc, 'Text')) return
     setSelected(added.id)
   }
-  const place = (mediaId: string) => {
+  const place = (mediaId: string, part?: MediaPart) => {
     const current = targetDoc()
     if (!current) return
-    const placed = placeMedia(current, mediaId, { track: targetTrack(current), start: time })
+    const placed = placeMedia(current, mediaId, { track: targetTrack(current), start: time, part })
     if (!placed) { setNotice('There is no room for that at the playhead. Move the playhead to a gap, unlock the track, or drop it on another track.'); return }
     if (!applyEdit(placed.doc, 'Place media')) return
     setSelected(placed.id)
@@ -118,10 +119,10 @@ export function useTimelineActions({ targetDoc, applyEdit, time, item, top, pick
     const name = placed.doc.media.find(entry => entry.id === mediaId)?.name ?? 'File'
     if (at) hint(`Added ${name} at ${at.start.toFixed(2)} s. The edit is now ${editDuration(placed.doc).toFixed(2)} s.`)
   }
-  const dropMedia = useCallback((mediaId: string, track: string, start: number, title?: string) => {
+  const dropMedia = useCallback((mediaId: string, track: string, start: number, title?: string, part?: MediaPart) => {
     const current = targetDoc()
     if (!current || current.tracks.find(t => t.id === track)?.locked) { hint('Unlock this track before dropping an item.'); return }
-    const placed = title ? placeTitle(current, title, { track, start }) : placeMedia(current, mediaId, { track, start })
+    const placed = title ? placeTitle(current, title, { track, start }) : placeMedia(current, mediaId, { track, start, part })
     if (!placed) { hint('That could not be placed there. Try the + on the file instead.'); return }
     if (!applyEdit(placed.doc, title ? 'Add text' : 'Place media')) return
     reveal.current = placed.id

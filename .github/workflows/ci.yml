@@ -113,6 +113,13 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: src-tauri
         run: cargo test --config profile.test.package.minividcut.opt-level=2 --lib the_engine_starts_on_this_computer -- --ignored --nocapture
+      - name: Check the engine for search by picture
+        shell: bash
+        working-directory: src-tauri
+        run: |
+          test_args=()
+          if [[ "${{ matrix.name }}" = macos-* ]]; then test_args=(--config profile.test.package.minividcut.opt-level=2); fi
+          cargo test "${test_args[@]}" --lib the_engine_finds_a_colour -- --ignored --nocapture
       - name: Check chosen windows and Wayland keys
         if: runner.os == 'Linux'
         working-directory: src-tauri

@@ -3,7 +3,9 @@
 // file-drop handler takes them), so the drag is followed by hand and lands as an event.
 
 export const MEDIA_DROP = 'minividcut:media-drop'
-export type MediaDrop = { media: string; clientX: number; title?: string }
+/** Part of a file, in its own seconds. */
+export type MediaPart = { from: number; length: number }
+export type MediaDrop = { media: string; clientX: number; title?: string; part?: MediaPart }
 
 /** Asks the timeline which track and time a point on one of its lanes stands for. It answers by filling `spot`. */
 export const TIMELINE_SPOT = 'minividcut:timeline-spot'
@@ -20,7 +22,7 @@ export const movedFar = (from: { x: number; y: number }, to: { x: number; y: num
  * Starts following the pointer after a press on a library row. A drag that ends over a lane (an
  * element with `data-track`) fires MEDIA_DROP on it; anywhere else it just ends.
  */
-export function beginMediaDrag(down: PointerEvent, media: string, label: string, title?: string) {
+export function beginMediaDrag(down: PointerEvent, media: string, label: string, title?: string, part?: MediaPart) {
   const start = { x: down.clientX, y: down.clientY }
   let ghost: HTMLElement | null = null
   const lane = (x: number, y: number) => document.elementFromPoint(x, y)?.closest<HTMLElement>('.et-lane[data-track]') ?? null
@@ -52,7 +54,7 @@ export function beginMediaDrag(down: PointerEvent, media: string, label: string,
     const suppress = (click: MouseEvent) => { click.preventDefault(); click.stopPropagation() }
     window.addEventListener('click', suppress, { capture: true, once: true })
     setTimeout(() => window.removeEventListener('click', suppress, true), 0)
-    lane(event.clientX, event.clientY)?.dispatchEvent(new CustomEvent<MediaDrop>(MEDIA_DROP, { bubbles: true, detail: { media, clientX: event.clientX, title } }))
+    lane(event.clientX, event.clientY)?.dispatchEvent(new CustomEvent<MediaDrop>(MEDIA_DROP, { bubbles: true, detail: { media, clientX: event.clientX, title, part } }))
   }
   window.addEventListener('pointermove', move)
   window.addEventListener('pointerup', end)

@@ -1,0 +1,2 @@
+{"version":"1.0","truncation":null,"padding":{"strategy":{"Fixed":64},"direction":"Right","pad_to_multiple_of":null,"pad_id":0,"pad_type_id":0,"pad_token":"<pad>"},"added_tokens":[],"normalizer":null,"pre_tokenizer":{"type":"Whitespace"},"post_processor":null,"decoder":null,
+            "model":{"type":"WordLevel","vocab":{"<pad>":0,"</s>":1,"red":5,"blue":6,"!":7,"?":8},"unk_token":"?"}}

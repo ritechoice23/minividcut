@@ -1,3 +1,4 @@
+import type { MediaPart } from './media-drag.ts'
 import type { MouseEvent } from 'react'
 import { EditShelf, type PickAsset, type Shelf } from './EditShelf'
 import { MediaShelf } from './edits/MediaShelf'
@@ -26,7 +27,7 @@ export function EditLibrary({ panel: shelf, doc, selectedItem, pick, onStyle, on
   adding: boolean
   onAddFiles: () => void
   onUseClips: () => void
-  onPlace: (media: string) => void
+  onPlace: (media: string, part?: MediaPart) => void
   onMenu: (media: Media, event: MouseEvent) => void
   onTranscribe: (media: string) => void
 }) {

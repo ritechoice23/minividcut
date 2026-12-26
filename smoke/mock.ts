@@ -109,7 +109,28 @@ const edit = new URLSearchParams(location.search).has('files')
 /** What the app has saved, so an edit made here can be opened again. */
 const saved = new Map([[editFileId(edit.id), JSON.stringify(edit)]])
 
+/** Search by picture. `?search` stands for a computer that has a model already. */
+const search = { here: new Set(location.search.includes('search') ? ['siglip2'] : []), chosen: 'siglip2', known: new Set<string>(), stop: false }
+const searchModel = (id: string, name: string, detail: string, bytes: number) => ({ id, name, detail, licence: 'Apache-2.0', bytes, installed: search.here.has(id) })
+
 const answers: Record<string, (args: any) => unknown> = {
+  search_models: () => ({ supported: true, inUse: search.here.has(search.chosen) ? search.chosen : [...search.here][0] ?? null, models: [
+    searchModel('siglip2', 'SigLIP 2', 'Search in many languages', 412_354_647), searchModel('siglip', 'SigLIP', 'Half the download, best in English', 213_373_093)] }),
+  search_model_install: async ({ id, progress }) => {
+    search.stop = false
+    for (let at = 0; at <= 100; at += 5) { if (search.stop) throw 'Download canceled.'; progress.onmessage(`Downloading the model… ${at}%`); await new Promise(resolve => setTimeout(resolve, 40)) }
+    search.here.add(id); search.chosen = id
+  },
+  search_model_cancel: () => { search.stop = true; return null },
+  search_model_choose: ({ id }) => { search.chosen = id; search.known.clear(); return null },
+  search_model_remove: ({ id }) => { search.here.delete(id); return null },
+  picture_ready: ({ paths }) => paths.map((path: string) => search.known.has(path)),
+  picture_prepare: async ({ path, progress }) => { for (let at = 0; at < 5; at++) { progress.onmessage(at / 5); await new Promise(resolve => setTimeout(resolve, 80)) } search.known.add(path); return null },
+  picture_prepare_cancel: () => null,
+  picture_find: ({ paths, most }) => paths.flatMap((_: string, file: number) => [{ file, from: 2, to: 6, at: 4, score: .3 }, { file, from: 40, to: 43, at: 41, score: .28 }]).slice(0, most),
+  picture_match: () => [{ line: 2, file: 0, from: 0, to: 0, at: 0, score: .1 }],
+  picture_index_bytes: () => search.known.size * 200_000,
+  picture_index_clear: () => { search.known.clear(); return null },
   open_video: () => source,
   // `?refuse` stands for a feedback service that cannot be reached.
   send_feedback: () => { if (location.search.includes('refuse')) throw 'Could not reach the feedback service. Check your connection and try again.'; return 12 },

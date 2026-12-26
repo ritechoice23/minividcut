@@ -11,7 +11,7 @@ import { detectBeats } from '../edit-analysis.ts'
 import { validate, type Pin } from '../edit-director.ts'
 import { sourceEnd, timelineAt } from '../edit-time.ts'
 import { editDuration, isClip, mediaById, prependHook, setMediaTranscript, type ClipItem, type EditDocument, type Media } from '../edit-doc.ts'
-import { bRoll } from '../edit-sequence.ts'
+import { bRoll, type Pairing } from '../edit-sequence.ts'
 import { isFiller, MOMENT, wordsIn } from '../tighten.ts'
 import { breathOf, songsIn, touches, without } from '../listening.ts'
 import type { Range } from '../clip'
@@ -21,7 +21,7 @@ import { balanceMusic, writeBalance, type Balance } from '../edit-balance.ts'
 import type { HandoffFile } from '../edit-handoff.ts'
 import { addEndCard, addLogo, addSound, fadeItems, soundingParts, type BrandFiles, type EndCard, type FoundTrack } from './extras.ts'
 import type { Heard } from './hear.ts'
-import { LOOK_TOOLS, READ_TOOLS, readArgs, toolList, WINDOW_TOOL } from './catalog.ts'
+import { LOOK_TOOLS, READ_TOOLS, readArgs, SHOT_TOOL, toolList, WINDOW_TOOL } from './catalog.ts'
 import { addFootage, arrange, centerSpeaker, copyLook, itemOf, lineUp, matchVolume, switchCamera, type Face } from './moves.ts'
 import { writeColour, type Colour } from './picture.ts'
 import { receipt } from './receipt.ts'
@@ -52,6 +52,10 @@ export type Helpers = {
   outline?: (doc: EditDocument) => Promise<string>
   /** A thumbnail of the edit as a small picture. */
   thumbnail?: (doc: EditDocument, id: string) => Promise<string>
+  /** Where something can be seen in the files of an edit, in words; left out without a model for it. */
+  shots?: (media: readonly Media[], what: string, most: number) => Promise<string>
+  /** Which unused footage looks like which line that is said. */
+  pairings?: (doc: EditDocument) => Promise<Pairing[]>
   /** What the window shows, in words. */
   screen?: () => string
   /** A picture of the window; left out when the person does not allow it. */
@@ -83,7 +87,7 @@ const WARN_BEFORE = 30
 /** Pictures sent for one request, at most. */
 export const MAX_LOOKS = 48
 const TAKEN = 'The person is working on this preview now, so nothing more can be changed. Stop here and say briefly what you did.'
-const READS = new Set([...READ_TOOLS, ...LOOK_TOOLS, WINDOW_TOOL].map(tool => tool.name))
+const READS = new Set([...READ_TOOLS, ...LOOK_TOOLS, WINDOW_TOOL, SHOT_TOOL].map(tool => tool.name))
 const sec = (value: number) => `${(Math.round(value * 10) / 10).toFixed(1)}s`
 
 export function createWorker({ base, time, selection, pins, helpers, planning = false, known, most = MAX_TOOL_CALLS, missing = [], stills = MAX_LOOKS }: {
@@ -104,7 +108,7 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
   /** Pictures it may be sent. */
   stills?: number
 }) {
-  const tools = new Map(toolList(!!helpers.look, !!helpers.window).map(tool => [tool.name, tool]))
+  const tools = new Map(toolList(!!helpers.look, !!helpers.window, !!helpers.shots).map(tool => [tool.name, tool]))
   let start: EditDocument | undefined
   let steps: Step[] = []
   let videos: MadeVideo[] = []
@@ -258,6 +262,11 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       const beats = heard ? detectBeats([...heard], heard.length * STEP) : []
       const here = beats.map(beat => timelineAt(item, beat)).filter(beat => beat >= item.start && beat <= item.start + item.length)
       return { text: here.length ? here.slice(0, 400).map(beat => beat.toFixed(2)).join(', ') : 'No steady beat found.' }
+    }
+    if (name === 'find-shot') {
+      const media = args.media === undefined ? doc.media : doc.media.filter(entry => entry.id === args.media)
+      if (!media.length) throw Error(args.media === undefined ? 'This edit has no files yet.' : `There is no media ${args.media}.`)
+      return { text: await helpers.shots!(media, args.what as string, (args.count as number) ?? 8) }
     }
     if (name === 'about-minividcut') return { text: aboutBrand() }
     if (name === 'find-music') {
@@ -447,7 +456,7 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
         label: `Add ${music ? 'the music' : 'the sound'} “${file.name.slice(0, 50)}”`,
       }
     }
-    if (name === 'match-cutaways') return { doc: bRoll(doc), label: 'Add matching cutaways' }
+    if (name === 'match-cutaways') return { doc: bRoll(doc, await helpers.pairings?.(doc)), label: 'Add matching cutaways' }
     if (name === 'copy-look') return { doc: copyLook(doc, args.from as string, args.items as string[], args.what as string), label: `Copy the ${args.what} to ${(args.items as string[]).length} item${(args.items as string[]).length === 1 ? '' : 's'}` }
     if (name === 'arrange') return { doc: arrange(doc, args as { layout: string; first: string; second: string; corner?: string }), label: args.layout === 'corner' ? 'Put one picture in the corner' : `Show two pictures ${args.layout === 'stacked' ? 'stacked' : 'side by side'}` }
     if (name === 'center-speaker') {

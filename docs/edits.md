@@ -86,9 +86,17 @@ A preset supplies pacing, titles, transitions, color and mix settings. Target du
 
 Transcribe the source in **Media** before asking for speech edits. The first transcription may need a model download. Click a word to seek and Shift-click another word to select a range.
 
-The AI panel has quick requests for the current timeline. Use **Tighten the talking** to remove pauses and fillers. It listens to the sound as well as the words, so singing, music, laughter and applause stay, and a song is kept whole. To take singing or a meant silence out, ask the assistant for exactly that. Use **Find B-roll** to match unused footage to the transcript. Review the preview before applying changes.
+The AI panel has quick requests for the current timeline. Use **Tighten the talking** to remove pauses and fillers. It listens to the sound as well as the words, so singing, music, laughter and applause stay, and a song is kept whole. To take singing or a meant silence out, ask the assistant for exactly that. Use **Find B-roll** to match unused footage to the transcript, by what it shows once [search by picture](#find-a-shot-by-describing-it) is set up and otherwise by file name. Review the preview before applying changes.
 
 General chat, translation and assistant-designed sticker labels require a supported assistant enabled in Settings. These requests can send text to that provider. Review individual suggestions and select **Preview** or **Apply**. If the underlying edit changes, run the request again.
+
+## Find a shot by describing it
+
+In **Media**, choose **Set up** under **Find shots by describing them** and download one of the two models. SigLIP 2 understands many languages. SigLIP is half the download and works best in English. The first download also adds the engine that runs them, unless background removal brought it already. You can change or remove a model later in **Settings → AI**.
+
+MiniVidCut then looks through the videos and pictures of the open edit while you work, and pauses while you record. Each file is looked through once. Type what you remember in the search box, such as "a red car at night". The closest shots appear above your files, best first. Play one, press **+** to put that part at the playhead, or drag it onto the timeline. A long shot adds up to ten seconds, which you can stretch.
+
+The results are the closest ones, so even the first can be wrong. It cannot read small text, hear, or know people by name. With an assistant enabled in Settings, you can ask for shots in words, such as "put the shot of the beach over the first line". The search runs on your computer. The assistant gets the file names and times it finds.
 
 ## Adjust the result
 

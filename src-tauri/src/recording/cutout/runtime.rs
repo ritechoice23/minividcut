@@ -41,8 +41,8 @@ pub(crate) fn accelerated() -> Option<bool> {
 pub(crate) fn environment(library: &Path) -> Result<&'static Environment, String> {
     ENVIRONMENT
         .get_or_init(|| {
-            let builder = ort::init_from(library).map_err(|error| format!("The background engine could not start: {error}"))?;
-            builder.with_telemetry(false).build().map_err(|error| format!("The background engine could not start: {error}"))
+            let builder = ort::init_from(library).map_err(|error| format!("The engine that runs the models could not start: {error}"))?;
+            builder.with_telemetry(false).build().map_err(|error| format!("The engine that runs the models could not start: {error}"))
         })
         .as_ref()
         .map_err(Clone::clone)

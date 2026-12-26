@@ -47,7 +47,7 @@ pub(crate) fn usable(root: &Path, model: &Model) -> bool {
     runtime_ready(root) && model_ready(root, model)
 }
 
-async fn download(url: &str, size: u64, sha256: &str, path: &Path, report: impl Fn(u64)) -> Result<(), String> {
+pub(crate) async fn download(url: &str, size: u64, sha256: &str, path: &Path, report: impl Fn(u64)) -> Result<(), String> {
     let mut file = tempfile::NamedTempFile::new_in(path.parent().ok_or("Missing download folder.")?).map_err(|error| error.to_string())?;
     let mut response = reqwest::Client::builder()
         .https_only(true)
@@ -106,32 +106,47 @@ fn unpack(archive: &Path, into: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Runs a download that can be canceled. There is only ever one, whatever it is for.
+pub(crate) fn downloading(job: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    if BUSY.swap(true, Relaxed) {
+        return Err("Another model is still downloading.".into());
+    }
+    CANCEL.store(false, Relaxed);
+    let result = job();
+    BUSY.store(false, Relaxed);
+    CANCEL.store(false, Relaxed);
+    result
+}
+
+/// Downloads the engine that runs the models, unless it is here already. Call it inside `downloading`.
+pub(crate) fn engine(root: &Path, report: &dyn Fn(String)) -> Result<(), String> {
+    if runtime_ready(root) {
+        return Ok(());
+    }
+    fs::create_dir_all(root).map_err(|error| error.to_string())?;
+    let staging = tempfile::tempdir_in(root).map_err(|error| error.to_string())?;
+    let archive = staging.path().join("engine-archive");
+    report("Downloading the engine that runs the models…".into());
+    tauri::async_runtime::block_on(download(runtime::URL, runtime::BYTES, runtime::SHA256, &archive, |percent| {
+        report(format!("Downloading the engine that runs the models… {percent}%"));
+    }))?;
+    report("Setting up the engine…".into());
+    let folder = runtime_folder(root);
+    let _ = fs::remove_dir_all(&folder);
+    unpack(&archive, &folder).inspect_err(|_| {
+        let _ = fs::remove_dir_all(&folder);
+    })
+}
+
 /// Downloads what is missing: the runtime, then the model. `report` gets one line of text,
 /// ending in a percentage while bytes are arriving.
 pub(crate) fn install(root: &Path, model: &Model, report: &dyn Fn(String)) -> Result<(), String> {
     if !runtime::SUPPORTED {
         return Err("Background removal isn’t available on this computer yet.".into());
     }
-    if BUSY.swap(true, Relaxed) {
-        return Err("A background download is already running.".into());
-    }
-    CANCEL.store(false, Relaxed);
-    let result = (|| {
+    downloading(|| {
+        engine(root, report)?;
         fs::create_dir_all(root.join("models")).map_err(|error| error.to_string())?;
-        if !runtime_ready(root) {
-            let staging = tempfile::tempdir_in(root).map_err(|error| error.to_string())?;
-            let archive = staging.path().join("engine-archive");
-            report("Downloading the background engine…".into());
-            tauri::async_runtime::block_on(download(runtime::URL, runtime::BYTES, runtime::SHA256, &archive, |percent| {
-                report(format!("Downloading the background engine… {percent}%"));
-            }))?;
-            report("Setting up the background engine…".into());
-            let folder = runtime_folder(root);
-            let _ = fs::remove_dir_all(&folder);
-            unpack(&archive, &folder).inspect_err(|_| {
-                let _ = fs::remove_dir_all(&folder);
-            })?;
-        }
         if !model_ready(root, model) {
             report(format!("Downloading {}…", model.name));
             tauri::async_runtime::block_on(download(model.url, model.bytes, model.sha256, &model_path(root, model), |percent| {
@@ -139,10 +154,7 @@ pub(crate) fn install(root: &Path, model: &Model, report: &dyn Fn(String)) -> Re
             }))?;
         }
         Ok(())
-    })();
-    BUSY.store(false, Relaxed);
-    CANCEL.store(false, Relaxed);
-    result
+    })
 }
 
 /// Removes a model. The runtime goes with the last one, unless it is loaded right now, in
@@ -153,10 +165,16 @@ pub(crate) fn remove(root: &Path, model: &Model) -> Result<(), String> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(_) => return Err("MiniVidCut couldn’t remove the model. Try again.".into()),
     }
-    if !catalog::MODELS.iter().any(|other| model_ready(root, other)) {
+    drop_unused_engine(root);
+    Ok(())
+}
+
+/// Takes the engine off this computer once nothing is left that it could run. Search by picture shares it.
+pub(crate) fn drop_unused_engine(root: &Path) {
+    let cutout = catalog::MODELS.iter().any(|model| model_ready(root, model));
+    if !cutout && !crate::picture_search::any_model(root) {
         let _ = fs::remove_dir_all(runtime_folder(root));
     }
-    Ok(())
 }
 
 #[cfg(test)]

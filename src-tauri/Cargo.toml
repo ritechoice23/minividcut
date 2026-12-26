@@ -50,6 +50,8 @@ socket2 = "0.6"
 # Runs the background-removal models. The runtime library itself is downloaded on
 # demand (see recording/cutout), so nothing is linked at build time.
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-22"] }
+# Splits the words of a search the way its model learned them. Pure Rust, so it builds alike everywhere.
+tokenizers = { version = "0.22", default-features = false, features = ["fancy-regex"] }
 tauri-plugin-single-instance = "2"
 
 [target.'cfg(windows)'.dependencies]

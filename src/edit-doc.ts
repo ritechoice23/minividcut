@@ -345,16 +345,21 @@ export function freeStart(taken: readonly { start: number; length: number }[], l
   return round(options.sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted))[0] ?? Math.max(0, ...taken.map(end)))
 }
 
-/** Puts media on a track at `start`, or at the nearest free place. Video brings its sound with it. */
-export function placeMedia(doc: EditDocument, mediaId: string, where: { track: string; start: number }): { doc: EditDocument; id: string } | null {
+/**
+ * Puts media on a track at `start`, or at the nearest free place. Video brings its sound with it.
+ * With `part` only that stretch of a video is used, in the video's own seconds.
+ */
+export function placeMedia(doc: EditDocument, mediaId: string, where: { track: string; start: number; part?: { from: number; length: number } }): { doc: EditDocument; id: string } | null {
   const media = mediaById(doc, mediaId)
   if (!media || doc.items.length >= MAX_EDIT_ITEMS || !doc.tracks.some(track => track.id === where.track) || !(media.duration > 0)) return null
   const id = freshId(doc)
   const base = { id, track: where.track }
-  const length = media.kind === 'image' ? DEFAULT_IMAGE_LENGTH : round(media.duration)
+  const part = media.kind === 'video' ? where.part : undefined
+  const from = part ? round(Math.min(Math.max(0, part.from), Math.max(0, media.duration - 0.1))) : 0
+  const length = media.kind === 'image' ? DEFAULT_IMAGE_LENGTH : round(Math.min(part ? Math.max(0.1, part.length) : Infinity, media.duration - from))
   const lane: Lane = media.kind === 'audio' ? 'audio' : 'video'
   const start = freeStart(laneItems(doc, where.track, lane), length, where.start)
-  const item: Item = media.kind === 'video' ? { ...base, kind: 'clip', media: media.id, start, length, sourceStart: 0, effects: [] }
+  const item: Item = media.kind === 'video' ? { ...base, kind: 'clip', media: media.id, start, length, sourceStart: from, effects: [] }
     : media.kind === 'audio' ? { ...base, kind: 'audio', media: media.id, start, length, sourceStart: 0 }
       : { ...base, kind: 'image', media: media.id, start, length, effects: [] }
   return { doc: touch(doc, { items: [...doc.items, item] }), id }

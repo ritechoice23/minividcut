@@ -21,6 +21,8 @@ import { runWork } from './run.ts'
 import { describeScreen, type Screen } from './screen.ts'
 import { measurePicture, type Colour } from './picture.ts'
 import type { Reading } from './speech.ts'
+import { shotSearch } from '../shot-search.ts'
+import { writeShots } from '../shots.ts'
 import { createWorker, MAX_LOOKS, MAX_SERIES_CALLS, type Helpers } from './worker.ts'
 
 /** Measures one thing about the sound of a file that has any. */
@@ -122,6 +124,11 @@ export async function workOn({ line, request, stage: phase, words, time, selecti
       colour: colourOf, face: faceOf, loudness: loudnessOf, balance: measureBalance, outline: doc => awaitOutlines(doc, line.stopped), thumbnail: (doc, id) => thumbPicture(doc, id, line.stopped), screen: () => describeScreen(screen()),
       window: seesWindow ? async () => `data:image/jpeg;base64,${await invoke<string>('look_at_window')}` : undefined,
       save, canExport: !!onExport, brand: brandFiles, findMusic, getMusic, relisten,
+      shots: shotSearch.get().models?.inUse ? async (media, what, most) => {
+        const here = media.filter(file => !missing.includes(file.id))
+        return writeShots(await shotSearch.find(what, here, most), here, shotSearch.get())
+      } : undefined,
+      pairings: shotSearch.pairings,
       hear: transcribe && createHearing(transcribe, line.stopped),
       remember: (note, everywhere) => addNote(localStorage, everywhere ? ALL_VIDEOS : doc.id, note),
       forget: everywhere => forgetNotes(localStorage, everywhere ? ALL_VIDEOS : doc.id),

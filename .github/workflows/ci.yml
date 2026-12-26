@@ -30,6 +30,8 @@ jobs:
         run: node scripts/check-release-version.mjs
       - run: npm test
       - run: npm run build
+      - name: Walk through the app in a browser
+        run: npm run smoke
 
   rust:
     name: rust (${{ matrix.name }})

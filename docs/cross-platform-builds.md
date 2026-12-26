@@ -86,9 +86,11 @@ On a Mac, a build for the CPU you are on also needs `-- --config src-tauri/tauri
 | Colour looks, blurs and effects in Edits | the web view's own canvas filters | drawn by `src/canvas-filter.ts`, as WebKit has none | same as macOS |
 | Voiceover | recorded in the web view | recorded by the app (`voiceover.rs`) | same as macOS |
 | Hardware video encoding | NVENC, Quick Sync, AMF | VideoToolbox | NVENC, Quick Sync, AMF, when the driver is there |
-| Stop and mark keys from any app | yes | yes | X11 only |
-| Several chosen windows | yes | yes | no, the portal shares one source |
-| Camera exposure and white balance | yes | no | no |
+| Stop and mark keys from any app | yes | yes | X11, or a Wayland desktop with the GlobalShortcuts portal |
+| Several chosen windows | yes | yes | X11; on Wayland several can be ticked in the desktop's chooser, without following focus |
+| Camera exposure, white balance and focus | driver | USB cameras, over USB | driver |
+| Edits export encoded in the web view | yes | yes, when a trial works | no, measured no faster |
+| Smart background removal | DirectML | Core ML, or the processor | processor |
 | Stopping the title engine if the app crashes | job object | not possible; it is stopped on normal exit | kernel parent-death signal |
 
 Not verified on real hardware by the automated checks: GPU speech and title generation on macOS and Linux, drag-and-drop, and the first-run Gatekeeper flow on a Mac. Run through `windows-release-checks.md` on each system before announcing a release.

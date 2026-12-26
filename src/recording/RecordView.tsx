@@ -104,12 +104,9 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const addTo = (next: Session | null, before: Source[]) => {
     // Some systems let several windows be chosen at once.
     const added = next?.sources.filter(source => !before.some(old => old.id === source.id)) ?? []
-    if (!next || !added.length) return null
-    for (const source of added) {
-      settings.restore(source)
-      if (isPicture(source.kind)) scenes.addPicture(next, source.id)
-    }
-    return added[0]
+    added.forEach(settings.restore)
+    for (const source of added.filter(source => isPicture(source.kind))) scenes.addPicture(next!, source.id)
+    return added[0] ?? null
   }
   const add = async (input: Input) => { addTo(await run(recorder.add(input.id, nextLabel(input.kind, before))), before) }
   const share = async (area = false) => {

@@ -23,6 +23,7 @@ mod library;
 mod meta;
 mod models;
 mod music_library;
+mod picture_search;
 mod problem_log;
 mod progressive_video;
 mod projects;
@@ -130,6 +131,18 @@ pub fn run() {
             edit_outline::outline_make,
             edit_outline::outline_cancel,
             edit_outline::outline_part,
+            picture_search::commands::search_models,
+            picture_search::commands::search_model_install,
+            picture_search::commands::search_model_cancel,
+            picture_search::commands::search_model_choose,
+            picture_search::commands::search_model_remove,
+            picture_search::commands::picture_prepare,
+            picture_search::commands::picture_prepare_cancel,
+            picture_search::commands::picture_ready,
+            picture_search::commands::picture_find,
+            picture_search::commands::picture_match,
+            picture_search::commands::picture_index_bytes,
+            picture_search::commands::picture_index_clear,
             recording::cutout::commands::cutout_models,
             recording::cutout::commands::cutout_install,
             recording::cutout::commands::cutout_choose,

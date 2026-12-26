@@ -11,10 +11,10 @@
 pub(crate) mod backdrop;
 pub(crate) mod catalog;
 pub(crate) mod commands;
-mod install;
+pub(crate) mod install;
 pub(crate) mod offline;
 mod preference;
-mod runtime;
+pub(crate) mod runtime;
 pub(crate) mod settings;
 mod stage;
 #[cfg(test)]

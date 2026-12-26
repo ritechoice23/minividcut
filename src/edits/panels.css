@@ -58,3 +58,27 @@
 .media-files.list .media-picture { width: 56px; height: 34px; border-radius: 5px; }
 .media-files.list .media-measure { display: none; }
 .media-files.list .media-state::before { content: '· '; }
+
+/* Search by picture */
+.shot-offer { display: grid; gap: 8px; justify-items: start; padding: 11px; border: 1px solid var(--hair); border-radius: 8px; color: var(--ui-soft); font-size: 12px; line-height: 1.45; }
+.shot-offer-head { display: flex; align-items: center; gap: 8px; width: 100%; color: var(--lime); }
+.shot-offer-head b { flex: 1; color: var(--ink); font-size: 13px; font-weight: 600; }
+.shot-offer p, .shot-preparing { margin: 0; }
+.shot-preparing { display: flex; align-items: center; gap: 7px; color: var(--ui-soft); font-size: 12px; }
+.shot-results h3 { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; color: var(--ui-soft); font-size: 12px; font-weight: 600; }
+.shot-results { padding-bottom: 12px; border-bottom: 1px solid var(--hair); }
+.shot-play { position: absolute; inset: 0; display: grid; place-items: center; border: 0; background: none; color: #fff; cursor: inherit; }
+.shot-play svg { padding: 6px; box-sizing: content-box; border-radius: 50%; background: #090908b8; opacity: 0; }
+.shot-tile:hover .shot-play svg, .shot-play:focus-visible svg { opacity: 1; }
+@media (hover: none) { .shot-play svg { opacity: 1; } }
+.search-models { display: grid; gap: 10px; width: 100%; }
+.search-model { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.search-model > div:first-child { display: grid; min-width: 0; }
+.search-model b { color: var(--ink); font-weight: 600; }
+.search-model small { color: var(--mute); }
+.search-model-tools { display: flex; align-items: center; gap: 6px; }
+.search-model-progress { display: grid; gap: 5px; flex-basis: 100%; }
+.search-problem { margin: 0; color: var(--danger); font-size: 12px; }
+.search-card { align-items: flex-start; }
+.search-card .search-models { margin-top: 12px; }
+.search-saved { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }

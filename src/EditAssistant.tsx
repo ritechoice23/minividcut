@@ -32,6 +32,7 @@ import type { PastCard } from './edit-chat.ts'
 import { pinName } from './EditDirector'
 import type { Director } from './useDirector'
 import {bRoll} from './edit-sequence'
+import {shotSearch} from './shot-search.ts'
 import { explainMentions, mentionMatches, mentionQuery } from './edit-mentions.ts'
 import { slashMatches, slashQuery, translateLanguage } from './edit-slash.ts'
 import {translatedCues,translationPrompt,withTranslation} from './edit-translation'
@@ -532,6 +533,8 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     setCaret(before.length)
     window.requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(before.length, before.length) })
   }
+  const docNow = useRef(doc)
+  docNow.current = doc
   const pickTool = (name: SlashName) => {
     point(0)
     if (name === 'Translate captions') { setText('/translate '); input.current?.focus(); return }
@@ -546,9 +549,13 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     }
     if (name === 'Make several videos') { ask(SERIES_REQUEST, { job: 'several', part: 'plan' }); return }
     if (name === 'Find B-roll') {
-      const next = bRoll(doc)
-      if (next === doc) say('ai', 'No unused footage matched the transcript.')
-      else onPreview(next, 'B-roll')
+      void shotSearch.pairings(doc).then(pairings => {
+        // The edit may have changed while the footage was compared.
+        if (docNow.current !== doc) { say('ai', 'The edit changed while I was looking. Try again.'); return }
+        const next = bRoll(doc, pairings)
+        if (next === doc) say('ai', 'No unused footage matched the transcript.')
+        else onPreview(next, 'B-roll')
+      })
       return
     }
     // With a preview open the director amends it; otherwise the tool makes a fresh preview.

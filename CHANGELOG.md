@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Find a shot by describing it**
+
+- Type what you remember, such as "a red car at night", in the search box of **Media** in Edits. The closest shots show up as pictures. Play one, press **+** to put just that part at the playhead, or drag it onto the timeline.
+- Ask the AI for it too: "put the shot of the beach over the first line". **Find B-roll** now also looks at what your unused footage shows, not only at its file names.
+- It works on your computer and your footage is not sent anywhere for it. Choose one of two models to download, in Media or in **Settings → AI**: SigLIP 2 for many languages (about 410 MB), or SigLIP for half the download, best in English. The first download also adds the engine that runs it.
+
 **Mac and Linux catch up with Windows**
 
 - Color looks, blurs, soft-edged masks and effects in Edits now show in the preview and the exported video on Mac and Linux.

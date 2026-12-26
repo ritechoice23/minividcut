@@ -6,6 +6,7 @@ import type { FromClips } from '../EditsView'
 import { fileName, MEDIA_TYPES, mediaKindOf, message } from './edits-format.ts'
 import type { MediaInfo } from './edit-store.ts'
 import type { TimelineSpot } from '../media-drag.ts'
+import { useSearchableMedia } from '../shot-search.ts'
 
 /** Waveforms for every sound in the edit, keyed by edit id and file path. */
 export function useMediaPeaks(doc: EditDocument | null, hidden: boolean) {
@@ -26,7 +27,10 @@ export function useMediaPeaks(doc: EditDocument | null, hidden: boolean) {
   return peaks
 }
 
-/** Media ids whose file is gone from disk (desktop only), so the timeline can say so and offer a relink. */
+/**
+ * Media ids whose file is gone from disk (desktop only), so the timeline can say so and offer a relink.
+ * The files that are there are made ready for search by picture.
+ */
 export function useMissingMedia(doc: EditDocument | null, hidden: boolean) {
   const [missing,setMissing]=useState<ReadonlySet<string>>(()=>new Set())
   useEffect(()=>{
@@ -38,6 +42,7 @@ export function useMissingMedia(doc: EditDocument | null, hidden: boolean) {
     }).catch(()=>{if(!stale)setMissing(new Set())})
     return()=>{stale=true}
   },[doc?.id,doc?.media,hidden])
+  useSearchableMedia(doc?.media,missing,hidden)
   return missing
 }
 

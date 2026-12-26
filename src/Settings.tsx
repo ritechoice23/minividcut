@@ -18,6 +18,7 @@ import { MetaSetup } from './MetaSetup'
 import { agentMeta } from './agents'
 import { megabytes as modelBytes, useCutoutModels } from './recording/cutout'
 import { ModelPicker } from './recording/ModelPicker'
+import { SearchModelCard } from './SearchModels'
 import { EditKeysSettings } from './EditKeysSettings'
 import { KeysSettings } from './KeysSettings'
 import { CLIP_ACTIONS, CLIP_FIXED_KEYS, clipKeyOf } from './clip-actions'
@@ -189,7 +190,7 @@ export function Settings({
     youtube: match('youtube channel connect publish upload google account sign in disconnect shorts'),
     tiktok: match('tiktok account connect publish upload drafts sign in disconnect shorts'),
     meta: match('facebook instagram meta page account connect publish upload reels sign in disconnect'),
-    models: match('ai assistant claude code codex opencode sign in connect models speech language download remove parakeet lfm captions find titles storage'),
+    models: match('ai assistant claude code codex opencode sign in connect models speech language download remove parakeet lfm captions find titles storage search by picture shots siglip'),
     autoTitles: match('auto title new clips ai name'),
     autoTranscribe: match('transcribe automatically transcription words speech listen when video opens'),
     gpu: match('graphics card gpu faster speed acceleration'),
@@ -311,6 +312,7 @@ export function Settings({
                   : 'Not downloaded'}</small></div>
               <button className="button outline small" onClick={() => setComparing(true)}>{cutout.overview.models.some(model => model.installed) ? 'Manage' : 'Choose'}</button>
             </div>}
+            {show.models && open && <SearchModelCard onChange={cutout.refresh} />}
             {comparing && <ModelPicker models={cutout} value="" onChoose={id => void cutout.choose(id)} onClose={() => setComparing(false)} />}
             {show.models && status && !pending && <p className="settings-status" role="status">{status}</p>}
             <Row hidden={!show.models} title="Saved transcripts"

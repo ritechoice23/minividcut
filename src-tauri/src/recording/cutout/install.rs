@@ -163,9 +163,12 @@ pub(crate) fn remove(root: &Path, model: &Model) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
     #[test]
     fn the_engine_is_found_however_its_archive_names_the_top_folder() {
+        // Some systems get an archive without one.
+        if !runtime::STRIP {
+            return;
+        }
         for top in ["engine-1.0", "./engine-1.0"] {
             let root = tempfile::tempdir().unwrap();
             let (member, name) = runtime::FILES[0];

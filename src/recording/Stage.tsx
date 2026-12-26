@@ -1,3 +1,4 @@
+import { MOD } from '../shared/keys.ts'
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent, ReactNode, RefObject } from 'react'
 import {
@@ -118,7 +119,7 @@ export function Stage({ session, portrait, preset, single, layoutName, order, ti
     }
     if (dx || dy) {
       event.preventDefault()
-      const rect = drag(tile.rect, event.ctrlKey ? 'se' : 'move', dx, dy, portrait, tile.circle)
+      const rect = drag(tile.rect, event.ctrlKey || event.metaKey ? 'se' : 'move', dx, dy, portrait, tile.circle)
       actions.place(tiles.map(item => item === tile ? { ...item, rect } : item), !event.repeat)
     } else if (event.key === ']' || event.key === '[') actions.raise(tile.source, event.key === ']')
     else if (event.key === 'Delete') actions.hide(tile.source)
@@ -169,7 +170,7 @@ export function Stage({ session, portrait, preset, single, layoutName, order, ti
             style={{ left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` }}>
             <button type="button" className={`rec-tile-body${movable ? ' movable' : ''}`}
               aria-label={arranging
-                ? `Move ${label(tile.source)}. Arrow keys move it and Ctrl with arrow keys resizes it.`
+                ? `Move ${label(tile.source)}. Arrow keys move it and ${MOD} with arrow keys resizes it.`
                 : movable ? `${label(tile.source)}. Drag to place the picture, or use the arrow keys.` : `Select ${label(tile.source)}`}
               onPointerDown={event => grab(event, tile, arranging ? 'move' : 'pan')} onPointerMove={pull} onPointerUp={release} onPointerCancel={release}
               onClick={() => actions.select(tile.source)} onDoubleClick={() => actions.crop(tile.source)} onKeyDown={event => keys(event, tile)} />

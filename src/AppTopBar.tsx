@@ -1,5 +1,6 @@
 // The window's top bar: the app tabs, the open project's title, search, settings, the next
 // step button and the window controls.
+import { MOD } from './shared/keys.ts'
 import { ArrowDownToLine, Scissors, Search, Settings as SettingsIcon } from 'lucide-react'
 import type { Dispatch, SetStateAction } from 'react'
 import { EDITOR_ACTIVITY_ID } from './ActivityPanel'
@@ -84,10 +85,10 @@ export function AppTopBar(props: AppTopBarProps) {
         </span>
       </button>}
       <div className="titlebar-space" data-tauri-drag-region />
-      {!onHome && <button type="button" className="ask" aria-label="Search actions" onClick={() => setPaletteOpen(true)} aria-haspopup="dialog" title="Search every action (Ctrl K)">
+      {!onHome && <button type="button" className="ask" aria-label="Search actions" onClick={() => setPaletteOpen(true)} aria-haspopup="dialog" title={`Search every action (${MOD} K)`}>
         <Search size={16} aria-hidden="true" />
         <span>Search actions</span>
-        <kbd aria-hidden="true">Ctrl K</kbd>
+        <kbd aria-hidden="true">{MOD} K</kbd>
       </button>}
       {!onHome && <div className="titlebar-space" data-tauri-drag-region />}
       <div className="top-actions">

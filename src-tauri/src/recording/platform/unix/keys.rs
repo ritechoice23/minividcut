@@ -4,9 +4,9 @@
 //! only lets the main thread register them, so the registering is handed to it and the keys
 //! that arrive are read back through the library's channel.
 //!
-//! On Linux this needs an X11 desktop. Wayland lets no app listen for keys meant for another, and
-//! a key registered through its X11 layer would only work while an older app has focus. Claiming
-//! one there would hide the window with no way to stop the take, so it says it cannot.
+//! On Linux this is for an X11 desktop. Wayland lets no app listen for keys meant for another, and a
+//! key registered through its X11 layer would only work while an older app has focus. There the
+//! desktop itself is asked, through `portal_keys`.
 use crate::recording::platform::Shortcut;
 use global_hotkey::{
     hotkey::{Code, HotKey, Modifiers},
@@ -23,10 +23,24 @@ thread_local! {
 pub(super) fn available() -> bool {
     #[cfg(target_os = "linux")]
     {
-        reaches(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
+        x11() || super::portal_keys::available()
     }
     #[cfg(not(target_os = "linux"))]
     true
+}
+
+/// Asks a Wayland desktop for the keys, which may show the person a question. That has to be
+/// answered before a take, not in the middle of one.
+pub(in crate::recording) fn prepare() {
+    #[cfg(target_os = "linux")]
+    if !x11() {
+        super::portal_keys::prepare();
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn x11() -> bool {
+    reaches(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
 }
 
 /// The packaged app runs through the X11 layer on Wayland too, so having a display is not enough.
@@ -48,7 +62,10 @@ pub(in crate::recording) struct Shortcuts {
 
 impl Shortcuts {
     pub fn register(window: &tauri::WebviewWindow) -> Self {
-        if !available() {
+        #[cfg(target_os = "linux")]
+        if !x11() {
+            // Keys pressed before this take are not about it.
+            super::portal_keys::pressed();
             return Self { window: window.clone(), stop: None, mark: None };
         }
         let (reply, answer) = mpsc::channel();
@@ -69,10 +86,18 @@ impl Shortcuts {
     /// Whether a take can be stopped from the keyboard. When it cannot, the window must stay
     /// where the person can reach it.
     pub fn can_stop(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        if !x11() {
+            return super::portal_keys::can_stop();
+        }
         self.stop.is_some()
     }
 
     pub fn pressed(&mut self) -> Vec<Shortcut> {
+        #[cfg(target_os = "linux")]
+        if !x11() {
+            return super::portal_keys::pressed();
+        }
         let mut seen = Vec::new();
         while let Ok(event) = GlobalHotKeyEvent::receiver().try_recv() {
             if event.state != HotKeyState::Pressed {

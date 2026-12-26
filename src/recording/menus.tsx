@@ -1,3 +1,4 @@
+import { MOD } from '../shared/keys.ts'
 import {
   ArrowLeftRight, AudioLines, ChevronsUp, Circle, Copy, Crop, EarOff, Expand, Eye, EyeOff, Flag, FlipHorizontal2, FolderOpen, Gauge, Headphones, LayoutGrid, Maximize, Mic, MicOff,
   Monitor, MonitorUp, MousePointer2, Move, Paintbrush, Pause, Pencil, Play, Plus, RectangleHorizontal, RectangleVertical, RefreshCw, RotateCcw, RotateCw,
@@ -109,7 +110,7 @@ function tile(picture: Tile, source: Source, c: MenuContext): MenuItem[] {
       several && index < c.tiles.length - 1 && { label: 'Bring forward', icon: <SquareStack size={S} />, shortcut: c.arranging ? ']' : undefined, run: () => c.raise(id, true) },
       several && index > 0 && { label: 'Send back', icon: <SquareStack size={S} />, shortcut: c.arranging ? '[' : undefined, run: () => c.raise(id, false) },
       !c.arranging && { label: 'Move and resize', icon: <Move size={S} />, run: c.place },
-      c.arranging && { label: 'Undo', icon: <Undo2 size={S} />, shortcut: 'Ctrl Z', disabled: !c.canUndo, run: c.undo },
+      c.arranging && { label: 'Undo', icon: <Undo2 size={S} />, shortcut: `${MOD} Z`, disabled: !c.canUndo, run: c.undo },
     ],
     isScreen(source.kind) ? [] : colour(source, c),
     [{ label: 'Hide from the recording', icon: <EyeOff size={S} />, run: () => c.toggle(id) }],
@@ -176,7 +177,7 @@ function stage(c: MenuContext): MenuItem[] {
   return groups(
     c.tiles.length ? [
       { label: c.arranging ? 'Finish arranging' : 'Arrange', icon: <Move size={S} />, run: c.place },
-      c.arranging && { label: 'Undo', icon: <Undo2 size={S} />, shortcut: 'Ctrl Z', disabled: !c.canUndo, run: c.undo },
+      c.arranging && { label: 'Undo', icon: <Undo2 size={S} />, shortcut: `${MOD} Z`, disabled: !c.canUndo, run: c.undo },
       swapping(c),
       !c.preset && { label: 'Undo my arrangement', icon: <RotateCcw size={S} />, run: c.reset },
       { label: 'Full screen preview', icon: <Maximize size={S} />, run: c.fullScreen },

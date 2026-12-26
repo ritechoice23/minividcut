@@ -1,5 +1,6 @@
 // What a right-click offers in Edits. Each place has a menu of its own, holding only what can be done
 // with the thing under the pointer; a place with nothing to offer shows no menu.
+import { MOD } from '../shared/keys.ts'
 import {
   AlignCenterHorizontal, ArrowLeftToLine, ArrowRightToLine, AudioLines, Blend, Captions, Copy, CopyPlus, Diamond, Eye, EyeOff, Flag, FlagOff, FoldHorizontal,
   Gauge, Link2, Lock, LockOpen, Maximize, MessageCircle, Mic, Music2, Palette, Pause, Pencil, Play, Plus, RectangleHorizontal, RectangleVertical, Repeat,
@@ -86,9 +87,9 @@ function severalMenu(c: EditMenuContext): Built {
   const count = c.chosen.length
   return { title: `${count} selected`, items: groups(
     [
-      { label: 'Duplicate them', icon: <CopyPlus size={S} />, shortcut: 'Ctrl D', run: () => c.act('duplicate') },
-      { label: 'Link or unlink them', icon: <Link2 size={S} />, shortcut: 'Ctrl L', run: () => c.act('link', { items: c.chosen.join(',') }) },
-      { label: 'Group or ungroup them', icon: <Group size={S} />, shortcut: 'Ctrl G', run: () => c.act('group', { items: c.chosen.join(',') }) },
+      { label: 'Duplicate them', icon: <CopyPlus size={S} />, shortcut: `${MOD} D`, run: () => c.act('duplicate') },
+      { label: 'Link or unlink them', icon: <Link2 size={S} />, shortcut: `${MOD} L`, run: () => c.act('link', { items: c.chosen.join(',') }) },
+      { label: 'Group or ungroup them', icon: <Group size={S} />, shortcut: `${MOD} G`, run: () => c.act('group', { items: c.chosen.join(',') }) },
     ],
     [
       { label: 'Arrive one after another', icon: <Diamond size={S} />, run: () => c.act('stagger', { items: c.chosen.join(',') }) },
@@ -142,7 +143,7 @@ export function itemMenu(doc: EditDocument, item: Item, c: EditMenuContext): Bui
     ] : [],
     [
       c.assistant && { label: 'Ask the AI about this…', icon: <MessageCircle size={S} />, run: () => { c.select(item.id); c.ask('') } },
-      { label: 'Duplicate', icon: <CopyPlus size={S} />, shortcut: 'Ctrl D', run: () => c.act('duplicate', on) },
+      { label: 'Duplicate', icon: <CopyPlus size={S} />, shortcut: `${MOD} D`, run: () => c.act('duplicate', on) },
     ],
     [
       { label: 'Delete', icon: <Trash2 size={S} />, shortcut: 'Del', danger: true, run: () => { if (c.act('delete', on)) c.select(null) } },
@@ -195,7 +196,7 @@ function timelineMenu(at: number, c: EditMenuContext, track?: string): Built {
       { label: 'Zoom out', icon: <ZoomOut size={S} />, disabled: c.view.zoom <= 1, run: () => c.zoomBy(.5) },
       { label: 'Fit the whole edit', icon: <FoldHorizontal size={S} />, disabled: c.view.zoom <= 1, run: c.fit },
     ],
-    [{ label: 'Undo', icon: <Undo2 size={S} />, shortcut: 'Ctrl Z', disabled: !c.canUndo, run: c.undo }],
+    [{ label: 'Undo', icon: <Undo2 size={S} />, shortcut: `${MOD} Z`, disabled: !c.canUndo, run: c.undo }],
   ) }
 }
 

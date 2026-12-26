@@ -1,5 +1,6 @@
 // Right-click menus in Clips: the menu for a clip, and the menus on the timeline, the viewer
 // and the clips list.
+import { MOD } from '../shared/keys.ts'
 import {
   ArrowDownToLine, AudioLines, Check, ChevronLeft, ChevronRight, Copy, Crop, Film, Flag, FolderPlus, Gauge, Layers,
   Move, Music2, Pause, Pencil, Play, Plus, RotateCcw, ScissorsLineDashed, Search, Settings as SettingsIcon, Sparkles,
@@ -178,7 +179,7 @@ export function useClipMenus(context: ClipMenusContext) {
         { label: 'Go home', icon: <Film size={14} />, disabled: projectBusy, run: () => void goHome() },
         { label: 'Find clips with AI…', icon: <Sparkles size={14} />, shortcut: ck('find'), run: () => { setMomentsOpen(true); askInput.current?.focus() } },
       ] : []),
-      { label: 'All actions…', icon: <Search size={14} />, shortcut: 'Ctrl K', run: () => setPaletteOpen(true) },
+      { label: 'All actions…', icon: <Search size={14} />, shortcut: `${MOD} K`, run: () => setPaletteOpen(true) },
       'separator',
       ...(hasSource ? [{ label: 'Export…', icon: <ArrowDownToLine size={14} />, disabled: loading, run: openExport }] : []),
       { label: 'Settings', icon: <SettingsIcon size={14} />, run: () => setSettingsOpen(true) },

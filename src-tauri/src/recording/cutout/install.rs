@@ -98,7 +98,9 @@ fn unpack(archive: &Path, into: &Path) -> Result<(), String> {
     }
     fs::create_dir_all(into).map_err(|error| error.to_string())?;
     for (member, name) in runtime::FILES {
-        let found = staging.path().join(member);
+        // Some archives begin with "./", and then it is that which was dropped instead of the top folder.
+        let folders = fs::read_dir(staging.path()).into_iter().flatten().flatten().map(|entry| entry.path());
+        let found = std::iter::once(staging.path().to_path_buf()).chain(folders).map(|folder| folder.join(member)).find(|file| file.is_file()).unwrap_or_default();
         fs::copy(&found, into.join(name)).map_err(|_| "The background engine was missing a file.".to_string())?;
     }
     Ok(())
@@ -160,6 +162,23 @@ pub(crate) fn remove(root: &Path, model: &Model) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn the_engine_is_found_however_its_archive_names_the_top_folder() {
+        for top in ["engine-1.0", "./engine-1.0"] {
+            let root = tempfile::tempdir().unwrap();
+            let (member, name) = runtime::FILES[0];
+            let file = root.path().join("engine-1.0").join(member);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(&file, top).unwrap();
+            let archive = root.path().join("engine.tgz");
+            assert!(std::process::Command::new("tar").arg("-czf").arg(&archive).arg("-C").arg(root.path()).arg(top).status().unwrap().success());
+            let into = root.path().join("engine");
+            unpack(&archive, &into).unwrap();
+            assert_eq!(fs::read_to_string(into.join(name)).unwrap(), top);
+        }
+    }
 
     #[test]
     fn a_model_counts_only_with_the_exact_size() {

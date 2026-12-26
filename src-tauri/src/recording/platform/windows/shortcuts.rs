@@ -18,6 +18,9 @@ pub(in crate::recording) struct Shortcuts {
     mark: bool,
 }
 
+/// Nothing to ask for ahead of a take: Windows gives the keys when they are wanted.
+pub(in crate::recording) fn prepare() {}
+
 impl Shortcuts {
     pub fn register(_window: &tauri::WebviewWindow) -> Self {
         // SAFETY: the shortcut belongs to this thread, which registers, reads and releases it.

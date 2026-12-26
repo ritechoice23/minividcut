@@ -42,11 +42,22 @@ pub(crate) mod runtime {
     pub const LIBRARY: &str = "libonnxruntime.1.32.0.dylib";
     pub const STRIP: bool = true;
 }
-/// Microsoft publishes no runtime for Intel Macs any more.
+/// The last runtime Microsoft published for Intel Macs. It needs macOS 13.4.
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+pub(crate) mod runtime {
+    pub const SUPPORTED: bool = true;
+    pub const NAME: &str = "onnxruntime-1.23.2-osx-x86_64";
+    pub const URL: &str = "https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/onnxruntime-osx-x86_64-1.23.2.tgz";
+    pub const BYTES: u64 = 11_676_322;
+    pub const SHA256: &str = "d10359e16347b57d9959f7e80a225a5b4a66ed7d7e007274a15cae86836485a6";
+    pub const FILES: &[(&str, &str)] = &[("lib/libonnxruntime.1.23.2.dylib", "libonnxruntime.1.23.2.dylib")];
+    pub const LIBRARY: &str = "libonnxruntime.1.23.2.dylib";
+    pub const STRIP: bool = true;
+}
 #[cfg(not(any(
     all(windows, target_arch = "x86_64"),
     all(target_os = "linux", target_arch = "x86_64"),
-    all(target_os = "macos", target_arch = "aarch64"),
+    target_os = "macos",
 )))]
 pub(crate) mod runtime {
     pub const SUPPORTED: bool = false;

@@ -1,6 +1,6 @@
 //! Linux capture. GStreamer loads the installed source plugins on demand. The
 //! portal owns the selection and grants access to just the chosen PipeWire node.
-use super::*;
+use super::{controls::Controls, v4l2::Driver, x11, *};
 use crate::recording::{
     clock::{now, SECOND},
     compositor::Frame,
@@ -47,7 +47,7 @@ pub(in crate::recording) mod devices {
             monitoring: has("pulsesink"),
             phone: true,
             screen_controls: false,
-            chosen_windows: false,
+            chosen_windows: screen::windows_can_be_chosen(),
             privacy_settings: false,
             global_keys: super::shortcuts::available(),
         }
@@ -192,12 +192,16 @@ fn video(
     source: &str,
     what: &str,
     rate: Option<f64>,
+    controls: Option<&Controls<Driver>>,
     configure: impl FnOnce(gst::Element) -> Result<(), Failure>,
 ) -> Result<(), Failure> {
     let pipe=Pipeline::new(&format!("{source} ! queue max-size-buffers=2 leaky=downstream ! videoconvert ! video/x-raw,format=NV12 ! appsink name=frames sync=false max-buffers=2 drop=true"))?;
     configure(pipe.element("input")?)?;
     let invalid = || failed("The selected source did not return a supported picture.");
     pipe.receive(what, &feed.line, &AtomicBool::new(false), |sample, time| {
+        if let Some(controls) = controls {
+            controls.tend(feed);
+        }
         let info = gst_video::VideoInfo::from_caps(sample.caps().ok_or_else(invalid)?).map_err(|_| invalid())?;
         let image = gst_video::VideoFrameRef::from_buffer_ref_readable(sample.buffer().ok_or_else(invalid)?, &info)
             .map_err(|_| invalid())?;
@@ -246,7 +250,9 @@ pub(in crate::recording) mod camera {
             let chosen = offered(&path).and_then(|caps| choose(&caps, target, fps));
             // A camera that will not say what it offers is opened the way it likes.
             let (source, rate) = chosen.map_or(("v4l2src name=input".to_string(), None), |(source, rate)| (source, Some(rate)));
-            f.line.close(video(&f, &source, "the camera", rate, |el| {
+            let controls = Driver::open(&path).map(Controls::new);
+            *lock(&f.controls) = controls.as_ref().map(Controls::list).unwrap_or_default();
+            f.line.close(video(&f, &source, "the camera", rate, controls.as_ref(), |el| {
                 el.set_property("device", path);
                 Ok(())
             }))
@@ -397,12 +403,12 @@ pub(in crate::recording) mod screen {
         screencast::{CursorMode, Screencast, SelectSourcesOptions, SourceType},
         Session,
     };
+    use crate::recording::platform::{Following, WindowFound};
     use std::os::fd::{AsRawFd, OwnedFd};
-    pub(in crate::recording) struct Grant {
+    /// What the person allowed in the desktop's chooser. It ends when the last of its pictures goes.
+    struct Grant {
         session: Arc<Session<Screencast>>,
         proxy: Screencast,
-        node: u32,
-        display: bool,
     }
     impl Drop for Grant {
         fn drop(&mut self) {
@@ -412,14 +418,22 @@ pub(in crate::recording) mod screen {
             });
         }
     }
-    pub(in crate::recording) type Target = Arc<Grant>;
-    pub(in crate::recording) fn is_display(item: &Target) -> bool {
-        item.display
+    #[derive(Clone)]
+    pub(in crate::recording) struct Target(What);
+    #[derive(Clone)]
+    enum What {
+        Portal { grant: Arc<Grant>, node: u32, display: bool },
+        Window(u32),
     }
+    pub(in crate::recording) fn is_display(item: &Target) -> bool {
+        matches!(item.0, What::Portal { display: true, .. })
+    }
+    /// The desktop's own chooser. With `many` it lets several windows be ticked at once, on desktops that can.
     pub(in crate::recording) async fn select(
         _: tauri::AppHandle,
         _: &tauri::WebviewWindow,
-    ) -> Result<Option<(Target, String)>, String> {
+        many: bool,
+    ) -> Result<Vec<(Target, String)>, String> {
         if !devices::screen_supported() {
             return Err("Install the GStreamer PipeWire plugin to share a screen.".into());
         }
@@ -432,7 +446,7 @@ pub(in crate::recording) mod screen {
                 SelectSourcesOptions::default()
                     .set_cursor_mode(CursorMode::Embedded)
                     .set_sources(SourceType::Monitor | SourceType::Window)
-                    .set_multiple(false),
+                    .set_multiple(many),
             )
             .await
             .map_err(missing)?
@@ -444,53 +458,126 @@ pub(in crate::recording) mod screen {
             .map_err(missing)?
             .response()
             .map_err(|_| "Screen sharing was cancelled or denied.".to_string())?;
-        let Some(stream) = response.streams().first() else {
-            return Ok(None);
-        };
-        let display = matches!(stream.source_type(), Some(SourceType::Monitor));
-        let name = if display { "Display" } else { "Window" };
-        Ok(Some((
-            Arc::new(Grant {
-                session: Arc::new(session),
-                proxy,
-                node: stream.pipe_wire_node_id(),
-                display,
-            }),
-            name.into(),
-        )))
+        let grant = Arc::new(Grant { session: Arc::new(session), proxy });
+        Ok(response
+            .streams()
+            .iter()
+            .map(|stream| {
+                let display = matches!(stream.source_type(), Some(SourceType::Monitor));
+                let what = What::Portal { grant: grant.clone(), node: stream.pipe_wire_node_id(), display };
+                (Target(what), if display { "Display" } else { "Window" }.into())
+            })
+            .collect())
     }
-    /// Windows mode comes to this system after Windows. Saying so beats a dead control.
-    pub(in crate::recording) fn shareable() -> Result<Vec<crate::recording::platform::WindowFound>, String> {
-        Err(LATER.into())
+    /// Only an X11 desktop lets an app list windows and see which is in front. On Wayland several
+    /// are ticked in the desktop's chooser.
+    pub(super) fn windows_can_be_chosen() -> bool {
+        super::super::shortcuts::x11() && has("appsrc") && x11::Desktop::open().is_some()
     }
-    pub(in crate::recording) fn window(_: &str) -> Result<(Target, String), String> {
-        Err(LATER.into())
+    fn desktop() -> Result<x11::Desktop, String> {
+        x11::Desktop::open().filter(|_| super::super::shortcuts::x11()).ok_or_else(|| "Choosing windows here needs an X11 desktop. Use Screen or window instead, where several can be ticked.".into())
     }
-    pub(in crate::recording) fn minimized(_: &str) -> bool {
-        false
+    const CLOSED: &str = "That window was closed or can no longer be shared. Refresh the list and tick it again.";
+    pub(in crate::recording) fn shareable() -> Result<Vec<WindowFound>, String> {
+        Ok(desktop()?.windows(true).into_iter().map(|(_, window)| window).collect())
     }
-    pub(in crate::recording) fn follow(_: Box<dyn Fn(String, bool) + Send>) -> Result<crate::recording::platform::Following, String> {
-        Err(LATER.into())
+    pub(in crate::recording) fn window(key: &str) -> Result<(Target, String), String> {
+        let id = x11::number(key).ok_or(CLOSED)?;
+        let (_, found) = desktop()?.windows(false).into_iter().find(|(window, _)| *window == id).ok_or(CLOSED)?;
+        Ok((Target(What::Window(id)), found.title))
     }
-    const LATER: &str = "Sharing several chosen windows is not available on this system yet. Share one window or a display instead.";
-    pub(in crate::recording) fn open(item: Target, _: u32, _: bool, _: bool) -> Arc<VideoFeed> {
+    pub(in crate::recording) fn minimized(key: &str) -> bool {
+        x11::number(key).is_some_and(|id| desktop().is_ok_and(|desktop| desktop.minimized(id)))
+    }
+    /// Reports each window that comes to the front, as `(key, ours)`, until dropped.
+    pub(in crate::recording) fn follow(changed: Box<dyn Fn(String, bool) + Send>) -> Result<Following, String> {
+        let desktop = desktop()?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let watching = stop.clone();
+        let worker = std::thread::Builder::new()
+            .name("recording-focus".into())
+            .spawn(move || {
+                let mut last = None;
+                while !watching.load(Relaxed) {
+                    let front = desktop.front();
+                    if let Some((window, ours)) = front.filter(|_| front != last) {
+                        changed(x11::key(window), ours);
+                        last = front;
+                    }
+                    std::thread::sleep(Duration::from_millis(150));
+                }
+            })
+            .map_err(|_| "MiniVidCut could not watch which window is in front, so the picture cannot follow it.".to_string())?;
+        Ok(Following::new(move || {
+            stop.store(true, Relaxed);
+            let _ = worker.join();
+        }))
+    }
+    pub(in crate::recording) fn open(item: Target, fps: u32, cursor: bool, _: bool) -> Arc<VideoFeed> {
         let feed = VideoFeed::new(false);
+        feed.cursor.store(cursor, Relaxed);
         let f = feed.clone();
         std::thread::spawn(move || {
-            let remote: Result<OwnedFd, _> =
-                tauri::async_runtime::block_on(item.proxy.open_pipe_wire_remote(item.session.as_ref(), Default::default()));
-            let result = remote
-                .map_err(|_| failed("Choose the window or screen again to resume sharing."))
-                .and_then(|fd| {
-                    video(&f, "pipewiresrc name=input", "screen sharing", None, |el| {
-                        el.set_property("fd", fd.as_raw_fd());
-                        el.set_property("path", item.node.to_string());
-                        Ok(())
+            let result = match item.0 {
+                What::Portal { grant, node, .. } => {
+                    let remote: Result<OwnedFd, _> = tauri::async_runtime::block_on(grant.proxy.open_pipe_wire_remote(grant.session.as_ref(), Default::default()));
+                    remote.map_err(|_| failed("Choose the window or screen again to resume sharing.")).and_then(|fd| {
+                        video(&f, "pipewiresrc name=input", "screen sharing", None, None, |el| {
+                            el.set_property("fd", fd.as_raw_fd());
+                            el.set_property("path", node.to_string());
+                            Ok(())
+                        })
                     })
-                });
+                }
+                What::Window(id) => watch(&f, id, fps),
+            };
             f.line.close(result);
         });
         feed
+    }
+
+    /// Reads one window as often as the recording wants a picture. While it is minimized its last one stays.
+    fn watch(feed: &VideoFeed, id: u32, fps: u32) -> Result<(), Failure> {
+        let gone = || Failure { reason: Reason::Lost, message: "That window was closed.".into() };
+        let mut window = x11::Capture::new(id).map_err(|_| gone())?;
+        let ended = AtomicBool::new(false);
+        let result = std::thread::scope(|scope| {
+            let result = video(feed, "appsrc name=input is-live=true format=time do-timestamp=true", "that window", None, None, |el| {
+                let input = el.downcast::<gst_app::AppSrc>().map_err(|_| unavailable("Window sharing"))?;
+                let ended = &ended;
+                scope.spawn(move || {
+                    let step = Duration::from_secs(1) / fps.max(1);
+                    let (mut size, mut due) = ((0, 0), std::time::Instant::now());
+                    while !feed.line.stopping() && !ended.load(Relaxed) {
+                        let mut pixels = Vec::new();
+                        match window.next(feed.cursor.load(Relaxed), &mut pixels) {
+                            Ok(Some(now)) if now.0 > 1 && now.1 > 1 => {
+                                if now != size {
+                                    size = now;
+                                    let caps = gst::Caps::builder("video/x-raw").field("format", "BGRx").field("width", now.0 as i32).field("height", now.1 as i32).field("framerate", gst::Fraction::new(0, 1)).build();
+                                    input.set_caps(Some(&caps));
+                                }
+                                if input.push_buffer(gst::Buffer::from_mut_slice(pixels)).is_err() { return }
+                            }
+                            Ok(_) => {}
+                            Err(_) => {
+                                let _ = input.end_of_stream();
+                                return;
+                            }
+                        }
+                        due += step;
+                        match due.checked_duration_since(std::time::Instant::now()) {
+                            Some(wait) => std::thread::sleep(wait),
+                            None => due = std::time::Instant::now(),
+                        }
+                    }
+                });
+                Ok(())
+            });
+            ended.store(true, Relaxed);
+            result
+        });
+        result.map_err(|_| gone())
     }
 }
 pub(in crate::recording) mod monitor {
@@ -586,7 +673,7 @@ fn jpeg(picture: cairo::Surface) -> Option<Vec<u8>> {
 fn live_source_converts_strided_video_and_stops() {
     let feed = VideoFeed::new(true);
     let source = feed.clone();
-    let thread = std::thread::spawn(move || video(&source, "videotestsrc name=input is-live=true", "fixture", None, |_| Ok(())));
+    let thread = std::thread::spawn(move || video(&source, "videotestsrc name=input is-live=true", "fixture", None, None, |_| Ok(())));
     let start = std::time::Instant::now();
     while feed.frame(None).is_none() && !thread.is_finished() && start.elapsed().as_secs() < 5 {
         std::thread::sleep(Duration::from_millis(10))
@@ -624,7 +711,7 @@ fn compressed_pictures_keep_their_levels_and_colours() {
     let shown = |source: &'static str| {
         let feed = VideoFeed::new(true);
         let ours = feed.clone();
-        let thread = std::thread::spawn(move || video(&ours, source, "fixture", Some(30.0), |_| Ok(())));
+        let thread = std::thread::spawn(move || video(&ours, source, "fixture", Some(30.0), None, |_| Ok(())));
         let start = std::time::Instant::now();
         while feed.frame(None).is_none() && !thread.is_finished() && start.elapsed().as_secs() < 5 {
             std::thread::sleep(Duration::from_millis(10))
@@ -708,4 +795,25 @@ fn virtual_camera_frames() {
     feed.line.stop();
     assert!(frame.is_some(), "{:?}", feed.line.failure());
     assert!(feed.line.wait(Duration::from_secs(3)));
+}
+
+#[test]
+#[ignore = "needs an X11 desktop with a window manager and xterm"]
+fn a_chosen_window_becomes_a_source_until_it_closes() {
+    let mut term = std::process::Command::new("xterm").args(["-bg", "#ff0000", "-T", "MVC source", "-e", "sleep 60"]).spawn().unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    let key = screen::shareable().unwrap().into_iter().find(|found| found.title == "MVC source").unwrap().key;
+    let feed = screen::open(screen::window(&key).unwrap().0, 30, true, false);
+    let start = std::time::Instant::now();
+    while feed.frame(None).is_none() && feed.line.failure().is_none() && start.elapsed().as_secs() < 5 {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let frame = feed.frame(None).expect("a picture");
+    // Red in the middle: its brightness is 63 in HD colour and 82 in the older one.
+    let middle = frame.data[frame.height / 2 * frame.width + frame.width / 2];
+    assert!((55..=90).contains(&middle), "{middle}");
+    term.kill().unwrap();
+    term.wait().unwrap();
+    std::thread::sleep(Duration::from_millis(1000));
+    assert_eq!(feed.line.failure().map(|failure| failure.message), Some("That window was closed.".to_string()));
 }

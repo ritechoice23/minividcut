@@ -1,3 +1,4 @@
+import { MOD } from '../shared/keys.ts'
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { Check, RotateCcw, X } from 'lucide-react'
@@ -80,7 +81,7 @@ export function CropTool({ source, crop, space, onApply, onCancel }: {
     const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0
     if (!dx && !dy) return
     event.preventDefault()
-    setRect(event.ctrlKey ? stretch(rect, dx ? 'e' : 's', dx / width, dy / height, kept) : drag(rect, 'move', dx / width, dy / height, false, false))
+    setRect(event.ctrlKey || event.metaKey ? stretch(rect, dx ? 'e' : 's', dx / width, dy / height, kept) : drag(rect, 'move', dx / width, dy / height, false, false))
   }
   const pixels = `${Math.round(rect.w * width)} × ${Math.round(rect.h * height)}`
   const percent = (value: number) => `${value * 100}%`
@@ -96,7 +97,7 @@ export function CropTool({ source, crop, space, onApply, onCancel }: {
         <canvas ref={canvas} aria-hidden="true" />
         {!seen && <p className="rec-hint">Waiting for a picture…</p>}
         <div ref={box} className={drawing ? "rec-crop-box drawing" : "rec-crop-box"} tabIndex={0} role="group"
-          aria-label={`Region ${pixels}. Arrow keys move it, Ctrl with arrow keys resizes it, Enter applies it.`}
+          aria-label={`Region ${pixels}. Arrow keys move it, ${MOD} with arrow keys resizes it, Enter applies it.`}
           style={{ left: percent(rect.x), top: percent(rect.y), width: percent(rect.w), height: percent(rect.h) }}
           onKeyDown={keys} onPointerDown={event => grab(event, drawing || isFull(rect) ? 'draw' : 'move')} {...pointer}>
           <span className="rec-crop-size">{pixels}</span>

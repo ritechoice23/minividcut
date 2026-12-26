@@ -15,7 +15,7 @@ export const recorder = {
   pairPhone: (replace?: string) => invoke<Pairing>('recording_pair_phone', { replace: replace ?? null }),
   phoneCode: (room: string) => invoke<string>('recording_phone_code', { room }),
   cancelPairing: (room: string) => call('cancel_pairing', { room }),
-  pickScreen: (replace?: string) => call('pick_screen', { replace: replace ?? null }),
+  pickScreen: (replace?: string, single = false) => call('pick_screen', { replace: replace ?? null, single }),
   remove: (id: string) => call('remove', { id }),
   reconnect: (id: string, device?: string) => call('reconnect', { id, device: device ?? null }),
   rename: (id: string, label: string) => call('rename', { id, label }),

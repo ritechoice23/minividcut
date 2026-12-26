@@ -277,7 +277,7 @@ pub(in crate::recording) fn own_window(handle: isize) -> Option<Vec<u8>> {
 }
 
 pub(in crate::recording) type Target = GraphicsCaptureItem;
-pub(in crate::recording) async fn select(app:tauri::AppHandle,window:&tauri::WebviewWindow)->std::result::Result<Option<(Target,String)>,String>{
+pub(in crate::recording) async fn select(app:tauri::AppHandle,window:&tauri::WebviewWindow,_many:bool)->std::result::Result<Vec<(Target,String)>,String>{
     let (sender, receiver) = tokio::sync::oneshot::channel();
     let owner = window.hwnd().map_err(|error| error.to_string())?.0 as isize;
     app.run_on_main_thread(move || {
@@ -289,5 +289,5 @@ pub(in crate::recording) async fn select(app:tauri::AppHandle,window:&tauri::Web
         let item=picking.get().ok()?;
         let name=item.DisplayName().map(|name|name.to_string()).unwrap_or_default();
         Some((item,name))
-    }).await.map_err(|e|e.to_string())
+    }).await.map(|chosen|chosen.into_iter().collect()).map_err(|e|e.to_string())
 }

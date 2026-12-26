@@ -109,6 +109,20 @@ jobs:
         if: runner.os != 'Windows'
         working-directory: src-tauri
         run: cargo test --lib measure_uhd_fifo -- --ignored --nocapture
+      - name: Check the background removal engine on a Mac
+        if: runner.os == 'macOS'
+        working-directory: src-tauri
+        run: cargo test --config profile.test.package.minividcut.opt-level=2 --lib the_engine_starts_on_this_computer -- --ignored --nocapture
+      - name: Check chosen windows and Wayland keys
+        if: runner.os == 'Linux'
+        working-directory: src-tauri
+        run: |
+          sudo apt-get install -y xvfb openbox xterm xdotool dbus python3-gi gir1.2-glib-2.0
+          Xvfb :9 -screen 0 1400x900x24 & sleep 2
+          export DISPLAY=:9
+          openbox & sleep 2
+          cargo test --lib chosen_window -- --ignored --nocapture --test-threads=1
+          dbus-run-session -- bash -c '/usr/bin/python3 ../scripts/fake-portal.py & sleep 2; cargo test --lib the_desktop_passes_the_keys_on -- --ignored --nocapture'
       - name: Check Linux audio through a virtual output
         if: runner.os == 'Linux'
         working-directory: src-tauri

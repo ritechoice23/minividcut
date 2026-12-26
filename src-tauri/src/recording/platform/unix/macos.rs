@@ -1,6 +1,9 @@
 //! Native AVFoundation and ScreenCaptureKit feeds. The bridge retains samples on
 //! the capture queues and borrows Rust state only during a synchronous poll.
-use super::*;
+use super::{
+    controls::{Controls, Knob, Knobs, Range},
+    *,
+};
 use crate::recording::{
     clock::now,
     compositor::Frame,
@@ -37,6 +40,9 @@ extern "C" {
     ) -> *mut c_void;
     fn mvc_next(handle: *mut c_void, context: *mut c_void, picture: Option<Picture>, sound: Option<Sound>) -> bool;
     fn mvc_close(handle: *mut c_void);
+    fn mvc_dials(key: *const c_char) -> *mut c_void;
+    fn mvc_dial(dials: *mut c_void, knob: i32, request: i32, value: *mut i32) -> bool;
+    fn mvc_dials_close(dials: *mut c_void);
     fn mvc_output(key: *const c_char) -> *mut c_void;
     fn mvc_write(output: *mut c_void, samples: *const f32) -> i32;
     fn mvc_dispose(output: *mut c_void);
@@ -161,6 +167,41 @@ impl Drop for Input {
         unsafe { mvc_close(self.0) }
     }
 }
+/// A USB camera's knobs, for as long as the camera is open here.
+struct Dials(*mut c_void);
+impl Dials {
+    fn open(key: &CStr) -> Option<Self> {
+        // SAFETY: the key lives through the call, and the result is released once, in drop.
+        Some(unsafe { mvc_dials(key.as_ptr()) }).filter(|dials| !dials.is_null()).map(Self)
+    }
+    fn ask(&self, knob: Knob, request: i32) -> Option<i32> {
+        let mut value = 0;
+        // SAFETY: the handle is live and the bridge only writes the local integer.
+        unsafe { mvc_dial(self.0, knob as i32, request, &mut value) }.then_some(value)
+    }
+}
+impl Drop for Dials {
+    fn drop(&mut self) {
+        // SAFETY: made by mvc_dials and released only here.
+        unsafe { mvc_dials_close(self.0) }
+    }
+}
+impl Knobs for Dials {
+    /// Aperture priority, which is what nearly every webcam means by automatic, then fully automatic.
+    const AUTOMATIC: [i32; 2] = [8, 2];
+    fn range(&self, knob: Knob) -> Option<Range> {
+        Some(Range { min: self.ask(knob, 0x82)?, max: self.ask(knob, 0x83)?, step: self.ask(knob, 0x84).unwrap_or(1) })
+    }
+    fn get(&self, knob: Knob) -> Option<i32> {
+        self.ask(knob, 0x81)
+    }
+    fn put(&self, knob: Knob, value: i32) -> bool {
+        let mut value = value;
+        // SAFETY: as in `ask`; setting only reads the integer.
+        unsafe { mvc_dial(self.0, knob as i32, 0x01, &mut value) }
+    }
+}
+
 const PERMISSION: &str =
     "Allow Screen & System Audio Recording for MiniVidCut in Privacy & Security, then quit and reopen MiniVidCut.";
 fn denied(message: &str) -> Failure {
@@ -205,10 +246,15 @@ fn video(path: String, id: i64, resolution: u32, fps: u32, cursor: bool, shield:
                 return;
             }
             let input = Input(handle);
+            let controls = (id == 0).then(|| Dials::open(&key)).flatten().map(Controls::new);
+            *lock(&f.controls) = controls.as_ref().map(Controls::list).unwrap_or_default();
             while !f.line.stopping() && (id == 0 || flags == (f.cursor.load(Relaxed), f.shield.load(Relaxed))) {
                 if !unsafe { mvc_next(input.0, Arc::as_ptr(&f) as *mut c_void, Some(picture), None) } {
                     f.line.close(Err(lost()));
                     return;
+                }
+                if let Some(controls) = &controls {
+                    controls.tend(&f);
                 }
                 std::thread::sleep(Duration::from_millis(3));
             }
@@ -232,7 +278,8 @@ pub(in crate::recording) mod screen {
     pub(in crate::recording) async fn select(
         _: tauri::AppHandle,
         _: &tauri::WebviewWindow,
-    ) -> Result<Option<(Target, String)>, String> {
+        _: bool,
+    ) -> Result<Vec<(Target, String)>, String> {
         if !devices::screen_supported() {
             return Err("Screen capture requires macOS 12.3 or later.".into());
         }
@@ -241,8 +288,8 @@ pub(in crate::recording) mod screen {
             .map_err(|e| e.to_string())?;
         match id {
             i64::MIN => Err(PERMISSION.into()),
-            0 => Ok(None),
-            _ => Ok(Some((id, if id > 0 { "Display" } else { "Window" }.into()))),
+            0 => Ok(Vec::new()),
+            _ => Ok(vec![(id, if id > 0 { "Display" } else { "Window" }.into())]),
         }
     }
     use crate::recording::platform::WindowFound;

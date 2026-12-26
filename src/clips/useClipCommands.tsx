@@ -1,5 +1,6 @@
 // Everything the command palette (Ctrl K) offers: the Clips actions, and the Edits actions
 // while Edits is open.
+import { MOD } from '../shared/keys.ts'
 import { invoke } from '@tauri-apps/api/core'
 import {
   ArrowDownToLine, AudioLines, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Crop, Film, Flag, FolderOpen,
@@ -114,8 +115,8 @@ export function useClipCommands(context: ClipCommandsContext) {
     { id: 'next-marker', group: 'Markers', label: 'Go to the next marker', icon: <ChevronRight size={16} />, disabled: noVideo || !marks.length, run: () => stepMarkFrom(false) },
     { id: 'prev-marker', group: 'Markers', label: 'Go to the previous marker', icon: <ChevronLeft size={16} />, disabled: noVideo || !marks.length, run: () => stepMarkFrom(true) },
     { id: 'clear-markers', group: 'Markers', label: 'Remove all markers', icon: <Trash2 size={16} />, disabled: noVideo || !marks.length, run: clearAllMarks },
-    { id: 'undo', group: 'Edit', label: 'Undo', icon: <Undo2 size={16} />, shortcut: 'Ctrl Z', disabled: !canUndo, run: undoEdit },
-    { id: 'redo', group: 'Edit', label: 'Redo', icon: <Redo2 size={16} />, shortcut: 'Ctrl Shift Z', disabled: !canRedo, run: redoEdit },
+    { id: 'undo', group: 'Edit', label: 'Undo', icon: <Undo2 size={16} />, shortcut: `${MOD} Z`, disabled: !canUndo, run: undoEdit },
+    { id: 'redo', group: 'Edit', label: 'Redo', icon: <Redo2 size={16} />, shortcut: `${MOD} Shift Z`, disabled: !canRedo, run: redoEdit },
     { id: 'zoom-in', group: 'Timeline', label: 'Zoom in', icon: <ZoomIn size={16} />, shortcut: ck('zoom-in'), disabled: noVideo, run: () => zoomTimelineTo(timelineZoom * 2) },
     { id: 'zoom-out', group: 'Timeline', label: 'Zoom out', icon: <ZoomOut size={16} />, shortcut: ck('zoom-out'), disabled: noVideo, run: () => zoomTimelineTo(timelineZoom / 2) },
     { id: 'zoom-fit', group: 'Timeline', label: 'Fit entire timeline', icon: <Minus size={16} />, shortcut: ck('zoom-fit'), disabled: noVideo, run: () => zoomTimelineTo(1) },

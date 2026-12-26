@@ -102,17 +102,20 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
   const hiding = useSceneSync({ ready, tiles, shown, accept, setError, revision })
 
   const addTo = (next: Session | null, before: Source[]) => {
-    const added = next?.sources.find(source => !before.some(old => old.id === source.id))
-    if (!next || !added) return null
-    settings.restore(added)
-    if (isPicture(added.kind)) scenes.addPicture(next, added.id)
-    return added
+    // Some systems let several windows be chosen at once.
+    const added = next?.sources.filter(source => !before.some(old => old.id === source.id)) ?? []
+    if (!next || !added.length) return null
+    for (const source of added) {
+      settings.restore(source)
+      if (isPicture(source.kind)) scenes.addPicture(next, source.id)
+    }
+    return added[0]
   }
   const add = async (input: Input) => { addTo(await run(recorder.add(input.id, nextLabel(input.kind, before))), before) }
   const share = async (area = false) => {
     if (cropping) return
     setDrawer(null)
-    const next = await run(recorder.pickScreen())
+    const next = await run(recorder.pickScreen(undefined, area))
     if (!area) { addTo(next, before); return }
     // The native input feeds only the crop preview until Apply.
     const added = next?.sources.find(source => isScreen(source.kind) && !before.some(old => old.id === source.id))

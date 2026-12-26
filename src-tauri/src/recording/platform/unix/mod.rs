@@ -30,6 +30,13 @@ mod linux;
 pub(in crate::recording) use linux::{audio,camera,devices,own_window,screen,monitor};
 #[cfg(target_os = "linux")]
 mod awake;
+#[cfg(target_os = "linux")]
+mod portal_keys;
+#[cfg(target_os = "linux")]
+mod v4l2;
+#[cfg(target_os = "linux")]
+mod x11;
+mod controls;
 #[path = "keys.rs"]
 pub(in crate::recording) mod shortcuts;
 pub(in crate::recording) use super::ffmpeg as decode;

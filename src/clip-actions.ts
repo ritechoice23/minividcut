@@ -2,7 +2,7 @@
 // What an action does lives in the tab; this list is what the key handler, the shortcut help, the
 // command palette and the Settings remap screen all read, so they cannot disagree about the keys.
 
-import { keyOf, type KeyAction, type KeyMap } from './shared/keys.ts'
+import { MOD, keyOf, type KeyAction, type KeyMap } from './shared/keys.ts'
 
 /** What an action needs before its key does anything: nothing, a loaded video, or a loaded video that is ready to edit. */
 export type ClipKeyAction = KeyAction & { needs: 'none' | 'source' | 'ready' }
@@ -37,14 +37,14 @@ export const CLIP_FIXED_KEYS: readonly string[] = ['space', 'escape', 'ctrl+k', 
 
 /** Shortcuts that cannot be changed, for the help list. */
 export const CLIP_FIXED_SHORTCUTS: readonly (readonly [string, string])[] = [
-  ['All actions', 'Ctrl K'],
+  ['All actions', `${MOD} K`],
   ['Play / pause', 'Space'],
   ['Rename clip', 'F2'],
   ['Move clip up / down', 'Alt ↑ / ↓'],
-  ['Undo', 'Ctrl Z'],
-  ['Redo', 'Ctrl Shift Z'],
+  ['Undo', `${MOD} Z`],
+  ['Redo', `${MOD} Shift Z`],
   ['Pan timeline', 'Shift + scroll'],
-  ['Zoom with the wheel', 'Ctrl + scroll'],
+  ['Zoom with the wheel', `${MOD} + scroll`],
   ['Close panel', 'Esc'],
 ]
 
@@ -69,4 +69,4 @@ export const clipKeyLabel = (id: string, custom: KeyMap): string => {
   return keys.map(key => keyLabel(key)).join(' / ')
 }
 
-const keyLabel = (key: string) => key.split('+').map(part => part === 'ctrl' ? 'Ctrl' : /^(arrow|page)/.test(part) ? ({ arrowleft: '←', arrowright: '→', arrowup: '↑', arrowdown: '↓', pageup: 'Page Up', pagedown: 'Page Down' } as Record<string, string>)[part] : part.length === 1 ? part.toUpperCase() : part[0].toUpperCase() + part.slice(1)).join(' ')
+const keyLabel = (key: string) => key.split('+').map(part => part === 'ctrl' ? MOD : /^(arrow|page)/.test(part) ? ({ arrowleft: '←', arrowright: '→', arrowup: '↑', arrowdown: '↓', pageup: 'Page Up', pagedown: 'Page Down' } as Record<string, string>)[part] : part.length === 1 ? part.toUpperCase() : part[0].toUpperCase() + part.slice(1)).join(' ')

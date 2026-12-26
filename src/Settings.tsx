@@ -1,3 +1,4 @@
+import { MOD } from './shared/keys.ts'
 import { useEffect, useMemo, useState } from 'react'
 import { CAPABILITIES, editCapabilities, type Capability } from './edit-capabilities.ts'
 import type { ReactNode } from 'react'
@@ -359,7 +360,7 @@ export function Settings({
           </section>}
           {shown.shortcuts && <section className="settings-card" id="settings-shortcuts">
             <h2>Shortcuts</h2>
-            <KeysSettings title="Clips shortcuts" intro="Each action can have up to three keys. Press Escape to cancel. Space, Esc, Ctrl K, undo and redo stay as they are."
+            <KeysSettings title="Clips shortcuts" intro={`Each action can have up to three keys. Press Escape to cancel. Space, Esc, ${MOD} K, undo and redo stay as they are.`}
               actions={CLIP_ACTIONS} keys={preferences.clipKeys} onChange={next => set('clipKeys', next)} query={query} fixed={CLIP_FIXED_KEYS} read={clipKeyOf} />
             <dl className="shortcut-list">{FIXED_SHORTCUTS.filter(([label, key]) => match(label, key, 'shortcuts keyboard keys')).map(([label, key]) =>
               <div key={label}><dt>{label}</dt><dd><kbd>{key}</kbd></dd></div>)}</dl>

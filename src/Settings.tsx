@@ -20,6 +20,7 @@ import { ModelPicker } from './recording/ModelPicker'
 import { EditKeysSettings } from './EditKeysSettings'
 import { KeysSettings } from './KeysSettings'
 import { CLIP_ACTIONS, CLIP_FIXED_KEYS, clipKeyOf } from './clip-actions'
+import { openFeedback, reportProblem } from './feedback'
 import { ProblemLog } from './ProblemLog'
 import { ClipOutputFields } from './ClipOutputFields'
 import { EXPORT_PRESETS, LOUDNESS_OPTIONS, presetFor, SIZE_OPTIONS } from './edit-presets'
@@ -195,7 +196,7 @@ export function Settings({
     shortcuts: match('shortcuts keyboard keys', ...SHORTCUTS.flat()),
     updates: match('updates check version'),
     background: match('download updates background'),
-    about: match('about version creator license notices recording check camera microphone diagnostics problem details errors bug report'),
+    about: match('about version creator license notices recording check camera microphone diagnostics feedback report problem bug issue request feature idea help support contact github details errors'),
   }
   const visible = {
     exporting: show.folder || show.format || show.quality || show.names || show.openFolder || show.clipOutput,
@@ -372,6 +373,9 @@ export function Settings({
             <Row title={<span className="settings-product"><span className="brand-mark"><Scissors size={14} /></span> MiniVidCut {version}</span>} detail="Turn long videos into shorts with less editing">
               <a className="button ghost small" href="https://github.com/ritechoice23/minividcut/releases" target="_blank" rel="noopener noreferrer">What’s new</a>
             </Row>
+            <Row title="Feedback" detail="Report a problem or request a feature">
+              <button type="button" className="button outline small" onClick={() => openFeedback()}>Send feedback</button>
+            </Row>
             <Row title={<><a className="source-arrow-link" href="https://github.com/ritechoice23" target="_blank" rel="noopener noreferrer"
               aria-label="Open Daramola Babatunde’s GitHub profile" title="Open Source">↗</a> <strong>Daramola Babatunde</strong></>}
               detail="Creator · MIT license · third-party notices are installed with the app" />
@@ -401,8 +405,6 @@ function RecordingCheck() {
       setRunning(false)
     }
   }
-  const issue = 'https://github.com/ritechoice23/minividcut/issues/new?title=Recording%20problem&body=' +
-    encodeURIComponent('What happened?\n\nSteps to reproduce\n\nRecording check\n' + report.slice(0, 1500))
   return <div>
     <h3>Recording check</h3>
     <p>Encode and play back five seconds of generated video and sound. The temporary file is deleted after the check.</p>
@@ -412,11 +414,10 @@ function RecordingCheck() {
       {running ? 'Checking recording…' : 'Run recording check'}</button></p>
     {report && <>
       <pre style={{ whiteSpace: 'pre-wrap', userSelect: 'text' }}>{report}</pre>
-      <p>Review the report before sharing. GitHub opens a draft for a public issue.</p>
+      <p>You can read and change the report before you send it. It becomes public.</p>
       <button type="button" className="button outline small" onClick={() => void navigator.clipboard.writeText(report)
         .then(() => setNotice('Report copied.'), () => setNotice('Select the report and copy it manually.'))}>Copy report</button>{' '}
-      <button type="button" className="button outline small" onClick={() => void invoke('open_external', { url: issue })
-        .catch(() => setNotice('Could not open GitHub. Copy the report to share it manually.'))}>Open issue draft</button>
+      <button type="button" className="button outline small" onClick={() => reportProblem('Recording problem', `Recording check\n\n${report}`)}>Send this report</button>
     </>}
     <p role="status">{notice}</p>
   </div>

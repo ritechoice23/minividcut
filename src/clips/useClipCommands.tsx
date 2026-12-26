@@ -2,8 +2,8 @@
 // while Edits is open.
 import { invoke } from '@tauri-apps/api/core'
 import {
-  ArrowDownToLine, AudioLines, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Crop, Film, Flag, FolderOpen,
-  FolderPlus, Keyboard, Layers, Minus, Monitor, Move, Music2, Palette, Pencil, Play, Plus, Redo2, RotateCcw, ScanFace,
+  ArrowDownToLine, AudioLines, Bug, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Crop, Film, Flag, FolderOpen,
+  FolderPlus, Keyboard, Layers, Lightbulb, Minus, Monitor, Move, Music2, Palette, Pencil, Play, Plus, Redo2, RotateCcw, ScanFace,
   ScissorsLineDashed, Settings as SettingsIcon, Smartphone, Sparkles, Split, Subtitles, Trash2, Undo2, Video, Volume2,
   WandSparkles, X, ZoomIn, ZoomOut,
 } from 'lucide-react'
@@ -24,6 +24,7 @@ import { setMuted, setNotice, setPanel, setRenaming, setShortcuts, setSplitMode,
 import { selectBusy, useExportState } from './export-store'
 import { useSpeech } from './speech-store'
 import { selectCanRedo, selectCanUndo, selectSelectedClip, useClipDocument } from './document-store'
+import { openFeedback } from '../feedback'
 import { setFormat, setSettingsOpen, useApp } from '../app-store'
 import { redoEdit, undoEdit } from './edit-actions'
 import { useCanOpenPanels, useCanPosition, useCanSaveRange, useCanTrim, useDisabled, useExportSummary, useFindingSpeaker, useOutputFormat, useOutputFraming, usePlayerPlaying, useProjectBusy, useSelectedLocked, useSplitDetail, useTrimDisabled } from './derived'
@@ -159,7 +160,10 @@ export function useClipCommands(context: ClipCommandsContext) {
     ] : []),
     { id: 'settings', group: 'App', label: 'Settings', icon: <SettingsIcon size={16} />, keywords: 'preferences models updates', run: () => setSettingsOpen(true) },
     { id: 'shortcuts', group: 'App', label: 'Keyboard shortcuts', icon: <Keyboard size={16} />, run: () => setShortcuts(true) },
-    { id: 'updates', group: 'App', label: 'Check for updates', icon: <RotateCcw size={16} />, run: () => void updates.checkForUpdates(true) },    ...editCommands,
+    { id: 'updates', group: 'App', label: 'Check for updates', icon: <RotateCcw size={16} />, run: () => void updates.checkForUpdates(true) },
+    { id: 'report-problem', group: 'App', label: 'Report a problem…', icon: <Bug size={16} />, keywords: 'bug issue feedback help support github', run: () => openFeedback('bug') },
+    { id: 'request-feature', group: 'App', label: 'Request a feature…', icon: <Lightbulb size={16} />, keywords: 'idea suggest feedback github', run: () => openFeedback('feature') },
+    ...editCommands,
   ]
   return { commands }
 }

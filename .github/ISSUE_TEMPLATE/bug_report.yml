@@ -1,0 +1,24 @@
+# The app fills these fields through the address, so keep the ids in step with src/feedback.ts.
+name: Report a problem
+description: Something in MiniVidCut is broken or behaves unexpectedly.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: This issue is public. Leave out passwords, private links and personal details.
+  - type: textarea
+    id: details
+    attributes:
+      label: What happened?
+      description: Say what you did, what you expected and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen again
+  - type: input
+    id: system
+    attributes:
+      label: MiniVidCut version and system
+      placeholder: MiniVidCut 2.6.0 on Windows 11

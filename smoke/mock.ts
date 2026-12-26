@@ -111,6 +111,8 @@ const saved = new Map([[editFileId(edit.id), JSON.stringify(edit)]])
 
 const answers: Record<string, (args: any) => unknown> = {
   open_video: () => source,
+  // `?refuse` stands for a feedback service that cannot be reached.
+  send_feedback: () => { if (location.search.includes('refuse')) throw 'Could not reach the feedback service. Check your connection and try again.'; return 12 },
   project_save: ({ id, json }) => { saved.set(id, json); return null },
   project_load: ({ id }) => saved.get(id) ?? null,
   edit_ids: () => ['smoke-edit'],

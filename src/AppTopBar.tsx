@@ -1,6 +1,6 @@
 // The window's top bar: the app tabs, the open project's title, search, settings, the next
 // step button and the window controls.
-import { ArrowDownToLine, Scissors, Search, Settings as SettingsIcon } from 'lucide-react'
+import { ArrowDownToLine, MessageSquare, Scissors, Search, Settings as SettingsIcon } from 'lucide-react'
 import type { Dispatch, SetStateAction } from 'react'
 import { EDITOR_ACTIVITY_ID } from './ActivityPanel'
 import { stamp } from './clip'
@@ -8,6 +8,8 @@ import { message } from './clips/editor-shared'
 import { WindowControls } from './clips/WindowControls'
 import { TIGHTEN_OUTCOME } from './editor-guidance'
 import type { FolderTarget } from './FolderProject'
+import { openFeedback } from './feedback'
+import { FeedbackDialog } from './FeedbackDialog'
 import { ProjectTitle } from './ProjectTitle'
 import { UpdatePrompt } from './UpdatePrompt'
 import type { AppUpdate } from './useAppUpdate'
@@ -94,6 +96,8 @@ export function AppTopBar(props: AppTopBarProps) {
         <UpdatePrompt update={updates} />
         {appTab === 'clips' && hasSource && folderTarget && !multipleVideos && <button className="button outline small" onClick={() => togglePanel('videos')}>Folder</button>}
         <div className="title-action" ref={setActionHost} hidden={appTab !== 'edits'} />
+        <button type="button" className="icon-button pill-icon" aria-label="Send feedback" title="Report a problem or request a feature"
+          aria-haspopup="dialog" onClick={() => openFeedback()}><MessageSquare size={16} /></button>
         <button className="icon-button pill-icon settings-trigger" aria-label="Settings" title="Settings"
           aria-pressed={settingsOpen} onClick={() => { setMomentsOpen(false); setSettingsOpen(open => !open) }}><SettingsIcon size={16} /></button>
         {appTab === 'clips' && hasSource && <button type="button" className={`button ${nextStep === 'export' ? 'primary' : 'outline'} export-trigger`} aria-haspopup="dialog"
@@ -110,6 +114,7 @@ export function AppTopBar(props: AppTopBarProps) {
           aria-describedby={showHint ? 'editor-guidance' : undefined}
           onClick={() => { setVisibleHint(null); stepButton.run() }}>{stepButton.icon} {stepButton.label}</button>}
       </div>
+      <FeedbackDialog />
       <WindowControls onError={error => setNotice(message(error))} />
     </header>
   )

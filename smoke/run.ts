@@ -3,7 +3,7 @@
 // the checks whose answer was not what the app should show. It changes the seeded project, so reload before
 // running it again.
 
-type Smoke = { calls: { command: string; args: any }[]; accept: boolean; exportDelay: number; speechDelay: number }
+type Smoke = { calls: { command: string; args: any }[]; accept: boolean; exportDelay: number; speechDelay: number; breakSettings: boolean }
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 async function until<T>(test: () => T, ms = 10000): Promise<T> {
@@ -164,10 +164,13 @@ export async function runSmoke() {
   // Home shows the clip count; duplicate the project and open the copy.
   button('Home', header)?.click(); await wait(800)
   const homeCount = buttons().find(item => item.innerText.includes('talk.mp4'))?.innerText.match(/\d+ clips?/)?.[0]
+  // Projects are named by date, so the seeded one is found by what its button says.
+  const duplicate = document.querySelector<HTMLElement>('[aria-label^="Duplicate "]')
+  const original = duplicate?.getAttribute('aria-label')?.replace('Duplicate ', '') ?? ''
   check('Home shows the clip count', homeCount, homeCount === '3 clips')
-  labelled('Duplicate talk')?.click(); await wait(1200)
-  buttons().find(item => item.innerText.includes('talk copy'))?.click()
-  const reopened = await until(() => document.querySelector('header')?.textContent?.includes('talk copy'))
+  duplicate?.click(); await wait(1200)
+  buttons().find(item => item.innerText.includes(`${original} copy`))?.click()
+  const reopened = await until(() => document.querySelector('header')?.textContent?.includes(`${original} copy`))
   check('opens a duplicated project', [Boolean(reopened), rows().length], Boolean(reopened) && rows().length === 3)
 
   // Open a clip in Edits.
@@ -175,6 +178,33 @@ export async function runSmoke() {
   document.querySelector<HTMLElement>('#clips-panel [aria-label^="Open "][aria-label$=" in Edits"]')?.click()
   const inEdits = await until(() => tab() === 'Edits')
   check('opens a clip in Edits', inEdits, inEdits)
+
+  // A change made in Edits is on disk before the window closes, however soon it is closed.
+  const { emit } = await import('@tauri-apps/api/event')
+  await wait(1000)
+  const from = smoke.calls.length
+  labelled('Add text at the playhead')?.click()
+  await wait(50)
+  await emit('app-closing', 1)
+  const left = await until(() => smoke.calls.some(call => call.command === 'app_leave'))
+  const since = smoke.calls.slice(from).map(call => call.command)
+  const order = ['app_leaving', 'project_save', 'app_leave'].map(command => since.indexOf(command))
+  check('saves the last change before it closes', order, left && order[0] > -1 && order[1] > -1 && order[1] < order[2])
+
+  // A screen that fails shows an error in its own place, and the others go on working.
+  smoke.breakSettings = true
+  labelled('Settings')?.click()
+  const caught = await until(() => bodyText().includes('Something went wrong in Settings'), 4000)
+  check('shows an error screen for a broken screen', caught, caught)
+  check('notes the problem', smoke.calls.some(call => call.command === 'problem_note'), smoke.calls.some(call => call.command === 'problem_note'))
+  smoke.breakSettings = false
+  button('Clips', header)?.click()
+  const alive = await until(() => rows().length === 3 && !bodyText().includes('Something went wrong'), 4000)
+  check('keeps the other screens working', alive, alive)
+  labelled('Settings')?.click(); await wait(300)
+  button('Try again')?.click()
+  const again = await until(() => Boolean([...document.querySelectorAll('h1')].find(item => item.innerText === 'Settings')), 4000)
+  check('recovers with Try again', again, again)
 
   const errors = bodyText().match(/Cannot [^\n]*|is not a function[^\n]*|undefined is not[^\n]*/)?.[0] ?? null
   check('shows no script errors', errors, errors === null)

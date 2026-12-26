@@ -30,6 +30,8 @@ jobs:
         run: node scripts/check-release-version.mjs
       - run: npm test
       - run: npm run build
+      - name: Walk through the app in a browser
+        run: npm run smoke
 
   rust:
     name: rust (${{ matrix.name }})
@@ -115,6 +117,8 @@ jobs:
           pactl load-module module-null-sink sink_name=mvc_ci rate=48000 channels=2
           pactl set-default-sink mvc_ci
           cargo test --lib virtual_output_round_trip -- --ignored --nocapture
+          pactl load-module module-null-sink sink_name=mvc_ci2 rate=48000 channels=2
+          cargo test --lib system_audio_follows_the_default_output -- --ignored --nocapture
 
       - name: Check the Linux virtual camera when the kernel provides vivid
         if: runner.os == 'Linux'

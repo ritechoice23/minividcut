@@ -576,8 +576,15 @@ pub(crate) fn launch_error(tool: &str, error: std::io::Error) -> String {
     format!("Could not start {tool}: {error}")
 }
 
-fn process_error(context: &str, stderr: &[u8]) -> String {
+/// What an FFmpeg failure means to the person. The whole message goes to the problem log.
+pub(crate) fn process_error(context: &str, stderr: &[u8]) -> String {
     let text = String::from_utf8_lossy(stderr);
+    if !text.trim().is_empty() {
+        crate::problem_log::note("ffmpeg", &format!("{context}. {text}"));
+    }
+    if text.contains("No space left on device") {
+        return format!("{context}. The disk is full. Free some space and try again.");
+    }
     let details = text
         .lines()
         .rev()
@@ -2223,7 +2230,7 @@ fn encode_with_threads(
     Ok(())
 }
 
-fn read_process_error(context: &str, mut log: std::fs::File) -> String {
+pub(crate) fn read_process_error(context: &str, mut log: std::fs::File) -> String {
     use std::io::{Read, Seek};
     let mut details = Vec::new();
     let _ = log
@@ -2871,6 +2878,13 @@ pub fn open_export_folder(app: AppHandle) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_disk_is_named_instead_of_quoted() {
+        let said = b"[out#0/mp4 @ 0x1] Error writing trailer: No space left on device\nConversion failed!\n";
+        assert_eq!(super::process_error("Export failed", said), "Export failed. The disk is full. Free some space and try again.");
+        assert_eq!(super::process_error("Export failed", b"bad input\n"), "Export failed. bad input");
+    }
 
     #[test]
     fn a_joined_clip_cannot_export_source_footage_that_is_still_loading() {

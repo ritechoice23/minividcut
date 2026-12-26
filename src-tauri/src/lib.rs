@@ -22,6 +22,7 @@ mod library;
 mod meta;
 mod models;
 mod music_library;
+mod problem_log;
 mod progressive_video;
 mod projects;
 mod range_fetch;
@@ -48,8 +49,23 @@ fn open_external(app: tauri::AppHandle, url: String) -> Result<(), String> {
     app.opener().open_url(parsed.as_str(), None::<&str>).map_err(|_| "Could not open your browser.".to_string())
 }
 
+/// Two copies of the app would save over each other's work, so a second one shows the first instead.
+fn show_running(app: &tauri::AppHandle, _args: Vec<String>, _folder: String) {
+    use tauri::Manager;
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
 pub fn run() {
-    tauri::Builder::default()
+    let mut app = tauri::Builder::default();
+    // This has to come first. A development build runs beside the installed app.
+    if !cfg!(debug_assertions) {
+        app = app.plugin(tauri_plugin_single_instance::init(show_running));
+    }
+    app
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -70,7 +86,9 @@ pub fn run() {
         .manage(meta::MetaState::default())
         .manage(tiktok::TikTokState::default())
         .manage(youtube::YouTubeState::default())
+        .manage(projects::Saving::default())
         .setup(|_app| {
+            problem_log::install(_app.handle());
             recording::commands::install(_app.handle());
             #[cfg(target_os = "macos")]
             closing::guard_quit(_app.handle());
@@ -82,6 +100,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             closing::app_busy,
+            closing::app_leaving,
+            closing::app_leave,
+            problem_log::problem_note,
+            problem_log::problem_log,
             recording::studio_media::studio_tracks,
             recording::studio_media::studio_compare,
             recording::studio_media::studio_render,
@@ -214,6 +236,8 @@ pub fn run() {
             projects::project_save,
             projects::project_load,
             projects::project_delete,
+            projects::project_versions,
+            projects::project_restore,
             library::library_scan,
             library::library_save,
             library::library_load,

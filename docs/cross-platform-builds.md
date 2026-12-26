@@ -83,6 +83,12 @@ On a Mac, a build for the CPU you are on also needs `-- --config src-tauri/tauri
 | Speech GPU backend | Vulkan | Metal (Apple Silicon only) | Vulkan |
 | AI assistant sign-in window | console window | Terminal | first terminal found (`x-terminal-emulator`, GNOME Terminal, Konsole, …) |
 | Video preview | WebView2 | WKWebView | WebKitGTK + GStreamer (AppImage bundles it; `.deb`/`.rpm` recommend it) |
+| Colour looks, blurs and effects in Edits | the web view's own canvas filters | drawn by `src/canvas-filter.ts`, as WebKit has none | same as macOS |
+| Voiceover | recorded in the web view | recorded by the app (`voiceover.rs`) | same as macOS |
+| Hardware video encoding | NVENC, Quick Sync, AMF | VideoToolbox | NVENC, Quick Sync, AMF, when the driver is there |
+| Stop and mark keys from any app | yes | yes | X11 only |
+| Several chosen windows | yes | yes | no, the portal shares one source |
+| Camera exposure and white balance | yes | no | no |
 | Stopping the title engine if the app crashes | job object | not possible; it is stopped on normal exit | kernel parent-death signal |
 
 Not verified on real hardware by the automated checks: GPU speech and title generation on macOS and Linux, drag-and-drop, and the first-run Gatekeeper flow on a Mac. Run through `windows-release-checks.md` on each system before announcing a release.

@@ -33,7 +33,7 @@ const unhandled = new Set<string>()
 // and `window.smoke.speechDelay` to do the same for each transcription.
 // `window.smoke.voice` picks how the pretend microphone behaves.
 // `await window.smoke.run()` goes through the main Clips flows and reports each check (see run.ts).
-const smoke = { calls, unhandled, accept: false, exportDelay: 0, speechDelay: 0, voice: 'fine' as 'fine' | 'muted' | 'unplugged' | 'missing' | 'failing', run: runSmoke }
+const smoke = { calls, unhandled, accept: false, exportDelay: 0, speechDelay: 0, breakSettings: false, voice: 'fine' as 'fine' | 'muted' | 'unplugged' | 'missing' | 'failing', run: runSmoke }
 let hearing: ReturnType<typeof setInterval> | undefined
 Object.assign(window, { isTauri: true, smoke })
 
@@ -132,7 +132,8 @@ const answers: Record<string, (args: any) => unknown> = {
   import_music: () => track,
   open_music: () => track.path,
   transcript_cache_bytes: () => 0,
-  local_models: () => [],
+  // A model the app cannot draw stands for any fault in a screen.
+  local_models: () => smoke.breakSettings ? [null] : [],
   run_edit_agent: pretendEditor,
   answer_edit_tool: ({ call, answer }) => { waiting.get(call)?.(answer); waiting.delete(call); return null },
   detect_agents: () => [{ id: 'claude', installed: true, version: '1.0.0' }],

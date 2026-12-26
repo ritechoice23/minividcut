@@ -239,7 +239,8 @@ export async function exportEdit(doc: EditDocument, signal: AbortSignal, report:
     try {
       return await render(plan)
     } catch (error) {
-      if (!plan || signal.aborted || !(error instanceof FastExportError)) throw error
+      // Another way of encoding does not make room on a full disk.
+      if (!plan || signal.aborted || !(error instanceof FastExportError) || String(error).includes('disk is full')) throw error
       console.warn('Exporting without the graphics card.', error)
       return await render(undefined)
     }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { invoke, isTauri } from '@tauri-apps/api/core'
-import { getCurrentWindow } from '@tauri-apps/api/window'
+import { lastBeforeClosing, settleWork } from './closing'
 import { check as checkTauri, type Update as TauriUpdate } from '@tauri-apps/plugin-updater'
 import { canStartUpdate, createDownloadTracker, createPendingInstall, describeUpdateError, parseReleaseNotes, updateReducer,
   type UpdateInfo, type UpdateStatus } from './updates'
@@ -138,8 +138,14 @@ export function useAppUpdate(): AppUpdate {
       dispatch({ type: 'installing' })
       // On Windows this exits the app and launches the installer; the installer
       // relaunches MiniVidCut on the new version when it finishes.
-      window.dispatchEvent(new Event('pagehide'))
+      if (!await settleWork()) {
+        dispatch({ type: 'error', message: 'Your latest changes could not be saved, so the update was not installed. Free some disk space, then try again.', detail: '' })
+        setDetailsOpen(true)
+        return
+      }
       await found.install({ restartAfterInstall: true })
+      // macOS and Linux put the new version in place and leave the restart to the app.
+      await invoke('app_leave', { restart: true })
     } catch (error) {
       const detail = detailFrom(error)
       dispatch({ type: 'error', message: describeUpdateError(detail, 'install'), detail })
@@ -171,26 +177,14 @@ export function useAppUpdate(): AppUpdate {
   // the user closes MiniVidCut. "Restart now" is only there for those who want it.
   useEffect(() => {
     if (!isTauri() || status.phase !== 'ready') return
-    let stop: (() => void) | undefined
-    let disposed = false
-    void getCurrentWindow().onCloseRequested(async event => {
-      // The app asks about unfinished work itself, and only then closes.
-      if (await appBusy()) return event.preventDefault()
+    // By now everything is saved and nothing is being made.
+    return lastBeforeClosing(async () => {
       const found = updateRef.current
       if (!found || busy.current) return
-      event.preventDefault()
       busy.current = true
-      // Let the editor save its recovery draft before the installer takes over.
-      window.dispatchEvent(new Event('pagehide'))
-      try {
-        // Windows: launches the passive installer and exits the app.
-        await found.install({ restartAfterInstall: false })
-      } catch {
-        busy.current = false
-        await getCurrentWindow().destroy()
-      }
-    }).then(unlisten => { if (disposed) unlisten(); else stop = unlisten })
-    return () => { disposed = true; stop?.() }
+      // Windows: launches the passive installer and exits the app.
+      try { await found.install({ restartAfterInstall: false }) } finally { busy.current = false }
+    })
   }, [status.phase])
 
   useEffect(() => {

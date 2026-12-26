@@ -166,6 +166,8 @@ struct Render {
     destination: PathBuf,
     frames: u32,
     expected: u32,
+    /// What the encoder says when it fails.
+    log: std::fs::File,
     _filter: NamedTempFile,
     /// Sounds mixed ahead of time, read by the encoder until it ends.
     _mixed: Vec<NamedTempFile>,
@@ -447,9 +449,11 @@ fn begin_with(
     // Both the stream and the file around it say so, or players would have to pick one.
     cmd.args(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]);
     cmd.args(["-movflags", "+faststart"]).arg(file.path());
+    let log = tempfile::tempfile().map_err(|e| e.to_string())?;
     let child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
+        .stderr(log.try_clone().map_err(|e| e.to_string())?)
         .spawn()
         .map_err(|e| e.to_string())?;
     crate::titles::job::adopt(&child);
@@ -461,6 +465,7 @@ fn begin_with(
         destination,
         frames: 0,
         expected,
+        log,
         _filter: filter,
         _mixed: mixed,
     })
@@ -484,14 +489,20 @@ impl Render {
         if !valid || frames > self.expected - self.frames {
             return Err("Invalid export frame.".into());
         }
-        self.child
-            .stdin
-            .as_mut()
-            .ok_or("Encoder closed")?
-            .write_all(bytes)
-            .map_err(|e| e.to_string())?;
+        if let Err(error) = self.child.stdin.as_mut().ok_or("Encoder closed")?.write_all(bytes) {
+            // The encoder has stopped reading, and only it knows why.
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+            return Err(self.failure().unwrap_or_else(|| error.to_string()));
+        }
         self.frames += frames;
         Ok(())
+    }
+    /// What the encoder said went wrong, if it said anything.
+    fn failure(&self) -> Option<String> {
+        let log = self.log.try_clone().ok()?;
+        let said = log.metadata().is_ok_and(|data| data.len() > 0);
+        said.then(|| video::read_process_error("Could not finish encoding the edit", log))
     }
     /// Tells the encoder no more frames are coming, so it can write the end of the file.
     fn close_input(&mut self) {
@@ -500,7 +511,7 @@ impl Render {
     /// Checks a finished encode and puts the file where the person asked for it.
     fn conclude(mut self, status: std::process::ExitStatus) -> Result<(), String> {
         if self.frames != self.expected || !status.success() {
-            return Err("Could not finish encoding the edit.".into());
+            return Err(self.failure().unwrap_or_else(|| "Could not finish encoding the edit.".into()));
         }
         let file = self.file.take().ok_or("Export stopped")?;
         let info = video::probe(file.path().to_owned())?;

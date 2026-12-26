@@ -1,6 +1,7 @@
 // Saves the open project as a recovery draft while it changes, and to its project file after a pause.
 import { useEffect, useRef } from 'react'
 import type { Draft } from '../clip-draft'
+import { beforeClosing } from '../closing'
 import { playbackClock } from '../editor-store'
 import { sharedCaptionStyle } from './caption-store'
 import { DRAFT_KEY, draftProject, saveProjectFile, touchProject } from './drafts'
@@ -89,7 +90,8 @@ export function useClipsDraft(context: ClipsDraftContext) {
         localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...draft, playhead }))
         draft.playhead = playhead
       } catch {
-        // The user is leaving; there is no UI left to report this to.
+        // Too large for the working draft, so only the project's own file can keep it.
+        outgrown.current = true
       }
     }
     const onVisibility = () => { if (document.visibilityState === 'hidden') flush() }
@@ -97,7 +99,12 @@ export function useClipsDraft(context: ClipsDraftContext) {
     window.addEventListener('beforeunload', flush)
     document.addEventListener('visibilitychange', onVisibility)
     const checkpoint = window.setInterval(flush, 5000)
+    const settled = beforeClosing(() => {
+      flush()
+      return !outgrown.current || !draftRef.current || saveProjectFile({ ...draftRef.current, playhead: playbackClock.get() })
+    })
     return () => {
+      settled()
       window.removeEventListener('pagehide', flush)
       window.removeEventListener('beforeunload', flush)
       document.removeEventListener('visibilitychange', onVisibility)

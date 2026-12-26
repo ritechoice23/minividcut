@@ -1,0 +1,20 @@
+# The app fills these fields through the address, so keep the ids in step with src/feedback.ts.
+name: Request a feature
+description: Suggest something MiniVidCut should do, or do better.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: This issue is public. Leave out passwords, private links and personal details.
+  - type: textarea
+    id: details
+    attributes:
+      label: What would you like MiniVidCut to do?
+      description: Say what you are trying to make and how this would help.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: MiniVidCut version and system
+      placeholder: MiniVidCut 2.6.0 on Windows 11

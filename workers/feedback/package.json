@@ -1,0 +1,14 @@
+{
+  "name": "minividcut-feedback",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Files problem reports and feature requests from the app as GitHub issues",
+  "scripts": {
+    "dev": "npx --yes wrangler@latest dev",
+    "deploy": "npx --yes wrangler@latest deploy",
+    "login": "npx --yes wrangler@latest login",
+    "token": "npx --yes wrangler@latest secret put GITHUB_TOKEN",
+    "tail": "npx --yes wrangler@latest tail"
+  }
+}

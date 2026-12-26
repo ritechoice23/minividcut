@@ -1,0 +1,24 @@
+name = "minividcut-feedback"
+main = "worker.js"
+compatibility_date = "2026-12-17"
+workers_dev = true
+
+# One level of subdomain on purpose, as for the pairing worker.
+routes = [{ pattern = "minividcut-feedback.zionstack.com", custom_domain = true }]
+
+# What people write goes to GitHub and nowhere else, so it stays out of the logs too.
+[observability]
+enabled = false
+
+[vars]
+REPO = "ritechoice23/minividcut"
+
+# GITHUB_TOKEN is a secret: `npm run token`. Never write it in this file.
+
+[[durable_objects.bindings]]
+name = "DESK"
+class_name = "Desk"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Desk"]

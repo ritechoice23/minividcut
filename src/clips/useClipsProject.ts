@@ -5,7 +5,7 @@ import { confirm, open, save } from '@tauri-apps/plugin-dialog'
 import { useCallback, type Dispatch, type RefObject, type SetStateAction } from 'react'
 import type { CaptionCue } from '../captions'
 import { MAX_CLIPS, validRange, type Clip } from '../clip'
-import { parseDraft, type Draft, type VideoInfo } from '../clip-draft'
+import { type Draft, type VideoInfo } from '../clip-draft'
 import { playbackClock } from '../editor-store'
 import { shotsToClips } from '../folder-shots'
 import type { FolderTarget } from '../FolderProject'
@@ -13,7 +13,7 @@ import type { LibraryVideo } from '../library'
 import { isProjectId, newProjectId, readProjects } from '../projects'
 import { episodeLink } from '../publish'
 import { clipDocument, openDocument, openedDocument, useClipDocument } from './document-store'
-import { saveProjectFile, touchProject } from './drafts'
+import { saveProjectFile, touchProject } from './drafts'; import { loadProjectFile } from './project-file'
 import { EXTENSIONS, message } from './editor-shared'
 import { activeProjectId, fileDialog, importLock, linkImportActive, linkSource, nextId, resumeAfterSourceSwap, setPendingLinkSource, setLoading, setPreview, setPreviewAspect, setPreviewPath, setProjectName, setSource, setSourceHasNoAudio, sourceRequest, useSession, videoElement } from './session-store'
 import { setCaptionsOpen, setClipActions, setClipReviewOpen, setEditStatus, setMomentsOpen, setNotice, setPanel, setPlaying, setRenaming, setShowGaps, setTimelineStart, setTimelineZoom, setVisibleHint, timelinePanned } from './ui-store'
@@ -196,7 +196,7 @@ export function useClipsProject(context: ClipsProjectContext) {
     let draft: Draft | null = null
     if (recovery?.projectId === id) draft = recovery
     else if (isTauri()) {
-      try { draft = parseDraft(await invoke<string | null>('project_load', { id })) } catch { /* reported below */ }
+      try { draft = await loadProjectFile(id) } catch { /* reported below */ }
     }
     if (!draft) {
       setNotice('This project’s saved edits could not be found.')
@@ -220,7 +220,7 @@ export function useClipsProject(context: ClipsProjectContext) {
     if (isTauri()) {
       const raw = await invoke<string | null>('project_load', { id: video.uuid })
       if (raw !== null) {
-        saved = parseDraft(raw)
+        saved = await loadProjectFile(video.uuid)
         if (!saved || (saved.projectId && saved.projectId !== video.uuid)) {
           throw new Error('The saved edits could not be read. Opening this video would risk overwriting them.')
         }

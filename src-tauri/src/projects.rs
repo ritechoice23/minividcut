@@ -2,8 +2,13 @@
 //! storage; this module holds a copy of every project on disk so many projects
 //! can be kept without running into that storage's size limit.
 
-use std::path::PathBuf;
-use tauri::{AppHandle, Manager};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use tauri::{AppHandle, Manager, State};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -30,21 +35,130 @@ fn valid_id(id: &str) -> Result<()> {
     if valid { Ok(()) } else { Err("That project could not be found.".into()) }
 }
 
+/// Earlier versions of a project, newest first, are kept beside it in their own folder.
+const KEPT: usize = 5;
+/// A project is saved after every change, so a version is set aside only this often.
+const APART: Duration = Duration::from_secs(10 * 60);
+
+/// Saves of a project never overlap, whichever part of the window asked.
+#[derive(Default)]
+pub struct Saving(tokio::sync::Mutex<()>);
+
+fn backups(dir: &Path, id: &str) -> PathBuf {
+    dir.join("backups").join(id)
+}
+
+/// The kept versions of a project, newest first. Each is named for when it was set aside.
+fn versions(dir: &Path, id: &str) -> Vec<(u64, PathBuf)> {
+    let mut found: Vec<_> = fs::read_dir(backups(dir, id))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            let at = entry.file_name().to_str()?.strip_suffix(".json")?.parse().ok()?;
+            Some((at, path))
+        })
+        .collect();
+    found.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+    found
+}
+
+/// Writes beside the target, waits until the disk has it, and only then puts it in place, so
+/// neither a crash nor a power cut leaves half a project.
+fn write_whole(path: &Path, json: &str) -> std::io::Result<()> {
+    let dir = path.parent().ok_or(std::io::ErrorKind::NotFound)?;
+    fs::create_dir_all(dir)?;
+    let mut file = tempfile::Builder::new().prefix(".saving-").tempfile_in(dir)?;
+    file.write_all(json.as_bytes())?;
+    file.as_file().sync_all()?;
+    file.persist(path).map(drop).map_err(|error| error.error)
+}
+
+/// Sets the saved project aside before it is replaced. One that cannot be read is not worth keeping.
+fn keep_version(dir: &Path, id: &str, now: u64) -> std::io::Result<()> {
+    let kept = versions(dir, id);
+    // A clock set back must not stop versions from being kept.
+    if kept.first().is_some_and(|(at, _)| (*at..at + APART.as_secs()).contains(&now)) {
+        return Ok(());
+    }
+    let Ok(json) = fs::read_to_string(dir.join(format!("{id}.json"))) else { return Ok(()) };
+    if serde_json::from_str::<serde::de::IgnoredAny>(&json).is_err() {
+        return Ok(());
+    }
+    write_whole(&backups(dir, id).join(format!("{now}.json")), &json)?;
+    for (_, old) in versions(dir, id).into_iter().skip(KEPT) {
+        fs::remove_file(old)?;
+    }
+    Ok(())
+}
+
+fn save_in(dir: &Path, id: &str, json: &str, now: u64) -> Result<()> {
+    // Losing an earlier version is no reason to refuse the newest one.
+    if let Err(error) = keep_version(dir, id, now) {
+        crate::problem_log::note("projects", &format!("Could not keep an earlier version: {error}"));
+    }
+    write_whole(&dir.join(format!("{id}.json")), json).map_err(|error| {
+        crate::problem_log::note("projects", &format!("Could not save a project: {error}"));
+        if error.kind() == std::io::ErrorKind::StorageFull {
+            "The disk is full. Free some space, then save again.".to_string()
+        } else {
+            "Could not save the project.".to_string()
+        }
+    })
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs())
+}
+
 #[tauri::command]
-pub fn project_save(app: AppHandle, id: String, json: String) -> Result<()> {
+pub async fn project_save(app: AppHandle, saving: State<'_, Saving>, id: String, json: String) -> Result<()> {
     if json.len() > MAX_BYTES {
         return Err("This project is too large to save.".into());
     }
-    let path = file(&app, &id)?;
+    valid_id(&id)?;
     let dir = folder(&app)?;
-    std::fs::create_dir_all(&dir).map_err(|_| "Could not save the project.".to_string())?;
-    // Write beside the target and rename, so a crash never leaves half a project.
-    let partial = dir.join(format!("{id}.json.tmp"));
-    std::fs::write(&partial, json).map_err(|_| "Could not save the project.".to_string())?;
-    std::fs::rename(&partial, &path).map_err(|_| {
-        let _ = std::fs::remove_file(&partial);
-        "Could not save the project.".to_string()
+    let _one = saving.0.lock().await;
+    crate::video::background(move || save_in(&dir, &id, &json, now())).await
+}
+
+#[derive(serde::Serialize)]
+pub struct Version {
+    /// When it was set aside, in seconds since 1970.
+    at: u64,
+    json: String,
+}
+
+/// Earlier versions of a project, newest first, for when the saved one cannot be opened.
+#[tauri::command]
+pub async fn project_versions(app: AppHandle, id: String) -> Result<Vec<Version>> {
+    valid_id(&id)?;
+    let dir = folder(&app)?;
+    crate::video::background(move || {
+        Ok(versions(&dir, &id).into_iter().filter_map(|(at, path)| Some(Version { at, json: fs::read_to_string(path).ok()? })).collect())
     })
+    .await
+}
+
+fn restore_in(dir: &Path, id: &str, json: &str) -> Result<()> {
+    let path = dir.join(format!("{id}.json"));
+    if path.exists() {
+        // Kept, so that nothing is lost if somebody can still read it.
+        fs::create_dir_all(backups(dir, id))
+            .and_then(|()| fs::rename(&path, backups(dir, id).join("damaged")))
+            .map_err(|_| "Could not set the damaged file aside.".to_string())?;
+    }
+    write_whole(&path, json).map_err(|_| "Could not bring the earlier version back.".to_string())
+}
+
+/// Puts an earlier version in place of a project that cannot be opened.
+#[tauri::command]
+pub async fn project_restore(app: AppHandle, saving: State<'_, Saving>, id: String, json: String) -> Result<()> {
+    valid_id(&id)?;
+    let dir = folder(&app)?;
+    let _one = saving.0.lock().await;
+    crate::video::background(move || restore_in(&dir, &id, &json)).await
 }
 
 #[tauri::command]
@@ -57,11 +171,18 @@ pub fn project_load(app: AppHandle, id: String) -> Result<Option<String>> {
 }
 
 #[tauri::command]
-pub fn project_delete(app: AppHandle, id: String) -> Result<()> {
-    match std::fs::remove_file(file(&app, &id)?) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(_) => Err("Could not delete the project.".into()),
+pub async fn project_delete(app: AppHandle, saving: State<'_, Saving>, id: String) -> Result<()> {
+    let path = file(&app, &id)?;
+    let _one = saving.0.lock().await;
+    match fs::remove_file(path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return Err("Could not delete the project.".into()),
+    }
+    // Deleting a project means its earlier versions too.
+    match fs::remove_dir_all(backups(&folder(&app)?, &id)) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err("Could not delete the project’s earlier versions.".into()),
+        _ => Ok(()),
     }
 }
 
@@ -81,7 +202,7 @@ pub fn edit_ids(app:AppHandle)->Result<Vec<String>>{
 
 #[cfg(test)]
 mod tests {
-    use super::valid_id;
+    use super::*;
 
     #[test]
     fn accepts_generated_ids_only() {
@@ -90,5 +211,39 @@ mod tests {
             assert!(valid_id(bad).is_err(), "{bad}");
         }
         assert!(valid_id(&"a".repeat(65)).is_err());
+    }
+
+    #[test]
+    fn earlier_versions_are_kept_apart_and_only_a_few() {
+        let dir = tempfile::tempdir().unwrap();
+        let step = APART.as_secs() + 10;
+        for at in 0..10 {
+            save_in(dir.path(), "edit-a", &format!("{{\"n\":{at}}}"), 1000 + at * step).unwrap();
+            // Changes in between are saved, but do not push the older versions out.
+            save_in(dir.path(), "edit-a", &format!("{{\"n\":{at}.5}}"), 1001 + at * step).unwrap();
+        }
+        let kept = versions(dir.path(), "edit-a");
+        assert_eq!(kept.len(), KEPT);
+        assert_eq!(fs::read_to_string(&kept[0].1).unwrap(), "{\"n\":8.5}");
+        assert_eq!(fs::read_to_string(dir.path().join("edit-a.json")).unwrap(), "{\"n\":9.5}");
+        assert!(versions(dir.path(), "edit-b").is_empty());
+        let left = fs::read_dir(dir.path()).unwrap().flatten().count();
+        assert_eq!(left, 2, "a temporary file was left behind");
+    }
+
+    #[test]
+    fn a_damaged_project_never_becomes_a_version_and_is_set_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("edit-a.json");
+        save_in(dir.path(), "edit-a", "{\"n\":1}", 1000).unwrap();
+        save_in(dir.path(), "edit-a", "{\"n\":2}", 2000).unwrap();
+        fs::write(&path, "{\"n\":").unwrap();
+        save_in(dir.path(), "edit-a", "{\"n\":3}", 9000).unwrap();
+        assert_eq!(versions(dir.path(), "edit-a").len(), 1);
+        fs::write(&path, "{\"n\":").unwrap();
+        restore_in(dir.path(), "edit-a", "{\"n\":1}").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{\"n\":1}");
+        assert_eq!(fs::read_to_string(backups(dir.path(), "edit-a").join("damaged")).unwrap(), "{\"n\":");
+        assert_eq!(versions(dir.path(), "edit-a").len(), 1);
     }
 }

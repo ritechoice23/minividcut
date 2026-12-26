@@ -19,6 +19,8 @@ MiniVidCut is a free desktop app for turning long videos into short clips. It ru
 Edits stores media references, timeline changes, caption text, accepted microphone takes, your chat with the AI and saved style settings locally. Right-click the chat and choose **Clear the chat** to remove it. Reference analysis samples frames locally. A saved reference style keeps its settings without the sampled frames. Keep the original media available to reopen and export an edit.
 
 - **Your project and settings**, such as clips, titles, captions and preferences. These stay in the app's own data folder on your PC.
+- **Earlier versions of your projects**, up to five of each, so one that is damaged can be brought back. Deleting a project deletes them too.
+- **A short list of errors** the app ran into, for bug reports. It can include file names. It is never sent; you can copy it in **Settings → About**.
 - **Sign-in tokens** for the YouTube channels, TikTok accounts, Facebook Pages and Instagram accounts you connect. They are kept in your system’s secure credential store (Windows Credential Manager, the macOS Keychain, or the Linux Secret Service keyring), not in a plain file. MiniVidCut never sees your Google, TikTok or Facebook password, because you sign in on the official Google, TikTok or Facebook page in your browser.
 - **Your account's public details** (channel or profile name, picture and ID), so the app can show which account is connected.
 - **A list of the clips you have uploaded** (title, link, account and which part of which video), so MiniVidCut can warn you before you upload one twice.

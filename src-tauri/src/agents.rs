@@ -215,6 +215,12 @@ pub(crate) fn base_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     // Its own process group, so stopping a job can end everything it started.
     #[cfg(unix)]
     command.process_group(0);
+    // Started from the Dock or a launcher, the app has none of the folders a shell adds. The tools
+    // need them as well: most are scripts that look for Node.js on their own.
+    #[cfg(unix)]
+    if let Ok(path) = std::env::join_paths(search_dirs()) {
+        command.env("PATH", path);
+    }
     command
 }
 
@@ -447,10 +453,41 @@ fn search_dirs() -> Vec<PathBuf> {
         }
     }
     #[cfg(unix)]
-    for fixed in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
-        dirs.push(PathBuf::from(fixed));
+    {
+        if let Some(home) = std::env::var_os("HOME") {
+            dirs.extend(node_dirs(Path::new(&home)));
+        }
+        for fixed in ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/usr/bin", "/bin"] {
+            dirs.push(PathBuf::from(fixed));
+        }
     }
     dirs
+}
+
+/// Where the usual Node.js version managers keep what `npm install -g` installs, which only a
+/// shell profile would add to PATH. With several versions the newest comes first.
+#[cfg(unix)]
+fn node_dirs(home: &Path) -> Vec<PathBuf> {
+    let mut versions: Vec<(Vec<u32>, PathBuf)> = std::fs::read_dir(home.join(".nvm/versions/node"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let number = name.trim_start_matches('v').split('.').map(|part| part.parse().unwrap_or(0)).collect();
+            (number, entry.path().join("bin"))
+        })
+        .collect();
+    versions.sort_by(|a, b| b.0.cmp(&a.0));
+    let others = [
+        ".local/share/fnm/aliases/default/bin",
+        "Library/Application Support/fnm/aliases/default/bin",
+        ".local/share/mise/shims",
+        ".asdf/shims",
+        ".local/share/pnpm",
+        "Library/pnpm",
+    ];
+    versions.into_iter().map(|(_, dir)| dir).chain(others.map(|sub| home.join(sub))).collect()
 }
 
 #[cfg(windows)]
@@ -1614,6 +1651,26 @@ mod tests {
         let mut command = base_command(shell);
         command.args(["/d", "/c", &format!("ping -n {seconds} 127.0.0.1 >nul")]);
         command
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn tools_installed_with_a_node_version_manager_are_found_and_find_node() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir().unwrap();
+        for version in ["v9.11.0", "v22.4.1", "v22.10.0"] {
+            let bin = home.path().join(".nvm/versions/node").join(version).join("bin");
+            fs::create_dir_all(&bin).unwrap();
+            fs::write(bin.join("codex"), "#!/usr/bin/env node\n").unwrap();
+            fs::set_permissions(bin.join("codex"), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let dirs = node_dirs(home.path());
+        assert!(find_in(&dirs, "codex").unwrap().ends_with("v22.10.0/bin/codex"), "the newest one");
+        // What a tool is started with is where it was looked for.
+        let command = base_command("codex");
+        let path = command.get_envs().find(|(name, _)| *name == "PATH").and_then(|(_, value)| value).unwrap();
+        let given: Vec<PathBuf> = std::env::split_paths(path).collect();
+        assert!(given.contains(&PathBuf::from("/opt/homebrew/bin")) && given.contains(&PathBuf::from("/usr/bin")));
     }
 
     #[cfg(unix)]

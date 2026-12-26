@@ -41,7 +41,7 @@ pub(super) mod cutout;
 
 pub(super) use backend::{audio, camera, clock, decode, devices, disk, machine, monitor, pipes, ready, screen, shortcuts};
 
-/// A picture of our own window as a JPEG, on systems that let an app draw it without asking.
+/// A picture of our own window as a JPEG. It is drawn by the window itself, so no system asks for permission.
 #[cfg(windows)]
 pub(super) fn own_window(window: &tauri::WebviewWindow) -> Result<Vec<u8>, String> {
     let handle = window.hwnd().map_err(|error| error.to_string())?.0 as isize;
@@ -49,8 +49,16 @@ pub(super) fn own_window(window: &tauri::WebviewWindow) -> Result<Vec<u8>, Strin
 }
 
 #[cfg(not(windows))]
-pub(super) fn own_window(_: &tauri::WebviewWindow) -> Result<Vec<u8>, String> {
-    Err("Pictures of the window are only possible on Windows.".into())
+pub(super) fn own_window(window: &tauri::WebviewWindow) -> Result<Vec<u8>, String> {
+    let (send, picture) = std::sync::mpsc::channel();
+    window
+        .with_webview(move |view| backend::own_window(view, move |jpeg| drop(send.send(jpeg))))
+        .map_err(|error| error.to_string())?;
+    picture
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .ok()
+        .flatten()
+        .ok_or_else(|| "The window could not be drawn. It may be minimized.".into())
 }
 
 /// One window or display this computer will let us capture.
@@ -116,6 +124,8 @@ pub(super) struct SpeakerFound {
 pub(in crate::recording) mod ffmpeg;
 
 mod listening;
+#[cfg(not(target_os = "macos"))]
+mod modes;
 
 pub(super) fn description() -> &'static str {
     #[cfg(windows)]

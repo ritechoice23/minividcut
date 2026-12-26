@@ -21,7 +21,7 @@ extern "C" {
     fn mvc_devices(
         kind: i32,
         context: *mut c_void,
-        found: unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, bool),
+        found: unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, bool, bool),
     );
     fn mvc_pick() -> i64;
     fn mvc_windows(context: *mut c_void, found: WindowCallback, pictures: bool, only: i64);
@@ -40,17 +40,18 @@ extern "C" {
     fn mvc_output(key: *const c_char) -> *mut c_void;
     fn mvc_write(output: *mut c_void, samples: *const f32) -> i32;
     fn mvc_dispose(output: *mut c_void);
+    fn mvc_snapshot(view: *mut c_void, context: *mut c_void, done: unsafe extern "C" fn(*mut c_void, *const u8, usize));
 }
 
 pub(in crate::recording) mod devices {
     use super::*;
-    unsafe extern "C" fn found(ctx: *mut c_void, key: *const c_char, name: *const c_char, default: bool) {
+    unsafe extern "C" fn found(ctx: *mut c_void, key: *const c_char, name: *const c_char, default: bool, wireless: bool) {
         // SAFETY: mvc_devices passes valid UTF-8 C strings and the exclusive list from list().
         let items = &mut *ctx.cast::<Vec<SpeakerFound>>();
         let key = CStr::from_ptr(key).to_string_lossy().into_owned();
         let label = CStr::from_ptr(name).to_string_lossy().into_owned();
         items.push(SpeakerFound {
-            wireless: key.to_lowercase().contains("bluetooth"),
+            wireless,
             key,
             label,
             default,
@@ -99,9 +100,9 @@ pub(in crate::recording) mod devices {
             monitoring: true,
             phone: true,
             screen_controls: screen_supported(),
-            chosen_windows: false,
+            chosen_windows: screen_supported(),
             privacy_settings: true,
-            global_keys: false,
+            global_keys: super::shortcuts::available(),
         }
     }
 }
@@ -408,6 +409,17 @@ pub(in crate::recording) mod monitor {
         }
     }
     fn play(shared: &Shared, path: Option<String>) -> Result<(), Failure> {
+        // Without a chosen output it moves along when headphones are plugged in or taken out.
+        loop {
+            let result = stream(shared, path.clone());
+            let playing = lock(&shared.playing).clone();
+            if path.is_some() || shared.line.stopping() || audio::default_speaker().is_none_or(|now| now == playing) {
+                return result;
+            }
+        }
+    }
+    fn stream(shared: &Shared, path: Option<String>) -> Result<(), Failure> {
+        let follows = path.is_none();
         let device = path.or_else(audio::default_speaker);
         *lock(&shared.playing) = device.clone().unwrap_or_default();
         let key = device.and_then(|s| CString::new(s).ok());
@@ -419,7 +431,14 @@ pub(in crate::recording) mod monitor {
         let mut block = [[0.0; 2]; 480];
         let mut pending = false;
         let mut result = Ok(());
+        let mut checked = std::time::Instant::now();
         while !shared.line.stopping() {
+            if follows && checked.elapsed() > Duration::from_secs(1) {
+                checked = std::time::Instant::now();
+                if audio::default_speaker().is_some_and(|now| now != *lock(&shared.playing)) {
+                    break;
+                }
+            }
             if !pending {
                 mix.fill(&lock(&shared.channels), now(), &mut block)
             }
@@ -439,4 +458,18 @@ pub(in crate::recording) mod monitor {
         unsafe { mvc_dispose(output) }
         result
     }
+}
+
+type Done = Box<dyn FnOnce(Option<Vec<u8>>)>;
+/// The window as its own web view draws it, so nothing else on the screen is in it.
+pub(in crate::recording) fn own_window(view: tauri::webview::PlatformWebview, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
+    unsafe extern "C" fn drawn(context: *mut c_void, bytes: *const u8, length: usize) {
+        // SAFETY: the context is the box made below, and the bridge calls this exactly once.
+        let done = Box::from_raw(context.cast::<Done>());
+        // SAFETY: the bytes are the finished picture, which lives until this returns.
+        done((!bytes.is_null() && length > 0).then(|| std::slice::from_raw_parts(bytes, length).to_vec()));
+    }
+    let context = Box::into_raw(Box::new(Box::new(done) as Done));
+    // SAFETY: runs on the main thread with a live web view.
+    unsafe { mvc_snapshot(view.inner().cast(), context.cast(), drawn) }
 }

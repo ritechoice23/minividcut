@@ -206,9 +206,6 @@ function parseFrames(saved: Record<string, unknown>): Pick<Preferences, 'aiFrame
 export const seesEdit = (preferences: Pick<Preferences, 'aiFrames' | 'aiFramesTold'>, agent: AgentId): boolean =>
   preferences.aiFramesTold && preferences.aiFrames[agent]
 
-/** Only the Windows app can draw its own window without the system's screen recording permission. */
-export const canShowWindow = () => typeof navigator !== 'undefined' && /Windows/.test(navigator.userAgent)
-
 /** The model and thinking level of each assistant. Before these existed there was one "Best" choice and a model for OpenCode only. */
 function parseChoices(saved: Record<string, unknown>): Pick<Preferences, 'aiModels' | 'aiThinking'> {
   const base = DEFAULT_PREFERENCES

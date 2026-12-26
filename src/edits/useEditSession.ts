@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { invoke, isTauri } from '@tauri-apps/api/core'
-import { cleanEditName, EDITS_KEY, metaOf, newEdit, parseEditList, removeEditMeta, upsertEditMeta, type EditDocument, type EditMeta } from '../edit-doc.ts'
+import { cleanEditName, editFileId, EDITS_KEY, metaOf, newEdit, parseEditList, removeEditMeta, upsertEditMeta, type EditDocument, type EditMeta } from '../edit-doc.ts'
 import { closeRun, commitStep, emptyHistory, sameContent, stepBack, stepForward, type History } from '../edit-history.ts'
 import { forgetChat } from '../edit-chat.ts'
+import { offerEarlier } from '../earlier-version.ts'
+import { openSavedEdit } from '../edit-storage.ts'
 import { forgetMissing } from '../edit-cache.ts'
 import { datedName, uniqueName } from '../projects.ts'
 import { addToSet } from '../agent-tools/videos.ts'
+import { beforeClosing, closingWaitsFor } from '../closing.ts'
 import { savedEditIds, store } from './edit-store.ts'
 
 /**
@@ -90,25 +93,29 @@ export function useEditSession({ hint, hintRef, setNotice, onList, fresh }: {
     if (written && written.id === current.id && !unsaved.current.has(current.id) && sameContent(written, current)) { saved('Saved'); return }
     unsaved.current.set(current.id,current)
     saved('Saving…')
-    void store.save(current).then(() => {
+    void closingWaitsFor(store.save(current)).then(() => {
       lastSaved.current = current
       if(unsaved.current.get(current.id)===current)unsaved.current.delete(current.id)
       if(docRef.current===current)saved('Saved')
       setList(items => upsertEditMeta(items, metaOf(current)))
-    }, () => {
+    }, error => {
       if(docRef.current===current){dirty.current=true;saved('Retry save')}
-      setNotice('Unable to save '+current.name+'. Keep this window open and retry.')
+      setNotice('Unable to save '+current.name+'. '+(String(error).includes('disk is full')?'The disk is full. Free some space, then retry.':'Keep this window open and retry.'))
     })
   }, [])
 
   const open = useCallback(async (id: string) => {
     flushPending()
     const request = ++loading.current
-    const opened = unsaved.current.get(id)??await store.load(id).catch(() => null)
+    let opened = unsaved.current.get(id)??await store.load(id).catch(() => null)
     if (request !== loading.current) return
-    if (!opened) {
-      const report = await store.inspect(id).catch(() => null)
+    const report = opened ? null : await store.inspect(id).catch(() => null)
+    if (request !== loading.current) return
+    if (!opened && report && !report.newer) {
+      opened = await offerEarlier(editFileId(id), raw => openSavedEdit(raw, id), 'This edit').catch(() => null)
       if (request !== loading.current) return
+    }
+    if (!opened) {
       if (report?.newer) { setNotice('This edit was saved by a newer version of MiniVidCut. Update the app to open it. The file has not been changed.'); return }
       setNotice(report?.doc && report.dropped > 0
         ? `Unable to read this edit exactly: ${report.dropped} item${report.dropped === 1 ? '' : 's'} could not be read and ${report.dropped === 1 ? 'was' : 'were'} skipped. The saved file is preserved — nothing was overwritten.`
@@ -144,7 +151,15 @@ export function useEditSession({ hint, hintRef, setNotice, onList, fresh }: {
     }
     void recover().catch(()=>setNotice('Could not check saved edits.'))
     window.addEventListener('pagehide',flushPending)
-    return ()=>{stopped=true;window.removeEventListener('pagehide',flushPending)}
+    const settled=beforeClosing(async()=>{
+      flushPending()
+      // An edit left behind after a failed save gets one more try.
+      await Promise.allSettled([...unsaved.current.values()].filter(edit=>edit.id!==docRef.current?.id).map(edit=>store.save(edit).then(()=>{unsaved.current.delete(edit.id)})))
+      if(docRef.current&&unsaved.current.has(docRef.current.id))await store.settled(docRef.current.id)
+      return unsaved.current.size===0
+    })
+    // The last change is saved too when this screen fails and is taken away.
+    return ()=>{stopped=true;settled();window.removeEventListener('pagehide',flushPending);flushPending()}
   },[flushPending])
 
   // The most recent edit opens first.

@@ -1985,3 +1985,7 @@ label.settings-row > input { flex: none; margin: 0; }
 
 .caption-files { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0 0; }
 .speed-chip { background: var(--lime); color: #101010; }
+.error-screen { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 32px; text-align: center; }
+.error-screen h1 { font-size: 20px; }
+.error-screen p { max-width: 46ch; color: var(--mute); }
+.error-screen-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }

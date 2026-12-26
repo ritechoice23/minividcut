@@ -20,6 +20,7 @@ import { ModelPicker } from './recording/ModelPicker'
 import { EditKeysSettings } from './EditKeysSettings'
 import { KeysSettings } from './KeysSettings'
 import { CLIP_ACTIONS, CLIP_FIXED_KEYS, clipKeyOf } from './clip-actions'
+import { ProblemLog } from './ProblemLog'
 import { ClipOutputFields } from './ClipOutputFields'
 import { EXPORT_PRESETS, LOUDNESS_OPTIONS, presetFor, SIZE_OPTIONS } from './edit-presets'
 
@@ -194,7 +195,7 @@ export function Settings({
     shortcuts: match('shortcuts keyboard keys', ...SHORTCUTS.flat()),
     updates: match('updates check version'),
     background: match('download updates background'),
-    about: match('about version creator license notices recording check camera microphone diagnostics'),
+    about: match('about version creator license notices recording check camera microphone diagnostics problem details errors bug report'),
   }
   const visible = {
     exporting: show.folder || show.format || show.quality || show.names || show.openFolder || show.clipOutput,
@@ -367,6 +368,7 @@ export function Settings({
           {shown.about && <section className="settings-card" id="settings-about">
             <h2>About</h2>
             <RecordingCheck />
+            <ProblemLog />
             <Row title={<span className="settings-product"><span className="brand-mark"><Scissors size={14} /></span> MiniVidCut {version}</span>} detail="Turn long videos into shorts with less editing">
               <a className="button ghost small" href="https://github.com/ritechoice23/minividcut/releases" target="_blank" rel="noopener noreferrer">What’s new</a>
             </Row>

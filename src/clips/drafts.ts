@@ -1,6 +1,7 @@
 /** The work in progress: the recovery draft in this browser profile and each project's saved file. */
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { parseDraft } from '../clip-draft.ts'
+import { closingWaitsFor } from '../closing.ts'
 import type { Draft } from '../clip-draft.ts'
 import { datedName, isProjectId, newProjectId, readProjects, uniqueName, upsertProject, writeProjects } from '../projects.ts'
 import type { ProjectMeta } from '../projects.ts'
@@ -39,6 +40,12 @@ export function startupWork(): { draft: Draft | null; projects: ProjectMeta[] } 
   return { draft: saved, projects: readProjects(localStorage) }
 }
 
-export const saveProjectFile = (draft: Draft) => isTauri() && isProjectId(draft.projectId)
-  ? invoke('project_save', { id: draft.projectId, json: JSON.stringify(draft) }).then(() => true, () => false)
-  : Promise.resolve(false)
+/** Saves reach the disk in the order they were asked for. */
+let saving: Promise<unknown> = Promise.resolve()
+export function saveProjectFile(draft: Draft): Promise<boolean> {
+  if (!isTauri() || !isProjectId(draft.projectId)) return Promise.resolve(false)
+  const json = JSON.stringify(draft)
+  const save = saving.then(() => invoke('project_save', { id: draft.projectId, json })).then(() => true, () => false)
+  saving = save
+  return closingWaitsFor(save)
+}

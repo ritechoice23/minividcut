@@ -55,6 +55,8 @@ export function editStorage(io: {
       }
       await io.write(doc.id, raw)
     }),
+    /** When everything asked for so far is done. A failed save was reported to whoever asked for it. */
+    settled: async (id: string) => { await pending.get(id)?.catch(() => {}) },
     remove: (id: string) => run(id, () => io.remove(id)),
   }
 }

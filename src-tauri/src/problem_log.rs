@@ -1,5 +1,5 @@
-//! A short list of what went wrong, kept in one small file on this computer and never sent
-//! anywhere. The person can copy it into a bug report.
+//! A short list of what went wrong, kept in one small file on this computer. The person can copy
+//! it, or read it in the feedback dialog and send it. It never leaves by itself.
 use std::{
     fs::{self, OpenOptions},
     io::Write,

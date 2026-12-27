@@ -212,6 +212,10 @@ export async function runSmoke() {
   const caught = await until(() => bodyText().includes('Something went wrong in Settings'), 4000)
   check('shows an error screen for a broken screen', caught, caught)
   check('notes the problem', smoke.calls.some(call => call.command === 'problem_note'), smoke.calls.some(call => call.command === 'problem_note'))
+  button('Send a report')?.click()
+  const filled = await until(() => Boolean([...document.querySelectorAll<HTMLTextAreaElement>('.feedback-dialog textarea')].find(area => area.value.includes('Pretend problem'))), 4000)
+  check('fills in a report for a broken screen', filled, filled)
+  labelled('Close feedback')?.click()
   smoke.breakSettings = false
   button('Clips', header)?.click()
   const alive = await until(() => rows().length === 3 && !bodyText().includes('Something went wrong'), 4000)

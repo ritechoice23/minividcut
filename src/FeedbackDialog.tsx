@@ -1,4 +1,5 @@
-// The feedback dialog, opened from the top bar on every screen: a problem report or a feature request.
+// The feedback dialog, opened from anywhere: a problem report or a feature request. It is drawn
+// beside the app, so it still opens after a screen, or the whole window, has failed.
 import { invoke } from '@tauri-apps/api/core'
 import { getVersion } from '@tauri-apps/api/app'
 import { Bug, ExternalLink, Lightbulb, LoaderCircle, Send, X } from 'lucide-react'
@@ -97,7 +98,7 @@ function OpenDialog() {
         <label className="feedback-system"><input type="checkbox" checked={draft.includeSystem}
           onChange={event => changeFeedback({ includeSystem: event.target.checked })} /> Include “{system}”</label>
       </fieldset>
-      <p className="settings-status">This is posted publicly on GitHub without your name. Leave out private details.</p>
+      <p className="settings-status">This is posted publicly on GitHub without your name. Leave out private details, such as names in files and folders.</p>
       {notice && <p className="settings-status feedback-notice" role="status">{notice}</p>}
       <div className="feedback-actions">
         <button type="submit" className="button primary small" disabled={!canSend(draft) || sending}>

@@ -18,6 +18,11 @@
 - Mac: Retina screens are recorded sharp, exports use the Mac's video hardware, Command Q asks before it ends a recording or an export, and smart background removal works on Intel Macs with macOS 13.4 or later.
 - Linux: webcams run at the size and speed you choose, and the screen stays awake while you record.
 
+**Report a crash**
+
+- When a screen fails, **Send a report** opens **Send feedback** with the error details filled in. Read and change them before you send. It is also in **Settings → About**.
+- Feedback you have not sent is still there after you close MiniVidCut.
+
 **Fixes**
 
 - Windows: stopping an AI assistant also stops everything it started, so **Stop** no longer hangs now and then.

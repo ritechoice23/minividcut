@@ -29,8 +29,37 @@ export const PASTE_HERE = 'Paste your text here. MiniVidCut copied it for you.'
 const TEMPLATES: Record<FeedbackKind, string> = { bug: 'bug_report.yml', feature: 'feature_request.yml' }
 
 const emptyDraft = (): FeedbackDraft => ({ id: crypto.randomUUID(), kind: 'bug', title: '', details: '', steps: '', includeSystem: true })
-/** Kept outside the dialog, so what was typed is still there when it opens again. */
-export const feedback = createStore<FeedbackDraft>(emptyDraft)
+const KEPT = 'minividcut-feedback'
+
+/** The unsent text from last time, or an empty draft when there is none that can be read. */
+export function readDraft(text: string | null | undefined): FeedbackDraft {
+  const empty = emptyDraft()
+  try {
+    const kept = JSON.parse(text ?? 'null') as Partial<FeedbackDraft> | null
+    if (!kept || typeof kept !== 'object') return empty
+    const words = (value: unknown, limit: number) => typeof value === 'string' ? value.slice(0, limit) : ''
+    return {
+      id: typeof kept.id === 'string' && kept.id ? kept.id : empty.id,
+      kind: kept.kind === 'feature' ? 'feature' : 'bug',
+      title: words(kept.title, MAX_TITLE), details: words(kept.details, MAX_DETAILS), steps: words(kept.steps, MAX_STEPS),
+      includeSystem: kept.includeSystem !== false,
+    }
+  } catch { return empty }
+}
+
+const storage = () => typeof window === 'undefined' ? undefined : window.localStorage
+function lastDraft() {
+  try { return readDraft(storage()?.getItem(KEPT)) } catch { return emptyDraft() }
+}
+
+/** Kept outside the dialog and on this computer, so what was typed is still there until it is sent. */
+export const feedback = createStore<FeedbackDraft>(lastDraft)
+feedback.subscribe(draft => {
+  try {
+    if (draft.title || draft.details || draft.steps) storage()?.setItem(KEPT, JSON.stringify(draft))
+    else storage()?.removeItem(KEPT)
+  } catch { /* Without room to keep it, the text still lasts until the app closes. */ }
+})
 export const useFeedback = () => useStore(feedback)
 export const changeFeedback = (change: Partial<FeedbackDraft>) => feedback.setState({ ...change, id: crypto.randomUUID() })
 export const clearFeedback = () => feedback.setState({ ...emptyDraft(), kind: feedback.getState().kind })
@@ -44,11 +73,25 @@ export function openFeedback(kind?: FeedbackKind) {
   dialog.setState({ open: true })
 }
 
+/** A report cut to `room`. The start says the version and the end is what just happened, so the middle goes. */
+export function newest(report: string, room: number): string {
+  if (report.length <= room) return report
+  const [first] = report.split('\n', 1)
+  const start = `${first}\n\n[older details left out]\n`
+  if (start.length >= room) return report.slice(0, Math.max(0, room))
+  const end = report.slice(start.length - room)
+  return start + end.slice(end.indexOf('\n') + 1)
+}
+
 /** Opens the dialog with a report from the app itself, after anything already typed. */
 export function reportProblem(title: string, report: string) {
   const { title: typed, details } = feedback.getState()
   const kept = details.trim()
-  changeFeedback({ title: typed || title, details: `${kept ? `${kept}\n\n` : ''}${report}`.slice(0, MAX_DETAILS) })
+  // Pressing the button twice adds the report once.
+  if (!kept.includes(report)) {
+    const before = kept ? `${kept}\n\n` : ''
+    changeFeedback({ title: typed || title, details: before + newest(report, MAX_DETAILS - before.length) })
+  }
   openFeedback('bug')
 }
 

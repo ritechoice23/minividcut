@@ -1,5 +1,7 @@
-// Notes what goes wrong in the window in the app's own problem log. Nothing is sent anywhere.
+// Notes what goes wrong in the window in the app's own problem log. Nothing leaves this computer
+// unless the person reads it in the feedback dialog and sends it.
 import { invoke, isTauri } from '@tauri-apps/api/core'
+import { reportProblem } from './feedback.ts'
 
 /** One fault can repeat on every frame, so a session notes only so many. */
 const MOST = 50
@@ -27,6 +29,8 @@ export function noteProblem(area: string, error: unknown, more = '') {
 /** The version, the system and the latest problems, for pasting into a report. */
 export const problemLog = () => invoke<string>('problem_log')
 export const copyProblems = async () => navigator.clipboard.writeText(await problemLog())
+/** Opens the feedback dialog with the problems filled in, to read and change before sending. */
+export const reportProblems = async (title: string) => reportProblem(title, await problemLog())
 
 export function watchProblems() {
   window.addEventListener('error', event => {

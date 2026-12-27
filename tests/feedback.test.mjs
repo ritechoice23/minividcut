@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { canSend, changeFeedback, clearFeedback, feedback, feedbackReport, issueDraft, MAX_ADDRESS, MAX_TITLE, PASTE_HERE, reportProblem, systemLine } from '../src/feedback.ts'
+import { canSend, changeFeedback, clearFeedback, feedback, feedbackReport, issueDraft, MAX_ADDRESS, MAX_DETAILS, MAX_TITLE, newest, PASTE_HERE, readDraft, reportProblem, systemLine } from '../src/feedback.ts'
 
 const bug = { id: 'an-id', kind: 'bug', title: ' Export stops & waits ', details: 'It stops at 90%.\nNothing else.', steps: '1. Export', includeSystem: true }
 const system = 'MiniVidCut 2.6.0 on Windows'
@@ -85,4 +85,36 @@ test('a report from the app keeps what was already typed', () => {
   reportProblem('Recording problem', 'Recording check')
   const { kind, title, details } = feedback.getState()
   assert.deepEqual([kind, title, details], ['bug', 'Mine', 'Typed\n\nRecording check'])
+})
+
+test('a report added twice is there once', () => {
+  changeFeedback({ title: '', details: '' })
+  reportProblem('Problem', 'Same report')
+  reportProblem('Problem', 'Same report')
+  assert.equal(feedback.getState().details, 'Same report')
+})
+
+test('a report too long to send keeps the version and the latest problems', () => {
+  const lines = Array.from({ length: 2000 }, (_, at) => `line ${at}`)
+  const report = ['MiniVidCut 2.7.0 on windows', '', ...lines].join('\n')
+  const cut = newest(report, MAX_DETAILS)
+  assert.ok(cut.length <= MAX_DETAILS && cut.length > MAX_DETAILS - 100, `${cut.length}`)
+  assert.ok(cut.startsWith('MiniVidCut 2.7.0 on windows\n'))
+  assert.ok(cut.endsWith('line 1999'))
+  assert.match(cut, /left out\]\nline \d+\n/)
+  assert.equal(newest('short', 10), 'short')
+  assert.equal(newest(report, -5), '')
+})
+
+test('unsent feedback comes back as it was, with the same id', () => {
+  const draft = { ...bug, kind: 'feature' }
+  assert.deepEqual(readDraft(JSON.stringify(draft)), draft)
+})
+
+test('kept feedback that cannot be read is an empty draft', () => {
+  for (const text of [null, undefined, '', '{', '7', 'null', '{"title":5}']) {
+    const { id, ...rest } = readDraft(text)
+    assert.ok(id)
+    assert.deepEqual(rest, { kind: 'bug', title: '', details: '', steps: '', includeSystem: true })
+  }
 })

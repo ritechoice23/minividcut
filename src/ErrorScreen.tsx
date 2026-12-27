@@ -2,7 +2,7 @@ import { Component, type ComponentType, type ErrorInfo, type ReactNode } from 'r
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { confirm } from '@tauri-apps/plugin-dialog'
 import { settleWork } from './closing'
-import { copyProblems, noteProblem } from './problems'
+import { copyProblems, noteProblem, reportProblems } from './problems'
 
 async function reload() {
   const busy = isTauri() && await invoke<string | null>('app_busy').catch(() => null)
@@ -39,6 +39,9 @@ export class ErrorScreen extends Component<Props, State> {
       <div className="error-screen-actions">
         <button className="button primary" onClick={() => this.setState({ failed: false, notice: '' })}>Try again</button>
         <button className="button outline" onClick={() => void reload()}>Reload MiniVidCut</button>
+        <button className="button outline" onClick={() => void reportProblems(`Something went wrong in ${this.props.name}`).catch(
+          () => this.setState({ notice: 'Could not read the details.' }),
+        )}>Send a report</button>
         <button className="button ghost" onClick={() => void copyProblems().then(
           () => this.setState({ notice: 'Copied. The details can include file names, so read them before you share them.' }),
           () => this.setState({ notice: 'Could not copy the details.' }),

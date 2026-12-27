@@ -10,7 +10,6 @@ import { WindowControls } from './clips/WindowControls'
 import { TIGHTEN_OUTCOME } from './editor-guidance'
 import type { FolderTarget } from './FolderProject'
 import { openFeedback } from './feedback'
-import { FeedbackDialog } from './FeedbackDialog'
 import { ProjectTitle } from './ProjectTitle'
 import { UpdatePrompt } from './UpdatePrompt'
 import type { AppUpdate } from './useAppUpdate'
@@ -115,7 +114,6 @@ export function AppTopBar(props: AppTopBarProps) {
           aria-describedby={showHint ? 'editor-guidance' : undefined}
           onClick={() => { setVisibleHint(null); stepButton.run() }}>{stepButton.icon} {stepButton.label}</button>}
       </div>
-      <FeedbackDialog />
       <WindowControls onError={error => setNotice(message(error))} />
     </header>
   )

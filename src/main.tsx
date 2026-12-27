@@ -8,6 +8,7 @@ import { listen } from '@tauri-apps/api/event'
 import { confirm } from '@tauri-apps/plugin-dialog'
 import { closeWindow } from './closing'
 import { ErrorScreen } from './ErrorScreen'
+import { FeedbackDialog } from './FeedbackDialog'
 import { watchProblems } from './problems'
 import '@fontsource/open-sans/400.css'
 import '@fontsource/open-sans/600.css'
@@ -44,4 +45,7 @@ function Desktop() {
   return <RecordingSupport.Provider value={capture}><App /></RecordingSupport.Provider>
 }
 
-createRoot(document.getElementById('root')!).render(<ErrorScreen name="MiniVidCut"><Desktop /></ErrorScreen>)
+createRoot(document.getElementById('root')!).render(<>
+  <ErrorScreen name="MiniVidCut"><Desktop /></ErrorScreen>
+  <ErrorScreen name="feedback" hidden><FeedbackDialog /></ErrorScreen>
+</>)

@@ -133,6 +133,7 @@ const answers: Record<string, (args: any) => unknown> = {
   picture_index_clear: () => { search.known.clear(); return null },
   open_video: () => source,
   // `?refuse` stands for a feedback service that cannot be reached.
+  problem_log: () => 'MiniVidCut 0.0.0 on pretend (none)\n\nPretend problem',
   send_feedback: () => { if (location.search.includes('refuse')) throw 'Could not reach the feedback service. Check your connection and try again.'; return 12 },
   project_save: ({ id, json }) => { saved.set(id, json); return null },
   project_load: ({ id }) => saved.get(id) ?? null,

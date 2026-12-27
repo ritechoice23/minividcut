@@ -63,7 +63,7 @@ test('each refusal is one line, which a workflow error needs', () => {
 })
 
 test('the release job needs the CI check', () => {
-  const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8')
+  const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
   assert.match(workflow, /\n {2}release:\n {4}needs: \[build, checks\]\n/)
   assert.match(workflow, /\n {2}checks:\n[\s\S]*?node scripts\/check-ci-passed\.mjs/)
 })

@@ -18,6 +18,10 @@
 - Mac: Retina screens are recorded sharp, exports use the Mac's video hardware, Command Q asks before it ends a recording or an export, and smart background removal works on Intel Macs with macOS 13.4 or later.
 - Linux: webcams run at the size and speed you choose, and the screen stays awake while you record.
 
+**Fixes**
+
+- Windows: stopping an AI assistant also stops everything it started, so **Stop** no longer hangs now and then.
+
 ## 2.7.0
 
 **Your work is safer**

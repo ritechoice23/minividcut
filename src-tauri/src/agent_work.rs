@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use crate::agent_session::{AgentEvent, Calls, NO_TOOLS, WORK_TIMEOUT};
 use crate::agent_tools::{ToolServer, ANSWER_WAIT, SERVER};
 use crate::agents::{
-    base_command, find_program, kill_tree, looks_signed_out, short, Choice, Failure, Provider, CANCEL, OPENCODE_AGENT, SEARCH_TIMEOUT,
+    base_command, find_program, looks_signed_out, short, Choice, Failure, ProcessTree, Provider, CANCEL, OPENCODE_AGENT, SEARCH_TIMEOUT,
     TOOLS_SYSTEM,
 };
 
@@ -150,6 +150,7 @@ fn converse(
 ) -> Result<String, Failure> {
     let failed = |error: std::io::Error| Failure::Failed(error.to_string());
     let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(failed)?;
+    let tree = ProcessTree::of(&child);
     if let Some(mut stdin) = child.stdin.take() {
         // Written apart: a long prompt can fill the pipe before anything is read.
         thread::spawn(move || stdin.write_all(prompt.as_bytes()));
@@ -207,7 +208,7 @@ fn converse(
     };
     if stopped.is_some() {
         if matches!(child.try_wait(), Ok(None)) {
-            kill_tree(child.id());
+            tree.kill(&mut child);
         }
         let _ = child.wait();
         return Err(stopped.unwrap_or(Failure::Canceled));

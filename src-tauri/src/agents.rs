@@ -17,10 +17,10 @@ use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     sync::{
         atomic::{AtomicBool, AtomicU32, Ordering},
-        Arc, Mutex,
+        mpsc, Arc, Mutex,
     },
     thread,
     time::{Duration, Instant},
@@ -31,7 +31,13 @@ use tauri_plugin_opener::OpenerExt;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
 #[cfg(windows)]
-use std::os::windows::process::CommandExt;
+use std::{
+    ffi::c_void,
+    os::windows::{
+        io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle},
+        process::CommandExt,
+    },
+};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -41,6 +47,8 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 pub(crate) const SEARCH_TIMEOUT: Duration = Duration::from_secs(240);
 const TEST_TIMEOUT: Duration = Duration::from_secs(90);
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
+/// How long the output of a stopped tool may take to arrive.
+const DRAIN_WAIT: Duration = Duration::from_secs(2);
 const BUSY_WAIT: Duration = Duration::from_secs(300);
 pub(crate) const MAX_PROMPT: usize = 2_000_000;
 const MAX_CAPTURE: usize = 4_000_000;
@@ -224,29 +232,85 @@ pub(crate) fn base_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     command
 }
 
-#[cfg(windows)]
-pub(crate) fn kill_tree(pid: u32) {
-    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-    let _ = base_command(PathBuf::from(root).join("System32/taskkill.exe"))
-        .args(["/PID", &pid.to_string(), "/T", "/F"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+/// A started tool and everything it starts, so stopping it leaves nothing behind.
+///
+/// On Windows that is a job object. `taskkill /T` lists the tree once and then ends what it
+/// listed, so a process started in between lived on and kept the output open: stopping then
+/// waited for it to end by itself.
+pub(crate) struct ProcessTree {
+    #[cfg(windows)]
+    job: Option<OwnedHandle>,
 }
 
-#[cfg(unix)]
-pub(crate) fn kill_tree(pid: u32) {
-    // The job leads its own process group (see `base_command`), so a negative
-    // id reaches the tool and everything it launched.
-    if let Ok(pid) = i32::try_from(pid) {
-        if pid > 1 {
-            unsafe { libc::kill(-pid, libc::SIGKILL) };
+impl ProcessTree {
+    /// Call it right after the start: only what the tool starts from then on belongs to the tree.
+    #[cfg(windows)]
+    pub(crate) fn of(child: &Child) -> Self {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn CreateJobObjectW(attributes: *mut c_void, name: *const u16) -> RawHandle;
+            fn AssignProcessToJobObject(job: RawHandle, process: RawHandle) -> i32;
+        }
+        // No limits are set, so what a tool leaves running when it finishes by itself is left alone.
+        let job = unsafe {
+            let job = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null());
+            (!job.is_null()).then(|| OwnedHandle::from_raw_handle(job))
+        };
+        Self {
+            job: job.filter(|job| unsafe {
+                AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) != 0
+            }),
+        }
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn of(_child: &Child) -> Self {
+        Self {}
+    }
+
+    /// For sign-in, which may open the browser: a job would close the person's browser with it.
+    fn loose() -> Self {
+        Self {
+            #[cfg(windows)]
+            job: None,
+        }
+    }
+
+    /// Only for a child that has not been waited for: after that its number may be reused.
+    #[cfg(windows)]
+    pub(crate) fn kill(&self, child: &mut Child) {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn TerminateJobObject(job: RawHandle, code: u32) -> i32;
+        }
+        let ended = self.job.as_ref().is_some_and(|job| unsafe { TerminateJobObject(job.as_raw_handle(), 1) != 0 });
+        if !ended {
+            let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+            let _ = base_command(PathBuf::from(root).join("System32/taskkill.exe"))
+                .args(["/PID", &child.id().to_string(), "/T", "/F"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+            // taskkill can fail, and the caller waits for this process next.
+            let _ = child.kill();
+        }
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn kill(&self, child: &mut Child) {
+        // The job leads its own process group (see `base_command`), so a negative
+        // id reaches the tool and everything it launched.
+        if let Ok(pid) = i32::try_from(child.id()) {
+            if pid > 1 {
+                unsafe { libc::kill(-pid, libc::SIGKILL) };
+            }
         }
     }
 }
 
-fn pump(stream: impl Read + Send + 'static, sink: Option<LineSink>) -> thread::JoinHandle<String> {
+fn pump(stream: impl Read + Send + 'static, sink: Option<LineSink>) -> mpsc::Receiver<String> {
+    let (sender, whole) = mpsc::channel();
     thread::spawn(move || {
         let mut reader = BufReader::new(stream);
         let mut all = Vec::new();
@@ -265,8 +329,9 @@ fn pump(stream: impl Read + Send + 'static, sink: Option<LineSink>) -> thread::J
                 }
             }
         }
-        String::from_utf8_lossy(&all).into_owned()
-    })
+        let _ = sender.send(String::from_utf8_lossy(&all).into_owned());
+    });
+    whole
 }
 
 /// Runs a command to completion with a time limit. Input goes to stdin from a
@@ -279,6 +344,17 @@ fn run(
     sink: Option<LineSink>,
     cancellable: bool,
 ) -> Result<Captured> {
+    run_in(command, input, limit, sink, cancellable, ProcessTree::of)
+}
+
+fn run_in(
+    command: &mut Command,
+    input: Option<Vec<u8>>,
+    limit: Duration,
+    sink: Option<LineSink>,
+    cancellable: bool,
+    hold: impl FnOnce(&Child) -> ProcessTree,
+) -> Result<Captured> {
     command
         .stdin(if input.is_some() {
             Stdio::piped()
@@ -290,6 +366,7 @@ fn run(
     let mut child = command
         .spawn()
         .map_err(|error| format!("Could not start the assistant: {error}"))?;
+    let tree = hold(&child);
     if cancellable {
         ACTIVE_PID.store(child.id(), Ordering::SeqCst);
     }
@@ -308,7 +385,7 @@ fn run(
             Ok(Some(status)) => break (Stop::Finished, Some(status)),
             Ok(None) => {}
             Err(error) => {
-                kill_tree(child.id());
+                tree.kill(&mut child);
                 return Err(error.to_string());
             }
         }
@@ -320,7 +397,7 @@ fn run(
             None
         };
         if let Some(stop) = stop {
-            kill_tree(child.id());
+            tree.kill(&mut child);
             let _ = child.wait();
             break (stop, None);
         }
@@ -329,15 +406,19 @@ fn run(
     if cancellable {
         ACTIVE_PID.store(0, Ordering::SeqCst);
     }
-    if let Some(writer) = writer {
+    // Whatever outlives a stopped tool may hold its pipes open, and nobody waits for that.
+    let collect = |whole: Option<mpsc::Receiver<String>>| {
+        whole
+            .and_then(|whole| match stopped {
+                Stop::Finished => whole.recv().ok(),
+                _ => whole.recv_timeout(DRAIN_WAIT).ok(),
+            })
+            .unwrap_or_default()
+    };
+    if let Some(writer) = writer.filter(|_| stopped == Stop::Finished) {
         let _ = writer.join();
     }
-    let stdout = stdout
-        .map(|handle| handle.join().unwrap_or_default())
-        .unwrap_or_default();
-    let stderr = stderr
-        .map(|handle| handle.join().unwrap_or_default())
-        .unwrap_or_default();
+    let (stdout, stderr) = (collect(stdout), collect(stderr));
     Ok(Captured {
         success: status.is_some_and(|status| status.success()),
         stopped,
@@ -840,7 +921,7 @@ fn login(provider: Provider, terminal: bool, urls: &Channel<String>) -> Result<(
             let shell = std::env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into());
             let mut command = base_command(shell);
             command.raw_arg(console_line(provider.name(), &path, provider.login_args()));
-            let out = run(&mut command, None, PROBE_TIMEOUT, None, false)?;
+            let out = run_in(&mut command, None, PROBE_TIMEOUT, None, false, |_| ProcessTree::loose())?;
             return if out.success {
                 Ok(())
             } else {
@@ -863,7 +944,7 @@ fn login(provider: Provider, terminal: bool, urls: &Channel<String>) -> Result<(
     command
         .args(provider.login_args())
         .current_dir(std::env::temp_dir());
-    let out = run(&mut command, None, LOGIN_TIMEOUT, Some(sink), true)?;
+    let out = run_in(&mut command, None, LOGIN_TIMEOUT, Some(sink), true, |_| ProcessTree::loose())?;
     match out.stopped {
         Stop::Canceled => Err(CANCELED.into()),
         Stop::TimedOut => Err("Sign-in timed out. Try again.".into()),
@@ -1734,6 +1815,31 @@ mod tests {
         assert!(asked.elapsed() < Duration::from_secs(10), "the kill took {:?}", asked.elapsed());
         assert_eq!(ACTIVE_PID.load(Ordering::SeqCst), 0);
         assert_eq!(claude_outcome(&out), Err(Failure::Canceled));
+    }
+
+    /// A tool that is busy starting others when it is stopped: none of them may live on.
+    #[cfg(windows)]
+    #[test]
+    fn a_process_started_while_the_tree_is_stopped_does_not_survive() {
+        for moment in [20, 60, 120] {
+            let mut command = base_command(std::env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into()));
+            command.raw_arg("/d /c for /l %i in (1,1,25) do @start /b ping -n 30 127.0.0.1 >nul");
+            let mut child = command
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let tree = ProcessTree::of(&child);
+            let mut stderr = child.stderr.take().unwrap();
+            thread::sleep(Duration::from_millis(moment));
+            let asked = Instant::now();
+            tree.kill(&mut child);
+            child.wait().unwrap();
+            // The pipe closes only when the last process holding it is gone.
+            stderr.read_to_end(&mut Vec::new()).unwrap();
+            assert!(asked.elapsed() < Duration::from_secs(10), "something lived on for {:?}", asked.elapsed());
+        }
     }
 
     #[test]

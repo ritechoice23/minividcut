@@ -14,7 +14,7 @@ use crate::{
     agent_tools::ToolServer,
     agents::{
         ask, base_command, claude_args, claude_outcome, claude_words, clean_effort, clean_model, find_program,
-        kill_tree, AgentEngine, Captured, Choice, EditJob, Failure, Provider, Task, CANCEL,
+        AgentEngine, Captured, Choice, EditJob, Failure, ProcessTree, Provider, Task, CANCEL,
         MAX_PROMPT, SEARCH_TIMEOUT,
     },
     video::background,
@@ -85,6 +85,7 @@ pub struct EditRequest {
 struct Live {
     key: u64,
     child: Child,
+    tree: ProcessTree,
     stdin: ChildStdin,
     lines: mpsc::Receiver<String>,
     errors: Arc<Mutex<String>>,
@@ -97,7 +98,7 @@ impl Drop for Live {
     fn drop(&mut self) {
         // Only signal a process that is still ours: after it is reaped its number may be reused.
         if matches!(self.child.try_wait(), Ok(None)) {
-            kill_tree(self.child.id());
+            self.tree.kill(&mut self.child);
         }
         let _ = self.child.wait();
     }
@@ -214,10 +215,11 @@ impl Live {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(failed)?;
+        let tree = ProcessTree::of(&child);
         let (sender, lines) = mpsc::channel();
         let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
         let (Some(stdin), Some(stdout), Some(stderr)) = (stdin, stdout, stderr) else {
-            kill_tree(child.id());
+            tree.kill(&mut child);
             return Err(Failure::Failed("Could not talk to Claude Code.".into()));
         };
         thread::spawn(move || {
@@ -240,7 +242,7 @@ impl Live {
                 }
             }
         });
-        Ok(Self { key, child, stdin, lines, errors, used: Instant::now(), editor, _folder: folder })
+        Ok(Self { key, child, tree, stdin, lines, errors, used: Instant::now(), editor, _folder: folder })
     }
 
     /// Sends one message and waits for its answer. An `Err(None)` means the process

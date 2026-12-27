@@ -28,7 +28,7 @@ export function UsageReadout({ usage, output, late, waiting, encoder }: {
       <Activity size={14} aria-hidden="true" />
       <span className="rec-cost"><b>{Math.round(usage.cpu)}%</b><small>CPU</small><Meter share={usage.cpu / 100} /></span>
       <span className="rec-cost"><b>{bytesLabel(usage.memory)}</b><small>RAM</small><Meter share={share} /></span>
-      {usage.writing > 0 && <span className="rec-cost"><b>{bytesLabel(usage.writing)}/s</b><small>disk</small></span>}
+      {usage.writing > 0 && <span className="rec-cost disk"><b>{bytesLabel(usage.writing)}/s</b><small>disk</small></span>}
     </button>
     {open && <div className="rec-usage-panel">
       <p className="rec-usage-head">Where a frame goes<i />{budget.toFixed(1)} ms each, at {output.fps} fps</p>
@@ -44,6 +44,8 @@ export function UsageReadout({ usage, output, late, waiting, encoder }: {
       <p className="rec-hint">
         {late > 0 ? `${late} frame${late === 1 ? '' : 's'} arrived late. ` : 'No frame has been late. '}
         {waiting > 0 ? `${waiting} waiting to be written. ` : ''}
+        {`Using ${Math.round(usage.cpu)}% of the processor. `}
+        {usage.writing > 0 && `Writing ${bytesLabel(usage.writing)} a second. `}
         {usage.memory > 0 && `Holding ${bytesLabel(usage.memory)} of ${bytesLabel(usage.total)}. `}
         {encoder && `Encoding with ${encoder}.`}
       </p>

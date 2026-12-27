@@ -83,7 +83,7 @@ export function Colour({ source, saved, onSave, onDelete, onLook, onAuto, onCont
   const preset = LOOKS.find(item => sameLook(item.look, look))?.id ?? mine?.id ?? 'custom'
   const everything = [...LOOKS, ...saved]
   return <section className="rec-looks" data-menu={`colour:${source.id}`}>
-    <div className="rec-row"><strong>Lighting & color</strong><i />
+    <div className="rec-row"><strong>Color</strong><i />
       <button type="button" className="ui-link" title="Removes a color cast and evens out the exposure, judged from what the camera sees now" onClick={onAuto}><WandSparkles size={14} /> Auto</button>
       <button type="button" className="ui-link" disabled={sameLook(look, NEUTRAL) && !fixed} onClick={() => {
         onLook(NEUTRAL)

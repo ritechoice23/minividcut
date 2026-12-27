@@ -57,7 +57,8 @@ function SourcePanel({ source, spare, visible, framing, slack, naming, setNaming
       {source.kind === 'phone' && !source.failure && <p className="rec-hint">To record the phone’s sound, tap <b>Unmute mic</b> on the phone. It then appears in the Audio tab.</p>}
       {source.width > 0 && <p className="rec-hint">{source.width} × {source.height} source</p>}
       {screen && capture.screenControls && <div className="rec-row rec-muted rec-inline">Show the pointer<i /><Switch label="Show the pointer" on={source.cursor} onChange={shown => actions.cursor(id, shown)} /></div>}
-      <div className="rec-row rec-head"><Crop size={16} /> Crop & position</div>
+      <div className="rec-row rec-head"><Crop size={16} /> Crop & position<i />
+        <button type="button" className="ui-link" title="Put the crop, zoom, position and mirror back" onClick={() => frame(defaultFraming(screen))}>Reset</button></div>
       <div className="rec-panel">
         {!visible && <p className="rec-hint">Hidden from the recording right now.</p>}
         <div className="rec-pair">
@@ -84,7 +85,6 @@ function SourcePanel({ source, spare, visible, framing, slack, naming, setNaming
           ? <p className="rec-hint"><Move size={13} /> Drag the picture in the preview to place it, or use the arrow keys.</p>
           : <p className="rec-hint">Zoom in, or choose Fill, to have something to place.</p>}
         <div className="rec-row rec-muted rec-inline">Mirror<i /><Switch label="Mirror" on={framing.mirror} onChange={mirror => frame({ mirror })} /></div>
-        <button type="button" className="ui-link" onClick={() => frame(defaultFraming(screen))}>Reset crop</button>
       </div>
     </section>
   </>

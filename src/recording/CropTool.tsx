@@ -108,7 +108,7 @@ export function CropTool({ source, crop, space, onApply, onCancel }: {
     <div className="rec-crop-bar">
       <p><b>{screen ? 'Choose an area' : 'Crop'} · {source.label}</b>
         <small>{screen ? (drawing ? 'Drag anywhere to draw an area.' : 'Drag to move. Resize with the handles.') : 'Drag the box, or draw a new one. Only this part of the camera is recorded.'}</small></p>
-      <span className="rec-mono">X {Math.round(rect.x * width)} · Y {Math.round(rect.y * height)} · {pixels}</span>
+      <span className="rec-mono">X {Math.round(rect.x * width)} · Y {Math.round(rect.y * height)}</span>
       <button type="button" className="ui-button" aria-pressed={drawing} onClick={() => setDrawing(!drawing)}>{drawing ? 'Move box' : 'Draw area'}</button>
       <button type="button" className="ui-button" disabled={isFull(rect)} onClick={() => { setRect(FULL); setShape('free') }}><RotateCcw size={15} /> Whole {screen ? 'screen' : 'picture'}</button>
       <button type="button" className="ui-button" onClick={onCancel}><X size={15} /> Cancel</button>

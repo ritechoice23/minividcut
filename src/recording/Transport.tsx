@@ -96,17 +96,18 @@ export function Transport({ session, status, countdown, canStart, actions }: {
       <Interrupted session={session} actions={actions} />
       <Result session={session} actions={actions} canStart={canStart} />
       <Saving session={session} />
-      <div className="rec-place"><FolderOpen size={21} aria-hidden="true" />
-        <div><b title={output.folder}>{folderLabel(output.folder)}</b>
-          <small>{free === null ? 'Not available' : `${bytesLabel(free)} free`}　·　<button type="button" onClick={setup ? actions.chooseFolder : actions.reveal}>{setup ? 'Change folder' : 'Open folder'}</button></small></div></div>
-      <div className={`rec-status ${status.tone}${active ? ' active' : ''}`} role="status">{icon}
-        <span>{status.text}{active && status.tone === 'good' ? `　·　${bytesLabel(progress.bytes)}` : ''}</span></div>
+      <div className={`rec-status ${status.tone}${active ? ' active' : ''}`}>{icon}
+        <div><b role="status" title={status.text}>{status.text}</b>
+          <small><button type="button" title={`${setup ? 'Change where recordings are saved' : 'Open the folder'}: ${output.folder}`}
+            aria-label={`${setup ? 'Change folder' : 'Open folder'}, ${folderLabel(output.folder)}`} onClick={setup ? actions.chooseFolder : actions.reveal}>
+            <FolderOpen size={13} aria-hidden="true" /><span>{folderLabel(output.folder)}</span></button>
+            <span>{active ? `${bytesLabel(progress.bytes)} saved` : free === null ? 'Not available' : `${bytesLabel(free)} free`}</span></small></div></div>
       <div className="rec-transport">
         <time className="rec-clock" aria-label="Recorded time">{clockLabel(active || phase === 'finalizing' ? progress.seconds : 0)}</time>
-        {active && <button type="button" className="ui-button rec-mark" title={capture.globalKeys ? "Mark this moment (M, or Ctrl + Shift + F10 from any app)" : "Mark this moment (M)"} onClick={actions.mark}>
-          <Flag size={16} /> Mark{session.marks.length > 0 && <span key={session.marks.length}>{session.marks.length}</span>}</button>}
-        {active && <button type="button" className="ui-button" onClick={() => actions.pause(phase === 'recording')}>
-          {phase === 'recording' ? <><Pause size={16} /> Pause</> : <><Play size={16} /> Resume</>}</button>}
+        {active && <button type="button" className="ui-button rec-mark" aria-label={session.marks.length ? `Mark this moment, ${session.marks.length} so far` : 'Mark this moment'} title={capture.globalKeys ? "Mark this moment (M, or Ctrl + Shift + F10 from any app)" : "Mark this moment (M)"} onClick={actions.mark}>
+          <Flag size={16} /><em>Mark</em>{session.marks.length > 0 && <span key={session.marks.length}>{session.marks.length}</span>}</button>}
+        {active && <button type="button" className="ui-button rec-pause" aria-label={phase === 'recording' ? 'Pause' : 'Resume'} title={phase === 'recording' ? 'Pause' : 'Resume'} onClick={() => actions.pause(phase === 'recording')}>
+          {phase === 'recording' ? <><Pause size={16} /><em>Pause</em></> : <><Play size={16} /><em>Resume</em></>}</button>}
         {active ? <button type="button" className="rec-record red" title={capture.globalKeys ? "Ctrl + Shift + F9 works from any app" : "Stop and save"} onClick={actions.stop}><Square size={16} /> Stop & save</button>
           : phase === 'countdown' ? <button type="button" className="rec-record red" onClick={actions.stop}><X size={16} /> Cancel</button>
             : <button type="button" className="rec-record" disabled={!setup || !canStart} onClick={actions.start}>

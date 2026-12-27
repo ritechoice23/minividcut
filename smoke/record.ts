@@ -16,7 +16,7 @@ const session = {
   sources: [one('p1', 'phone', 'Phone', { width: 1080, height: 1920 }), one('p1s', 'microphone', 'Phone microphone', { away: true, width: 0, height: 0 }), one('c1', 'camera', 'Desk camera'), one('m1', 'microphone', 'Desk mic', { width: 0, height: 0 })],
   scene: { revision: 1, tiles: [{ source: 'p1', rect: full, crop: full, zoom: 1, panX: .5, panY: .5, fit: false, mirror: false, circle: false, border: false }] },
   output: { resolution: 1080, portrait: false, fps: 30, quality: 'high', container: 'mp4', folder: 'C:/Videos', name: 'Take', separateTracks: false },
-  progress: { frames: 0, seconds: 0, bytes: 0, late: 0, waiting: 0, rolled: 0, encoder: '', secondsLeft: null, paused: null, usage: { cpu: 0, memory: 0, total: 0, writing: 0, stages: [] } },
+  progress: { frames: 0, seconds: 0, bytes: 0, late: 0, waiting: 0, rolled: 0, encoder: '', secondsLeft: null, paused: null, usage: { cpu: 18, memory: 1.4e9, total: 16e9, writing: 0, stages: [] } },
   saved: null, problem: null, unfinished: [], free: 1e11,
   live: { on: false, quality: 'full', destinations: [], seconds: 0, needed: 0, sending: 0, dropped: 0, encoder: null, problem: null },
 } as unknown as Session

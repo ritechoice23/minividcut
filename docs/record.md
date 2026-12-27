@@ -142,8 +142,9 @@ headphones is unaffected. Lower the size or the frame rate if the phone grows ho
 
 ## Arranging the picture
 
-Six layouts cover the usual shapes, and **Arrange by hand** lets you drag and resize each
-picture, round it into a circle, or send it behind another.
+Six layouts cover the usual shapes. They are the small drawings under the preview; point at one
+to see its name. **Arrange**, beside them, lets you drag and resize each picture, round it into a
+circle, or send it behind another. In a small window the buttons show only their icons.
 
 **Crop & position** is open under each source. Zoom in, then drag the picture inside its
 tile to choose what is shown, or nudge it with the arrow keys. Hold Shift while dragging
@@ -156,12 +157,12 @@ keeps its automatic exposure and white balance, and the look and the colour bala
 
 ## Switching between sources
 
-With two or more pictures connected, a row under the preview has a button for each. Click a
+With two or more pictures connected, the strip under the preview has a button for each. Click a
 source to show only that one, then click another to change to it. The first button brings back
 your layout as you left it. This works before and during a recording, and the recording carries on.
 
 Keys **1** to **4** pick a source and **0** brings the layout back. While one source is showing,
-**Swap sources** becomes **Next source** and goes through every connected source in turn. A source
+**Swap sources** (the two arrows) becomes **Next source** and goes through every connected source in turn. A source
 that has lost its picture cannot be picked until it is back.
 
 If a phone was hidden when the recording started, its picture can look soft for a moment the
@@ -186,7 +187,7 @@ level.
 
 Boosting also raises the room noise, so with +15 dB or more the strip offers to turn on **Clean voice**.
 
-A small **sound** meter in the footer, beside the CPU and memory readout, shows the level of the whole
+A small **sound** meter in the footer, beside the activity button, shows the level of the whole
 mix from any tab, so you can see that sound is working without opening the mixer. It says *Off* when no
 microphone or system audio is switched on.
 
@@ -232,8 +233,10 @@ The file is larger, and to continue a recording you have to record the same soun
 - Ctrl + Shift + F9 stops the recording from any app and Ctrl + Shift + F10 marks a moment, on every system. In a Wayland session the desktop itself passes the keys on, may ask you to allow them the first time you open Record, and lets you choose others in its settings. A desktop without that feature, or a no, keeps the window in view so you can stop from it. The Mac keys are checked only by the build, not on a Mac.
 - **Pause** holds the take; **Continue** after stopping carries on into the same file
   rather than starting a new one.
+- The bar at the bottom shows how the recording is going, with the folder it is saved in under it.
+  Click the folder to change it, or to open it during a recording.
 - The activity corner shows what the recording is costing: processor and memory, and the
-  rate it is writing to disk. Open it to see where each frame's time goes — capture,
+  rate it is writing to disk. In a smaller window these are behind its button. Open it to see where each frame's time goes — capture,
   compose, sound, writing and preview — against the time one frame has at your frame rate.
   If a stage is slower than that, it is the one to look at.
 

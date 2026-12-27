@@ -2,21 +2,31 @@ import { MOD } from '../shared/keys.ts'
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent, ReactNode, RefObject } from 'react'
 import {
-  ArrowLeftRight, Circle, Crop, Expand, Maximize, Move, PanelLeft, PanelRight, RectangleHorizontal, RectangleVertical,
+  ArrowLeftRight, Check, Circle, Crop, Expand, Maximize, Move, PanelLeft, PanelRight, RectangleHorizontal, RectangleVertical,
   RotateCcw, RotateCw, Square, SquareStack, Undo2, Video,
 } from 'lucide-react'
 import { paint } from './client'
-import { canPan, capacity, drag, framingSlack, isFull, panBy, PRESETS, snap, type Guide, type Handle, type Preset, type Slack } from './layout'
+import { canPan, capacity, drag, framingSlack, isFull, panBy, PRESETS, presetRects, snap, type Guide, type Handle, type Preset, type Slack } from './layout'
 import { Switcher } from './Switcher'
 import { isPicture, type Session, type Tile } from './types'
 
-const DIAGRAMS: Record<Preset, number[][]> = {
-  solo: [[0, 0, 70, 42]],
-  side: [[0, 0, 33, 42], [36, 0, 34, 42]],
-  stacked: [[0, 0, 70, 19], [0, 22, 70, 20]],
-  pip: [[0, 0, 70, 42], [43, 22, 24, 17]],
-  spotlight: [[0, 0, 45, 42], [48, 0, 22, 20], [48, 22, 22, 20]],
-  grid: [[0, 0, 33, 19], [36, 0, 34, 20], [0, 22, 34, 20], [36, 22, 34, 20]],
+/** How many pictures each layout is drawn with on its button. */
+const SAMPLE: Record<Preset, number> = { solo: 1, side: 2, stacked: 2, pip: 2, spotlight: 3, grid: 4 }
+
+/** A layout in miniature, from the same places the recording uses, in the shape of the frame. */
+function Diagram({ preset, portrait }: { preset: Preset; portrait: boolean }) {
+  const [width, height] = portrait ? [15, 24] : [32, 20]
+  return <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+    {presetRects(preset, SAMPLE[preset], portrait).map(({ x, y, w, h }, index) => <rect key={index}
+      x={x * width + .5} y={y * height + .5} width={w * width - 1} height={h * height - 1} rx={preset === 'pip' && index ? 99 : 2} />)}</svg>
+}
+
+/** A button under the preview. Its name gives way to the icon where there is no room, and stays in the tooltip. */
+function Tool({ label, title, icon, on, disabled, onClick }: {
+  label: string; title?: string; icon: ReactNode; on?: boolean; disabled?: boolean; onClick: () => void
+}) {
+  return <button type="button" className={`rec-tool${on ? ' on' : ''}`} aria-label={label} aria-pressed={on} title={title ? `${label}: ${title}` : label}
+    disabled={disabled} onClick={onClick}>{icon}<span>{label}</span></button>
 }
 
 export type StageActions = {
@@ -184,25 +194,27 @@ export function Stage({ session, portrait, preset, single, layoutName, order, ti
         {phase === 'countdown' && <div className="rec-countdown" role="timer" aria-live="assertive">{session.countdown || 1}</div>}
       </div>
     </div>
-    {!cropper && <><Switcher sources={sources} tiles={tiles} single={single} layoutName={layoutName} arranging={arranging} show={actions.alone} layout={actions.layout} />
-    <div className="rec-row rec-layout-head"><strong>Layout</strong><i />
-      {arranging ? <>
-        <button type="button" className="ui-link" disabled={!canUndo} onClick={actions.undo}><Undo2 size={16} /> Undo</button>
-        <button type="button" className="ui-link" disabled={!chosen || tiles.length < 2} onClick={() => chosen && actions.raise(chosen.source, !front)}>
-          <SquareStack size={16} /> {front ? 'Send back' : 'Bring forward'}</button>
-        <button type="button" className="ui-link" disabled={!chosen} onClick={() => chosen && actions.round(chosen.source, !chosen.circle)}>
-          {chosen?.circle ? <><Square size={16} /> Rectangle</> : <><Circle size={16} /> Circle</>}</button>
-        <button type="button" className="ui-link" disabled={!chosen} title="Choose which part of this source is recorded" onClick={() => chosen && actions.crop(chosen.source)}><Crop size={16} /> Crop</button>
-        <button type="button" className="ui-link" disabled={!chosen || isFull(chosen.rect)} title="Fill the whole frame, behind the others" onClick={() => chosen && actions.expand(chosen.source)}><Expand size={16} /> Expand</button>
-        <button type="button" className="ui-link" onClick={actions.reset}><RotateCcw size={16} /> Reset</button>
-      </> : <button type="button" className="ui-link" disabled={order.length < 2} onClick={actions.swap}><ArrowLeftRight size={16} /> {single ? 'Next source' : 'Swap sources'}</button>}
-      <button type="button" className={`ui-link${arranging ? ' on' : ''}`} aria-pressed={arranging} disabled={!tiles.length} onClick={() => setArranging(!arranging)}>
-        <Move size={16} /> {arranging ? 'Done' : 'Arrange'}</button>
-    </div>
-    <div className="rec-layouts" role="group" aria-label="Layout">
-      {PRESETS.map(({ id, label: name }) => <button key={id} type="button" data-menu={`layout:${id}`} aria-pressed={preset === id} title={explain(id)} onClick={() => actions.choose(id)}>
-        <span><svg viewBox="0 0 70 42" aria-hidden="true">{DIAGRAMS[id].map(([x, y, width, height]) =>
-          <rect key={`${x} ${y} ${width}`} x={x} y={y} width={width} height={height} rx="4" />)}</svg></span>{name}</button>)}
-    </div></>}
+    {!cropper && <div className="rec-deck">
+      {arranging ? <div className="rec-arrange" role="group" aria-label="Arrange the pictures">
+        <Tool label="Undo" icon={<Undo2 size={16} />} disabled={!canUndo} onClick={actions.undo} />
+        <Tool label={front ? 'Send back' : 'Bring forward'} icon={<SquareStack size={16} />} disabled={!chosen || tiles.length < 2} onClick={() => chosen && actions.raise(chosen.source, !front)} />
+        <Tool label={chosen?.circle ? 'Rectangle' : 'Circle'} icon={chosen?.circle ? <Square size={16} /> : <Circle size={16} />} disabled={!chosen} onClick={() => chosen && actions.round(chosen.source, !chosen.circle)} />
+        <Tool label="Crop" title="Choose which part of this source is recorded" icon={<Crop size={16} />} disabled={!chosen} onClick={() => chosen && actions.crop(chosen.source)} />
+        <Tool label="Expand" title="Fill the whole frame, behind the others" icon={<Expand size={16} />} disabled={!chosen || isFull(chosen.rect)} onClick={() => chosen && actions.expand(chosen.source)} />
+        <Tool label="Reset" title="Put every picture back where the layout has it" icon={<RotateCcw size={16} />} onClick={actions.reset} />
+      </div> : <Switcher sources={sources} tiles={tiles} single={single} layoutName={layoutName} show={actions.alone} layout={actions.layout} />}
+      <div className="rec-deck-end">
+        <div className="rec-layouts" role="group" aria-label="Layout">
+          {PRESETS.map(({ id, label: name }) => <button key={id} type="button" data-menu={`layout:${id}`} aria-label={name} aria-pressed={preset === id}
+            title={[name, explain(id)].filter(Boolean).join('. ')} onClick={() => actions.choose(id)}>
+            <Diagram preset={id} portrait={portrait} /><span>{name}</span></button>)}
+        </div>
+        <div className="rec-deck-tools">
+          {!arranging && <Tool label={single ? 'Next source' : 'Swap sources'} icon={<ArrowLeftRight size={16} />} disabled={order.length < 2} onClick={actions.swap} />}
+          <Tool label={arranging ? 'Done' : 'Arrange'} title={arranging ? 'Finish arranging (Esc)' : 'Move and resize the pictures by hand'} icon={arranging ? <Check size={16} /> : <Move size={16} />}
+            on={arranging} disabled={!tiles.length} onClick={() => setArranging(!arranging)} />
+        </div>
+      </div>
+    </div>}
   </div>
 }

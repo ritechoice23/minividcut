@@ -82,11 +82,13 @@ export function Sources({ session, inputs, outputs, listening, shown, hiding, se
         const visible = shown.includes(source.id)
         const leaving = hiding.includes(source.id)
         const broken = Boolean(source.failure) || source.status === 'lost'
+        // A camera that still has its own name would only say it twice.
+        const detail = sourceDetail(source) === source.label ? source.mode : sourceDetail(source)
         return <div key={source.id} data-menu={`source:${source.id}`} className={`rec-source${selected === source.id ? ' selected' : ''}${broken ? ' broken' : ''}`}>
           <button type="button" className="rec-source-main" aria-pressed={selected === source.id} onClick={() => actions.select(source.id)}>
             <Thumbnail source={source} />
             <span><b>{source.label}</b><small title={source.failure?.message ?? source.device} role={leaving ? 'status' : undefined}>
-              {leaving ? 'Hiding…' : !visible && !broken ? `Hidden · ${sourceDetail(source)}` : sourceDetail(source)}</small></span>
+              {leaving ? 'Hiding…' : !visible && !broken ? ['Hidden', detail].filter(Boolean).join(' · ') : detail || 'On'}</small></span>
           </button>
           {broken && <button type="button" className="ui-icon" aria-label={`Reconnect ${source.label}`} title="Reconnect" onClick={() => actions.reconnect(source.id)}><RotateCw size={16} /></button>}
           <button type="button" className="ui-icon" aria-label={`${visible ? 'Hide' : 'Show'} ${source.label}`} aria-pressed={visible} aria-busy={leaving}

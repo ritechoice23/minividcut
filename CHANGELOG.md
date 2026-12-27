@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 2.8.0
+
+**A bigger picture in Record**
+
+- The preview is larger at every window size. In the smallest window it has about four times the area it had before.
+- Your sources, the layouts, **Swap sources** and **Arrange** now share one strip under the preview, or two short lines in a narrow window. Point at a layout to see its name. In portrait, the layouts are drawn in portrait.
+- The recording bar is one line. The record button stays in the middle, and the folder and free space are under the status. Click the folder to change it.
+- Zoom, position and color sliders each take one line, and **Reset** is beside **Crop & position**.
+- The list of what a recording costs your computer is now readable. It was see-through and its text ran off the edge.
 
 **Find a shot by describing it**
 

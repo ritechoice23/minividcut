@@ -1,5 +1,40 @@
 # Changelog
 
+## 2.8.0
+
+**A bigger picture in Record**
+
+- The preview is larger at every window size. In the smallest window it has about four times the area it had before.
+- Your sources, the layouts, **Swap sources** and **Arrange** now share one strip under the preview, or two short lines in a narrow window. Point at a layout to see its name. In portrait, the layouts are drawn in portrait.
+- The recording bar is one line. The record button stays in the middle, and the folder and free space are under the status. Click the folder to change it.
+- Zoom, position and color sliders each take one line, and **Reset** is beside **Crop & position**.
+- The list of what a recording costs your computer is now readable. It was see-through and its text ran off the edge.
+
+**Find a shot by describing it**
+
+- Type what you remember, such as "a red car at night", in the search box of **Media** in Edits. The closest shots show up as pictures. Play one, press **+** to put just that part at the playhead, or drag it onto the timeline.
+- Ask the AI for it too: "put the shot of the beach over the first line". **Find B-roll** now also looks at what your unused footage shows, not only at its file names.
+- It works on your computer and your footage is not sent anywhere for it. Choose one of two models to download, in Media or in **Settings → AI**: SigLIP 2 for many languages (about 410 MB), or SigLIP for half the download, best in English. The first download also adds the engine that runs it.
+
+**Mac and Linux catch up with Windows**
+
+- Color looks, blurs, soft-edged masks and effects in Edits now show in the preview and the exported video on Mac and Linux.
+- Voiceover records on Linux. The assistant can see the MiniVidCut window, and AI assistants you have installed are found, on Mac and Linux.
+- Stop a recording with **Ctrl Shift F9** and mark a moment with **Ctrl Shift F10** from any app on Mac and Linux. A Wayland desktop may ask you to allow it first.
+- Record several chosen windows on Mac and Linux.
+- Set exposure, white balance and focus of a USB camera on Mac and Linux.
+- Mac: Retina screens are recorded sharp, exports use the Mac's video hardware, Command Q asks before it ends a recording or an export, and smart background removal works on Intel Macs with macOS 13.4 or later.
+- Linux: webcams run at the size and speed you choose, and the screen stays awake while you record.
+
+**Report a crash**
+
+- When a screen fails, **Send a report** opens **Send feedback** with the error details filled in. Read and change them before you send. It is also in **Settings → About**.
+- Feedback you have not sent is still there after you close MiniVidCut.
+
+**Fixes**
+
+- Windows: stopping an AI assistant also stops everything it started, so **Stop** no longer hangs now and then.
+
 ## 2.7.0
 
 **Your work is safer**

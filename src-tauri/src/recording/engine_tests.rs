@@ -1071,9 +1071,13 @@ fn an_encoder_that_keeps_failing_ends_the_recording_with_the_reason() {
     studio.engine.start(0, false).unwrap();
     studio.phase(Phase::Recording);
     std::thread::sleep(Duration::from_millis(1500));
-    for _ in 0..4 {
+    // Each new encoder is broken as soon as it takes over, however long this computer needs to open it.
+    for rolled in 1..=4 {
         studio.engine.crash.store(true, Relaxed);
-        std::thread::sleep(Duration::from_millis(1800));
+        until(|| {
+            let view = studio.engine.snapshot();
+            view.phase != Phase::Recording || view.progress.rolled >= rolled
+        });
     }
     studio.phase(Phase::Setup);
     let view = studio.engine.snapshot();

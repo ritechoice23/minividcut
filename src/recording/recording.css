@@ -187,7 +187,8 @@
 
 /* Under the preview: who is on screen, the layouts, and arranging by hand. One line where it fits, two where it does not. */
 .rec-deck { flex: none; container: deck / inline-size; display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; }
-.rec-deck-end { flex: 1 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; max-width: 100%; }
+.rec-deck-end { flex: 1 0 auto; display: flex; align-items: center; justify-content: flex-end; gap: 12px; max-width: 100%; }
+.rec-deck-end:only-child { justify-content: center; }
 .rec-deck-tools, .rec-arrange { display: flex; align-items: center; gap: 2px; }
 .rec-arrange { flex: 999 1 auto; margin-left: -9px; }
 .rec-tool { display: flex; align-items: center; justify-content: center; gap: 7px; height: 34px; min-width: 34px; padding: 0 9px; border: 0; border-radius: 7px; background: none; color: var(--soft); font-size: 13px; white-space: nowrap; }
@@ -195,9 +196,9 @@
 .rec-tool.on { background: #cefa7218; color: var(--lime); font-weight: 600; }
 .rec-tool:disabled { opacity: .45; cursor: default; }
 .rec-layouts { flex: none; display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: #191815; }
-.rec-layouts button { display: flex; align-items: center; justify-content: center; gap: 7px; height: 28px; min-width: 32px; padding: 0 5px; border: 0; border-radius: 6px; background: none; color: var(--soft); font-size: 12px; white-space: nowrap; }
+.rec-layouts button { display: flex; align-items: center; justify-content: center; gap: 6px; height: 28px; min-width: 36px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--soft); font-size: 12px; white-space: nowrap; }
 .rec-layouts button:hover { background: #ffffff12; color: var(--ink); }
-.rec-layouts svg { flex: none; }
+.rec-layouts svg { flex: none; width: 24px; height: 18px; }
 .rec-layouts rect { fill: #8d877b; }
 .rec-layouts rect + rect { fill: #c9c3b6; stroke: #191815; stroke-width: 2; paint-order: stroke; }
 .rec-layouts [aria-pressed="true"] { background: #cefa7218; color: var(--lime); }
@@ -232,7 +233,7 @@
 @container deck (min-width: 1150px) { .rec-deck-tools .rec-tool:not(:last-child) span { display: inline; } }
 
 /* Transport */
-.rec-footer { position: relative; grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 20px; padding: 0 18px; border-top: 1px solid var(--line); background: #171612; }
+.rec-footer { position: relative; grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr); align-items: center; gap: 20px; padding: 0 18px; border-top: 1px solid var(--line); background: #171612; }
 .rec-metrics { justify-self: end; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 .rec-transport { display: flex; align-items: center; gap: 10px; }
 .rec-transport em { font-style: normal; }

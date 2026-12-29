@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.9.1
+
+**Recording toolbar**
+
+- In Record, the six layout icons now fit inside their buttons with room above and below. Switching between Portrait and Landscape keeps the buttons in place.
+- Swap and Arrange now sit beside the layout buttons, even on wide screens.
+- The sound meter now leaves space beside Cancel when you resize the window.
+
 ## 2.9.0
 
 **Cancel a recording**

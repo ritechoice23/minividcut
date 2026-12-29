@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.9.0
+
+**Cancel a recording**
+
+- Made a mistake? Press **Cancel** beside **Stop & save** while you record or while paused. MiniVidCut asks first, then deletes what you just recorded and goes back to **Start recording**. Nothing is rendered or saved. It is also in the right-click menu of the recording bar.
+- If you were adding to an earlier recording, only the new part is deleted.
+- To make room, **Mark** and **Pause** show only their icons in windows up to 1400 pixels wide.
+
 ## 2.8.0
 
 **A bigger picture in Record**

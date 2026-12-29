@@ -100,7 +100,7 @@ export function health(session: Session, shown: string[]): Health {
   const { phase, progress, sources } = session
   if (phase === 'preparing') return { tone: 'good', text: 'Getting ready…' }
   if (phase === 'countdown') return { tone: 'good', text: 'Recording starts soon' }
-  if (phase === 'finalizing') return { tone: 'good', text: 'Saving your recording…' }
+  if (phase === 'finalizing') return { tone: 'good', text: session.canceling ? 'Canceling the recording…' : 'Saving your recording…' }
   const broken = sources.find(source => (shown.includes(source.id) || !isPicture(source.kind)) && (source.status === 'lost' || source.failure))
   if (phase === 'paused' && progress.paused) return { tone: 'warn', text: progress.paused }
   if (broken) return { tone: 'bad', text: `${broken.label} is disconnected` }

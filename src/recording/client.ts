@@ -48,6 +48,8 @@ export const recorder = {
   start: (countdown: number, silent: boolean, minimize: boolean, continueFrom?: string) => call('start', { countdown, silent, minimize, continueFrom: continueFrom ?? null }),
   pause: (paused: boolean) => call('pause', { paused }),
   stop: () => call('stop'),
+  /** Ends the take without saving it. `cancel` above is about echo. */
+  cancelTake: () => call('cancel_take'),
   dismiss: () => call('dismiss'),
   recover: (id: string) => call('recover', { id }),
   discard: (id: string) => call('discard', { id }),

@@ -59,6 +59,12 @@ export function useStartTake({ session, canStart, shown, capture, preferences, r
   }
 }
 
+/** Asked before a running take is thrown away. */
+export const cancelQuestion = (cancel: () => void): Question => ({
+  title: 'Cancel this recording?', body: 'What you just recorded is deleted for good. To keep it, use Stop & save.',
+  actions: [{ label: 'Keep recording', primary: true, run: () => {} }, { label: 'Cancel recording', run: cancel }],
+})
+
 /**
  * Closing the window while a take or a stream runs asks first. Once closing is agreed to, the
  * window closes when saving finishes, unless saving went wrong.

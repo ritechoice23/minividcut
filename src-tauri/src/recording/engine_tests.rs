@@ -257,6 +257,56 @@ fn a_canceled_countdown_leaves_nothing_behind() {
 }
 
 #[test]
+fn a_canceled_recording_is_not_saved_and_the_next_one_is() {
+    let studio = Studio::new(1, 1, (320, 180));
+    for paused in [false, true] {
+        studio.engine.start(0, false).unwrap();
+        studio.phase(Phase::Recording);
+        std::thread::sleep(Duration::from_millis(1200));
+        studio.engine.mark(false).unwrap();
+        if paused { studio.engine.pause(true).unwrap(); }
+        studio.engine.cancel_take().unwrap();
+        // Late or repeated commands change nothing.
+        studio.engine.pause(true).unwrap();
+        studio.engine.stop().unwrap();
+        studio.phase(Phase::Setup);
+        let view = studio.engine.snapshot();
+        assert!(view.saved.is_none() && view.problem.is_none() && view.marks.is_empty() && !view.canceling);
+        let out = studio.folder.path().join("out");
+        assert_eq!(std::fs::read_dir(out).unwrap().count(), 0, "files were left behind");
+    }
+    let saved = studio.record(Duration::from_millis(1200));
+    assert!(saved.duration > 0.9 && saved.duration < 2.5 && saved.note.is_none(), "{saved:?}");
+}
+
+#[test]
+fn canceling_a_continued_recording_keeps_the_first_part() {
+    let studio = Studio::new(1, 1, (320, 180));
+    let original = studio.record(Duration::from_millis(1200));
+    studio.engine.start_take(0, false, Some(original.path.to_string_lossy().into_owned())).unwrap();
+    studio.phase(Phase::Recording);
+    std::thread::sleep(Duration::from_millis(800));
+    studio.engine.cancel_take().unwrap();
+    studio.phase(Phase::Setup);
+    assert_eq!(studio.engine.snapshot().saved.unwrap().path, original.path);
+    only_file(&studio, &original);
+}
+
+#[test]
+fn canceling_after_the_encoder_restarted_removes_every_part() {
+    let studio = Studio::new(1, 1, (320, 180));
+    studio.engine.start(0, false).unwrap();
+    studio.phase(Phase::Recording);
+    std::thread::sleep(Duration::from_millis(1500));
+    studio.engine.crash.store(true, Relaxed);
+    until(|| studio.engine.snapshot().progress.rolled == 1);
+    studio.engine.cancel_take().unwrap();
+    studio.phase(Phase::Setup);
+    assert!(studio.engine.snapshot().saved.is_none());
+    until(|| studio.leftovers() == 0);
+}
+
+#[test]
 fn pausing_ten_times_leaves_no_gaps() {
     let studio = Studio::new(1, 1, (320, 180));
     studio.engine.start(0, false).unwrap();

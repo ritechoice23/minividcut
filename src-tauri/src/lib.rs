@@ -173,6 +173,7 @@ pub fn run() {
             recording::commands::recording_start,
             recording::commands::recording_pause,
             recording::commands::recording_stop,
+            recording::commands::recording_cancel_take,
             recording::commands::recording_dismiss,
             recording::commands::recording_recover,
             recording::commands::recording_discard,

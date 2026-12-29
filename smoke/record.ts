@@ -12,7 +12,7 @@ const one = (id: string, kind: Source['kind'], label: string, more: Partial<Sour
 }) as unknown as Source
 const full = { x: 0, y: 0, w: 1, h: 1 }
 const session = {
-  sequence: 1, phase: 'setup', monitoring: false, monitorLevel: 0, master: 0, shield: false, marks: [], countdown: 0, encoderCheck: { Ok: 'Test' },
+  sequence: 1, phase: 'setup', canceling: false, monitoring: false, monitorLevel: 0, master: 0, shield: false, marks: [], countdown: 0, encoderCheck: { Ok: 'Test' },
   sources: [one('p1', 'phone', 'Phone', { width: 1080, height: 1920 }), one('p1s', 'microphone', 'Phone microphone', { away: true, width: 0, height: 0 }), one('c1', 'camera', 'Desk camera'), one('m1', 'microphone', 'Desk mic', { width: 0, height: 0 })],
   scene: { revision: 1, tiles: [{ source: 'p1', rect: full, crop: full, zoom: 1, panX: .5, panY: .5, fit: false, mirror: false, circle: false, border: false }] },
   output: { resolution: 1080, portrait: false, fps: 30, quality: 'high', container: 'mp4', folder: 'C:/Videos', name: 'Take', separateTracks: false },
@@ -52,4 +52,5 @@ export const recording: Record<string, (args: any) => unknown> = {
   // A take is over as soon as it starts, saved under the name it was given.
   recording_start: () => rolling ? next({ phase: 'recording' }) : next({ saved: { fps: 30, path: `C:/Videos/${session.output.name}.mp4`, name: `${session.output.name}.mp4`, duration: 5, bytes: 1e6, width: 1920, height: 1080, note: null, marks: [1, 3], trackSources: [] } }),
   recording_stop: () => next({ phase: 'setup' }),
+  recording_cancel_take: () => next({ phase: 'setup' }),
 }

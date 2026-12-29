@@ -289,7 +289,7 @@
 .rec-status > svg { flex: none; }
 .rec-status.good:not(.active) > svg { color: var(--lime); }
 /* Smaller windows: the panels become drawers and the transport always stays. */
-@media (max-width: 1400px) { .rec-view { grid-template-columns: 228px minmax(0, 1fr) 270px; } .rec-center { padding: 0 14px 12px; } .rec-usage-open .disk { display: none; } }
+@media (max-width: 1400px) { .rec-view { grid-template-columns: 228px minmax(0, 1fr) 270px; } .rec-center { padding: 0 14px 12px; } .rec-usage-open .disk, .rec-mark em, .rec-pause em { display: none; } }
 @media (min-width: 2000px) { .rec-view { grid-template-columns: 300px minmax(0, 1fr) 340px; } }
 @media (max-width: 1120px) {
   .rec-view { grid-template-columns: 228px minmax(0, 1fr); }
@@ -305,13 +305,13 @@
   .rec-view.open-left .rec-side.left { visibility: visible; transform: none; }
   .rec-head-bar .rec-drawer.left { display: inline-grid; }
   .rec-footer { gap: 14px; padding: 0 14px; }
-  .rec-transport em { display: none; }
   .rec-card { flex-wrap: wrap; }
   .rec-card > .ui-icon:last-child { position: absolute; top: 12px; right: 12px; }
   .rec-card > div { flex: 1 1 70%; }
   .rec-transport { gap: 8px; }
   .rec-record { padding: 0 14px; }
 }
+@media (max-width: 860px) { .rec-cancel em { display: none; } }
 /* Short windows: the picture comes first, so what is around it stays on one line and gets slimmer. */
 @media (max-height: 760px) {
   .rec-deck { flex-wrap: nowrap; }

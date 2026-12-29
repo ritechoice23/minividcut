@@ -75,6 +75,8 @@ export type Usage = { cpu: number; memory: number; total: number; writing: numbe
 export type Session = {
   sequence: number
   phase: Phase
+  /** The take being closed is thrown away, not saved. */
+  canceling: boolean
   sources: Source[]
   scene: { revision: number; tiles: Tile[] }
   output: Output

@@ -414,6 +414,12 @@ pub(crate) async fn recording_stop(engine: Shared<'_>) -> Reply {
     off_thread(engine, |engine| engine.stop()).await
 }
 
+/// Ends the take without saving it. Its files are deleted.
+#[tauri::command]
+pub(crate) async fn recording_cancel_take(engine: Shared<'_>) -> Reply {
+    off_thread(engine, |engine| engine.cancel_take()).await
+}
+
 #[tauri::command]
 pub(crate) async fn recording_dismiss(engine: Shared<'_>) -> Reply {
     engine.dismiss()

@@ -193,6 +193,8 @@ test('the status line names the most urgent problem', () => {
   assert.match(studio.health({ ...session, progress: { ...session.progress, secondsLeft: 200 } }, ['a']).text, /Disk almost full/)
   assert.match(studio.health({ ...session, progress: { ...session.progress, late: 90 } }, ['a']).text, /falling behind/)
   assert.equal(studio.health({ ...session, phase: 'setup' }, ['a']).text, 'Ready to record')
+  assert.match(studio.health({ ...session, phase: 'finalizing' }, ['a']).text, /Saving/)
+  assert.match(studio.health({ ...session, phase: 'finalizing', canceling: true }, ['a']).text, /Canceling/)
 })
 
 test('Record joins the other tabs only where recording works', () => {

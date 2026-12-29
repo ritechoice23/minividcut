@@ -233,6 +233,8 @@ The file is larger, and to continue a recording you have to record the same soun
 - Ctrl + Shift + F9 stops the recording from any app and Ctrl + Shift + F10 marks a moment, on every system. In a Wayland session the desktop itself passes the keys on, may ask you to allow them the first time you open Record, and lets you choose others in its settings. A desktop without that feature, or a no, keeps the window in view so you can stop from it. The Mac keys are checked only by the build, not on a Mac.
 - **Pause** holds the take; **Continue** after stopping carries on into the same file
   rather than starting a new one.
+- **Cancel** ends the recording without saving it. MiniVidCut asks first, then deletes what was
+  recorded and is ready to start again. If you were continuing an earlier recording, that one stays as it was.
 - The bar at the bottom shows how the recording is going, with the folder it is saved in under it.
   Click the folder to change it, or to open it during a recording.
 - The activity corner shows what the recording is costing: processor and memory, and the

@@ -180,9 +180,14 @@ export async function runSmoke() {
   check('opens a clip in Edits', inEdits, inEdits)
 
   // Search by picture: get a model, wait for the footage, find a shot and put it on the timeline.
-  labelled('Media')?.click(); button('Media')?.click(); await wait(300)
-  button('Set up')?.click(); await wait(200)
-  labelled('Download SigLIP 2')?.click()
+  // An edit that is still opening puts its first panel back, so Media is pressed until it stays open.
+  await until(() => {
+    const media = button('Media', document.querySelector('.edits-view') ?? undefined)
+    if (media?.getAttribute('aria-pressed') === 'false') media.click()
+    return button('Set up')
+  })
+  button('Set up')?.click()
+  ;(await until(() => labelled('Download SigLIP 2')))?.click()
   const box = await until(() => document.querySelector<HTMLInputElement>('[aria-label="Search shots and files"]'))
   if (box) {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, 'a red car')

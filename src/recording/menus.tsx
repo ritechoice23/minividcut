@@ -2,7 +2,7 @@ import { MOD } from '../shared/keys.ts'
 import {
   ArrowLeftRight, AudioLines, ChevronsUp, Circle, Copy, Crop, EarOff, Expand, Eye, EyeOff, Flag, FlipHorizontal2, FolderOpen, Gauge, Headphones, LayoutGrid, Maximize, Mic, MicOff,
   Monitor, MonitorUp, MousePointer2, Move, Paintbrush, Pause, Pencil, Play, Plus, RectangleHorizontal, RectangleVertical, RefreshCw, RotateCcw, RotateCw,
-  Settings2, ShieldCheck, Square, SquareStack, Trash2, Undo2, Video, Volume2, VolumeX, WandSparkles, Waves,
+  Settings2, ShieldCheck, Square, SquareStack, Trash2, Undo2, Video, Volume2, VolumeX, WandSparkles, Waves, X,
 } from 'lucide-react'
 import type { MenuItem } from '../ContextMenu'
 import { isFull, PRESETS, turnBy, type Preset } from './layout'
@@ -25,7 +25,7 @@ export type MenuContext = {
   boost: (id: string, boost: number) => void; level: (id: string, on: boolean) => void; alone: (id: string) => void; muteAll: (muted: boolean) => void
   master: (gain: number) => void; monitor: (on: boolean) => void; canMonitor: boolean; hear: (ids: string[], on: boolean) => void
   choose: (preset: Preset) => void; showAlone: (id: string) => void; layout: () => void; swap: () => void; orient: (portrait: boolean) => void; fullScreen: () => void
-  start: () => void; stop: () => void; pause: (paused: boolean) => void; mark: (undo?: boolean) => void; folder: () => void; reveal: () => void
+  start: () => void; stop: () => void; cancelTake: () => void; pause: (paused: boolean) => void; mark: (undo?: boolean) => void; folder: () => void; reveal: () => void
   shield: (on: boolean) => void; setMinimize: (on: boolean) => void; recommended: () => void
 }
 
@@ -197,6 +197,7 @@ function transport(c: MenuContext): MenuItem[] {
     [
       { label: phase === 'paused' ? 'Resume' : 'Pause', icon: phase === 'paused' ? <Play size={S} /> : <Pause size={S} />, run: () => c.pause(phase === 'recording') },
       { label: 'Stop and save', icon: <Square size={S} />, shortcut: c.capture.globalKeys ? 'Ctrl Shift F9' : undefined, run: c.stop },
+      { label: 'Cancel recording…', icon: <X size={S} />, run: c.cancelTake },
     ],
     [{ label: 'Open folder', icon: <FolderOpen size={S} />, run: c.reveal }],
   )

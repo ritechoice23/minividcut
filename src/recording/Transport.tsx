@@ -11,7 +11,7 @@ import type { Session } from './types'
 
 export type TransportActions = {
   studioVoice: (track: number) => void
-  mark: () => void; continueTake: () => void; start: () => void; stop: () => void; pause: (paused: boolean) => void; countdown: (seconds: number) => void
+  mark: () => void; continueTake: () => void; start: () => void; stop: () => void; cancel: () => void; pause: (paused: boolean) => void; countdown: (seconds: number) => void
   chooseFolder: () => void; reveal: () => void; openInClips: () => void; edit: () => Promise<void>; dismiss: () => void
   recover: (id: string) => Promise<void>; discard: (id: string) => void
 }
@@ -66,9 +66,9 @@ function Result({ session: { saved, problem, phase }, actions, canStart }: { ses
 }
 
 /** What is left to encode once recording stops. The file is whole only when this reaches the end. */
-function Saving({ session: { phase, progress, output } }: { session: Session }) {
+function Saving({ session: { phase, canceling, progress, output } }: { session: Session }) {
   const peak = useRef(0)
-  if (phase !== 'finalizing') { peak.current = 0; return null }
+  if (phase !== 'finalizing' || canceling) { peak.current = 0; return null }
   peak.current = Math.max(peak.current, progress.waiting)
   const estimate = finishingEstimate(peak.current, progress.waiting, output.fps)
   const known = estimate.known
@@ -111,8 +111,9 @@ export function Transport({ session, status, countdown, canStart, actions }: {
         {active ? <button type="button" className="rec-record red" title={capture.globalKeys ? "Ctrl + Shift + F9 works from any app" : "Stop and save"} onClick={actions.stop}><Square size={16} /> Stop & save</button>
           : phase === 'countdown' ? <button type="button" className="rec-record red" onClick={actions.stop}><X size={16} /> Cancel</button>
             : <button type="button" className="rec-record" disabled={!setup || !canStart} onClick={actions.start}>
-              {setup ? <><span className="rec-dot" /> Start recording</> : <><LoaderCircle size={16} className="spin" /> {phase === 'finalizing' ? 'Saving…' : 'Getting ready…'}</>}
+              {setup ? <><span className="rec-dot" /> Start recording</> : <><LoaderCircle size={16} className="spin" /> {session.canceling ? 'Canceling…' : phase === 'finalizing' ? 'Saving…' : 'Getting ready…'}</>}
 </button>}
+        {active && <button type="button" className="ui-button rec-cancel" aria-label="Cancel recording" title="Cancel without saving" onClick={actions.cancel}><X size={16} /><em>Cancel</em></button>}
         {setup && <span className="rec-timer"><Timer size={16} aria-hidden="true" />
           <Choice inline label="Countdown before recording" title="Countdown before recording" value={countdown} onChange={actions.countdown}
             options={[{ value: 0, label: 'Off' }, { value: 3, label: '3s' }, { value: 5, label: '5s' }]} /></span>}

@@ -286,6 +286,8 @@ pub(crate) struct Progress {
 
 struct State {
     phase: Phase,
+    /// Set with `Phase::Finalizing` when the take is to be deleted instead of saved.
+    canceling: bool,
     sources: Vec<Source>,
     scene: Scene,
     output: Output,
@@ -384,6 +386,8 @@ pub(crate) struct SourceView {
 pub(crate) struct Snapshot {
     sequence: u64,
     pub phase: Phase,
+    /// The take being closed is thrown away, not saved.
+    canceling: bool,
     pub sources: Vec<SourceView>,
     scene: Scene,
     pub output: Output,
@@ -461,6 +465,7 @@ impl State {
         Snapshot {
             sequence: self.sequence,
             phase: self.phase,
+            canceling: self.canceling,
             sources: sources.collect(),
             scene: self.scene.clone(),
             output: self.output.clone(),
@@ -650,7 +655,11 @@ impl State {
         (self.phase == Phase::Setup).then_some(()).ok_or_else(|| "Finish this recording first.".into())
     }
 
+    /// Only a running take pauses. One that was just stopped or canceled stays that way.
     fn pause(&mut self, reason: Option<String>) {
+        if self.phase != Phase::Recording {
+            return;
+        }
         self.phase = Phase::Paused;
         self.progress.paused = reason;
     }
@@ -791,6 +800,7 @@ impl Engine {
             progress: Progress::default(),
             encoder_check: None,
             ending: None,
+            canceling: false,
             saved: None,
             problem: None,
             unfinished: Vec::new(),
@@ -1652,6 +1662,21 @@ impl Engine {
         })
     }
 
+    /// Throws the running take away: nothing is encoded, joined or saved. A recording that was
+    /// being continued stays as it was. Does nothing to a take that is already being saved.
+    pub fn cancel_take(&self) -> Result<Snapshot, String> {
+        if !lock(&self.state).capturing() {
+            return self.cancel();
+        }
+        self.change(|state| {
+            if state.capturing() {
+                state.canceling = true;
+                state.end(None);
+            }
+            Ok(())
+        })
+    }
+
     pub fn dismiss(&self) -> Result<Snapshot, String> {
         self.change(|state| {
             (state.saved, state.problem) = (None, None);
@@ -1881,7 +1906,14 @@ impl Engine {
                 machine::awake(busy);
                 awake = busy;
             }
-            if plan.phase == Phase::Finalizing {
+            if plan.phase == Phase::Finalizing && active.is_some() && lock(&self.state).canceling {
+                last = None;
+                (total, late, taken) = (0, 0, 0);
+                (born, quick) = (std::time::Instant::now(), 0);
+                let (current, opening, before) = (active.take(), roll.take(), std::mem::take(&mut earlier));
+                let engine = self.clone();
+                let _ = std::thread::Builder::new().name("recording-cancel".into()).spawn(move || engine.throw_away(current, opening, before));
+            } else if plan.phase == Phase::Finalizing {
                 // A new encoder still opening is waited for, so what was held goes into it.
                 if let Some(open) = roll.take() {
                     if let Ok(Ok(next)) = open.opened.recv_timeout(Duration::from_secs(15)) {
@@ -2232,6 +2264,37 @@ impl Engine {
         Ok(())
     }
 
+    /// Stops the encoder where it is and deletes everything the canceled take wrote.
+    fn throw_away(&self, current: Option<(Take, Writer)>, opening: Option<Roll>, earlier: Vec<Earlier>) {
+        let mut previous = None;
+        if let Some((mut take, writer)) = current {
+            writer.abort();
+            previous = take.previous.take();
+            take.discard();
+        }
+        let _ = self.change(|state| {
+            state.canceling = false;
+            state.ending = None;
+            state.saved = previous;
+            state.progress = Progress::default();
+            state.marks.clear();
+            state.close_tracks();
+            state.phase = Phase::Setup;
+            Ok(())
+        });
+        // Parts from an encoder that gave out may still be opening or closing. Nobody has to wait for them.
+        if let Some(Ok(Ok((take, writer)))) = opening.map(|open| open.opened.recv_timeout(Duration::from_secs(60))) {
+            writer.abort();
+            take.discard();
+        }
+        for closed in earlier.into_iter().filter_map(|job| job.join().ok()) {
+            match closed.result {
+                Ok(part) => part.discard(),
+                Err(_) => if let Ok(take) = Take::open(&closed.folder) { take.discard() },
+            }
+        }
+    }
+
     fn save(&self, take: Take, writer: Writer, frames: u64, earlier: Vec<Earlier>) {
         // Whatever the encoder had not reached when the recording stopped is encoded now, and
         // the window is told how much is left. It gives up only if it stops making headway.
@@ -2245,7 +2308,7 @@ impl Engine {
         let (mut sealed, mut layout, mut lost) = (Vec::new(), Vec::new(), false);
         for job in earlier {
             match job.join() {
-                Ok(Closed { expected, result }) => match result {
+                Ok(Closed { expected, result, .. }) => match result {
                     Ok(part) => { layout.push((expected, part.frames)); sealed.push(part); }
                     Err(_) => { layout.push((expected, 0)); lost = true; }
                 },
@@ -2326,6 +2389,7 @@ struct Roll {
 
 /// A part that was closed behind the recording, with the frames it was sent.
 struct Closed {
+    folder: PathBuf,
     expected: u64,
     result: Result<Sealed, String>,
 }
@@ -2335,7 +2399,7 @@ type Earlier = std::thread::JoinHandle<Closed>;
 /// Lets a part whose encoder gave out finish, as far as it can, and seals what it holds.
 fn close_part(take: Take, writer: Writer, frames: u64) -> Closed {
     let _ = writer.finish_with(Duration::from_secs(120), |_| {});
-    Closed { expected: frames, result: take.seal(frames) }
+    Closed { folder: take.folder.clone(), expected: frames, result: take.seal(frames) }
 }
 
 #[derive(Default)]

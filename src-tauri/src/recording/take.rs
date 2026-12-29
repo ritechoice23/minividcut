@@ -303,6 +303,13 @@ pub(super) struct Sealed {
     pub expected: u64,
 }
 
+impl Sealed {
+    /// Removes a part whose recording was canceled.
+    pub fn discard(self) {
+        self.take.discard();
+    }
+}
+
 /// Kept beside the parts, so marks survive a crash too.
 pub(super) fn keep_marks(folder: &Path, marks: &[f64]) -> std::io::Result<()> {
     replace(&folder.join(MARKS), &serde_json::to_vec(marks)?)

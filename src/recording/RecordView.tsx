@@ -27,7 +27,7 @@ import { usePhonePairing } from './usePhonePairing'
 import { useRecorderSession, useRecorderStartup } from './useRecorderSession'
 import { useRecordPreferences } from './useRecordPreferences'
 import { useScenes, useSceneSync } from './useScenes'
-import { useCloseGuard, useMarkShortcut, useStartTake } from './useTake'
+import { cancelQuestion, useCloseGuard, useMarkShortcut, useStartTake } from './useTake'
 import { useWindowsMode } from './useWindowsMode'
 import { Transport, type TransportActions } from './Transport'
 import { StudioVoice, type VoiceSource } from './StudioVoice'
@@ -202,7 +202,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
       const saved = session.saved
       if (saved) setVoice({ path: saved.path, initialTrack: track, labels: ['Mix', ...saved.trackSources.map(([, label]) => label)] })
     },
-    mark: () => mark(), start: () => start(), continueTake: () => start(true), stop, pause: paused => void run(recorder.pause(paused)), countdown: countdown => remember({ countdown }),
+    mark: () => mark(), start: () => start(), continueTake: () => start(true), stop, cancel: () => setQuestion(cancelQuestion(() => void run(recorder.cancelTake()))), pause: paused => void run(recorder.pause(paused)), countdown: countdown => remember({ countdown }),
     chooseFolder: () => void chooseFolder(), reveal: () => void recorder.reveal().catch(problem => setError(reason(problem))),
     openInClips: () => { if (session.saved) onOpenInClips(session.saved.path, session.saved.marks, session.saved.duration) }, edit: async () => { if (session.saved) await onEdit(session.saved.path, session.saved.marks).catch(problem => setError(reason(problem))) },
     dismiss: () => { if (error) setError(''); else void run(recorder.dismiss()) },
@@ -228,7 +228,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     alone: id => sounds.forEach(source => { if (source.muted !== (source.id !== id)) sourceActions.mix(source.id, source.gain, source.id !== id) }),
     muteAll: muted => sounds.forEach(source => { if (source.muted !== muted) sourceActions.mix(source.id, source.gain, muted) }),
     master: sourceActions.master, monitor: sourceActions.monitor, hear: sourceActions.hear, canMonitor: Boolean(listening.output) && !wouldEcho(before, listening), choose: stageActions.choose, showAlone: stageActions.alone, layout: stageActions.layout, swap: stageActions.swap, orient: stageActions.orient,
-    fullScreen: () => void frame.current?.requestFullscreen(), start: () => start(), stop, pause: transportActions.pause, mark, folder: transportActions.chooseFolder, reveal: transportActions.reveal,
+    fullScreen: () => void frame.current?.requestFullscreen(), start: () => start(), stop, cancelTake: transportActions.cancel, pause: transportActions.pause, mark, folder: transportActions.chooseFolder, reveal: transportActions.reveal,
     shield: inspectorActions.shield, setMinimize: inspectorActions.minimize, recommended: inspectorActions.recommended,
   }
   const openMenu = (event: MouseEvent) => {
@@ -258,7 +258,7 @@ export function RecordView({ hidden, titleHost, exporting, renameSignal, onOpenI
     {titleHost && !hidden && createPortal(<ProjectTitle name={session.output.name} disabled={active} renameSignal={renameSignal}
       onRename={name => { if (name.trim()) setOutput({ name: name.trim() }) }} />, titleHost)}
     {titleHost && hidden && active && createPortal(<div className="rec-pill" role="status">
-      <button type="button" onClick={onShow} title="Go to the recording">● {phase === 'finalizing' ? 'Saving…' : phase === 'paused' ? 'Paused' : 'Recording'} <span>{clockLabel(seconds)}</span></button>
+      <button type="button" onClick={onShow} title="Go to the recording">● {session.canceling ? 'Canceling…' : phase === 'finalizing' ? 'Saving…' : phase === 'paused' ? 'Paused' : 'Recording'} <span>{clockLabel(seconds)}</span></button>
       {phase !== 'finalizing' && <button type="button" onClick={stop}><Square size={12} /> Stop & save</button>}</div>, titleHost)}
     <section className={`rec-view${drawer ? ` open-${drawer}` : ''}`} hidden={hidden} aria-label="Record" onContextMenu={openMenu}>
       <Sources session={pendingArea ? { ...session, sources: session.sources.filter(item => item.id !== pendingArea) } : session} inputs={inputs} outputs={outputs} listening={listening} shown={shown} hiding={hiding} selected={selected} cropped={cropped} screenSupported={screenSupported} scanning={scanning}

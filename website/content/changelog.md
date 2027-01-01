@@ -1,5 +1,28 @@
 # Changelog
 
+## 3.1.0
+
+**Go live on YouTube without a stream key**
+
+- In Record, open **Live**, choose **Add**, tick your YouTube channel and type a title. MiniVidCut creates the stream on YouTube and ends it when you stop.
+- Add a description if you want one, and choose Public, Unlisted or Private. Use the pencil to change these before the next stream.
+- Stream on several channels at once, next to Twitch, Facebook or any other service you add with a stream URL and key.
+- The first time on each channel, choose **Allow live** and sign in to Google again. Google has not approved this permission yet, so it may warn that it hasn't verified MiniVidCut. You can keep using a stream URL and key instead.
+- Live streaming must be turned on for the channel at youtube.com/features.
+
+**Edits**
+
+- A new edit opens on an empty timeline, and the first files you add go straight onto it.
+- The Export window starts with size, frame rate and **Save to computer**. Posting is behind one switch, and an empty title or description is written from the speech.
+
+**Small windows**
+
+- Home, Settings, Clips, Edits and Record fit more into a small window, and the Clips preview stays visible.
+
+**Privacy policy**
+
+- It now says how Google data is protected, how long it is kept and how to delete it.
+
 ## 3.0.0
 
 **Styles that hold more**

@@ -11,19 +11,17 @@ import { EditTimeline, timelineTotal, type TimelineView } from './EditTimeline'
 import { ContextMenu, type MenuState } from './ContextMenu'
 import {
   editDuration, findItem, isVisual,
-  newEdit, removeMedia,
+  removeMedia,
   setEditName, setFormat, topVisualAt,
   trackHasWords, trackWords,
   type EditDocument, type EditMeta,
 } from './edit-doc.ts'
 import { editCapabilities } from './edit-capabilities.ts'
 import {GUIDES,type Guide} from './edit-guides'
-import {briefPrompt,type Brief} from './edit-brief'
 import {EditRail,type Shelf} from './EditShelf'
 import {selectionIds} from './edit-precision'
 import { useDirector } from './useDirector'
 import { Conversation, Scope, Strip } from './EditDirector'; import { ReviewBar } from './edits/ReviewBar'
-import { datedName } from './projects.ts'
 import type { CaptionCue } from './captions'
 import type { Preferences } from './preferences'
 import { useEditSession } from './edits/useEditSession.ts'
@@ -34,7 +32,7 @@ import { proposalActions } from './edits/proposals.ts'
 import { assetPicker } from './edits/pick-asset.ts'
 import { usePreviewChanges } from './edits/usePreviewChanges.ts'
 import { useAssistantRequests } from './edits/useAssistantRequests.ts'
-import { chooseMedia, useEditMedia, useMediaPeaks, useMissingMedia } from './edits/useEditMedia.ts'
+import { useEditMedia, useMediaPeaks, useMissingMedia } from './edits/useEditMedia.ts'
 import { mediaMenu, openEditMenu, type EditMenuContext } from './edits/edit-menus'
 import { useFollowPlayhead, useReveal, useStalePick } from './edits/usePlayheadView'
 import { EditInspectorPane } from './edits/EditInspectorPane'
@@ -44,8 +42,7 @@ import { VideoSet } from './edits/VideoSet'
 import { EditCrumbs, EditSaveState } from './edits/EditTitleBar'; import { EditExport } from './edits/EditExportWindow'; import { VoiceLines } from './edits/VoiceLines'
 import { EditViewer } from './edits/EditViewer'
 import { StyleReview, type Proposal } from './edits/StyleReview'
-import { EditEmpty, NewEditDialog } from './edits/EditStart'
-import { message } from './edits/edits-format.ts'
+import { EditEmpty } from './edits/EditStart'
 import { EditFileDrop } from './edits/EditFileDrop'; import { exportBlock, libraryBlock, type Showing } from './edits/blocked.ts'
 import { assistSelection, everyItem, nextMulti, pickedRangeOf, pickWordAt, zoomViewBy } from './edits/edit-selection.ts'
 
@@ -175,7 +172,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   useEffect(() => {
     if (!request || request.token <= handled.current) return
     handled.current = request.token
-    if (request.kind === 'new') setBriefing(true)
+    if (request.kind === 'new') startEdit()
     else if (request.kind === 'clip') {
       setNotice('')
       setSwitcher(false)
@@ -188,16 +185,13 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     else void removeEdit(request.id)
   }, [request])
 
-  /** "Edit a video" on the home screen: choose the files first, then open an edit holding them. */
-  const [briefing,setBriefing]=useState(false)
-  const startFromFiles = async (brief: Brief | null = null, dropped?: string[]) => {
-    const paths = dropped ?? await chooseMedia('Choose what to edit').catch(error => { setNotice(message(error)); return [] })
-    if (!paths.length) return
-    const title = datedName('Edit')
-    startEdit(title, brief ? setFormat(newEdit({ id: crypto.randomUUID(), name: title, now: Date.now() }), brief.format) : undefined)
-    await addPaths(paths, true)
-    const started = docRef.current
-    if (brief && able.assistant.on && started) setFirstPass({ id: started.id, text: briefPrompt(brief) })
+  // With no edits yet, opening the tab starts one, so there is always a timeline to work on.
+  useEffect(() => { if (!hidden && !docRef.current && !list.length) startEdit() }, [hidden, doc, list.length])
+
+  /** Files dropped while no edit is open start one that holds them. */
+  const startFromFiles = async (paths: string[]) => {
+    startEdit()
+    await addPaths(paths)
   }
 
   // ----------------------------------------------------------------- derived
@@ -276,7 +270,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const crumbs = crumbHost && !hidden ? createPortal(
     <EditCrumbs doc={doc} list={list} locked={!!run||!!review} onRename={name => { if (doc) commit(setEditName(doc, name), 'rename') }}
       switcher={switcher} setSwitcher={setSwitcher} confirmDelete={confirmDelete} setConfirmDelete={setConfirmDelete}
-      onDelete={id => void removeEdit(id)} onOpen={id => void open_(id)} onNew={() => setBriefing(true)} />, crumbHost) : null
+      onDelete={id => void removeEdit(id)} onOpen={id => void open_(id)} onNew={() => startEdit()} />, crumbHost) : null
 
   const heading = titleHost && !hidden ? createPortal(<EditSaveState doc={doc} saveState={saveState} onRetry={flushPending} />, titleHost) : null
 
@@ -287,7 +281,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
   const { highlight, changeNotes } = usePreviewChanges(review, before, run, selected)
   const frameBand=run?.frame&&!run.before?{at:run.frame.at,until:run.frame.until}:null
   const timelinePeaks=useMemo(()=>doc?Object.fromEntries(doc.media.map(m=>[m.id,peaks[doc.id+':'+m.path]])):{},[doc,peaks])
-  const { keep, requestEdit, setFirstPass, firstRequest } = useAssistantRequests({ doc, docRef, run, review, adding, transcribing, scope, director, commit, undo, redo, setLibrary, saveVersion })
+  const { keep, requestEdit } = useAssistantRequests({ docRef, run, scope, director, commit, undo, redo, setLibrary, saveVersion })
   const panelDoc=run?.draft??doc
   const showing:Showing={preview:!!run,arriving:!!run?.stream,before:!!run?.before,proposal:!!review,locks:director.pins.length}; const panelBlocked=libraryBlock(showing,library)
   const bin=panelDoc?<EditLibrary panel={shelf??'Media'} key={panelDoc.id+String(hidden)} onTake={(path,credit)=>void placeTake(path,credit)} onStyle={able.assistant.on?recipe=>{setLibrary(undefined);director.style(recipe,scope)}:previewStyle} pick={pickAsset} doc={panelDoc} apply={applyEdit} seek={seek} time={time} selectedItem={findItem(panelDoc,selected)??(shelf!=='Captions'?topVisualAt(panelDoc,time):undefined)} fromClips={fromClipsInfo} transcribing={transcribing} adding={adding}
@@ -301,10 +295,9 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
     {crumbs}
     {heading}
     {exportKey}
-    {briefing&&<NewEditDialog assistant={able.assistant.on} adding={adding} onClose={()=>setBriefing(false)} onStart={brief=>void startFromFiles(brief)} onSkip={()=>startEdit()} />}
 
     {!doc
-      ? <EditEmpty assistant={able.assistant.on} adding={adding} onStart={brief => void startFromFiles(brief)} onSkip={() => startEdit()} onHome={onOpenProjects} />
+      ? <EditEmpty onNew={() => startEdit()} onHome={onOpenProjects} />
       : <>
         <EditRail tab={shelf} chat={able.assistant.on?()=>setLibrary(undefined):undefined} hide={able.styles.on?[]:['Styles']} choose={name=>{if(review){setNotice('Resolve this preview before using the library.');return}setLibrary(shelf===name&&able.assistant.on?undefined:name)}}/>
 
@@ -323,7 +316,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             panel:library?<>{panelBlocked&&<button className="button small outline" onClick={()=>setLibrary(undefined)}>Back to AI to resolve the preview or locks</button>}{panelBlocked&&<p className="panel-why" role="status">{panelBlocked}</p>}
             {run&&!panelBlocked&&<button className="button small outline" onClick={()=>setLibrary(undefined)}>{director.error||'Editing preview · Back to AI'}</button>}
             <div className="cut-panel" inert={!!panelBlocked}>{bin}</div></>:undefined,
-            ask:requestEdit,pass:firstRequest,
+            ask:requestEdit,
             chat:<Conversation d={director} scope={scope}/>,review:<ReviewBar d={director} doc={doc} keep={keep}/>,add:()=>void addFiles(),
             scope:<Scope d={director} doc={screen??doc} scope={scope} select={select}/>
           }} seed={seed} key={doc.id} onPreview={showDraft} onStyle={previewStyle} doc={run?.draft??doc} selected={selected} time={time} selection={aiSelection} peaks={timelinePeaks} focusSignal={askSignal}
@@ -357,7 +350,7 @@ export function EditsView({ hidden, titleHost, crumbHost, actionHost, fromClips,
             onSelectMany={selectMany} onMarkerMenu={(id,event)=>setMenu(markerMenu(event,id,{doc:targetDoc,apply:applyEdit,remove:id=>act('remove-marker',{id})}))} onMarker={(id,what)=>{const marker=doc.markers?.find(m=>m.id===id);if(!marker)return;if(what==='remove')act('remove-marker',{id});else{const label=window.prompt('Marker name',marker.label);if(label!==null)act('rename-marker',{at:marker.at,label:label.trim()})}}} />}
         </div>
       </>}
-    <EditFileDrop hidden={hidden} doc={doc} blocked={review ? 'Resolve this preview before adding files.' : run ? 'Keep or discard the preview before adding files.' : adding ? 'Wait for the last files to finish loading.' : ''} say={hint} add={addPaths} start={paths => void startFromFiles(null, paths)} />
+    <EditFileDrop hidden={hidden} doc={doc} blocked={review ? 'Resolve this preview before adding files.' : run ? 'Keep or discard the preview before adding files.' : adding ? 'Wait for the last files to finish loading.' : ''} say={hint} add={addPaths} start={paths => void startFromFiles(paths)} />
     {notice && <div className="edit-toast" role="status"><span>{notice}</span>
       <button type="button" className="icon-button compact" aria-label="Dismiss" onClick={() => setNotice('')}><X size={12} aria-hidden="true" /></button></div>}
     <ContextMenu menu={menu} onClose={() => setMenu(null)} />

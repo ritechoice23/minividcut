@@ -1,53 +1,36 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { save } from '@tauri-apps/plugin-dialog'
-import { Copy, Plus, Trash2 } from 'lucide-react'
+import { Sparkles } from 'lucide-react'
 import { editDuration, type EditDocument } from '../edit-doc.ts'
 import { creditLines } from '../edit-credits'
-import { DESCRIPTION_LIMIT, MAX_THUMBS, MAX_THUMB_TITLE, postText, putThumb, readTags, setPost, setThumbs, TITLE_LIMIT, type Post, type PostProblem, type Thumb } from '../edit-post.ts'
+import { DESCRIPTION_LIMIT, descriptionText, putThumb, setPost, TITLE_LIMIT, type Post, type Thumb } from '../edit-post.ts'
 import { drawThumb, thumbFile } from '../edit-thumbnail'
-import { Choice, Slider, Toggle } from '../ui/controls'
+import type { Preferences } from '../preferences'
+import { Slider } from '../ui/controls'
 import { clock, message } from './edits-format.ts'
+import { canWriteUnasked, writePost } from './write-post.ts'
 import './post.css'
 
 type Apply = (next: EditDocument, label: string, run?: string) => boolean
 
-/** Up to three thumbnails. The picked one is shown, can be changed, and is the one YouTube gets. */
-export function Thumbnails({ doc, time, apply, say, picked, pick }: { doc: EditDocument; time: number; apply: Apply; say: (text: string) => void; picked?: string; pick: (id: string) => void }) {
+/** The thumbnail YouTube gets, and the moment of the video it shows. Its design is changed by asking the assistant. */
+export function Thumbnail({ doc, thumb, apply, say, pick }: { doc: EditDocument; thumb: Thumb; apply: Apply; say: (text: string) => void; pick: (id: string) => void }) {
   const list = doc.thumbs ?? []
-  const thumb = list.find(entry => entry.id === picked) ?? list[0]
-  const length = editDuration(doc)
-  // Open for a thumbnail without words yet, and then as the person leaves it.
-  const [changing, change] = useState(!list[0]?.title)
-  const add = () => {
-    try { const made = putThumb(doc, undefined, { back: doc.format === 'portrait' ? 'blur' : 'frame' }, Math.min(time, Math.max(0, length - 0.05))); if (apply(made.doc, 'Add a thumbnail')) pick(made.id) } catch (error) { say(message(error)) }
+  const last = Math.max(0.1, editDuration(doc) - 0.05)
+  const move = (at: number) => {
+    // The one suggested at first is kept with the edit once it is changed.
+    const { id, ...design } = thumb
+    const kept = list.some(entry => entry.id === id)
+    const made = putThumb(doc, kept ? id : undefined, kept ? { at } : { ...design, at })
+    if (apply(made.doc, 'Change the thumbnail', `thumb${made.id}at`)) pick(made.id)
   }
-  const set = (patch: Partial<Thumb>) => { if (thumb) apply(putThumb(doc, thumb.id, patch).doc, 'Change the thumbnail', `thumb${thumb.id}${Object.keys(patch)[0]}`) }
   return <section aria-label="Thumbnail">
-    <div className="post-head"><h3>Video and thumbnail</h3>
+    <div className="post-head"><h3>Thumbnail</h3>
       {list.length > 1 && <div className="ui-tabs">{list.map((entry, at) => <button key={entry.id} type="button" aria-pressed={entry === thumb} aria-label={`Thumbnail ${at + 1}`} onClick={() => pick(entry.id)}>{at + 1}</button>)}</div>}
-      {list.length > 0 && list.length < MAX_THUMBS && <button type="button" className="text-button" onClick={add}><Plus size={14} aria-hidden="true" /> Another</button>}
     </div>
-    {!thumb ? <div className="post-empty"><p>Start with the picture at {clock(time)}, then add a few large words.</p>
-      <button type="button" className="button primary small" disabled={!length} onClick={add}>Make a thumbnail</button></div>
-      : <>
-        <ThumbView key={thumb.id} doc={doc} thumb={thumb} say={say} />
-        <details className="post-more" open={changing} onToggle={event => change(event.currentTarget.open)}><summary>Change this thumbnail</summary>
-        <label className="post-field">Words on it<input value={thumb.title} maxLength={MAX_THUMB_TITLE} placeholder="Two to five words" onChange={event => set({ title: event.target.value })} /></label>
-        <Slider label="Moment" shown={clock(thumb.at)} min={0} max={Math.max(0.1, length - 0.05)} step={0.1} value={Math.min(thumb.at, length)} onChange={at => set({ at })} />
-        <div className="post-pair">
-          <Choice label="Words go" value={thumb.place} options={[{ value: 'left', label: 'On the left' }, { value: 'right', label: 'On the right' }, { value: 'bottom', label: 'Along the bottom' }]} onChange={place => set({ place })} />
-          <Choice label="Behind" value={thumb.back.startsWith('#') ? 'color' : thumb.back} options={[{ value: 'frame', label: 'The picture' }, { value: 'blur', label: 'The picture, blurred' }, { value: 'color', label: 'A color' }]} onChange={back => set({ back: back === 'color' ? '#1f2430' : back })} />
-        </div>
-        <div className="post-colors">
-          <label>Words<input type="color" value={thumb.color} onChange={event => set({ color: event.target.value })} /></label>
-          <label>Bar<input type="color" value={thumb.accent} onChange={event => set({ accent: event.target.value })} /></label>
-          {thumb.back.startsWith('#') && <label>Behind<input type="color" value={thumb.back} onChange={event => set({ back: event.target.value })} /></label>}
-        </div>
-        <Toggle label="Cut the person out" on={thumb.person} onChange={person => set({ person })} />
-        <button type="button" className="text-button" onClick={() => apply(setThumbs(doc, list.filter(entry => entry !== thumb)), 'Remove a thumbnail')}><Trash2 size={13} aria-hidden="true" /> Remove this thumbnail</button>
-        </details>
-      </>}
+    <ThumbView key={thumb.id} doc={doc} thumb={thumb} say={say} />
+    <Slider label="Moment" shown={clock(thumb.at)} min={0} max={last} step={0.1} value={Math.min(thumb.at, last)} onChange={move} />
   </section>
 }
 
@@ -82,32 +65,49 @@ function ThumbView({ doc, thumb, say }: { doc: EditDocument; thumb: Thumb; say: 
       say(`Saved to ${full}.`)
     } catch (error) { say(message(error)) }
   }
-  return <>
-    <div className="post-picture"><canvas ref={view} width={1280} height={720} role="img" aria-label={`Thumbnail${thumb.title ? `: ${thumb.title}` : ''}`} />
-      {state.why && <p role={state.busy ? 'status' : 'alert'}>{state.why}</p>}</div>
-    <button type="button" className="button outline small" disabled={state.busy || !!state.why || !isTauri()} onClick={() => void keep()}>Save picture</button>
-  </>
+  return <div className="post-picture"><canvas ref={view} width={1280} height={720} role="img" aria-label={`Thumbnail${thumb.title ? `: ${thumb.title}` : ''}`} />
+    {state.why ? <p role={state.busy ? 'status' : 'alert'}>{state.why}</p>
+      : <button type="button" className="text-button" disabled={state.busy || !isTauri()} onClick={() => void keep()}>Save picture</button>}</div>
 }
 
-/** The title, description and hashtags, with what is wrong with them. */
-export function PostWords({ doc, apply, say, problems }: { doc: EditDocument; apply: Apply; say: (text: string) => void; problems: readonly PostProblem[] }) {
+/** Edits whose post was already written without being asked for, so it happens once. */
+const written = new Set<string>()
+
+/** The title and the description with its hashtags. They are written from the speech when they are still empty. */
+export function PostWords({ doc, apply, preferences }: { doc: EditDocument; apply: Apply; preferences: Preferences }) {
   const post = doc.post ?? { title: '', description: '', tags: [] }
-  // Typed as it is, and turned into tags when the field is left.
-  const [typing, type] = useState<string | null>(null)
-  const id = useId()
+  const [busy, setBusy] = useState('')
+  const [why, setWhy] = useState('')
+  const latest = useRef({ doc, apply })
+  latest.current = { doc, apply }
+  const shown = useRef(true)
   const set = (patch: Partial<Post>) => apply(setPost(doc, { ...post, ...patch }), 'Write the post text', `post${Object.keys(patch)[0]}`)
+  const write = async (replace: boolean) => {
+    setWhy('')
+    setBusy('Writing…')
+    try {
+      const made = await writePost(doc, preferences, text => { if (shown.current) setBusy(text) })
+      if (!made || !shown.current) return
+      const { doc: now, apply: put } = latest.current
+      const old = now.post ?? { title: '', description: '', tags: [] }
+      // What the person typed meanwhile stays, unless they asked for new words.
+      const title = replace || !old.title.trim() ? made.title : old.title
+      const fresh = made.description && (replace || !descriptionText(old).trim())
+      put(setPost(now, { title, ...(fresh ? { description: made.description, tags: [] } : { description: old.description, tags: old.tags }) }), 'Write the post text')
+    } catch (error) { if (shown.current) setWhy(message(error)) } finally { if (shown.current) setBusy('') }
+  }
+  useEffect(() => {
+    shown.current = true
+    if (!post.title && !descriptionText(post) && !written.has(doc.id) && canWriteUnasked(doc, preferences)) { written.add(doc.id); void write(false) }
+    return () => { shown.current = false }
+  }, [])
   const credits = creditLines(doc)
-  const copy = async (text: string, what: string) => { try { await navigator.clipboard.writeText(text); say(`${what} copied.`) } catch { say('It could not be copied. Select the text and copy it by hand.') } }
-  return <section aria-label="What people read">
-    <div className="post-head"><h3>What people read</h3></div>
-    <label className="post-field" htmlFor={`${id}t`}><span>Title <small>{[...post.title].length} of {TITLE_LIMIT}</small></span></label>
-    <div className="post-line"><input id={`${id}t`} value={post.title} maxLength={300} onChange={event => set({ title: event.target.value })} />
-      <button type="button" className="icon-button" aria-label="Copy the title" title="Copy the title" disabled={!post.title} onClick={() => void copy(post.title, 'Title')}><Copy size={15} aria-hidden="true" /></button></div>
-    <label className="post-field">Description<textarea rows={7} maxLength={DESCRIPTION_LIMIT} value={post.description} onChange={event => set({ description: event.target.value })} /></label>
-    <label className="post-field">Hashtags<input value={typing ?? post.tags.map(tag => `#${tag}`).join(' ')} placeholder="#christmas #family"
-      onChange={event => type(event.target.value)} onBlur={() => { if (typing !== null) set({ tags: readTags(typing) }); type(null) }} /></label>
-    {credits.length > 0 && <div className="post-credits"><strong>Added for you: credits for the sounds used</strong>{credits.map(line => <span key={line}>{line}</span>)}</div>}
-    {problems.length > 0 && <ul className="post-problems">{problems.map(problem => <li key={problem.text} className={problem.stops ? 'stops' : undefined}>{problem.text}</li>)}</ul>}
-    <button type="button" className="button outline small" disabled={!postText(doc)} onClick={() => void copy(postText(doc), 'Description, credits and hashtags')}><Copy size={14} aria-hidden="true" /> Copy description and hashtags</button>
+  return <section aria-label="Title and description">
+    <div className="post-head"><h3>Title and description</h3>
+      <button type="button" className="text-button" disabled={!!busy} onClick={() => void write(true)}><Sparkles size={14} aria-hidden="true" /> {busy || (post.title ? 'Write again' : 'Write for me')}</button></div>
+    <input aria-label="Title" placeholder="Title" value={post.title} maxLength={TITLE_LIMIT} onChange={event => set({ title: event.target.value })} />
+    <textarea aria-label="Description" placeholder="Description and #hashtags" rows={4} maxLength={DESCRIPTION_LIMIT} value={descriptionText(post)} onChange={event => set({ description: event.target.value, tags: [] })} />
+    {credits.length > 0 && <p className="note">Credits for the sounds you used are added at the end.</p>}
+    {why && <p className="note bad" role="alert">{why}</p>}
   </section>
 }

@@ -2,7 +2,7 @@
 // designs for its thumbnail. Both are kept with the edit.
 
 import { creditLines } from './edit-credits.ts'
-import type { EditDocument } from './edit-doc.ts'
+import { trackWords, visualsAt, type EditDocument } from './edit-doc.ts'
 
 export type Post = { title: string; description: string; tags: string[] }
 export const THUMB_PLACES = ['left', 'right', 'bottom'] as const
@@ -80,10 +80,37 @@ export function putThumb(doc: EditDocument, id: string | undefined, patch: Parti
   return { doc: setThumbs(doc, [...list, { ...newThumb(at), ...patch, id: next }]), id: next }
 }
 
+/** The thumbnail suggested before one is made: the picture at `time`, or else from a third into the video or the first one there is. */
+export function suggestThumb(doc: EditDocument, time: number): Thumb | undefined {
+  const pictures = doc.items.filter(item => item.kind === 'clip' || item.kind === 'image')
+  const length = Math.max(0, ...pictures.map(item => item.start + item.length))
+  const at = [...(time > 0.1 ? [time] : []), length / 3, ...pictures.map(item => item.start + item.length / 2)].find(moment => visualsAt(doc, moment).length)
+  return at === undefined ? undefined : { ...newThumb(Math.round(at * 10) / 10), id: 'suggested', back: doc.format === 'portrait' ? 'blur' : 'frame' }
+}
+
+/** What is said in the edit, in order, or else the words shown in it. */
+export function spokenText(doc: EditDocument): string {
+  const said = doc.tracks.flatMap(track => trackWords(doc, track.id)).sort((a, b) => a.start - b.start).map(word => word.text.trim()).join(' ').trim()
+  return said || doc.items.flatMap(item => item.kind === 'text' && !item.props?.sticker ? [item] : []).sort((a, b) => a.start - b.start).map(item => item.text.trim()).filter(Boolean).join('. ')
+}
+
+const TAG = /(?<![\p{L}\p{N}_/&#])#([\p{L}\p{N}\p{M}_]+)/gu
+const tagsIn = (text: string) => [...text.matchAll(TAG)].map(match => match[1])
+/** The hashtags kept beside the description that are not in it already. */
+const extraTags = (post: Post) => {
+  const there = new Set(tagsIn(post.description).map(tag => tag.toLowerCase()))
+  return post.tags.filter(tag => !there.has(tag.toLowerCase())).map(tag => `#${tag}`).join(' ')
+}
+/** The description as the person sees it, with its hashtags at the end. */
+export const descriptionText = (post: Post) => {
+  const tags = extraTags(post)
+  return tags ? [post.description.trim(), tags].filter(Boolean).join('\n\n') : post.description
+}
+
 /** Everything to paste under a video: the description, the credits its sounds need, and the hashtags. */
 export function postText(doc: EditDocument): string {
   const credits = creditLines(doc).filter(line => !doc.post?.description.includes(line))
-  return [doc.post?.description.trim(), credits.length ? `Credits\n${credits.join('\n')}` : '', (doc.post?.tags ?? []).map(tag => `#${tag}`).join(' ')].filter(Boolean).join('\n\n')
+  return [doc.post?.description.trim(), credits.length ? `Credits\n${credits.join('\n')}` : '', doc.post ? extraTags(doc.post) : ''].filter(Boolean).join('\n\n')
 }
 
 const STOCK = [
@@ -110,9 +137,9 @@ export function checkPost(doc: EditDocument): PostProblem[] {
   if (blank) say(`“${blank[0]}” looks like a gap that was left to fill in.`, true)
   const stock = STOCK.filter(phrase => plain.includes(phrase))
   if (stock.length) say(`${stock.map(phrase => `“${phrase}”`).join(', ')} could be about any video. Say what happens in this one.`)
-  if (post.tags.length > TAG_LIMIT) say(`There are ${post.tags.length} hashtags. YouTube ignores all of them above ${TAG_LIMIT}.`, true)
-  else if (post.tags.length > 5) say('More than five hashtags reads like spam. Keep the ones people would search for.')
-  if (/#[\p{L}\p{N}]/u.test(all)) say('Put hashtags in their own field, so they are counted once.')
+  const tags = readTags([...tagsIn(all), ...post.tags].join(' '))
+  if (tags.length > TAG_LIMIT) say(`There are ${tags.length} hashtags. YouTube ignores all of them above ${TAG_LIMIT}.`, true)
+  else if (tags.length > 5) say('More than five hashtags reads like spam. Keep the ones people would search for.')
   if (post.title.length > 12 && /\p{Lu}/u.test(post.title) && post.title === post.title.toUpperCase()) say('The title is all capitals.')
   if ((all.match(/!/g) ?? []).length > 3) say('There are more than three exclamation marks.')
   return found

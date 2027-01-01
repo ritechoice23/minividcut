@@ -68,15 +68,16 @@ export function useEditMedia({ doc, docRef, previewing, commit, queueImports, se
   select: (id: string) => void
 }) {
   /**
-   * Adds files to the edit's media. With `startTimeline` pictures and videos also join the end of the
-   * timeline; with `spot` everything goes on that track from that time, one file after another.
+   * Adds files to the edit's media. While the timeline is empty, pictures and videos also go on it in
+   * order; with `spot` everything goes on that track from that time, one file after another.
    * Resolves to how many files were added, or null when it said why nothing could be.
    */
-  const addPaths = async (paths: string[], startTimeline = false, spot?: TimelineSpot): Promise<number | null> => {
+  const addPaths = async (paths: string[], spot?: TimelineSpot): Promise<number | null> => {
     if (previewing()) { setNotice('Keep or discard the preview before changing media.'); return null }
     if (!docRef.current) return null
     setAdding(true)
     const initial = docRef.current
+    const startTimeline = !initial.items.length
     const failures: string[] = []
     let next = docRef.current
     let added = 0, placed: string | null = null

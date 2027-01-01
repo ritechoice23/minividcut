@@ -49,7 +49,6 @@ export function PostTo({ doc, choice, list, found, say }: { doc: EditDocument; c
   const copy = async () => { try { await navigator.clipboard.writeText([doc.post?.title, postText(doc)].filter(Boolean).join('\n\n')); say('Text copied.') } catch { say('It could not be copied. Select the text and copy it by hand.') } }
   const youtubeFirst = accounts.find(account => account.destination === 'youtube' && choice.accounts.includes(account.key))
   return <section aria-label="Post to">
-    <div className="post-head"><h3>Post to</h3></div>
     {accounts.map(account => {
       const on = choice.accounts.includes(account.key)
       const before = postedBefore(list, doc.id, account)
@@ -67,7 +66,7 @@ export function PostTo({ doc, choice, list, found, say }: { doc: EditDocument; c
       </div>
     })}
     {!services.length ? loaded && <p className="note">Posting is not set up in this version of the app. Save the video to your computer and post it by hand.</p>
-      : <>{!accounts.length && <p className="note">Connect an account to post from here. It is also used in Clips.</p>}<Connect services={services} first={!accounts.length} /></>}
+      : <>{!accounts.length && <p className="note">Connect an account to post to.</p>}<Connect services={services} first={!accounts.length} /></>}
   </section>
 }
 

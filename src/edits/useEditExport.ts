@@ -11,7 +11,7 @@ import type { ExportStage } from '../export-state'
 import type { Preferences } from '../preferences'
 import { message } from './edits-format.ts'
 import { store } from './edit-store.ts'
-import { addUploads, startUploads } from './upload-store.ts'
+import { addUploads, choose, startUploads } from './upload-store.ts'
 
 export type EditExporter = ReturnType<typeof useEditExport>
 /** What an edit looks and sounds like, without the words for posting it. The same twice means the same video. */
@@ -35,7 +35,8 @@ export function useEditExport({ doc, able, preferences, pause, setNotice }: {
   const made=useRef<{content:string;path:string}|null>(null)
   const controller=useRef<AbortController|null>(null)
   useEffect(()=>{void startUploads()},[])
-  useEffect(()=>{const open=()=>show(true);window.addEventListener('minividcut:post',open);return()=>window.removeEventListener('minividcut:post',open)},[])
+  /** Asked for the post text or a thumbnail: the window opens with posting on. */
+  useEffect(()=>{const open=()=>{if(doc)choose(doc.id,{on:true});show(true)};window.addEventListener('minividcut:post',open);return()=>window.removeEventListener('minividcut:post',open)},[doc?.id])
   const options=()=>({height:preferences.editResolution,fps:preferences.editFps,...(preferences.editLoudness?{loudness:preferences.editLoudness}:{})})
   const saveCredits=async(edit:EditDocument,path:string)=>{
     const credits=creditsText(edit)

@@ -89,8 +89,6 @@ type Payload =
   | { kind: 'cleanup' | 'hook'; agent: AgentId; media: string; cues: CaptionCue[] }
   | { kind: 'ask'; agent: AgentId; request: string; context: AssistContext; near?: { media: string; time: number }; time: number; selection: string[]; stage?: Stage }
 type Result = JobResult & { translation?: { media: string; language: string; cues: CaptionCue[] } }
-/** First passes already asked for, so opening the panel again does not ask twice. */
-const passed = new WeakSet<object>()
 
 /** A request as it is kept for later. */
 function cardOf(job: Job<Result, Payload>, progress?: AskProgress, picks?: ReadonlySet<string>): PastCard {
@@ -114,7 +112,7 @@ const clock = (seconds: number) => {
 }
 
 export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, time, selection, focusSignal, preferences, onPreferences, onOpenAiSettings, peaks, onClearSelection, transcribe, onExportDraft, onSaveVideo, videos, missing, screen }: {
-  director:{view:Director;pass?:{text:string}|null;panel?:ReactElement;ask:(text:string)=>boolean;chat:ReactElement;review:ReactElement;add:()=>void;scope:ReactElement}
+  director:{view:Director;panel?:ReactElement;ask:(text:string)=>boolean;chat:ReactElement;review:ReactElement;add:()=>void;scope:ReactElement}
   seed:string
   onPreview:(draft:EditDocument,label:string)=>void
   onStyle:(recipe:Recipe)=>void
@@ -585,13 +583,6 @@ export function EditAssistant({ director,seed,onPreview,onStyle,doc, selected, t
     requestAnimationFrame(() => { input.current?.setSelectionRange(next.text.length, next.text.length); if (input.current) input.current.scrollTop = input.current.scrollHeight })
     return true
   }
-  // The first pass of a new edit, from what the person said about it before it opened.
-  useEffect(() => {
-    const pass = director.pass
-    if (!pass || passed.has(pass)) return
-    passed.add(pass)
-    if (agentId) ask(pass.text, undefined, true); else director.ask(pass.text)
-  }, [director.pass])
   const [dictated, setDictated] = useState('')
   const { button: microphone, notice: dictation } = useDictation({
     // The preview would be heard and written down too.

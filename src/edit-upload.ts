@@ -16,8 +16,8 @@ const LEAD = 10 * 60_000
 
 export type Account = { key: string; destination: Destination; id: string; title: string; avatar: string | null }
 /** What was picked for one edit. Kept only while the app is open, so nothing goes out because of last week's choice. */
-export type PostChoice = { accounts: string[]; who: Privacy | 'timed'; /** Local time, as the date field writes it. */ at: string; kids: boolean; /** The thumbnail to send. */ thumb?: string }
-export const NO_CHOICE: PostChoice = { accounts: [], who: 'private', at: '', kids: false }
+export type PostChoice = { /** Whether the video is posted as well as saved. */ on: boolean; accounts: string[]; who: Privacy | 'timed'; /** Local time, as the date field writes it. */ at: string; kids: boolean; /** The thumbnail to send. */ thumb?: string }
+export const NO_CHOICE: PostChoice = { on: false, accounts: [], who: 'private', at: '', kids: false }
 
 export type PostState =
   | { is: 'waiting' }

@@ -16,7 +16,7 @@ const make = (patch, made = {}) => makeUploads(doc, choice(patch), accounts, { p
 const stops = (patch, of = doc) => postProblems(of, choice(patch), accounts, NOW).filter(problem => problem.stops).map(problem => problem.text)
 
 test('nothing is picked until the person picks it, and YouTube starts as private', () => {
-  assert.deepEqual(NO_CHOICE, { accounts: [], who: 'private', at: '', kids: false })
+  assert.deepEqual(NO_CHOICE, { on: false, accounts: [], who: 'private', at: '', kids: false })
   assert.deepEqual(makeUploads(doc, NO_CHOICE, accounts, { path: 'x', batch: 'b', now: NOW }), [])
 })
 

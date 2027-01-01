@@ -223,7 +223,7 @@ export function fillMoments(moments: readonly Moment[], cues: readonly CaptionCu
 
 const MAX_TITLE_TRANSCRIPT = 1500
 
-export function buildTitlePrompt(transcript: string) {
+export function buildTitlePrompt(transcript: string, most = MAX_TITLE_TRANSCRIPT) {
   return [
     'You write titles for short social videos.',
     'Write one title for the clip below: 3 to 8 words, Title Case, specific to what the speaker says, with a clear benefit, lesson or hook.',
@@ -233,7 +233,7 @@ export function buildTitlePrompt(transcript: string) {
     'Respond with JSON only, in this shape: {"titles":[{"id":0,"title":"","description":""}]}',
     '',
     'Transcript:',
-    clean(transcript, MAX_TITLE_TRANSCRIPT),
+    clean(transcript, most),
   ].join('\n')
 }
 

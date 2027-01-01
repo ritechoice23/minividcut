@@ -14,7 +14,7 @@ type Props = {
   /** Why files cannot be added now, or nothing. */
   blocked: string
   say: (text: string) => void
-  add: (paths: string[], startTimeline?: boolean, spot?: TimelineSpot) => Promise<number | null>
+  add: (paths: string[], spot?: TimelineSpot) => Promise<number | null>
   start: (paths: string[]) => void
 }
 
@@ -48,7 +48,7 @@ export function EditFileDrop(props: Props) {
       if (!doc) { start(files); return }
       if (spot && doc.tracks.find(track => track.id === spot.track)?.locked) { say('Unlock this track before dropping files on it.'); return }
       const empty = !doc.items.length
-      const added = await add(files, empty, spot ?? undefined)
+      const added = await add(files, spot ?? undefined)
       if (added && !spot && !empty) live.current.say(`Added ${added === 1 ? '1 file' : `${added} files`} to Media.`)
     }
     const listener = getCurrentWebview().onDragDropEvent(({ payload }) => {

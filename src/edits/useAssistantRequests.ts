@@ -1,6 +1,4 @@
-import { useEffect, useState } from 'react'
-import { editDuration, isClip, type EditDocument } from '../edit-doc.ts'
-import { saveBrief } from '../agent-tools/keep.ts'
+import { editDuration, type EditDocument } from '../edit-doc.ts'
 import type { Director } from '../useDirector'
 import { preciseClock } from './edits-format.ts'
 
@@ -8,18 +6,12 @@ import { preciseClock } from './edits-format.ts'
 const WHOLE_JOBS = ['Finish this video', 'Finish with a second look']
 
 /**
- * What is asked of the assistant: keeping its preview, plain undo and redo, anything else
- * passed to the director, and the first pass a new edit's brief asks for once its footage is in.
+ * What is asked of the assistant: keeping its preview, plain undo and redo, and anything
+ * else passed to the director.
  */
-export function useAssistantRequests({ doc, docRef, run, review, adding, transcribing, scope, director, commit, undo, redo, setLibrary, saveVersion }: {
-  doc: EditDocument | null
+export function useAssistantRequests({ docRef, run, scope, director, commit, undo, redo, setLibrary, saveVersion }: {
   docRef: { readonly current: EditDocument | null }
   run: Director['run']
-  /** The proposal under review, if any; the first pass waits for it. */
-  review: unknown
-  adding: boolean
-  /** Files being transcribed; the first pass waits for their words. */
-  transcribing: Record<string, unknown>
   scope: string | undefined
   director: Director
   commit: (next: EditDocument) => void
@@ -39,9 +31,6 @@ export function useAssistantRequests({ doc, docRef, run, review, adding, transcr
     // Undo is gone once another edit is opened, so what a whole-video job started from is kept as well.
     if(WHOLE_JOBS.includes(run.label))void saveVersion(before,before.name+' (before)').catch(()=>{})
   }
-  const [firstPass,pend]=useState<{id:string;text:string}|null>(null)
-  const setFirstPass=(pass:{id:string;text:string})=>{saveBrief(localStorage,pass.id,pass.text);pend(pass)}
-  const [firstRequest,pass]=useState<{text:string}|null>(null)
   const requestEdit=(text:string)=>{
     setLibrary(undefined)
     const command=text.toLowerCase().trim().replace(/[.!?]+$/, '')
@@ -57,14 +46,5 @@ export function useAssistantRequests({ doc, docRef, run, review, adding, transcr
     }
     return director.ask(text,scope)
   }
-  useEffect(()=>{
-    if(!firstPass)return
-    // The brief belongs to the edit it was made for; if another edit is open now, drop it.
-    if(doc&&doc.id!==firstPass.id){pend(null);return}
-    if(!doc||adding||run||review||Object.keys(transcribing).length||!doc.items.some(isClip))return
-    pend(null)
-    setLibrary(undefined)
-    pass({text:firstPass.text})
-  })
-  return { keep, requestEdit, setFirstPass, firstRequest }
+  return { keep, requestEdit }
 }

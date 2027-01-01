@@ -191,7 +191,7 @@ export function ProjectsHome({
           note={recording ? undefined : 'No camera, screen capture or phone is available on this computer.'}
           onClick={onRecord} />
         <StartAction icon={<Layers size={20} />} title="Edit a video"
-          detail="Pick a file and work on it with tracks, text and captions." disabled={busy}
+          detail="Cut, caption and polish on a timeline with tracks." disabled={busy}
           onClick={onNewEdit} />
       </ul>
 

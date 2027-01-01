@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { runAction } from '../src/edit-actions.ts'
 import { addMedia, newEdit, parseEdit, placeMedia, serializeEdit } from '../src/edit-doc.ts'
-import { checkPost, postText, readTags } from '../src/edit-post.ts'
+import { checkPost, descriptionText, postText, readTags, spokenText, suggestThumb } from '../src/edit-post.ts'
 import { fitTitle, SMALLEST } from '../src/edit-thumbnail-text.ts'
 import { commitStep, emptyHistory } from '../src/edit-history.ts'
 
@@ -42,7 +42,30 @@ test('the check finds what should not be posted, and nothing in a plain post', (
   assert.match(found({ tags: 'abcdef'.split('') }), /spam/)
   assert.match(found({ title: 'BAKING BREAD NOW' }), /capitals/)
   assert.match(found({ description: 'a <b>' }), /< and >/)
-  assert.match(found({ description: 'Nice #bread' }), /own field/)
+  assert.equal(found({ description: 'Nice #bread' }), '')
+  assert.match(found({ description: 'abcdefghijklmnop'.split('').map(tag => `#${tag}`).join(' '), tags: [] }), /16 hashtags/)
+})
+
+test('hashtags sit in the description, each once', () => {
+  const post = { title: 'Bread', description: 'We bake. #Bread', tags: ['bread', 'family'] }
+  assert.equal(descriptionText(post), 'We bake. #Bread\n\n#family')
+  assert.equal(postText({ ...clip(), post }), 'We bake. #Bread\n\n#family')
+  // What is being typed is left alone, down to the last space.
+  assert.equal(descriptionText({ ...post, description: 'We bake #family #bread ' }), 'We bake #family #bread ')
+  assert.equal(descriptionText({ ...post, description: 'https://a.b/#bread', tags: ['bread'] }), 'https://a.b/#bread\n\n#bread')
+})
+
+test('a thumbnail is suggested from a moment that has a picture', () => {
+  assert.equal(suggestThumb(clip(), 4).at, 4)
+  assert.equal(suggestThumb(clip(), 0).at, 20)
+  assert.equal(suggestThumb(clip(), 500).at, 20)
+  assert.equal(suggestThumb(newEdit({ id: 'e', name: 'E', now: 1 }), 0), undefined)
+})
+
+test('a post is written from what is said, or else from the titles', () => {
+  assert.equal(spokenText(clip({ transcript: [{ start: 1, end: 3, text: 'Hello there' }, { start: 5, end: 6, text: 'friends' }] })), 'Hello there friends')
+  assert.equal(spokenText(run(clip(), 'add-text', { text: 'Fresh bread' })), 'Fresh bread')
+  assert.equal(spokenText(clip()), '')
 })
 
 test('an edit keeps up to three thumbnails, each changed or removed alone', () => {

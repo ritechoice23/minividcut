@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.0.0
 
 **Styles that hold more**
 
@@ -15,6 +15,10 @@
 - Seven new title styles draw cards for a verse, a big word, a number, an opening title, a speaker or social handles.
 - Add a font from a TTF, OTF or WOFF2 file.
 - With nothing selected, the panel on the right lists text and pictures that reach past the safe area.
+
+**Before you update**
+
+- Edits saved in 3.0.0 cannot be opened in 2.9.1 or earlier. Your existing edits open as before.
 
 ## 2.9.1
 

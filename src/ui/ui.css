@@ -72,30 +72,39 @@
 .ui-menu-list .danger { color: #ff9a8f; }
 
 /* The top bar as Record draws it, now for every tab but Home. */
-.topbar.framed { height: var(--title-height); gap: var(--space-md); padding: 0 9px 0 var(--space-md); border-bottom: 1px solid #322f29; background: #141310; font-size: 13px; }
+/* Wrap actions as groups at large text sizes. Reserve the top right for the window buttons. */
+.topbar.framed {
+  --window-button: 33px;
+  flex-wrap: wrap;
+  min-height: var(--title-height);
+  height: auto;
+  gap: var(--space-xs) var(--space-md);
+  padding: 0 calc(3 * var(--window-button) + var(--space-lg)) 0 var(--space-md);
+  font-size: 13px;
+}
 .framed .brand-mark { width: 28px; height: 28px; }
 .framed .app-tabs { margin: 0; padding: 3px; border-color: #322f29; border-radius: 9px; background: #100f0d; }
-.framed .app-tabs button { padding: 5px 15px; font-size: 13px; line-height: 18px; }
-.framed .project-title { margin: 0; }
-.framed .project-name-button { gap: 18px; height: 30px; margin: 0 -9px; padding: 0 8px; font-size: 14px; font-weight: 600; letter-spacing: 0; }
+.framed .app-tabs button { padding: 5px 15px; font-size: 13px; line-height: 1.35; }
+.framed .project-title { margin: 0; flex: 4 1 2em; max-width: max-content; }
+.framed .project-name-button { gap: 18px; height: auto; min-height: max(30px, 1.4em); margin: 0 -9px; padding: 0 8px; font-size: 14px; font-weight: 600; letter-spacing: 0; }
 .framed .project-name-button svg { opacity: 1; color: var(--ink); }
 .framed .project-name-button:disabled { opacity: 1; }
 .framed .ask { padding: 0; border: 0; background: none; color: var(--ui-soft); font-size: 13px; gap: 10px; }
 .framed .ask:hover { color: var(--ink); }
 .framed .ask kbd { padding: 0; border: 0; color: inherit; font: inherit; }
-.framed .top-actions { margin: 0; padding: 0; gap: 10px; }
+.framed .top-actions { flex-wrap: wrap; margin: 0; padding: 0; gap: 10px; }
+.framed .top-actions > .button { height: auto; min-height: max(30px, 1.4em); }
 .framed .top-actions .icon-button { width: 24px; height: 24px; border: 0; color: var(--ink); }
-.framed .window-controls button { width: 33px; }
-.framed .window-controls { margin-left: -6px; }
+.framed .window-controls { position: absolute; right: var(--space-sm); top: 0; height: var(--title-height); }
+.framed .window-controls button { width: var(--window-button); }
 @media (max-width: 1200px), (max-width: 75em) {
-  .topbar.framed { gap: var(--space-sm); padding-inline: var(--space-sm); }
+  .topbar.framed { column-gap: var(--space-sm); padding-left: var(--space-sm); }
   .framed .app-tabs button { padding-inline: var(--space-sm); }
   .framed .project-name-button { gap: var(--space-xs); }
   .framed .top-actions > .button { padding-inline: var(--space-sm); }
   .topbar.framed .ask > :is(span, kbd) { display: none; }
   .topbar.framed .ask { min-height: 28px; }
   .framed .top-actions { gap: var(--space-xs); }
-  .framed .window-controls { margin-left: 0; }
 }
 
 

@@ -45,9 +45,22 @@ try {
   await page.locator('.viewer video').waitFor({ state: 'attached' })
   await page.locator('.timeline-grid').waitFor()
   assert.ok((await page.locator('.viewer .stage').boundingBox()).height > 0, 'Clips keeps a visible preview')
-  for (const width of [760, 1101, 1201, 1440]) {
-    await page.setViewportSize({ width, height: 440 })
-    assert.ok(await page.locator('.topbar').evaluate(bar => bar.scrollWidth <= bar.clientWidth), `Window controls fit at ${width}px`)
+  for (const scale of [1, 2]) {
+    if (scale === 2) {
+      await page.addStyleTag({ content: '.topbar { font-size: 200% !important } .topbar * { font-size: inherit !important }' })
+    }
+    for (const width of [760, 1080, 1101, 1201, 1440]) {
+      await page.setViewportSize({ width, height: 440 })
+      const fits = await page.locator('.topbar').evaluate(bar => {
+        const controls = bar.querySelector('.window-controls').getBoundingClientRect()
+        return bar.scrollWidth <= bar.clientWidth && [...bar.querySelectorAll('button')].every(button => {
+          const rect = button.getBoundingClientRect()
+          return rect.bottom <= bar.getBoundingClientRect().bottom &&
+            (button.closest('.window-controls') || rect.right <= controls.left || rect.top >= controls.bottom)
+        })
+      })
+      assert.ok(fits, `Title bar fits at ${width}px with ${scale * 100}% text`)
+    }
   }
   console.log('Desktop layout checks passed.')
 } catch (error) {

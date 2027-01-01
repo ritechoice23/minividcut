@@ -215,10 +215,12 @@ export function Settings({
   const shown = Object.fromEntries(SECTIONS.map(({ id }) => [id, visible[id] && (query ? true : active === id)])) as Record<Section, boolean>
 
   return <section className="settings-page" aria-label="Settings" hidden={!open}>
+    <div className="settings-heading">
+      <h1 className="display-title">Settings</h1>
+      <button className="pill settings-back" onClick={onClose}><ArrowLeft size={14} /> Back to editor <kbd>Esc</kbd></button>
+    </div>
     <div className="settings-layout">
       <nav className="settings-nav" aria-label="Settings sections">
-        <button className="pill settings-back" onClick={onClose}><ArrowLeft size={14} /> Back to editor <kbd>Esc</kbd></button>
-        <h1 className="display-title">Settings</h1>
         <label className="settings-search"><Search size={15} aria-hidden="true" />
           <input type="search" placeholder="Search settings" aria-label="Search settings" value={query} onChange={event => setQuery(event.target.value)} />
         </label>

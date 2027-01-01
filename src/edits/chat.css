@@ -60,10 +60,10 @@
 .change-list li.off b { color: var(--dim); text-decoration: line-through; }
 
 .chat-start { margin: auto 0; padding: 8px 2px; }
-.edits-view .chat-start h2 { margin: 0 0 6px; font-size: 18px; letter-spacing: -.3px; }
+.edits-view .chat-start h2 { margin: 0 0 6px; font-size: var(--type-lg); letter-spacing: -.3px; }
 .chat-start > p { margin: 0 0 14px; color: var(--ui-soft); font-size: 13px; line-height: 1.5; }
 .chat-start ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.chat-start li button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 1px solid var(--ui-line); border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background .14s, border-color .14s; }
+.chat-start li button { display: flex; align-items: center; gap: var(--space-sm); width: 100%; padding: var(--space-xs) var(--space-sm); border: 1px solid var(--ui-line); border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background .14s, border-color .14s; }
 .chat-start li button:hover { background: var(--ui-raise); border-color: var(--ui-edge); }
 .chat-start .tool-icon { flex: none; display: grid; place-items: center; width: 28px; height: 28px; color: var(--lime); }
 .chat-start b { display: block; font-size: 13px; font-weight: 600; color: var(--ink); }

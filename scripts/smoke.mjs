@@ -6,6 +6,7 @@
 // It uses the Chrome installed on this computer. SMOKE_BROWSER names another Chromium to run.
 
 import { chromium } from 'playwright-core'
+import assert from 'node:assert/strict'
 import { createServer } from 'vite'
 
 const PATIENCE = 120_000
@@ -27,6 +28,28 @@ try {
   for (const name of failed) console.log(`✖ ${name}: ${JSON.stringify(results[name])}`)
   console.log(`${passed} of ${passed + failed.length} steps passed.`)
   if (failed.length) problem = `${failed.length} failed`
+
+  // Exercise the smallest supported desktop window with all workspace tabs available.
+  await page.setViewportSize({ width: 760, height: 440 })
+  await page.goto(`http://127.0.0.1:${port}/smoke/?record`)
+  const project = page.locator('.kind-short .project-card-body').first()
+  await project.waitFor()
+  await page.evaluate(() => document.fonts.ready)
+  assert.ok((await project.boundingBox()).y < 440, 'Home shows the first project')
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const settings = page.locator('.settings-card').first()
+  await settings.waitFor()
+  assert.ok((await settings.boundingBox()).y < 440, 'Settings opens with controls in view')
+  await page.keyboard.press('Escape')
+  await project.click()
+  await page.locator('.viewer video').waitFor({ state: 'attached' })
+  await page.locator('.timeline-grid').waitFor()
+  assert.ok((await page.locator('.viewer .stage').boundingBox()).height > 0, 'Clips keeps a visible preview')
+  for (const width of [760, 1101, 1201, 1440]) {
+    await page.setViewportSize({ width, height: 440 })
+    assert.ok(await page.locator('.topbar').evaluate(bar => bar.scrollWidth <= bar.clientWidth), `Window controls fit at ${width}px`)
+  }
+  console.log('Desktop layout checks passed.')
 } catch (error) {
   problem = error
   console.error(error)

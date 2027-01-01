@@ -54,7 +54,7 @@
 .cut-mode-on .edit-panel-head.preview-head {
   padding: 0;
   gap: 6px;
-  height: 50px;
+  height: var(--panel-heading-height);
 }
 .edit-chat > .cut-chat { margin-top: 10px; }
 .cut-mode-on .preview-name,

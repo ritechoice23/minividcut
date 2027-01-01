@@ -29,7 +29,7 @@ export function ProjectTitle({ name, disabled, renameSignal, onRename }: {
           if (event.key === 'Enter') { event.preventDefault(); commit() }
           if (event.key === 'Escape') { event.preventDefault(); canceled.current = true; setEditing(false) }
         }} />
-      : <button type="button" className="project-name-button" title="Rename" disabled={disabled} onClick={start}>
+      : <button type="button" className="project-name-button" title={`Rename ${name}`} disabled={disabled} onClick={start}>
         <span>{name}</span><Pencil size={12} aria-hidden="true" />
       </button>}
   </div>

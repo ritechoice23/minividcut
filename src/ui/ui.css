@@ -72,7 +72,7 @@
 .ui-menu-list .danger { color: #ff9a8f; }
 
 /* The top bar as Record draws it, now for every tab but Home. */
-.topbar.framed { height: 52px; gap: 18px; padding: 0 9px 0 18px; border-bottom: 1px solid #322f29; background: #141310; font-size: 13px; }
+.topbar.framed { height: var(--title-height); gap: var(--space-md); padding: 0 9px 0 var(--space-md); border-bottom: 1px solid #322f29; background: #141310; font-size: 13px; }
 .framed .brand-mark { width: 28px; height: 28px; }
 .framed .app-tabs { margin: 0; padding: 3px; border-color: #322f29; border-radius: 9px; background: #100f0d; }
 .framed .app-tabs button { padding: 5px 15px; font-size: 13px; line-height: 18px; }
@@ -86,7 +86,17 @@
 .framed .top-actions { margin: 0; padding: 0; gap: 10px; }
 .framed .top-actions .icon-button { width: 24px; height: 24px; border: 0; color: var(--ink); }
 .framed .window-controls button { width: 33px; }
-.framed .window-controls { margin-left: -13px; }
+.framed .window-controls { margin-left: -6px; }
+@media (max-width: 1200px), (max-width: 75em) {
+  .topbar.framed { gap: var(--space-sm); padding-inline: var(--space-sm); }
+  .framed .app-tabs button { padding-inline: var(--space-sm); }
+  .framed .project-name-button { gap: var(--space-xs); }
+  .framed .top-actions > .button { padding-inline: var(--space-sm); }
+  .topbar.framed .ask > :is(span, kbd) { display: none; }
+  .topbar.framed .ask { min-height: 28px; }
+  .framed .top-actions { gap: var(--space-xs); }
+  .framed .window-controls { margin-left: 0; }
+}
 
 
 .ui-select.bare { margin: 0; }

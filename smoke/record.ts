@@ -30,6 +30,7 @@ const next = (change: Partial<Session> = {}) => Object.assign(session, change, {
 const set = (id: string, change: Partial<Source>) => next({ sources: session.sources.map(source => source.id === id ? { ...source, ...change } : source) })
 
 export const recording: Record<string, (args: any) => unknown> = {
+  cutout_backdrops: () => [],
   recording_capabilities: () => ({ camera: true, microphone: true, screen: true, systemAudio: true, monitoring: true, phone: true, globalKeys: true, screenControls: true, chosenWindows: true, privacySettings: true }),
   recording_inputs: () => ({ inputs: [{ id: 'c1', name: 'Desk camera', kind: 'camera' }, { id: 'm1', name: 'Desk mic', kind: 'microphone' }], outputs: [], screenSupported: true }),
   recording_snapshot: () => next(),

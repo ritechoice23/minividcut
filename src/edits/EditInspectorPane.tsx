@@ -131,6 +131,7 @@ export function EditInspectorPane({ doc, screenDoc, item, currentTrack, trackInd
         <EditInspector doc={screenDoc ?? doc} tab={tab} key={item.id} item={item} time={time} update={(props,key)=>{const current=targetDoc();if(current)applyEdit(setProps(current,item.id,props),'Inspector',key)}} seek={seek} show={playPart} several={selectedCount} finish={endRun}
           act={act} onFont={font=>{const current=targetDoc();if(current)applyEdit(setProps(addFont(current,font),item.id,{font:font.name}),'Font')}}
           hear={isTauri()&&(item.kind==='clip'||item.kind==='audio')?(enhance)=>hearItem(screenDoc??doc,item,time,enhance):undefined}
+apply={(next,label)=>{applyEdit(next,label)}}
 look={name=>{const current=targetDoc();if(current)applyEdit(setLook(current,item.id,name),'Color look')}}/>
         {tab === 'Motion' && <AnalyzeItem key={'quick'+item.id+tab} tab={tab} doc={screenDoc??doc} item={item} preview={preview}/>}
         {tab === 'Effects' && isVisual(item) && <>

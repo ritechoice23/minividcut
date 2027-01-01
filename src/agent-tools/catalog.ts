@@ -38,7 +38,7 @@ export const READ_TOOLS: readonly ToolDef[] = [
   tool('about-minividcut', 'MiniVidCut, the app you work in: its name, description, web addresses, colours and logo. For videos about it, or when asked to credit it.', object({})),
   tool('find-music', 'Searches the free library for music or sound effects. Downloads nothing; add-music does.', object({ words: text('One to three words, such as calm piano'), kind: { type: 'string', enum: ['music', 'effect'], description: 'music when left out' }, page: { type: 'integer', description: 'For more results', minimum: 1, maximum: 50 } }, ['words'])),
   tool('listen-again', 'Listens afresh to up to 30 seconds of the edit exactly as cut, and compares that with the known words. For a first or last word that may be clipped, or a phrase that looks misheard.', object({ from: time('From this second'), to: time('To this second') }, ['from', 'to'])),
-  tool('measure-mix', 'Mixes the sound as an export does and says, for every spoken stretch with music under it, how loud the voice and the music are and how far apart, and whether the whole mix is too loud. Use it after adding music or changing volumes, because you cannot hear.', object({})),
+  tool('measure-mix', 'Mixes the sound as an export does and says, for every spoken stretch with music under it, how loud the voice and the music are and how far apart, and whether the whole mix is too loud. For an edit with set-master it also says how the finished sound comes across on a phone, one speaker and earphones. Use it after adding music or changing volumes, because you cannot hear.', object({})),
   tool('read-screen', 'What the window shows the person right now: open panels, selection, messages, what is greyed out or blocked and why. For questions such as why something cannot be clicked or where something went.', object({})),
   tool('find-element', 'Searches the drawn graphics, buttons, backgrounds and shapes that come with the app, with the parts that can be recolored. add-element places a graphic, add-shape a shape.', object({ words: text('Such as christmas; everything when left out') })),
   tool('check-edit', 'Looks for mistakes: words cut in half, gaps in the picture, long pauses, text that is too short, too wide, off the frame or on top of captions, music over speech. Also finds black or frozen pictures, voices far apart in volume, bare cuts within a shot and shots of one length.', object({ target: time('Length asked for in seconds, if any') })),
@@ -68,10 +68,10 @@ const EDIT_TOOLS: readonly ToolDef[] = [
   tool('transcribe', 'Listens to a file whose words are not known yet and writes them down, on this computer. Needed before cutting by words or showing captions. Long files take minutes; when told it is still listening, call it again.', change({ media: text('Media id such as m2') }, ['media'])),
   tool('fix-words', 'Corrects how words are written in the captions. The sound does not change.', change({ ...span, text: text('The right wording') }, [...SPAN, 'text'])),
   tool('show-words-as', 'Shows spoken words as a card in place of the caption: one to three words very large, a number, or a verse with its reference on a label. normal makes them a caption again. Use few, for what carries the message. A verse is what the speaker said, never written from memory.', change({
-    ...span, as: { type: 'string', enum: ['word', 'number', 'scripture', 'normal'] }, reference: text('For scripture: the reference the speaker gave, if any'),
+    ...span, as: text('word, number, scripture, title, reference (where a verse is), normal, or a kind the style of this edit brought'), reference: text('For scripture: the reference the speaker gave, if any'),
     shown: text('How a word or number is written, such as 2027'), place: { type: 'string', enum: ['top', 'middle', 'bottom'], description: 'Only if its own place covers something' },
   }, [...SPAN, 'as'])),
-  tool('break-lines', 'Begins a new caption line at these words. Lines also end by themselves after six.', change({
+  tool('break-lines', 'Begins a new caption line at these words. Lines also end by themselves after six, or where the speaker pauses when the captions are set to do so.', change({
     words: { type: 'array', items: count('Number of a word that begins a line'), minItems: 1, maxItems: 200 }, join: { type: 'boolean', description: 'true to take those breaks away' },
   }, ['words'])),
   tool('add-footage', 'Puts part of a file over the timeline on a free track above, muted unless told otherwise. For cutaways and overlays.', change({
@@ -83,6 +83,14 @@ const EDIT_TOOLS: readonly ToolDef[] = [
     from: text('Id of the item to copy'), items: ids('Ids of the items to change'),
     what: { type: 'string', enum: ['colour', 'framing', 'lettering'], description: 'colour: filter and adjustments. framing: position, size, crop. lettering: font, size, style and place of a text' },
   }, ['from', 'items', 'what'])),
+  tool('match-look', 'Measures faces and grades footage so that they look as in an approved look: that of a style the person made, or of another shot. All cuts of a file get one grade. Use it after apply-style when that style has an approved look.', change({
+    items: ids('Ids of the shots to change'), style: text('Name of a style with an approved look'), shot: text('Or the id of a shot that looks right'),
+  }, ['items'])),
+  tool('use-color-file', 'Puts a ready-made .cube color file on footage, or takes it away. The other settings of its grade stay. Only a file the person named.', change({
+    items: ids('Ids of the shots to change'), file: text('Full path of the .cube file; left out to take it away'), strength: { type: 'number', minimum: 0, maximum: 100, description: 'In percent; 100 when left out' },
+    first: { type: 'boolean', description: 'Before the other settings, for a file that turns flat camera footage into normal colors' }, part: { type: 'string', enum: ['person', 'background'], description: 'Which part, when they are graded apart' },
+  }, ['items'])),
+  tool('save-style', 'Keeps how this edit looks as a style of the person, for their next videos. Only when they ask: step-back does not take it away, they delete it under Styles.', change({ name: text('Name of the style') }, ['name'])),
   tool('arrange', 'Shows two pictures that play at the same time together, sized to fit.', change({
     layout: { type: 'string', enum: ['side-by-side', 'stacked', 'corner'], description: 'corner puts the second one small over the first' },
     first: text('Item id: left, top or full size'), second: text('Item id: right, bottom or small'),

@@ -118,6 +118,37 @@ mod tests {
     }
 
     #[test]
+    fn a_studio_voice_loses_rumble_and_keeps_its_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let level = |frequency: u32, studio: bool| {
+            let file = dir.path().join(format!("{frequency}.wav"));
+            if !file.exists() {
+                tone(&file, frequency, 4);
+            }
+            let report = measure(vec![sound(&file, serde_json::json!({ "studio": studio }))], vec![], 4.).unwrap();
+            assert_eq!(report.voice.len(), 40);
+            mean(&report.voice[5..35])
+        };
+        assert!(level(30, true) < level(30, false) - 8., "rumble goes");
+        assert!((level(1000, true) - level(1000, false)).abs() < 4., "speech stays");
+    }
+
+    #[test]
+    fn a_loud_and_a_quiet_recording_get_the_same_studio_voice() {
+        let dir = tempfile::tempdir().unwrap();
+        let voice = |name: &str, volume: f64| {
+            let file = dir.path().join(name);
+            let source = format!("aevalsrc='{volume}*(0.1+0.9*gt(sin(2*PI*1.3*t),0))*(0.6*sin(2*PI*300*t)+0.35*sin(2*PI*7000*t))':d=4:s=48000");
+            assert!(video::ffmpeg().args(["-f", "lavfi", "-i", &source, "-c:a", "pcm_f32le"]).arg(&file).status().unwrap().success());
+            let treated = measure(vec![sound(&file, serde_json::json!({ "studio": true }))], vec![], 4.).unwrap();
+            let plain = measure(vec![sound(&file, serde_json::json!({}))], vec![], 4.).unwrap();
+            mean(&treated.voice[5..35]) - mean(&plain.voice[5..35])
+        };
+        let (loud, quiet) = (voice("loud.wav", 0.9), voice("quiet.wav", 0.03));
+        assert!((loud - quiet).abs() < 0.3, "{loud} {quiet}");
+    }
+
+    #[test]
     fn a_change_of_volume_is_measured_in_the_mix() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("tone.wav");

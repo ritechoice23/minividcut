@@ -1483,6 +1483,11 @@ body.media-dragging { cursor: grabbing; user-select: none; }
 .mix-balance { margin: 0 0 14px; }
 .mix-balance ul { display: grid; gap: 2px; margin: 4px 0 8px; padding: 0; list-style: none; font-size: 12px; }
 .mix-balance .shelf-chip { display: inline-flex; align-items: center; gap: 6px; }
+.master-panel { display: grid; gap: 12px; }
+.master-panel .edit-hint { margin: 0; }
+.master-panel ul { gap: 6px; }
+.master-devices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.master-devices .shelf-chip { justify-content: center; min-width: 0; padding-inline: 4px; font-size: 12px; }
 .outline-note { position: absolute; left: 12px; bottom: 12px; display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 6px; background: #10150ee8; color: var(--lime); font-size: 12px; font-variant-numeric: tabular-nums; z-index: 4; }
 .outline-progress { display: flex; align-items: center; gap: 10px; margin: 6px 0 10px; }
 .outline-progress progress { flex: 1; min-width: 0; accent-color: var(--lime); }

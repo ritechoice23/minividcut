@@ -152,7 +152,7 @@ test('a hook is copied to the start and everything moves later', () => {
 test('words and captions come from each track’s own footage and follow the edit', () => {
   const doc = cutSourceRanges(base(), 'm1', [{ start: 10, end: 40 }])
   assert.deepEqual(trackWords(doc, 't1').map(item => [item.text, item.start]), [['hello', 1], ['there', 1.6], ['friend', 20]])
-  assert.equal(trackCaptions(doc, 't1')[0].text, 'hello there friend')
+  assert.deepEqual(trackCaptions(doc, 't1').map(line => line.text), ['hello there', 'friend'], 'a long silence ends a caption')
   assert.deepEqual(trackWords(addTrack(doc).doc, 't2'), [])
   const noWords = cutSourceRanges(base(), 'm1', [{ start: 1.5, end: 3 }])
   assert.deepEqual(trackWords(noWords, 't1').map(item => item.text), ['hello', 'friend'])
@@ -247,7 +247,7 @@ test('splitting through a word leaves that word once, so its caption is not doub
   const words = trackWords(doc, 't1')
   assert.equal(words.filter(item => item.text === 'there').length, 1)
   assert.deepEqual(words.map(item => item.text), ['hello', 'there', 'friend'])
-  assert.equal(trackCaptions(doc, 't1')[0].text, 'hello there friend')
+  assert.deepEqual(trackCaptions(doc, 't1').map(line => line.text), ['hello there', 'friend'], 'a long silence ends a caption')
 })
 
 test('captions that only have whole-line timing are shown one at a time, never merged', () => {

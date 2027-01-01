@@ -5,10 +5,11 @@ import { parsePath, type Path } from './edit-path.ts'
 import { GRAPHICS, parseParts, type PartColors } from './edit-graphics.ts'
 import { TITLE_LOOKS } from './edit-title-styles.ts'
 import { isOwnFont } from './styles/font-names.ts'
+import { readGrade, type Grade } from './grade/grade.ts'
 import { filters } from './edit-filters.ts'
 import { parseLevels, type Level } from './edit-levels.ts'
 import { parseSpeeds, type Speed } from './edit-time.ts'
-import { CAPTION_BOXES, CAPTION_CASES, CAPTION_EMPHASIS, CAPTION_MOTIONS, captionStyles } from './edit-caption-look.ts'
+import { CAPTION_ALIGNS, CAPTION_BOXES, CAPTION_CASES, CAPTION_EMPHASIS, CAPTION_FITS, CAPTION_GROWS, CAPTION_MOTIONS, CAPTION_SPLITS, captionStyles } from './edit-caption-look.ts'
 
 export { filters }
 export const titles: string[] = TITLE_LOOKS.map(look => look.name)
@@ -23,14 +24,16 @@ export type Pose = { at: number; x: number; y: number; scale: number; rotation: 
 export type Chroma = { color: string; tolerance: number; softness: number }
 /**
  * Shows only the person, with something else behind them: `below` is whatever the tracks under this
- * one show, `blur` is the picture's own background out of focus, and a color fills it. `edge` moves
- * the outline in (above 0) or out, and `soft` is how gradual it is.
+ * one show, `blur` is the picture's own background out of focus, `own` is that background as it is,
+ * for colors of its own and for things that stand between it and the person, and a color fills it.
+ * `edge` moves the outline in (above 0) or out, `soft` is how gradual it is, and `repair` takes the
+ * old background out of hair and edges.
  */
-export type Behind = { with: string; edge: number; soft: number }
+export type Behind = { with: string; edge: number; soft: number; repair?: number }
 export const BEHIND: Behind = { with: 'below', edge: 0, soft: 50 }
 const isBehind = (value: unknown): value is Behind => {
-  const { with: what, edge, soft } = (value ?? {}) as Record<string, unknown>
-  return typeof what === 'string' && /^(below|blur|#[0-9a-f]{6})$/i.test(what) && finite(edge) && edge >= -100 && edge <= 100 && finite(soft) && soft >= 0 && soft <= 100
+  const { with: what, edge, soft, repair } = (value ?? {}) as Record<string, unknown>
+  return typeof what === 'string' && /^(below|blur|own|#[0-9a-f]{6})$/i.test(what) && (repair === undefined || (finite(repair) && repair >= 0 && repair <= 100)) && finite(edge) && edge >= -100 && edge <= 100 && finite(soft) && soft >= 0 && soft <= 100
 }
 export const MASK_SHAPES = ['rectangle', 'ellipse', 'diamond', 'heart', 'star', 'split', 'bars', 'text'] as const
 export type MaskShape = (typeof MASK_SHAPES)[number]
@@ -60,6 +63,10 @@ export type Props = Partial<Record<Numeric, number>> & {
   captionEmphasis?: string
   captionMotion?: string
   captionBoxShape?: string
+  captionAlign?: string
+  captionFit?: string
+  captionSplit?: string
+  captionGrow?: string
   captionColor?: string
   captionAccent?: string
   captionOutlineColor?: string
@@ -82,6 +89,8 @@ export type Props = Partial<Record<Numeric, number>> & {
   freeze?: boolean
   duck?: boolean
   enhance?: boolean
+  /** The voice is made even, clear and close, as in a studio. Heard in the export. */
+  studio?: boolean
   /** Keyframes, for each property on its own. */
   keys?: Keys
   /** How it arrives, leaves, and moves while it is on screen. */
@@ -103,6 +112,12 @@ export type Props = Partial<Record<Numeric, number>> & {
   fx?: Record<string, number>
   chroma?: Chroma
   behind?: Behind
+  /** Color grading of the picture, or of the person when the background is a layer of its own. */
+  grade?: Grade
+  /** The same for what is behind the person. */
+  roomGrade?: Grade
+  /** Stands between the person and the room of the picture below it, and moves with that picture. */
+  tuck?: boolean
   mask?: Mask
   /** The colors of a graphic's parts, where they differ from how it was drawn. */
   parts?: PartColors
@@ -110,7 +125,9 @@ export type Props = Partial<Record<Numeric, number>> & {
   fxOff?: string[]
 }
 export const FONTS = ['Arial', 'Georgia', 'Open Sans', 'Consolas', 'Impact', 'Segoe UI', 'Verdana', 'Trebuchet MS', 'Courier New', 'Bahnschrift', 'Tahoma', 'Calibri', 'Candara', 'Franklin Gothic Medium', 'Times New Roman', 'Cambria', 'Constantia', 'Palatino Linotype', 'Comic Sans MS', 'Segoe Print', 'Segoe Script', 'Ink Free']
-export const WEIGHTS = ['Light', 'Regular', 'Bold', 'Black']
+export const WEIGHTS = ['Light', 'Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold', 'Black']
+/** The same, as a font knows them. */
+export const WEIGHT_OF: Record<string, number> = { Light: 300, Regular: 400, Medium: 500, SemiBold: 600, Bold: 700, ExtraBold: 800, Black: 900 }
 export const ALIGNS = ['Left', 'Center', 'Right']
 const choices = {
   filter: Object.keys(filters),
@@ -122,6 +139,10 @@ const choices = {
   captionEmphasis: [...CAPTION_EMPHASIS],
   captionMotion: [...CAPTION_MOTIONS],
   captionBoxShape: [...CAPTION_BOXES],
+  captionAlign: [...CAPTION_ALIGNS],
+  captionFit: [...CAPTION_FITS],
+  captionSplit: [...CAPTION_SPLITS],
+  captionGrow: [...CAPTION_GROWS],
   sticker: [...stickers,'Badge',...GRAPHICS.map(graphic => graphic.name)],
   badgeOrigin:['assistant','manual'],
   font: FONTS,
@@ -154,9 +175,12 @@ export function properties(raw: unknown): Props {
       const parts = parseParts(v)
       if (!parts) throw Error('Invalid item value')
       if (Object.keys(parts).length) out.parts = parts
+    } else if (k === 'grade' || k === 'roomGrade') {
+      const grade = readGrade(v)
+      if (grade) out[k] = grade
     } else if (k === 'behind') {
       if (!isBehind(v)) throw Error('Invalid item value')
-      out.behind = { with: v.with.toLowerCase(), edge: v.edge, soft: v.soft }
+      out.behind = { with: v.with.toLowerCase(), edge: v.edge, soft: v.soft, ...(v.repair ? { repair: v.repair } : {}) }
     } else if (k === 'mask' && v && typeof v === 'object') {
       const m = v as Record<string, unknown>
       if (!MASK_SHAPES.includes(m.shape as MaskShape) || !finite(m.x) || !finite(m.y) || !finite(m.size) || !finite(m.rotation) || !finite(m.feather)
@@ -169,7 +193,7 @@ export function properties(raw: unknown): Props {
     } else if (k === 'fxOff' && Array.isArray(v) && v.length <= 80 && v.every(name => typeof name === 'string' && /^[a-z-]{1,24}$/.test(name))) {
       out.fxOff = [...new Set(v as string[])]
     } else if (COLORS.includes(k) && typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) out[k as 'color'] = v
-    else if ((k === 'muted' || k === 'duck' || k === 'enhance' || k === 'fit' || k === 'reverse' || k === 'freeze' || k === 'italic' || k === 'captionItalic') && typeof v === 'boolean') out[k] = v
+    else if ((k === 'muted' || k === 'duck' || k === 'enhance' || k === 'fit' || k === 'reverse' || k === 'freeze' || k === 'italic' || k === 'captionItalic' || k === 'tuck' || k === 'studio') && typeof v === 'boolean') out[k] = v
     else if (k === 'keys') {
       const keys = parseKeys(v)
       if (!keys) throw Error('Invalid keyframe')

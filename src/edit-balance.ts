@@ -64,8 +64,9 @@ export function balanceMusic(doc: EditDocument, balance: Balance): EditDocument 
 
 const sec = (value: number) => `${value.toFixed(1)}s`
 /** The result in words, for the assistant. */
-export function writeBalance({ parts, close, peak }: Balance): string {
-  const over = peak > 0 ? `\nThe loudest moment is ${peak.toFixed(1)} dB over full level. The export holds that back, which can sound squashed; turn the loudest item down by about that much.` : ''
+export function writeBalance({ parts, close, peak }: Balance, mastered = false): string {
+  // A master brings the whole mix to its level before it catches peaks, so nothing has to be turned down for it.
+  const over = peak > 0 && !mastered ? `\nThe loudest moment is ${peak.toFixed(1)} dB over full level. The export holds that back, which can sound squashed; turn the loudest item down by about that much.` : ''
   if (!parts.length) return `Nothing plays under speech, so there is no balance to measure.${over}`
   const line = (part: SpokenPart) => `${sec(part.start)}-${sec(part.end)}: voice ${Math.round(part.voice)} dB, music ${Math.round(part.music)} dB, ${Math.round(part.gap)} dB apart${part.gap < CLOSE ? ' (too close)' : ''}`
   return [

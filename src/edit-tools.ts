@@ -63,11 +63,11 @@ export function toolDraft(doc: EditDocument, tool: Tool, selected: string | null
       break
     case 'Match color': {
       if (!target || !isVisual(target) || !target.props) throw Error('Select a graded picture first.')
-      const { filter, intensity, warmth, brightness, contrast, saturation } = target.props
+      const { filter, intensity, warmth, brightness, contrast, saturation, grade, roomGrade } = target.props
       next = {
         ...doc,
         items: doc.items.map((i) =>
-          isVisual(i) ? { ...i, props: { ...i.props, filter, intensity, warmth, brightness, contrast, saturation } } : i,
+          isVisual(i) && !i.props?.tuck && !i.by?.part.startsWith('fixed:') ? { ...i, props: { ...i.props, filter, intensity, warmth, brightness, contrast, saturation, grade, roomGrade: i.props?.behind ? roomGrade : undefined } } : i,
         ),
       }
     }

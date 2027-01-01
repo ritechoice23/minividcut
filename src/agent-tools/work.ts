@@ -10,9 +10,13 @@ import { mediaById, type ClipItem, type EditDocument } from '../edit-doc.ts'
 import type { Pin } from '../edit-director.ts'
 import { onlyFile, sampleFrames, storyboard } from '../edit-frames'
 import { fingerprint } from '../edit-cache.ts'
+import { measureMaster } from '../edit-master-measure.ts'
 import { measureBalance } from '../edit-balance-measure.ts'
 import { awaitOutlines } from '../edit-outline.ts'
 import { thumbPicture } from '../edit-thumbnail.ts'
+import { openColorFile } from '../grade/color-file.ts'
+import { matchShots, measureLook } from '../grade/sample.ts'
+import { keepEditAsStyle } from '../styles/keep-edit.ts'
 import { heldNotes, loudnessSteps } from '../hearing.ts'
 import { addNote, addPast, ALL_VIDEOS, briefFor, forgetNotes, forgetRun, notesFor, pastFor, saveRun } from './keep.ts'
 import { aboutPlan, CRITIC_INTRO, CRITIC_TURN, FINISH_NOW, FINISH_PLAN, FINISH_STEPS, REVIEW_PLAN, REVIEW_STEPS, SERIES_PLAN, SERIES_STEPS, WORK_INTRO, workTurn } from './prompt.ts'
@@ -121,7 +125,10 @@ export async function workOn({ line, request, stage: phase, words, time, selecti
       show: draft => show(draft, true),
       stopped: line.stopped,
       board: pictures ? (doc, media, times, loud) => storyboard(media ? onlyFile(doc, media) : doc, line.stopped, times, loud) : undefined,
-      colour: colourOf, face: faceOf, loudness: loudnessOf, balance: measureBalance, outline: doc => awaitOutlines(doc, line.stopped), thumbnail: (doc, id) => thumbPicture(doc, id, line.stopped), screen: () => describeScreen(screen()),
+      colorFile: openColorFile,
+      match: async (doc, items, target) => matchShots(doc, items, typeof target === 'string' ? await measureLook(doc, target) : target),
+      saveStyle: async (doc, name) => { const { recipe, unmatched } = await keepEditAsStyle(doc, name); return `Saved as the style ${recipe.name}.${unmatched ? ' It has no approved look for faces: ' + unmatched : ''}` },
+      colour: colourOf, face: faceOf, loudness: loudnessOf, balance: measureBalance, master: measureMaster, outline: doc => awaitOutlines(doc, line.stopped), thumbnail: (doc, id) => thumbPicture(doc, id, line.stopped), screen: () => describeScreen(screen()),
       window: seesWindow ? async () => `data:image/jpeg;base64,${await invoke<string>('look_at_window')}` : undefined,
       save, canExport: !!onExport, brand: brandFiles, findMusic, getMusic, relisten,
       shots: shotSearch.get().models?.inUse ? async (media, what, most) => {

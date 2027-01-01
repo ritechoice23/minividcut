@@ -7,6 +7,7 @@ import {EditVoice} from './EditVoice'
 import type { Recipe } from './edit-styles'
 import { ElementsShelf } from './edits/ElementsShelf'
 import { LookShelf } from './edits/LookShelf'
+import { MasterPanel } from './edits/MasterPanel'
 import { MixBalance } from './edits/MixBalance'
 import { SayAgain, VoiceLines } from './edits/VoiceLines'
 import { StyleShelf } from './StyleShelf'
@@ -41,7 +42,7 @@ export function EditRail({ tab, choose, hide = [], chat }: { chat?:()=>void; tab
 export function EditShelf({
   tab,
   doc,
-  apply, seek, time,
+  apply, endRun, seek, time,
   item,
   pick,
   add,
@@ -51,7 +52,8 @@ export function EditShelf({
   onTake:(path:string,credit?:string)=>void
   tab: Shelf
   doc: EditDocument
-  apply: (next: EditDocument, label: string) => boolean
+  apply: (next: EditDocument, label: string, key?: string) => boolean
+  endRun?: () => void
   seek: (time: number) => void
   time: number
   item?: Item
@@ -68,7 +70,7 @@ export function EditShelf({
   const hearing = video ? transcribing[video.id] : undefined
   const sounds = doc.media.filter((m) => m.kind === 'audio')
   const found = sounds.filter((m) => m.name.toLowerCase().includes(query.toLowerCase()))
-  if (tab === 'Styles') return <StyleShelf canTry={doc.items.some(isVisual)} onStyle={onStyle} onAdd={add} />
+  if (tab === 'Styles') return <StyleShelf doc={doc} canTry={doc.items.some(isVisual)} onStyle={onStyle} onAdd={add} />
   return (
     <>
     <div className="shelf-head"><h2>{tab}</h2>
@@ -89,6 +91,7 @@ export function EditShelf({
             <EditFreesound onTake={onTake}/>
           </div>
           <MixBalance doc={doc} apply={apply} seek={seek} />
+          {doc.items.length > 0 && <MasterPanel doc={doc} time={time} apply={apply} endRun={endRun} />}
           <h3 className="shelf-title">In this project</h3>
           {sounds.length > 5 && <label className="shelf-find">
             <Search size={16} aria-hidden="true" />

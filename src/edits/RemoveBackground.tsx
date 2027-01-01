@@ -52,11 +52,13 @@ export function RemoveBackground({ doc, item, update, finish }: {
         <button type="button" className="button small outline" onClick={() => retryOutline(media.path)}>Outline the person</button>
       </>}
       <Choice label="Behind them" value={filled ? 'color' : behind.with}
-        options={[{ value: 'below', label: 'The track below' }, { value: 'blur', label: 'Their own background, blurred' }, { value: 'color', label: 'A color' }]}
+        options={[{ value: 'below', label: 'The track below' }, { value: 'own', label: 'Their own background', detail: 'With colors of its own, and things behind the person' }, { value: 'blur', label: 'Their own background, blurred' }, { value: 'color', label: 'A color' }]}
         onChange={value => set({ with: value === 'color' ? color : value })} />
       {filled && <label className="studio-choice">Color<input type="color" value={behind.with} onChange={event => { setColor(event.target.value); set({ with: event.target.value }, 'color') }} /></label>}
       <Slider label="Trim edge" shown={String(Math.round(behind.edge))} min={-100} max={100} step={1} value={behind.edge} onChange={edge => set({ edge }, 'edge')} onCommit={finish} />
       <Slider label="Soft edge" shown={String(Math.round(behind.soft))} min={0} max={100} step={1} value={behind.soft} onChange={soft => set({ soft }, 'soft')} onCommit={finish} />
+      <Slider label="Repair hair and edges" shown={String(Math.round(behind.repair ?? 0))} min={0} max={100} step={1} value={behind.repair ?? 0} title="Takes the color of the old background out of the edges" onChange={repair => set({ repair }, 'repair')} onCommit={finish} />
+      {behind.with === 'own' && <p className="edit-hint">Color the person and the background apart under Colors. A picture, text or shape can stand behind the person: choose it, then Layout.</p>}
       {behind.with === 'below' && <p className="edit-hint">Put a picture or video on a track below this one.</p>}
       {!missing && outline?.model && job?.state !== 'making' && <button type="button" className="text-button" title={`Uses ${outline.model}. Choose another model in the Record settings`}
         onClick={() => void makeOutline(media.path, spans, { afresh: true }).catch(() => {})}>Outline again</button>}

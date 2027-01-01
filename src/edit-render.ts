@@ -5,7 +5,7 @@ import {
   isVisual,
   laneOf,
   mediaById,
-  trackCaptions,
+  spokenStretches,
   visualsAt,
   type AudioItem,
   type ClipItem,
@@ -137,7 +137,7 @@ function runsOn(a: ClipItem | AudioItem, b: ClipItem | AudioItem) {
 }
 export function compileMix(doc: EditDocument) {
   const timed = doc.items.filter(isTimed)
-  const speech = doc.tracks.flatMap((t) => (t.muted ? [] : trackCaptions(doc, t.id)))
+  const speech = doc.tracks.flatMap((t) => (t.muted ? [] : spokenStretches(doc, t.id)))
   return doc.items
     .filter(isTimed)
     .filter((i) => !i.props?.muted && !i.props?.freeze && !doc.tracks.find((t) => t.id === i.track)?.muted)
@@ -166,6 +166,7 @@ export function compileMix(doc: EditDocument) {
         fadeIn: p.fadeIn || (cutIn ? JOIN_FADE : 0),
         fadeOut: p.fadeOut || (cutOut ? JOIN_FADE : 0),
         enhance: !!p.enhance,
+        ...(p.studio ? { studio: true } : {}),
         noise: p.noise ?? 10,
         duck: p.duck
           ? mergeDuck(

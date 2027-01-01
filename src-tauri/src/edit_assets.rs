@@ -66,6 +66,37 @@ pub fn noise_filter(strength: f64) -> String {
     format!("highpass=f=80,afftdn=nr={strength}")
 }
 
+/// What makes a voice sound as if it was recorded in a studio: rumble out, warmth in, less of the
+/// boxy middle, more of what makes words clear, no sharp s, and quiet words nearer to loud ones.
+const STUDIO: &str = "highpass=f=70,equalizer=f=170:t=q:w=0.9:g=1.5,equalizer=f=420:t=q:w=1:g=-2.5,equalizer=f=3200:t=q:w=0.9:g=1.5,deesser=i=0.35:m=0.5:f=0.5,acompressor=threshold=-22dB:ratio=2:attack=10:release=160:makeup=2dB";
+/// The loudness a voice has as it goes in. The parts that answer to level would dull a loud recording
+/// and leave a quiet one as it was, so every recording meets them at the same level.
+const STUDIO_IN: f64 = -17.;
+
+/// The studio treatment for the voice in a file. It gives the voice back at about the loudness it came with.
+pub(crate) fn studio_filter(path: &std::path::Path) -> Result<String, String> {
+    type Heard = std::collections::HashMap<(PathBuf, u64, Option<std::time::SystemTime>), f64>;
+    static HEARD: std::sync::LazyLock<std::sync::Mutex<Heard>> = std::sync::LazyLock::new(Default::default);
+    let about = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    let key = (path.to_path_buf(), about.len(), about.modified().ok());
+    let known = HEARD.lock().map_err(|_| "The voice could not be measured.")?.get(&key).copied();
+    let loud = match known {
+        Some(loud) => loud,
+        None => {
+            // A cut-up recording is one voice, so the file is measured and not each of its pieces.
+            let loud = measure_loudness(path, 0., 600.)?.unwrap_or(STUDIO_IN);
+            let mut all = HEARD.lock().map_err(|_| "The voice could not be measured.")?;
+            if all.len() > 200 {
+                all.clear();
+            }
+            all.insert(key, loud);
+            loud
+        }
+    };
+    let gain = (STUDIO_IN - loud).clamp(-30., 30.);
+    Ok(format!("volume={gain:.2}dB,{STUDIO},volume={:.2}dB", -gain))
+}
+
 /// How loud a file is over a stretch of it, in LUFS, or nothing when it is silent there.
 #[tauri::command]
 pub async fn edit_loudness(app: AppHandle, path: PathBuf, start: f64, seconds: f64) -> Result<Option<f64>, String> {
@@ -95,7 +126,7 @@ pub(crate) fn measure_loudness(path: &std::path::Path, start: f64, seconds: f64)
 }
 
 /// The "I:" line of FFmpeg's summary. It says -70 for silence.
-fn integrated_loudness(report: &str) -> Option<f64> {
+pub(crate) fn integrated_loudness(report: &str) -> Option<f64> {
     let summary = &report[report.rfind("Integrated loudness")?..];
     let line = summary.lines().find_map(|line| line.trim().strip_prefix("I:"))?;
     let value: f64 = line.trim().strip_suffix("LUFS")?.trim().parse().ok()?;
@@ -112,6 +143,7 @@ pub async fn edit_audition(
     seconds: f64,
     enhance: bool,
     noise: Option<f64>,
+    studio: Option<bool>,
 ) -> Result<Response, String> {
     if !app.asset_protocol_scope().is_allowed(&path)
         || !(0.0..=172800.).contains(&start)
@@ -128,8 +160,15 @@ pub async fn edit_audition(
         cmd.args(["-y", "-ss", &start.to_string(), "-t", &seconds.to_string()]);
         video::input(&mut cmd, &video::source(&path)?);
         cmd.args(["-vn", "-ac", "1", "-ar", "32000"]);
+        let mut filters = Vec::new();
         if enhance {
-            cmd.args(["-af", &noise_filter(noise.unwrap_or(NOISE))]);
+            filters.push(noise_filter(noise.unwrap_or(NOISE)));
+        }
+        if studio.unwrap_or(false) {
+            filters.push(studio_filter(&video::source(&path)?)?);
+        }
+        if !filters.is_empty() {
+            cmd.args(["-af", &filters.join(",")]);
         }
         let status = cmd
             .args(["-c:a", "pcm_s16le"])
@@ -210,6 +249,24 @@ pub(crate) fn write_voice(dir: PathBuf, data: &[u8]) -> Result<PathBuf, String> 
 }
 
 /// Reads a subtitle file the person chose (SRT, VTT, ASS or SSA), at most 4 MB of text.
+/// The text of a ready-made color file, which the editor reads.
+#[tauri::command]
+pub async fn edit_read_cube(path: PathBuf) -> Result<String, String> {
+    if !path.is_absolute() || !path.extension().is_some_and(|v| v.eq_ignore_ascii_case("cube")) {
+        return Err("Choose a .cube color file.".into());
+    }
+    crate::video::background(move || {
+        let meta = std::fs::metadata(&path).map_err(|_| "Could not open that color file.".to_string())?;
+        if !meta.is_file() || meta.len() > 64 * 1024 * 1024 {
+            return Err("That color file is too large.".into());
+        }
+        let bytes = std::fs::read(&path).map_err(|_| "Could not read that color file.".to_string())?;
+        // A title in an old encoding is no reason to refuse the numbers.
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    })
+    .await
+}
+
 #[tauri::command]
 pub fn edit_read_subtitles(path: PathBuf) -> Result<String, String> {
     let known = path

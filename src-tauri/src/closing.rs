@@ -114,6 +114,7 @@ pub(crate) fn guard(window: &tauri::Window, event: &WindowEvent) {
             std::thread::spawn(move || {
                 let app = window.app_handle();
                 app.state::<Exports>().stop();
+                app.state::<crate::edit_master::Masters>().clear();
                 app.state::<EditRender>().stop();
                 let started = Instant::now();
                 while exporting(app) && started.elapsed() < STOPPING {

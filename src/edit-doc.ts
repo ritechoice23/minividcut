@@ -9,6 +9,8 @@
 // on a lane of a track, never on top of another item of the same lane, and a
 // higher track covers a lower one in the picture.
 
+import { readMaster, type Master } from './edit-master.ts'
+import { keepTables, tablesFor } from './grade/table.ts'
 import type { CaptionCue, CaptionWord } from './captions'
 import { MARK_STATES, MAX_MARKS, type Mark, type MarkState } from './shared/marks.ts'
 import type { Range } from './clip'
@@ -23,11 +25,13 @@ import { parsePost, parseThumbs, type Post, type Thumb } from './edit-post.ts'
 import { elapsedAt, laterSpeeds, played, sourceAt, sourceEnd, sourceRange, timelineAt } from './edit-time.ts'
 import { isWholeCaption, wordsIn } from './tighten.ts'
 import { arranged, readBy, type StyledBy } from './styles/place.ts'
+import { captionLook } from './edit-caption-look.ts'
+import { phrases } from './styles/rows.ts'
 import { breaksAt, momentOf, readBreaks, readCards, readMoments, type Break, type Cards, type Moment } from './styles/moments.ts'
 import { readFonts, type OwnFont } from './styles/font-names.ts'
 
-/** 5 marks what an edit style put there. */
-export const EDIT_VERSION = 5
+/** 5 marks what an edit style put there. 6 adds grades, the master and what stands behind a person. */
+export const EDIT_VERSION = 6
 export const MAX_EDIT_ITEMS = 2000
 export const MAX_EDIT_MEDIA = 60
 export const MAX_EDIT_TRACKS = 12
@@ -83,7 +87,7 @@ export type ImageItem = Placed & { kind: 'image'; media: string; effects: Effect
 export type AudioItem = Placed & { kind: 'audio'; media: string; sourceStart: number; loop?: boolean }
 export type TextItem = Placed & { kind: 'text'; text: string }
 /** A flat colour, or a blend from one colour to another along an angle (degrees, 0 = left to right). */
-export type Paint = { kind: 'solid'; color: string } | { kind: 'gradient'; from: string; to: string; angle: number }
+export type Paint = { kind: 'solid'; color: string } | { kind: 'gradient'; from: string; to: string; angle: number; /** How solid each end is, in percent; 100 when it is not said. */ fromOpacity?: number; toOpacity?: number }
 /** A drawn shape. `width` and `height` are percentages of the frame; `sides` matters for polygons and stars. */
 export type ShapeItem = Placed & { kind: 'shape'; shape: ShapeKind; width: number; height: number; sides: number; corner: number; fill: Paint; stroke?: { color: string; width: number } }
 export type LayerEffect = 'blur' | 'black-white' | 'warm' | 'cool' | 'dim' | 'brighten' | 'vivid' | 'invert'
@@ -125,9 +129,13 @@ export type EditDocument = {
   /** Spoken words that show as a card, where caption lines break, and how each kind of card looks here. */
   moments?: Moment[]
   breaks?: Break[]
+  /** Where a caption or a card begins a new row inside itself. */
+  rows?: Break[]
   cards?: Cards
   /** Font files this edit uses besides the ones on the computer. */
   fonts?: OwnFont[]
+  /** How the whole mix is finished in the export. */
+  master?: Master
   createdAt: number
   updatedAt: number
 }
@@ -324,11 +332,39 @@ export function trackWords(doc: EditDocument, track: string): CaptionWord[] {
   return words.sort((a, b) => a.start - b.start)
 }
 
+/** A silence this long ends a caption, and lets music come up again. */
+const SILENCE = 1.2
+/** The stretches of a track in which somebody speaks, without the pauses for breath. */
+export function spokenStretches(doc: EditDocument, track: string): Range[] {
+  const parts: Range[] = []
+  for (const { start, end: to } of trackWords(doc, track)) {
+    const last = parts.at(-1)
+    if (last && start - last.end <= SILENCE) last.end = Math.max(last.end, to); else parts.push({ start, end: to })
+  }
+  return parts
+}
+
 /**
  * The same words grouped into short caption lines. A caption that only has timing for
  * the whole line already is a line, so it stands alone and two never show together.
+ * Each clip says itself how its words are split.
  */
 export function trackCaptions(doc: EditDocument, track: string, perLine = 6): CaptionCue[] {
+  const clips = doc.items.filter(isTimed).filter(item => item.track === track && mediaById(doc, item.media)?.transcript.length).sort((a, b) => a.start - b.start)
+  const splits = clips.map(item => { const look = captionLook(item.props); return look.split === 'Phrases' ? look.words > 6 ? look.words : PHRASE : 0 })
+  const words = trackWords(doc, track)
+  if (splits.every(split => split === splits[0])) return splits[0] ? phraseCaptions(doc, words, splits[0]) : countCaptions(doc, words, perLine)
+  const runs: { split: number; words: CaptionWord[] }[] = []
+  let at = 0
+  for (const word of words) {
+    while (at + 1 < clips.length && clips[at + 1].start <= word.start + 0.001) at++
+    if (runs.at(-1)?.split !== splits[at]) runs.push({ split: splits[at], words: [] })
+    runs.at(-1)!.words.push(word)
+  }
+  const lines = runs.flatMap(run => run.split ? phraseCaptions(doc, run.words, run.split) : countCaptions(doc, run.words, perLine))
+  return lines.map((line, n) => lines[n + 1] && line.end > lines[n + 1].start ? { ...line, end: Math.max(line.start, lines[n + 1].start) } : line)
+}
+function countCaptions(doc: EditDocument, words: readonly CaptionWord[], perLine: number): CaptionCue[] {
   const lines: CaptionCue[] = []
   let group: CaptionWord[] = []
   let moment: Moment | undefined
@@ -337,12 +373,13 @@ export function trackCaptions(doc: EditDocument, track: string, perLine = 6): Ca
     if (group.length) lines.push({ start: group[0].start, end: group[group.length - 1].end, text: group.map(word => word.text.trim()).join(' '), words: group })
     group = []
   }
-  for (const word of trackWords(doc, track)) {
+  for (const word of words) {
     if (marked) {
       const said = wordSource(word), now = momentOf(doc, said)
       if (now !== moment || breaksAt(doc, said)) flush()
       moment = now
     }
+    if (group.length && word.start - group[group.length - 1].end > SILENCE) flush()
     if (isWholeCaption(word)) {
       flush()
       lines.push({ start: word.start, end: word.end, text: word.text.trim(), words: [word] })
@@ -353,6 +390,27 @@ export function trackCaptions(doc: EditDocument, track: string, perLine = 6): Ca
   }
   flush()
   return lines
+}
+
+/** The most words of a caption that ends where the speaker does. */
+const PHRASE = 9
+/** How long such a caption stays when nobody goes on speaking. */
+const STAYS = 0.6
+/** Captions that end at a sentence, a pause or a comma, and stay until the next one. */
+function phraseCaptions(doc: EditDocument, words: readonly CaptionWord[], most: number): CaptionCue[] {
+  const runs: CaptionWord[][] = [[]]
+  let moment: Moment | undefined
+  for (const word of words) {
+    const said = wordSource(word), now = momentOf(doc, said)
+    if (now !== moment || breaksAt(doc, said) || isWholeCaption(word) || (runs.at(-1)!.at(-1) && isWholeCaption(runs.at(-1)!.at(-1)!))) runs.push([])
+    moment = now
+    runs.at(-1)!.push(word)
+  }
+  const lines = runs.flatMap(run => {
+    let at = 0
+    return phrases(run, most).map((size): CaptionCue => { const words = run.slice(at, at += size); return { start: words[0].start, end: words.at(-1)!.end, text: words.map(word => word.text.trim()).join(' '), words } })
+  })
+  return lines.map((line, at) => ({ ...line, end: Math.max(line.end, Math.min(line.end + STAYS, lines[at + 1]?.start ?? Infinity)) }))
 }
 
 /** Does any footage on this track have words to show? */
@@ -668,7 +726,7 @@ function parsePaint(value: unknown): Paint | null {
   const paint = value as Record<string, unknown> | null
   if (!paint || typeof paint !== 'object') return null
   if (paint.kind === 'solid' && typeof paint.color === 'string' && HEX.test(paint.color)) return { kind: 'solid', color: paint.color }
-  if (paint.kind === 'gradient' && typeof paint.from === 'string' && HEX.test(paint.from) && typeof paint.to === 'string' && HEX.test(paint.to)) return { kind: 'gradient', from: paint.from, to: paint.to, angle: clampNumber(paint.angle, -360, 360, 0) }
+  if (paint.kind === 'gradient' && typeof paint.from === 'string' && HEX.test(paint.from) && typeof paint.to === 'string' && HEX.test(paint.to)) return { kind: 'gradient', from: paint.from, to: paint.to, angle: clampNumber(paint.angle, -360, 360, 0), ...(finite(paint.fromOpacity) ? { fromOpacity: clampNumber(paint.fromOpacity, 0, 100, 100) } : {}), ...(finite(paint.toOpacity) ? { toOpacity: clampNumber(paint.toOpacity, 0, 100, 100) } : {}) }
   return null
 }
 function parseItem(value: unknown, media: ReadonlyMap<string, Media>, tracks: ReadonlySet<string>): Item | null {
@@ -717,8 +775,9 @@ export type ParsedEdit = { doc: EditDocument | null; dropped: number }
 export function parseEditReport(raw: string | null): ParsedEdit {
   try {
     const data = JSON.parse(raw ?? 'null') as Record<string, unknown> | null
-    if (!data || ![2, 3, 4, EDIT_VERSION].includes(data.version as number) || typeof data.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(data.id)) return { doc: null, dropped: 0 }
+    if (!data || ![2, 3, 4, 5, EDIT_VERSION].includes(data.version as number) || typeof data.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(data.id)) return { doc: null, dropped: 0 }
     if (!Array.isArray(data.media) || !Array.isArray(data.tracks) || !Array.isArray(data.items) || data.items.length > MAX_EDIT_ITEMS) return { doc: null, dropped: 0 }
+    keepTables(data.tables)
     const media = new Map<string, Media>()
     for (const entry of data.media.slice(0, MAX_EDIT_MEDIA)) { const parsed = parseMedia(entry); if (parsed && !media.has(parsed.id)) media.set(parsed.id, parsed) }
     const tracks: Track[] = []
@@ -750,9 +809,11 @@ export function parseEditReport(raw: string | null): ParsedEdit {
       }
     }
     const [post, thumbs, lines] = [parsePost(data.post), parseThumbs(data.thumbs), parseLines(data.lines)]
-    const [moments, breaks, cards, fonts] = [readMoments(data.moments, media), readBreaks(data.breaks, media), readCards(data.cards), readFonts(data.fonts)]
+    const [moments, breaks, rows, cards, fonts] = [readMoments(data.moments, media), readBreaks(data.breaks, media), readBreaks(data.rows, media), readCards(data.cards), readFonts(data.fonts)]
+    const master = readMaster(data.master)
     const doc: EditDocument = {
-      ...(moments && { moments }), ...(breaks && { breaks }), ...(cards && { cards }), ...(fonts && { fonts }),
+      ...(master && { master }),
+      ...(moments && { moments }), ...(breaks && { breaks }), ...(rows && { rows }), ...(cards && { cards }), ...(fonts && { fonts }),
       ...(post && { post }), ...(thumbs && { thumbs }), ...(lines && { lines }),
       ...(markers.length ? { markers: markers.sort((a, b) => a.at - b.at) } : {}),
       version: EDIT_VERSION, id: data.id, name: cleanEditName(text(data.name, 400)) || 'Untitled edit',
@@ -770,7 +831,11 @@ export function parseEdit(raw: string | null): EditDocument | null {
   return parseEditReport(raw).doc
 }
 
-export const serializeEdit = (doc: EditDocument) => JSON.stringify(doc)
+/** The edit as it is saved, with the colors of the color files it uses. */
+export function serializeEdit(doc: EditDocument) {
+  const tables = tablesFor([...doc.items.flatMap(item => [item.props?.grade, item.props?.roomGrade])])
+  return JSON.stringify(tables ? { ...doc, tables } : doc)
+}
 
 // ---------------------------------------------------------------- the list
 

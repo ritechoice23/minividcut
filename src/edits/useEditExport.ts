@@ -66,7 +66,7 @@ export function useEditExport({ doc, able, preferences, pause, setNotice }: {
           await Promise.all(edit.media.map(media=>media.path&&invoke('allow_asset',{path:media.path}).catch(()=>null)))
           setNotice(`Exporting ${at+1} of ${ids.length}: ${name}`)
           const path=await exportEdit(edit,job.signal,stage=>{
-            if(!job.signal.aborted)setExporting({stage:'rendering',percent:Math.floor((at*100+(stage.stage==='rendering'?stage.percent:stage.stage==='outlining'?0:99))/ids.length)})
+            if(!job.signal.aborted)setExporting({stage:'rendering',percent:Math.floor((at*100+(stage.stage==='rendering'?stage.percent:stage.stage==='outlining'||stage.stage==='mastering'?0:99))/ids.length)})
           },options(),folder)
           if(path){done++;await saveCredits(edit,path)}
         }catch(error){if(!job.signal.aborted)failed.push(`${name}: ${message(error)}`)}

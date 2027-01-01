@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { CAPTION_BOXES, CAPTION_EMPHASIS, CAPTION_MOTIONS, captionLook, type CaptionLook } from '../edit-caption-look'
+import { CAPTION_ALIGNS, CAPTION_BOXES, CAPTION_EMPHASIS, CAPTION_FITS, CAPTION_GROWS, CAPTION_MOTIONS, CAPTION_SPLITS, captionLook, type CaptionLook } from '../edit-caption-look'
 import { FONTS, ranges, WEIGHTS, type Numeric, type Props } from '../edit-properties'
 import { fontLabel } from '../styles/font-names'
 import { Choice, Segmented, Slider, Toggle } from '../ui/controls'
@@ -46,6 +46,12 @@ export function CaptionSettings({ props, fonts = [], onChange, onCommit }: {
     <Group name="Place and amount">
       <Segmented label="Place" wide value={String(look.y)} options={PLACES} onChange={y => onChange({ captionY: Number(y) }, 'captionY')} />
       {slider('captionY', 'Height on the picture', look.y, '%')}
+      <Segmented label="Side" wide value={look.align} options={plain(CAPTION_ALIGNS)} onChange={captionAlign => onChange({ captionAlign }, 'captionAlign')} />
+      {slider('captionMargin', 'Kept free at the sides', look.margin, '%')}
+      <Segmented label="Letters" wide value={look.fit} options={plain(CAPTION_FITS)} onChange={captionFit => onChange({ captionFit }, 'captionFit')} />
+      <Segmented label="A new caption" wide value={look.split} options={CAPTION_SPLITS.map(value => ({ value, label: value === 'Count' ? 'Every six words' : 'Where they pause' }))} onChange={captionSplit => onChange({ captionSplit }, 'captionSplit')} />
+      {choice('captionGrow', 'More rows go', look.grow, CAPTION_GROWS)}
+      {slider('captionLeading', 'Space between rows', look.leading, '%')}
       <Slider label="Words at a time" shown={look.words ? String(look.words) : 'Whole line'} min={0} max={ranges.captionWords[1]} step={1} value={look.words} onCommit={onCommit} onChange={captionWords => onChange({ captionWords }, 'captionWords')} />
       {choice('captionMotion', 'How they arrive', look.motion, CAPTION_MOTIONS)}
     </Group>
@@ -58,6 +64,7 @@ export function CaptionSettings({ props, fonts = [], onChange, onCommit }: {
         {look.box > 0 && <ColourField label="Box" value={look.boxColor} onChange={captionBoxColor => onChange({ captionBoxColor }, 'captionBoxColor')} />}
       </div>
       {choice('captionEmphasis', 'The word being said', look.emphasis, CAPTION_EMPHASIS)}
+      {slider('captionRest', 'Words still to come', look.rest, '%')}
       {slider('captionOutline', 'Outline', look.outline)}
       {slider('captionShadow', 'Shadow or glow', look.shadow)}
     </Group>

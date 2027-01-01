@@ -4,6 +4,7 @@ import { frameLayers } from './edit-render.ts'
 import { momentOf, paint, pictureSize } from './edit-canvas.ts'
 import { mediaById, type EditDocument, type Item } from './edit-doc.ts'
 import { releasePictures, syncPictures, type Pictures } from './edit-export.ts'
+import { gradePicture } from './grade/render.ts'
 import { colorFilter } from './edit-properties.ts'
 import { makeOutline, outlineAt, readyOutline } from './edit-outline.ts'
 import type { Thumb } from './edit-post.ts'
@@ -128,9 +129,9 @@ export async function drawThumb(doc: EditDocument, thumb: Thumb, signal: AbortSi
       const outline = outlineAt(media.path, moment, { with: 'below', edge: 10, soft: 50 })
       if (outline instanceof HTMLCanvasElement) {
         const [width, height] = pictureSize(picture)
-        const cut = canvasOf(width, height)
+        const cut = canvasOf(width, height), grade = front.props?.grade
         cut.ctx.filter = colorFilter(front.props ?? {}) || 'none'
-        cut.ctx.drawImage(picture as CanvasImageSource, 0, 0, width, height)
+        cut.ctx.drawImage((grade ? gradePicture(picture, width, height, grade, 'thumbnail') : picture) as CanvasImageSource, 0, 0, width, height)
         cut.ctx.filter = 'none'
         cut.ctx.globalCompositeOperation = 'destination-in'
         cut.ctx.drawImage(outline, 0, 0, width, height)

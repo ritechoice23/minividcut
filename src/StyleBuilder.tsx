@@ -9,6 +9,7 @@ import { artNames } from './style-art'
 import { artName } from './style-sample'
 import { BothShapes } from './styles/BothShapes'
 import { CardFields } from './styles/CardFields'
+import { LookFields } from './styles/LookFields'
 import { FixedItems } from './styles/FixedItems'
 import { fontLabel } from './styles/font-names'
 import { OwnFontButton } from './styles/OwnFontButton'
@@ -72,6 +73,7 @@ export function StyleBuilder({ start, taken, note, canTry, onTry, onSave, onBack
       {recipe.filter && <Slider label="Strength" shown={(recipe.intensity ?? 80) + '%'} min={0} max={100} step={5} value={recipe.intensity ?? 80} onChange={intensity => set({ intensity })} />}
       <Choice label="Effect" value={recipe.effect ?? ''} options={[{ value: '', label: 'None' }, ...EFFECTS.map(entry => ({ value: entry.kind as string, label: entry.label, detail: entry.family }))]} onChange={kind => set({ effect: EFFECTS.find(entry => entry.kind === kind)?.kind })} />
     </Part>
+    <LookFields recipe={recipe} onChange={set} />
     <Part name="Titles">
       <Choice label="Title style" value={recipe.title} options={titles.map(value => ({ value, label: value, detail: TITLE_LOOKS.find(look => look.name === value)?.family }))} onChange={look => set({ title: look })} />
       <Choice label="Typeface" value={title.font ?? ''} options={[{ value: '', label: 'From the look' }, ...list(FONTS), ...own.map(value => ({ value, label: fontLabel(value) }))]} onChange={font => set({ titleSet: merged(title, { font: font || undefined }) })} />

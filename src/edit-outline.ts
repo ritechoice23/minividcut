@@ -22,7 +22,8 @@ const parts = new Map<string, Uint8Array>()
 const fetching = new Map<string, Promise<Uint8Array>>()
 const listeners = new Set<() => void>()
 let version = 0
-function changed() { version++; for (const tell of listeners) tell() }
+/** Also asks the preview to draw again when something else a picture is made of has become ready. */
+export function changed() { version++; for (const tell of listeners) tell() }
 /** For `useSyncExternalStore`: the number goes up whenever something about any outline changes. */
 export const watchOutlines = (tell: () => void) => { listeners.add(tell); return () => { listeners.delete(tell) } }
 export const outlineVersion = () => version

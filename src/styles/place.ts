@@ -75,10 +75,21 @@ export type StyledBy = {
   size?: number
   /** The effect the style put on footage. */
   effect?: string
+  /** More effects it put there. */
+  effects?: string[]
+  /** Settings of the footage the style gave it, so that the next style takes back those and nothing set by hand. */
+  gave?: Given
   /** The person has changed it since, so it is theirs now. */
   own?: boolean
 }
 
+export const GIVEN = ['scale', 'x', 'y', 'studio', 'behind', 'warmth', 'contrast', 'saturation', 'brightness'] as const
+export type Given = Partial<Record<(typeof GIVEN)[number], unknown>>
+const readGiven = (raw: unknown): Given | undefined => {
+  if (!raw || typeof raw !== 'object' || JSON.stringify(raw).length > 600) return undefined
+  const known = Object.entries(raw).filter(([key]) => (GIVEN as readonly string[]).includes(key))
+  return known.length ? Object.fromEntries(known) : undefined
+}
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 const SPOT = { x: [-100, 100], y: [-100, 100], size: [1, 100] } as const
 function readSpot(raw: unknown): Partial<Spot> {
@@ -97,10 +108,10 @@ export function readPlace(raw: unknown): Place | undefined {
 }
 export function readBy(raw: unknown): StyledBy | undefined {
   if (!raw || typeof raw !== 'object') return undefined
-  const { style, part, place, size, effect, own } = raw as Record<string, unknown>
+  const { style, part, place, size, effect, effects, own, gave } = raw as Record<string, unknown>
   if (typeof style !== 'string' || !style || style.length > 60 || typeof part !== 'string' || !/^[a-z0-9:-]{1,48}$/.test(part)) return undefined
   const read = readPlace(place)
-  return { style, part, ...(read ? { place: read } : {}), ...(finite(size) && size >= ranges.size[0] && size <= ranges.size[1] ? { size } : {}), ...(typeof effect === 'string' && /^[a-z-]{1,24}$/.test(effect) ? { effect } : {}), ...(own === true ? { own: true } : {}) }
+  return { style, part, ...(read ? { place: read } : {}), ...(finite(size) && size >= ranges.size[0] && size <= ranges.size[1] ? { size } : {}), ...(typeof effect === 'string' && /^[a-z-]{1,24}$/.test(effect) ? { effect } : {}), ...(Array.isArray(effects) && effects.length <= 4 && effects.every(name => typeof name === 'string' && /^[a-z-]{1,24}$/.test(name)) && effects.length ? { effects: effects as string[] } : {}), ...(readGiven(gave) ? { gave: readGiven(gave) } : {}), ...(own === true ? { own: true } : {}) }
 }
 
 /** The mark after the person changed these settings. Something they placed themselves stays put when the shape changes. */

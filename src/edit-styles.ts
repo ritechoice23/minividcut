@@ -7,6 +7,7 @@ import {
   rippleDelete,
   trackWords,
   type EditDocument,
+  type AudioItem,
   type Item,
   type TransitionKind,
   type EffectKind,
@@ -18,10 +19,13 @@ import { titleDrop, titleLook } from './edit-title-styles.ts'
 import { lockedChange } from './edit-render.ts'
 import { FILE_NAME, isFixed, MAX_FIXED, readFixed, styleFile, withFixed, type Fixed } from './styles/fixed.ts'
 import { isOwnFont, MAX_OWN_FONTS, withFonts, type OwnFont } from './styles/font-names.ts'
-import { readCards, type Cards } from './styles/moments.ts'
-import { sizeFor } from './styles/place.ts'
+import { keepTables, tablesFor } from './grade/table.ts'
+import { CARDS, readCards, type Cards } from './styles/moments.ts'
+import { isOpening, liftOpening, putOpening, withOpening } from './styles/opening.ts'
+import { sizeFor, type Given } from './styles/place.ts'
+import { ADJUST, readLook, zoomed, type Look } from './styles/look.ts'
 
-export type Recipe = {
+export type Recipe = Look & {
   version: 2
   name: string
   category: string
@@ -120,6 +124,7 @@ export const recipes: Recipe[] = [
 const PARTS: Record<string, string> = {
   shot: 'pace', transition: 'transition', filter: 'color look', title: 'title style', caption: 'caption style', total: 'length', effect: 'effect', captionSet: 'caption settings',
   titleSet: 'title settings', intensity: 'color strength', blend: 'transition length', fixed: 'fixed items', cards: 'cards', fonts: 'fonts',
+  grade: 'colors', roomGrade: 'background colors', behind: 'background', match: 'approved look', zoom: 'zoom', grain: 'grain', music: 'music', voice: 'voice', master: 'master',
 }
 /**
  * A saved or shared style, with only what can be used of it; nothing when it is not a style. A setting that
@@ -132,6 +137,7 @@ export function readStyle(raw: unknown): { recipe: Recipe; left: string[] } | nu
   if ((r.version !== 1 && r.version !== 2) || !name || name.length > 60) return null
   // Something else that happens to have a name and a version is not a style.
   if (!['shot', 'transition', 'filter', 'title', 'caption', 'fixed'].some(key => key in r)) return null
+  keepTables(r.tables)
   const left = new Set<string>()
   const or = <T,>(key: string, value: T | undefined, otherwise: T): T => { if (value === undefined && key in r) left.add(PARTS[key]); return value ?? otherwise }
   const between = (value: unknown, min: number, max: number) => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max ? value : undefined
@@ -167,6 +173,7 @@ export function readStyle(raw: unknown): { recipe: Recipe; left: string[] } | nu
     fixed: fixed.length ? fixed.filter((entry, at) => fixed.findIndex(other => other.id === entry.id) === at) : undefined,
     cards: readCards(r.cards, () => left.add(PARTS.cards)),
     fonts: readFiles(r.fonts, () => left.add(PARTS.fonts)),
+    ...readLook(r, key => left.add(PARTS[key])),
     art: typeof r.art === 'string' && r.art.length <= 60 ? r.art : from?.name,
   }
   return { recipe: Object.fromEntries(Object.entries(recipe).filter(([, value]) => value !== undefined)) as Recipe, left: [...left] }
@@ -185,11 +192,12 @@ function readFiles(raw: unknown, left: () => void): Recipe['fonts'] {
 /** The fonts of a style as an edit keeps them, once the style has a folder. */
 export const fontsOf = (recipe: Recipe): OwnFont[] => recipe.folder ? (recipe.fonts ?? []).map(font => ({ name: font.name, path: styleFile(recipe.folder!, font.file) })) : []
 /** The names of the files a style needs. */
-export const styleFiles = (recipe: Recipe): string[] => [...new Set((recipe.fixed ?? []).flatMap(entry => entry.kind === 'picture' ? [entry.file] : []).concat((recipe.fonts ?? []).map(font => font.file)))]
+export const styleFiles = (recipe: Recipe): string[] => [...new Set((recipe.fixed ?? []).flatMap(entry => entry.kind === 'picture' || entry.kind === 'video' ? [entry.file] : []).concat((recipe.fonts ?? []).map(font => font.file)))]
 /** What is written to the file of a style. Where it is kept is not part of it. */
 export function writeStyle(recipe: Recipe): string {
   const { id: _id, folder: _folder, category: _category, ...kept } = recipe
-  return JSON.stringify(kept, null, 2)
+  const tables = tablesFor([recipe.grade, recipe.roomGrade])
+  return JSON.stringify(tables ? { ...kept, tables } : kept, null, 2)
 }
 /** What a style may set on a title besides its look. */
 const TITLE_SETTINGS = ['font', 'weight', 'italic', 'size', 'color', 'align', 'tracking', 'outline', 'outlineColor', 'boxOpacity', 'boxColor', 'animation']
@@ -203,7 +211,7 @@ export const findStyle = (name: string) => {
   return [...own(), ...recipes].find(recipe => recipe.name.toLowerCase() === wanted)
 }
 
-export const groups = ['Pacing', 'Transitions', 'Titles', 'Color', 'Captions', 'Cards', 'Mix', 'Fixed items'] as const
+export const groups = ['Pacing', 'Transitions', 'Titles', 'Color', 'Zoom', 'Captions', 'Cards', 'Mix', 'Fixed items'] as const
 export type Group = (typeof groups)[number]
 /** A title, and not a sticker or something a style shows in every video. */
 export const isTitle = (item: EditDocument['items'][number]) => item.kind === 'text' && !item.props?.sticker && !isFixed(item)
@@ -220,8 +228,10 @@ export function styleGroups(doc: EditDocument, r: Recipe): Group[] {
         return doc.items.some(isTitle) || visual.length > 0
       case 'Captions':
         return speech
+      case 'Zoom':
+        return (!!r.zoom || visual.some(i => i.by?.gave?.scale !== undefined)) && visual.length > 0
       case 'Mix':
-        return doc.items.some((i) => i.kind === 'audio')
+        return doc.items.some((i) => i.kind === 'audio') || (!!r.voice && speech) || visual.some(i => i.by?.gave?.studio) || ((!!r.master || !!doc.master?.by) && doc.items.some(i => i.kind === 'audio' || i.kind === 'clip'))
       case 'Cards':
         return doc.items.length > 0 && (!!r.cards || !!doc.cards)
       case 'Fixed items':
@@ -233,9 +243,10 @@ export function styleGroups(doc: EditDocument, r: Recipe): Group[] {
 }
 
 // Cut only at safe gaps when there is speech and keep the other lanes in sync.
-export function styleDraft(doc: EditDocument, recipe: Recipe, picks: readonly Group[], target?: number, visualIds?: ReadonlySet<string>) {
+export function styleDraft(whole: EditDocument, recipe: Recipe, picks: readonly Group[], target?: number, visualIds?: ReadonlySet<string>) {
   const has = (key: Group) => picks.includes(key)
   if(recipe.version!==2||!Number.isFinite(recipe.shot)||recipe.shot<.5||recipe.shot>30)throw Error('Unsupported style')
+  const { doc, lifted } = liftOpening(whole)
   let next = doc
   const primary=doc.tracks.find(t=>doc.items.some(i=>i.track===t.id&&isVisual(i)&&!isFixed(i)))
   const shots = doc.items
@@ -277,12 +288,22 @@ export function styleDraft(doc: EditDocument, recipe: Recipe, picks: readonly Gr
     }
   }
   const captioned = recipe.caption !== 'Off' && next.items.some((i) => isClip(i) && i.props?.caption !== 'Off' && mediaById(next, i.media)?.transcript.length)
+  const order = new Map(next.items.filter(i => i.track === primary?.id && isVisual(i) && !isFixed(i)).sort((a, b) => a.start - b.start).map((i, at) => [i.id, at]))
   const items = next.items.map((item): Item => {
     if (isFixed(item)) return item
     let i = item
     let props: Props = { ...i.props }
+    /** What the last style gave this shot and nobody has changed since. Only that makes way for this one. */
+    const old = i.by?.part === 'look' ? i.by.gave ?? {} : {}, gave: Given = { ...old }
+    const untouched = (key: keyof Given) => old[key] !== undefined && JSON.stringify(props[key]) === JSON.stringify(old[key])
+    const takeBack = (key: keyof Given) => { if (untouched(key)) delete props[key]; delete gave[key] }
+    const give = (values: Partial<Props>) => { for (const [key, value] of Object.entries(values)) if (value !== undefined) { Object.assign(props, { [key]: value }); Object.assign(gave, { [key]: value }) } }
     if (i.kind === 'audio' && has('Mix')&&!mediaById(doc,i.media)?.transcript.length)
-      Object.assign(props, { duck: true, fadeIn: 0.4, fadeOut: Math.min(2, i.length / 2), gain: -6 })
+      Object.assign(props, { duck: recipe.music?.dip !== 0, fadeIn: 0.4, fadeOut: recipe.music?.ending ? 0 : Math.min(2, i.length / 2), gain: recipe.music?.gain ?? -6, ...(recipe.music?.dip ? { duckLevel: recipe.music.dip } : {}) })
+    if (i.kind === 'clip' && has('Mix')) {
+      takeBack('studio')
+      if (recipe.voice && !props.studio && mediaById(doc, i.media)?.transcript.length) give({ studio: true })
+    }
     if (i.kind === 'text' && !props.sticker && has('Titles'))
 {
       // A lower third sits where captions go, so it moves up when there are words to show.
@@ -293,14 +314,35 @@ export function styleDraft(doc: EditDocument, recipe: Recipe, picks: readonly Gr
     }
     if (isVisual(i)) {
       if(visualIds&&!visualIds.has(i.id))return i
-      if (has('Color')) Object.assign(props, { filter: recipe.filter || undefined, intensity: recipe.intensity ?? 80 })
+      if (has('Color')) Object.assign(props, { filter: recipe.filter || undefined, intensity: recipe.intensity ?? 80, grade: recipe.grade, roomGrade: recipe.roomGrade })
+      if (has('Color')) {
+        takeBack('behind')
+        if (recipe.behind) give({ behind: recipe.behind })
+        for (const key of ADJUST) takeBack(key)
+        if (recipe.adjust) give(recipe.adjust)
+      }
+      if (has('Zoom') && i.track === primary?.id) {
+        for (const key of ['scale', 'x', 'y'] as const) takeBack(key)
+        // A shot that was framed by hand keeps its frame.
+        const framed = !!props.keys || !!props.path || (props.scale ?? 100) !== 100 || !!props.x || !!props.y
+        if (recipe.zoom && !framed) give(zoomed(recipe.zoom, order.get(i.id) ?? 0))
+      }
       if (has('Color') && (i.kind === 'clip' || i.kind === 'image')) {
-        // The effect of the style before this one makes way. One the person chose stays.
-        const before = i.by?.part === 'look' ? i.by.effect : undefined
-        const effects = before && before !== recipe.effect ? i.effects.filter(effect => effect !== before) : i.effects
-        const added = recipe.effect && !effects.includes(recipe.effect)
+        // The effects of the style before this one make way. Those the person chose stay.
+        const before = new Set<string>(i.by?.part === 'look' ? [...(i.by.effect ? [i.by.effect] : []), ...(i.by.effects ?? [])] : [])
+        const more = [...(recipe.grain ? [['grain', recipe.grain] as const] : []), ...(has('Zoom') && recipe.zoom?.push ? [['slow-zoom', Math.min(100, recipe.zoom.push / 0.15)] as const] : [])].filter(([kind]) => kind !== recipe.effect)
+        const wanted: EffectKind[] = [...(recipe.effect ? [recipe.effect] : []), ...more.map(([kind]) => kind)]
+        const kept = i.effects.filter(effect => !before.has(effect) || wanted.includes(effect))
+        const marks = wanted.filter(effect => before.has(effect) || !kept.includes(effect))
+        const fresh = more.filter(([kind]) => marks.includes(kind))
+        if (fresh.length) props.fx = { ...props.fx, ...Object.fromEntries(fresh.map(([kind, much]) => [kind, Math.round(much)])) }
         const { by: _by, ...plain } = i
-        i = { ...plain, effects: added ? [...effects, recipe.effect!] : effects, ...(recipe.effect && (added || before === recipe.effect) ? { by: { style: recipe.name, part: 'look', effect: recipe.effect } } : {}) }
+        i = { ...plain, effects: [...kept, ...wanted.filter(effect => !kept.includes(effect))], ...(marks.length ? { by: { style: recipe.name, part: 'look', effect: marks[0], ...(marks.length > 1 ? { effects: marks.slice(1) } : {}) } } : {}) }
+      }
+      if (!i.by || i.by.part === 'look') {
+        const { by, ...plain } = i, { gave: _old, ...mark } = by ?? { style: recipe.name, part: 'look' }
+        if (Object.keys(gave).length) i = { ...plain, by: { ...mark, style: recipe.name, gave } } as typeof i
+        else if (by) i = (by.effect ? { ...plain, by: mark } : plain) as typeof i
       }
       if (has('Captions') && isClip(i)) props = withCaptionStyle(props, recipe.caption, recipe.captionSet)
       if (
@@ -314,13 +356,37 @@ export function styleDraft(doc: EditDocument, recipe: Recipe, picks: readonly Gr
     }
     return Object.keys(props).length ? { ...i, props } : i
   })
-  const dressed: EditDocument = { ...next, items }
-  if (has('Cards')) { if (recipe.cards) dressed.cards = recipe.cards; else delete dressed.cards }
+  const dressed: EditDocument = { ...next, items: items.map(i => i.props && Object.values(i.props).some(value => value === undefined) ? { ...i, props: Object.fromEntries(Object.entries(i.props).filter(([, value]) => value !== undefined)) } as Item : i) }
+  if (has('Cards')) {
+    // A kind of the style before this one stays for as long as words show as it, or a verse would become something else.
+    const used = Object.fromEntries(Object.entries(doc.cards ?? {}).filter(([kind]) => !CARDS[kind] && !recipe.cards?.[kind] && doc.moments?.some(moment => moment.as === kind)))
+    const cards = { ...used, ...recipe.cards }
+    if (Object.keys(cards).length) dressed.cards = cards; else delete dressed.cards
+  }
+  if (has('Mix') && (recipe.master || dressed.master?.by)) { if (recipe.master) dressed.master = { ...recipe.master, by: recipe.name.slice(0, 60) }; else delete dressed.master }
   const fonts = fontsOf(recipe)
   if (fonts.length) dressed.fonts = withFonts(next.fonts, fonts)
-  const draft = has('Fixed items') ? withFixed(dressed, recipe) : dressed
-  if (lockedChange(doc, draft)) throw Error('Unlock the affected tracks before applying this style.')
+  const shown = has('Fixed items') ? withFixed(dressed, recipe) : dressed
+  const ended = has('Mix') && recipe.music?.ending ? withEnding(shown) : shown
+  const draft = has('Fixed items') ? withOpening(ended, recipe, lifted) : lifted ? putOpening(ended, lifted) : ended
+  if (lockedChange(whole, draft)) throw Error('Unlock the affected tracks before applying this style.')
   return draft
+}
+
+/** Lets the music's own ending fall where the edit, or its closing, ends. A song that is too short stays as it is. */
+export function withEnding(doc: EditDocument, at?: number): EditDocument {
+  const closing = doc.items.find(item => isFixed(item) && !isOpening(item) && item.kind === 'clip')
+  const end = at ?? closing?.start ?? editDuration({ ...doc, items: doc.items.filter(item => item.kind !== 'audio') })
+  // Only the last song ends the video. Those before it stay as they are, and so does a short sound.
+  const song = doc.items.filter((item): item is AudioItem => item.kind === 'audio' && !mediaById(doc, item.media)?.transcript.length && (mediaById(doc, item.media)?.duration ?? 0) >= 15 && item.start < end - 1 && !item.props?.speeds && !item.props?.reverse)
+    .sort((a, b) => b.start + b.length - a.start - a.length || b.length - a.length)[0]
+  const media = song && mediaById(doc, song.media), rate = song?.props?.rate ?? 1
+  if (!song || !media || media.duration / rate < end - song.start) return doc
+  // The ending is the song's own, so it is not faded as well.
+  const { loop: _loop, ...whole } = song, { fadeOut: _fade, ...props } = song.props ?? {}
+  const next: Item = { ...whole, props, length: end - song.start, sourceStart: Math.max(0, media.duration - (end - song.start) * rate) }
+  const clash = doc.items.some(item => item !== song && item.track === song.track && item.kind === 'audio' && item.start < end && item.start + item.length > song.start + 0.001)
+  return clash ? doc : { ...doc, items: doc.items.map(item => item === song ? next : item) }
 }
 
 export function draftCopy(draft: EditDocument, name: string, id: string, now: number): EditDocument {

@@ -46,6 +46,12 @@ export function receipt(before: EditDocument, after: EditDocument): string {
   if (before.format !== after.format) lines.push(`The frame is now ${after.format}.`)
   if (JSON.stringify(before.tracks) !== JSON.stringify(after.tracks)) lines.push(`Tracks: ${after.tracks.map((track, at) => `${at + 1} "${track.name}"${track.muted ? ' muted' : ''}${track.locked ? ' locked' : ''}${track.hidden ? ' hidden' : ''}`).join(', ')}.`)
   if (JSON.stringify(before.markers) !== JSON.stringify(after.markers)) lines.push('Markers changed.')
+  if (JSON.stringify(before.master) !== JSON.stringify(after.master)) lines.push(after.master ? `The mix is mastered: ${after.master.loudness} LUFS, even ${after.master.even}, small ${after.master.small}.` : 'The mix is no longer mastered.')
+  const cards = (doc: EditDocument) => (doc.moments ?? []).map(({ id, ...rest }) => ({ id, text: JSON.stringify(rest), as: rest.as }))
+  const [were, are] = [cards(before), cards(after)]
+  const made = are.filter(card => !were.some(old => old.id === card.id)), other = are.filter(card => were.some(old => old.id === card.id && old.text !== card.text)), gone = were.filter(card => !are.some(now => now.id === card.id))
+  if (made.length || other.length || gone.length) lines.push(`Cards: ${[made.length && `${made.length} new (${[...new Set(made.map(card => card.as))].join(', ')})`, other.length && `${other.length} changed`, gone.length && `${gone.length} taken away`].filter(Boolean).join(', ')}.`)
+  for (const [key, name] of [['breaks', 'Caption lines begun by hand'], ['rows', 'Rows begun by hand']] as const) if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) lines.push(`${name}: ${after[key]?.length ?? 0}.`)
   return lines.join('\n')
 }
 const short = (value: unknown) => {

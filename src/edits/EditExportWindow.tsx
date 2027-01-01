@@ -41,7 +41,7 @@ export function EditExport(props: Props) {
   </>
 }
 
-const making = (stage: ExportStage) => stage.stage === 'canceling' ? 'Canceling…' : stage.stage === 'finishing' ? 'Finishing the file…'
+const making = (stage: ExportStage) => stage.stage === 'canceling' ? 'Canceling…' : stage.stage === 'mastering' ? 'Finishing the sound…' : stage.stage === 'finishing' ? 'Finishing the file…'
   : stage.stage === 'outlining' ? `Finding the person… ${stage.percent}%` : `Making the video… ${stage.percent}%`
 
 function ExportWindow({ doc, time, apply, exporter, preferences, onPreferences }: Props) {

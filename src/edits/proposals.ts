@@ -3,10 +3,16 @@ import type { Director } from '../useDirector'
 import { editDuration, mediaById, type EditDocument, type EditMeta } from '../edit-doc.ts'
 import { draftCopy, styleDraft, styleGroups, type Group, type Recipe } from '../edit-styles'
 import { alignCuts, detectBeats } from '../edit-analysis'
+import type { Dispatch, SetStateAction } from 'react'
+import { isVisual } from '../edit-doc.ts'
+import { matchShots } from '../grade/sample.ts'
 import { uniqueName } from '../projects.ts'
 import { message } from './edits-format.ts'
 import type { Proposal } from './StyleReview'
 
+/** The matching of faces that goes on for the style on screen. */
+let looking: AbortController | undefined
+export const stopMatching = () => looking?.abort()
 /**
  * Previews that wait for a decision: a style drafted from the library, or a draft from analysis.
  * Made afresh each render, like the handlers they replace, so each reads that render's state.
@@ -16,7 +22,7 @@ export function proposalActions({ doc, docRef, runRef, proposal, setProposal, se
   docRef: { readonly current: EditDocument | null }
   runRef: { readonly current: Director['run'] }
   proposal: Proposal | null
-  setProposal: (proposal: Proposal | null) => void
+  setProposal: Dispatch<SetStateAction<Proposal | null>>
   setBefore: (before: boolean) => void
   /** Set while a styled draft is being saved as a new edit, so it is saved once. */
   savingCopy: { current: boolean }
@@ -36,6 +42,7 @@ export function proposalActions({ doc, docRef, runRef, proposal, setProposal, se
 }) {
   const previewStyle=(recipe:Recipe,picks?:Group[],target?:number)=>{
     if(!doc||!doc.items.length){setNotice('Add footage to the timeline first.');return}
+    stopMatching()
     const groups=styleGroups(doc,recipe)
     const chosen=picks??groups
     try{
@@ -54,6 +61,15 @@ export function proposalActions({ doc, docRef, runRef, proposal, setProposal, se
       setProposal({base:doc,draft,recipe,picks:chosen,groups,target,name:recipe.name,note})
       setBefore(false)
 
+      // A style that remembers faces brings new footage to them while its preview is open.
+      if(recipe.match&&chosen.includes('Color')){
+        const ids=draft.items.filter(i=>isVisual(i)&&!i.by?.part.startsWith('fixed:')&&!i.props?.tuck).map(i=>i.id)
+        const {signal}=looking=new AbortController()
+        const say=(text:string,next?:EditDocument,matching=false)=>setProposal(now=>now?.draft===draft&&!signal.aborted?{...now,...(next?{draft:next}:{}),note:text,matching}:now)
+        say('Matching faces to the approved look. You can apply the style when this is done.',undefined,true)
+        // A moment later, so that going through the choices does not start it again and again.
+        void new Promise(resolve=>setTimeout(resolve,300)).then(()=>{signal.throwIfAborted();return matchShots(draft,ids,recipe.match!,signal)}).then(({doc:next,noFace})=>say(noFace.length?`No face was found in ${noFace.join(', ')}, so its colors are those of the style.`:'Faces matched to the approved look.',next)).catch(error=>{if(!signal.aborted)say(`Faces were not matched: ${message(error)}`)})
+      }
       if(!picks)seek(Math.min(1,editDuration(draft)/2))
     }catch(error){setNotice(message(error))}
   }
@@ -70,7 +86,7 @@ export function proposalActions({ doc, docRef, runRef, proposal, setProposal, se
     setProposal({base:doc,draft,name})
   }
   const applyProposalHere=()=>{
-    if(!proposal)return
+    if(!proposal||proposal.matching)return
     if(proposal.base!==docRef.current){setProposal(null);setNotice('Edit changed. Preview discarded.');return}
     commit(proposal.draft)
     setProposal(null)

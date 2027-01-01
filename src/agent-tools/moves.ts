@@ -43,7 +43,7 @@ export function addFootage(doc: EditDocument, given: { media: string; at: number
 }
 
 const LOOKS: Record<string, readonly (keyof Props)[]> = {
-  colour: ['filter', 'intensity', 'warmth', 'contrast', 'saturation', 'brightness'],
+  colour: ['filter', 'intensity', 'warmth', 'contrast', 'saturation', 'brightness', 'grade', 'roomGrade'],
   framing: ['x', 'y', 'scale', 'rotation', 'crop', 'fit'],
   lettering: ['title', 'font', 'weight', 'size', 'italic', 'align', 'color', 'tracking', 'outline', 'outlineColor', 'boxOpacity', 'boxColor', 'animation', 'x', 'y'],
 }

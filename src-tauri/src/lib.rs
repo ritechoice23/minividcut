@@ -10,6 +10,7 @@ mod closing;
 mod clip_color;
 mod dictation;
 mod edit_assets;
+mod edit_master;
 mod edit_mix;
 mod edit_outline;
 mod edit_tempo;
@@ -74,6 +75,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(video::PreviewFiles::default())
         .manage(edit_render::EditRender::default())
+        .manage(edit_master::Masters::default())
         .manage(video::Exports::default())
         .manage(captions::CaptionEngine::default())
         .manage(dictation::Dictation::default())
@@ -249,12 +251,18 @@ pub fn run() {
             edit_assets::edit_loudness,
             edit_assets::edit_voice,
             edit_assets::edit_subtitles,
+            edit_assets::edit_read_cube,
             edit_assets::edit_read_subtitles,
             edit_assets::edit_missing_media,
             edit_assets::save_thumbnail,
             edit_assets::brand_files,
             captions::listen_again,
             edit_mix::edit_mix_report,
+            edit_master::edit_master_gain,
+            edit_master::edit_master_make,
+            edit_master::edit_master_stop,
+            edit_master::edit_master_report,
+            edit_master::edit_master_hear,
             recording::look::look_at_window,
             edit_render::edit_export_start,
             edit_render::edit_export_frame,

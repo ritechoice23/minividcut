@@ -4,7 +4,9 @@ import { rateAt } from './edit-time.ts'
 import { matchedTime } from './edit-director.ts'
 
 import { compileMix, mixLevel, frameLayers } from './edit-render.ts'
-import { setLevelOf } from './preview-level.ts'
+import { mediaById } from './edit-doc.ts'
+import { setLevelOf, setMasterOf } from './preview-level.ts'
+import { useLiveMaster } from './useLiveMaster.ts'
 import { catchUp, cues, leadOf, loopDrift, MAX_WAIT, nextTime } from './edit-clock.ts'
 /** How far a player that stands still may be from the clock before it is moved. */
 const DRIFT_STILL = 0.001
@@ -31,6 +33,8 @@ export function useEditPlayback(doc: EditDocument | null) {
   mixRef.current=mix
   const [volume,setVolume]=useState(1)
   const [speed,setSpeed]=useState(1)
+  const live=useLiveMaster(doc), master=doc?.master
+  useEffect(()=>{setMasterOf(master,live.gain,volume)},[master,live.gain,volume])
   const players = useRef(new Map<string, HTMLMediaElement>())
   const frame = useRef(0)
   /** What draws the picture. It is told the time directly, without waiting for the screen. */
@@ -71,7 +75,9 @@ export function useEditPlayback(doc: EditDocument | null) {
           const player=players.current.get(item.id)
           if(player){
             const sound=mixRef.current.get(item.id)
-            setLevelOf(player,sound&&!still.has(item.id)?volume*mixLevel(sound,at):0)
+            const path=item.props?.studio?mediaById(current,item.media)?.path:undefined
+            // With a master the volume of the preview comes after it, or it would change what the master does.
+            setLevelOf(player,sound&&!still.has(item.id)?(current.master?1:volume)*mixLevel(sound,at):0,!!current.master,path===undefined?undefined:live.voices.get(path))
           }
         }
       }
@@ -103,7 +109,7 @@ export function useEditPlayback(doc: EditDocument | null) {
       if (running && player.paused) void player.play().catch(() => {})
       else if (!running && !player.paused) player.pause()
     }
-  }, [speed,volume])
+  }, [speed,volume,live.voices])
 
   const moveTo = useCallback((at: number) => {
     timeRef.current = at

@@ -1,4 +1,4 @@
-import { EDIT_VERSION, parseEdit, parseEditReport, type EditDocument } from './edit-doc.ts'
+import { EDIT_VERSION, parseEdit, parseEditReport, serializeEdit, type EditDocument } from './edit-doc.ts'
 
 // Never auto-save a partially recovered file. The permissive parser is also used for imports.
 export function openSavedEdit(raw: string | null, id: string) {
@@ -46,7 +46,7 @@ export function editStorage(io: {
     load: (id: string) => run(id, async () => openSavedEdit(await io.read(id), id)),
     inspect: (id: string) => run(id, async () => openSavedEditReport(await io.read(id), id)),
     save: (doc: EditDocument) => run(doc.id, async () => {
-      const raw = JSON.stringify(doc)
+      const raw = serializeEdit(doc)
       if (!openSavedEdit(raw, doc.id)) throw new Error('Invalid edit')
       const existing = await io.read(doc.id)
       if (existing) {

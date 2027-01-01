@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronLeft, ChevronRight, Copy, FileDown, FileUp, Pencil, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Copy, FileDown, FileUp, Palette, Pencil, Plus, Trash2 } from 'lucide-react'
 import { isTauri } from '@tauri-apps/api/core'
 import { open as openFile, save as saveFile } from '@tauri-apps/plugin-dialog'
 import { useLayoutEffect, useRef, useState } from 'react'
@@ -9,6 +9,8 @@ import { StyleBuilder } from './StyleBuilder'
 import { stillPreferred, StyleSample } from './StyleSample'
 import { artName, styleDetails } from './style-sample.ts'
 import { BothShapes } from './styles/BothShapes'
+import { editAsStyle } from './styles/keep-edit'
+import type { EditDocument } from './edit-doc'
 import { copyStyle, dropStyle, exportStyle, importStyle, keepStyle, MAX_PRESETS, useLeftOut, usePresets, useStylesProblem } from './styles/store'
 
 /** One style in a list. It moves while it is pointed at, unless the person prefers things still. */
@@ -57,7 +59,7 @@ const FAMILIES = [...new Set(recipes.map(recipe => recipe.category))]
 const blank = (): Recipe => ({ version: 2, name: '', category: 'Saved', shot: 5, transition: 'crossfade', filter: '', title: 'Bold', caption: 'Highlight', art: 'Talking head' })
 
 /** The Styles panel: every style on its own scene, a page for each before it touches the timeline, and the maker of own styles. */
-export function StyleShelf({ canTry, onStyle, onAdd }: { canTry: boolean; onStyle: (recipe: Recipe) => void; onAdd: () => void }) {
+export function StyleShelf({ doc, canTry, onStyle, onAdd }: { doc?: EditDocument; canTry: boolean; onStyle: (recipe: Recipe) => void; onAdd: () => void }) {
   const saved = usePresets()
   const trouble = useStylesProblem()
   const [open, show] = useState<number | null>(null)
@@ -65,6 +67,7 @@ export function StyleShelf({ canTry, onStyle, onAdd }: { canTry: boolean; onStyl
   const [query, search] = useState('')
   const [family, choose] = useState('All')
   const [note, say] = useState('')
+  const [working, work] = useState(false)
   const body = useRef<HTMLDivElement>(null)
   const place = useRef({ scroll: 0, card: -1 })
   const all = [...recipes, ...saved]
@@ -101,6 +104,14 @@ export function StyleShelf({ canTry, onStyle, onAdd }: { canTry: boolean; onStyl
   }
   const copy = async (recipe: Recipe) => {
     try { begin({ ...await copyStyle(recipe, freeName(`My ${recipe.name.replace(/^My /, '')}`)), category: 'Saved', art: artName(recipe) }) } catch (error) { show(null); say(problem(error)) }
+  }
+  const fromEdit = async () => {
+    if (!doc || working) return
+    say(''); work(true)
+    try {
+      const { recipe, unmatched } = await editAsStyle(doc, freeName(doc.name.slice(0, 54) || 'My style'))
+      begin(recipe, { note: 'Taken from this edit: its colors, captions, cards, layers and sound.' + (unmatched ? ` Faces in new videos cannot be matched to it: ${unmatched}` : '') })
+    } catch (error) { say(problem(error)) } finally { work(false) }
   }
   const bringIn = async () => {
     say('')
@@ -140,6 +151,7 @@ export function StyleShelf({ canTry, onStyle, onAdd }: { canTry: boolean; onStyl
           : <>
             <div className="style-start">
               <ReferenceStyle onDraft={(recipe, found) => begin({ ...recipe, name: freeName(recipe.name) }, { note: found })} />
+              {doc && canTry && <button type="button" className="button small outline" disabled={working} title="Keeps how this edit looks, to use on your next video" onClick={() => void fromEdit()}><Palette size={14} aria-hidden="true" /> {working ? 'Reading the edit' : 'From this edit'}</button>}
               {isTauri() && <button type="button" className="button small outline" title="Adds a style somebody exported" onClick={() => void bringIn()}><FileUp size={14} aria-hidden="true" /> Import</button>}
             </div>
             {trouble && <p className="edit-hint" role="alert">{trouble}</p>}

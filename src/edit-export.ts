@@ -11,6 +11,7 @@ import { frameLayers, renderSpec, type ExportOptions } from './edit-render.ts'
 import { mediaUrl } from './edit-url.ts'
 import { FastExportError, FrameEncoder, planEncoder, type EncoderPlan } from './edit-encoder.ts'
 import { Footage, FrameReader, PATIENCE_MS, SAME_MOMENT } from './edit-reader.ts'
+import type { Master } from './edit-master.ts'
 import { renderingPercent, type ExportStage } from './export-state.ts'
 
 function waitFor(el: HTMLVideoElement, event: string, signal: AbortSignal) {
@@ -139,6 +140,15 @@ async function seeked(pool: Pictures, item: ReturnType<typeof frameLayers>[numbe
 
 const inFolder = (folder: string, name: string) => `${folder.replace(/[\\/]+$/, '')}${folder.includes('\\') ? '\\' : '/'}${name}.mp4`
 
+/** Makes the mastered sound before any picture is drawn. It is kept, so a second try does not make it again. */
+async function finishSound(asked: { sounds: readonly unknown[]; length: number; master: Master }, signal: AbortSignal, report: (stage: ExportStage) => void) {
+  report({ stage: 'mastering' })
+  const stop = () => void invoke('edit_master_stop').catch(() => {})
+  signal.addEventListener('abort', stop, { once: true })
+  try { await invoke('edit_master_make', asked) } finally { signal.removeEventListener('abort', stop) }
+  signal.throwIfAborted()
+}
+
 /** Exports to a file the person picks, or straight into `folder` under the edit's own name. */
 export async function exportEdit(doc: EditDocument, signal: AbortSignal, report: (stage: ExportStage) => void, options?: ExportOptions, folder?: string) {
   const spec = renderSpec(doc, options)
@@ -169,7 +179,7 @@ export async function exportEdit(doc: EditDocument, signal: AbortSignal, report:
     try {
       for (let copy = 2; ; copy++) {
         try {
-          await invoke('edit_export_start', { destination, frames: spec.frames, fps: spec.fps, loudness: options?.loudness ?? null, sounds: spec.sounds, encoded: !!plan })
+          await invoke('edit_export_start', { destination, frames: spec.frames, fps: spec.fps, loudness: options?.loudness ?? null, master: doc.master ?? null, sounds: spec.sounds, encoded: !!plan })
           break
         } catch (error) {
           // Nobody chose this name, so a file that is already there gets a number after it instead.
@@ -238,6 +248,7 @@ export async function exportEdit(doc: EditDocument, signal: AbortSignal, report:
     signal.throwIfAborted()
     // Anything a clip still lacks to stand without its background is made first.
     await makeMissing(doc, signal, percent => report({ stage: 'outlining', percent }))
+    if (doc.master && spec.sounds.length) await finishSound({ sounds: spec.sounds, length: spec.frames / spec.fps, master: doc.master }, signal, report)
     const plan = await planEncoder(spec)
     signal.throwIfAborted()
     try {

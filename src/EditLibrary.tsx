@@ -8,11 +8,13 @@ import type { EditDocument, Item, Media } from './edit-doc.ts'
 export type WordSelection = { anchor: number; focus: number }
 
 /** The panel beside the rail: the files of this edit, or one of the libraries. */
-export function EditLibrary({ panel: shelf, doc, selectedItem, pick, onStyle, onTake, apply, seek, time, fromClips, transcribing, missing, adding, onAddFiles, onUseClips, onPlace, onMenu, onTranscribe }: {
+export function EditLibrary({ panel: shelf, doc, selectedItem, pick, onStyle, onTake, apply, endRun, seek, time, fromClips, transcribing, missing, adding, onAddFiles, onUseClips, onPlace, onMenu, onTranscribe }: {
   panel: Shelf
   doc: EditDocument
   /** Changes the edit on screen. */
-  apply: (next: EditDocument, label: string) => boolean
+  apply: (next: EditDocument, label: string, key?: string) => boolean
+  /** A drag of a control has ended, so the next one is a step of its own. */
+  endRun?: () => void
   seek: (time: number) => void
   time: number
   selectedItem: Item | undefined

@@ -8,9 +8,9 @@ import { dropLine, replaceWords } from '../edit-words'
 import { FindReplace, type Finder } from '../FindReplace'
 import { findWords } from '../replace-words'
 import { parseSubtitles, toAss, toSrt } from '../subtitles'
-import { brokenText, cardOf, showLineAs, shownLines, writeBroken } from '../styles/caption-lines'
+import { brokenText, cardOf, ROW, showLineAs, shownLines, writeBroken } from '../styles/caption-lines'
 import { LineCard, type LineCardActions } from '../styles/LineCard'
-import { changeMoment, type Moment } from '../styles/moments'
+import { changeMoment, type Cards, type Moment } from '../styles/moments'
 import { Choice, Menu } from '../ui/controls'
 import { message } from './edits-format.ts'
 
@@ -20,21 +20,22 @@ const spokenWords = (cue: CaptionCue) => cue.words?.length ? cue.words : cue.tex
 type LineActions = LineCardActions & { write: (line: number, text: string) => void; picked: (line: number, from: number, to: number) => void; drop: (line: number) => void; seek: (time: number) => void }
 
 /** One caption line. Kept as it is while others change, since a long video has hundreds. */
-const Line = memo(function Line({ line, text, start, here, moment, card, on }: { line: number; text: string; start: number | undefined; here: boolean; moment?: Moment; card: string; on: LineActions }) {
+const Line = memo(function Line({ line, text, start, here, moment, card, cards, on }: { cards?: Cards; line: number; text: string; start: number | undefined; here: boolean; moment?: Moment; card: string; on: LineActions }) {
   return <li className={here ? 'here' : undefined} aria-current={here || undefined}>
     <div className="caption-line-head">
       {start === undefined ? <span title="This part of the recording is not on the timeline">Not in the video</span>
         : <button type="button" title="Go to this line" aria-label={`Go to ${at(start)}`} onClick={() => on.seek(start)}>{at(start)}</button>}
       <button type="button" className="icon-button" title="Remove this line. The sound stays" aria-label={`Remove line ${line + 1}`} onClick={() => on.drop(line)}><Trash2 size={13} aria-hidden="true" /></button>
     </div>
-    <textarea key={text} aria-label={`Caption line ${line + 1}`} defaultValue={text} rows={Math.max(2, text.split('\n').length)} maxLength={260} title="Enter starts a new line in the video. Ctrl+Enter saves"
+    <textarea key={text} aria-label={`Caption line ${line + 1}`} defaultValue={text} rows={Math.max(2, text.split('\n').length)} maxLength={260} title="Enter starts a new caption, Shift+Enter a new row inside it. Ctrl+Enter saves"
       onSelect={event => on.picked(line, event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
       onBlur={event => { if (event.target.value.trim()) on.write(line, event.target.value); else event.target.value = text }}
       onKeyDown={event => {
         if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); event.currentTarget.blur() }
+        else if (event.key === 'Enter' && event.shiftKey) { event.preventDefault(); const field = event.currentTarget; field.setRangeText(` ${ROW} `, field.selectionStart, field.selectionEnd, 'end') }
         if (event.key === 'Escape') { event.stopPropagation(); event.currentTarget.value = text; event.currentTarget.blur() }
       }} />
-    {start !== undefined && <LineCard line={line} moment={moment} words={card} on={on} />}
+    {start !== undefined && <LineCard line={line} moment={moment} words={card} cards={cards} on={on} />}
   </li>
 })
 
@@ -136,9 +137,10 @@ export function CaptionText({ doc, media, files, onMedia, time, commit, seek }: 
         ]}><Ellipsis size={16} aria-hidden="true" /></Menu>
       </div>
       {note && <p className="edit-hint" role="status">{note}</p>}
+      <p className="edit-hint">Enter starts a new caption. Shift+Enter starts a new row inside it, shown as /.</p>
       <ol className="caption-lines" ref={list} aria-label="Caption lines">
         {lines.map((cue, line) => (!matching || matching.has(line)) &&
-          <Line key={`${language}:${cue.start}:${line}`} line={line} text={brokenText(doc, media.id, cue)} start={starts[line]} here={line === here} {...cardOf(doc, media.id, cue)} on={on} />)}
+          <Line key={`${language}:${cue.start}:${line}`} line={line} text={brokenText(doc, media.id, cue)} start={starts[line]} here={line === here} {...cardOf(doc, media.id, cue)} cards={doc.cards} on={on} />)}
       </ol>
     </> : <>
       <p className="edit-hint">Nothing is written down yet. Right-click the clip and choose <b>Transcribe</b>, or bring in a subtitle file.</p>

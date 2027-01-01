@@ -1,10 +1,11 @@
 import { active, frameLayers } from './edit-render.ts'
 import { isClip, isLayer, isShape, isText, mediaById, timelineToSource, type EditDocument, type Item, type LayerItem, type ShapeItem, type TextItem } from './edit-doc.ts'
 import { gradientLine, layerFilter, polygonPoints } from './edit-elements.ts'
+import { cutOut, gradePicture } from './grade/render.ts'
 import { hexToRgb, keyPixels } from './edit-chroma.ts'
 import type { Behind, Mask } from './edit-properties.ts'
 import { outlineAt } from './edit-outline.ts'
-import { colorFilter, stickers, symbols, type Props } from './edit-properties.ts'
+import { colorFilter, WEIGHT_OF, stickers, symbols, type Props } from './edit-properties.ts'
 import { partMoves, partShift, partTravel, shownAt, type Shown } from './edit-motion.ts'
 import { partsOf, STILL, type Shift } from './edit-moves.ts'
 import { layoutDesign, paintDesign } from './design-artwork.ts'
@@ -12,9 +13,10 @@ import { captionDimensions } from './caption-artwork.ts'
 import { bendPicture, drawOverlay, effectDrift, effectFilter } from './edit-effect-canvas.ts'
 import { enterWith, finishWith } from './edit-transition-canvas.ts'
 import { shapeOutline } from './edit-shapes.ts'
-import { drawCaption, spokenWords } from './edit-caption-canvas.ts'
-import { drawCard } from './styles/card-canvas.ts'
-import { cardItem, shownCues } from './styles/moments.ts'
+import { drawCaption } from './edit-caption-canvas.ts'
+import { drawCard, type Spoken } from './styles/card-canvas.ts'
+import { cardMoment, drawShade } from './styles/card-moment.ts'
+import { rowStarts, shownCues } from './styles/moments.ts'
 import { captionLook } from './edit-caption-look.ts'
 import { drawSticker } from './edit-stickers.ts'
 import { drawBackground, drawGraphic, graphicOf } from './edit-graphics.ts'
@@ -27,7 +29,7 @@ export const pictureSize = (img: Picture): [number, number] =>
 
 const spare = new Map<string, HTMLCanvasElement>()
 /** A reusable canvas of an exact size, cleared and with no transform. */
-function scratch(which: 'a' | 'b' | 'p' | 'one' | 'all' | 'soft', width: number, height: number) {
+function scratch(which: `tucked-${number}` | 'a' | 'b' | 'p' | 'one' | 'all' | 'soft' | 'flat' | 'bent', width: number, height: number) {
   const canvas = spare.get(which) ?? document.createElement('canvas')
   spare.set(which, canvas)
   if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height }
@@ -142,7 +144,7 @@ function drawn(ctx: Context, doc: EditDocument, item: Item, time: number, single
   ctx.restore()
 }
 /** `source` is the text before its moves were worked out, which its parts still go by. */
-function drawTitle(ctx: Context, now: Shown, source: Item, t: number, lit?: (word: number) => boolean) {
+function drawTitle(ctx: Context, now: Shown, source: Item, t: number, spoken?: Spoken) {
   const item = now.item as Extract<Item, { kind: 'text' }>
   const p = item.props ?? {}
   ctx.save()
@@ -151,10 +153,10 @@ function drawTitle(ctx: Context, now: Shown, source: Item, t: number, lit?: (wor
   const size = ((p.size ?? 56) * ctx.canvas.height) / 480
   // A sticker is drawn, so no title style applies to it.
   const look = p.sticker ? titleLook() : titleLook(p.title)
-  if (look.card) { drawCard(ctx, item, source as TextItem, look, t, lit); ctx.restore(); return }
+  if (look.card) { drawCard(ctx, item, source as TextItem, look, t, spoken); ctx.restore(); return }
   if (look.lower) ctx.translate(0, ctx.canvas.height * look.lower)
   if (look.slide) ctx.translate(0, Math.max(0, 0.4 - t) * size)
-  const weight = p.weight ? { Light: '300', Regular: '400', Bold: '700', Black: '900' }[p.weight] : String(look.weight ?? 900)
+  const weight = p.weight ? String(WEIGHT_OF[p.weight] ?? 900) : String(look.weight ?? 900)
   ctx.font = (p.italic ?? look.italic ? 'italic ' : '') + weight + ' ' + size + 'px "' + (p.font ?? look.font ?? 'Arial') + '"'
   if ('letterSpacing' in ctx) (ctx as CanvasRenderingContext2D).letterSpacing = ((p.tracking ?? look.spacing ?? 0) / 100) * size + 'px'
   const anchor = p.align === 'Left' ? -ctx.canvas.width * 0.42 : p.align === 'Right' ? ctx.canvas.width * 0.42 : 0
@@ -235,11 +237,11 @@ function drawTitle(ctx: Context, now: Shown, source: Item, t: number, lit?: (wor
         if (look.box.edge) box(leftOf(w, pad), y, size * 0.12, size * 1.2, look.box.edge)
       }
       if (p.boxOpacity) {
-        const w = wide + size * 0.6
+        const padX = size * (p.boxPadX ?? 30) / 100, w = wide + padX * 2
         ctx.save()
         ctx.shadowBlur = 0
         ctx.globalAlpha *= p.boxOpacity / 100
-        box(leftOf(w, size * 0.3), y, w, size * 1.24, p.boxColor ?? '#000000', 0.2)
+        box(leftOf(w, padX), y, w, size * (1 + (p.boxPadY ?? 12) / 50), p.boxColor ?? '#000000', (p.boxRound ?? 20) / 100)
         ctx.restore()
       }
     }
@@ -331,16 +333,6 @@ function drawTitle(ctx: Context, now: Shown, source: Item, t: number, lit?: (wor
   }
   ctx.restore()
 }
-/** The card shown for spoken words. It comes in quickly with the first of them and goes before the next caption. */
-function drawMoment(ctx: Context, doc: EditDocument, cue: Parameters<typeof cardItem>[1] & { words: NonNullable<ReturnType<typeof shownCues>[number]['words']> }, time: number) {
-  const item = cardItem(doc, cue, ''), t = time - cue.start
-  const arrive = Math.min(1, Math.max(0, t / 0.18)), leave = Math.min(1, Math.max(0, (cue.end - time) / 0.12))
-  const grow = cue.card.as === 'scripture' ? 1 : 0.86 + 0.14 * (1 - (1 - arrive) ** 3)
-  const words = spokenWords(cue.words)
-  const now = { ...item, props: { ...item.props, scale: 100 * grow } }
-  ctx.globalAlpha *= Math.min(arrive, leave)
-  drawTitle(ctx, { item: now, hidden: 0, side: 'Left' }, item, t, cue.card.as === 'scripture' ? word => !!words[word] && time >= words[word].start && time < (words[word + 1]?.start ?? cue.end) : undefined)
-}
 /** Leaves only the uncovered part of a stretch of letters. */
 function clipOpen(ctx: Context, { hidden, side }: Shift, left: number, right: number, half: number) {
   const open = 1 - hidden, wide = right - left
@@ -361,8 +353,11 @@ function drawShape(ctx: Context, now: Shown) {
   else {
     const [x0, y0, x1, y1] = gradientLine(item.fill.angle, w, h)
     const g = ctx.createLinearGradient(x0, y0, x1, y1)
-    g.addColorStop(0, item.fill.from)
-    g.addColorStop(1, item.fill.to)
+    const { from, to, fromOpacity = 100, toOpacity = 100 } = item.fill
+    const ends = (color: string, solid: number) => { const [r, g_, b] = hexToRgb(color); return `rgba(${r},${g_},${b},${solid / 100})` }
+    if (fromOpacity === 100 && toOpacity === 100) { g.addColorStop(0, from); g.addColorStop(1, to) }
+    // Where it begins from nothing it starts softly, or the eye sees a line there.
+    else for (let step = 0; step <= 8; step++) { const t = step / 8, soft = fromOpacity === 0 ? t * (2 - t) * (t < 0.25 ? 0.6 + t * 1.6 : 1) : t; g.addColorStop(t, ends(t < 0.5 ? from : to, fromOpacity + (toOpacity - fromOpacity) * soft)) }
     ctx.fillStyle = g
   }
   ctx.fill(outline)
@@ -408,29 +403,61 @@ export function outlineComing(doc: EditDocument, time: number, source: (id: stri
     return !!item.props?.behind && !!img && !!media && outlineAt(media.path, momentOf(item, img, time), item.props.behind) === 'coming'
   })
 }
-/** The person alone, on nothing, on a color or on their own background out of focus. */
-function cutPerson(img: Picture, outline: HTMLCanvasElement, width: number, height: number, behind: Behind, frameW: number, frameH: number) {
-  const scale = Math.min(1, (frameW * 2) / Math.max(1, width), (frameH * 2) / Math.max(1, height))
-  const sw = Math.max(1, Math.round(width * scale)), sh = Math.max(1, Math.round(height * scale))
+/** How large an item is drawn at its largest, against how it fills the frame. It is the same all the while it is shown, so nothing is measured again as it grows. */
+function largest(item: Item) {
+  const scales = [item.props?.scale ?? 100, ...(item.props?.keys?.scale ?? []).map(key => Number(key.v)).filter(Number.isFinite)]
+  return Math.max(1, ...scales.map(scale => scale / 100))
+}
+/** How large a picture is worked on: never more pixels than the frame can show or than it has itself, unless the frame asks for them. */
+function working(item: Item, iw: number, ih: number, fill: number, frameW: number, frameH: number): [number, number] {
+  const scale = Math.min(Math.max(1, fill), fill * largest(item), (frameW * 2) / iw, (frameH * 2) / ih)
+  return [Math.max(1, Math.round(iw * scale)), Math.max(1, Math.round(ih * scale))]
+}
+/** What shows around the person: nothing, a color, or their own background, sharp or out of focus. */
+function roomBehind(room: Picture, sw: number, sh: number, behind: Behind): Picture | undefined {
+  if (behind.with === 'below') return undefined
+  if (behind.with === 'own') return room
   const { canvas, c } = scratch('p', sw, sh)
-  c.drawImage(img, 0, 0, sw, sh)
-  c.globalCompositeOperation = 'destination-in'
-  c.drawImage(outline, 0, 0, sw, sh)
-  c.globalCompositeOperation = 'destination-over'
   if (behind.with === 'blur') {
     // Drawn a little larger, or the blur would fade out towards the edges of the picture.
     const far = Math.min(sw, sh) * 0.03
     c.filter = `blur(${far}px)`
-    c.drawImage(img, -far * 2, -far * 2, sw + far * 4, sh + far * 4)
+    c.drawImage(room, -far * 2, -far * 2, sw + far * 4, sh + far * 4)
     c.filter = 'none'
-  } else if (behind.with !== 'below') {
+  } else {
     c.fillStyle = behind.with
     c.fillRect(0, 0, sw, sh)
   }
-  c.globalCompositeOperation = 'source-over'
+  return canvas
+}
+/** The person in front of what is around them, as one picture. */
+function together(room: Picture | undefined, person: HTMLCanvasElement) {
+  if (!room) return person
+  const { canvas, c } = scratch('bent', person.width, person.height)
+  c.drawImage(room, 0, 0, person.width, person.height)
+  c.drawImage(person, 0, 0)
   return canvas
 }
 export { captionLines } from './edit-caption-canvas.ts'
+
+/** Something that stands behind the person: it is drawn into the picture of that person, so it moves and grows with it. */
+function drawTucked(ctx: Context, doc: EditDocument, item: Item, time: number, source: (id: string) => Picture | undefined) {
+  if (isShape(item)) return drawn(ctx, doc, item, time, !item.stroke?.width, drawShape)
+  if (isText(item)) return drawn(ctx, doc, item, time, false, (c, now) => drawTitle(c, now, item, time - item.start))
+  const img = source(item.id)
+  if (!img || ('readyState' in img && img.readyState < 2)) return
+  const [iw, ih] = pictureSize(img), { width: w, height: h } = ctx.canvas
+  if (!iw || !ih) return
+  const p = shownAt(doc, item, time).item.props ?? {}, zoom = p.fit ? Math.min(w / iw, h / ih) : Math.max(w / iw, h / ih)
+  const shown = p.grade ? gradePicture(img, ...working(item, iw, ih, zoom, w, h), p.grade, 'tucked') : img
+  drawn(ctx, doc, item, time, true, (c, now) => {
+    c.save()
+    transform(c, now)
+    c.filter = [colorFilter(p), softness(p, h)].filter(Boolean).join(' ')
+    c.drawImage(shown, -iw * zoom / 2, -ih * zoom / 2, iw * zoom, ih * zoom)
+    c.restore()
+  })
+}
 
 /** The captions that show in the video. A track with hidden captions has none here. */
 export function captionMap(doc: EditDocument) {
@@ -448,7 +475,12 @@ export function paint(
   const { width: w, height: h } = ctx.canvas
   ctx.fillStyle = '#000'
   ctx.fillRect(0, 0, w, h)
-  const layers = frameLayers(doc, time)
+  const every = frameLayers(doc, time)
+  // What stands behind the person is drawn with the picture of that person, not as a layer of its own.
+  // While one shot fades into the next, it is in both of them.
+  const host = original ? undefined : every.filter(({ item }) => item.props?.behind && !item.props.tuck).at(-1)?.item
+  const hosts = host ? every.filter(({ item }) => item.track === host.track && item.props?.behind && !item.props.tuck).map(({ item }) => item) : []
+  const layers = host ? every.filter(({ item }) => !item.props?.tuck) : every
   const showing = (item: Item) => active(item, time) && !doc.tracks.find((t) => t.id === item.track)?.hidden
   // A drawn background is behind every picture, whichever track it is on.
   for (const item of doc.items) if (isText(item) && graphicOf(item.props?.sticker)?.back && showing(item)) {
@@ -477,26 +509,55 @@ export function paint(
       ctx.fillRect(0, 0, w, h)
     }
     const drift = effectDrift(effects, power, t, item.length)
+    const fill = p.fit ? Math.min(w / iw, h / ih) : Math.max(w / iw, h / ih)
     const zoom =
-      (p.fit ? Math.min(w / iw, h / ih) : Math.max(w / iw, h / ih)) *
+      fill *
       drift.zoom *
       (kind === 'quick-zoom' ? 1 + 0.4 * (1 - f) : 1)
-    const filter = [
-      original ? '' : colorFilter(p),
-      effectFilter(effects, power, t, h),
-      kind === 'blur' && f < 1 ? 'blur(' + (1 - f) * 20 + 'px)' : '',
-      softness(p, h),
-    ]
-      .filter(Boolean)
-      .join(' ')
+    const blurs = [effectFilter(effects, power, t, h), kind === 'blur' && f < 1 ? 'blur(' + (1 - f) * 20 + 'px)' : '', softness(p, h)].filter(Boolean).join(' ')
+    const filter = [original ? '' : colorFilter(p), blurs].filter(Boolean).join(' ')
     const key = original ? undefined : p.chroma
     const behind = original ? undefined : p.behind
     const outline = behind && outlineAt(mediaById(doc, item.media)?.path ?? '', momentOf(item, img, time), behind)
-    const keyed = outline && outline !== 'coming' ? cutPerson(img, outline, iw * zoom, ih * zoom, behind, w, h)
-      : key ? keyedPicture(img, iw * zoom, ih * zoom, key, w, h).canvas : undefined
-    const shown = bendPicture(keyed ?? img, iw * zoom, ih * zoom, w, h, effects, power, t) ?? keyed ?? img
-    const single = !effects.length && !(p.filter && strength < 1) && !(p.mask && !original)
-    drawn(ctx, doc, item, time, single, (ctx, now) => {
+    const area = working(item, iw, ih, fill, w, h)
+    const cut = outline && outline !== 'coming' ? outline : undefined
+    const graded = (grade: Props['grade'], name: string): Picture => grade && !original ? gradePicture(img, ...area, grade, name) : img
+    const picture = graded(p.grade, 'picture'), room = cut && behind!.with !== 'below' ? graded(p.roomGrade, 'room') : picture
+    // What stands behind the person goes between them and their room, so those two are drawn apart.
+    const tucked = hosts.includes(item) ? doc.items.filter(other => other.props?.tuck && showing(other)) : []
+    const person = cut && cutOut(picture, cut, ...area, (behind!.repair ?? 0) / 100), around = cut && roomBehind(room, ...area, behind!)
+    const keyed = person ? tucked.length ? person : together(around, person)
+      : key ? keyedPicture(picture, iw * zoom, ih * zoom, key, w, h).canvas : picture === img ? undefined : picture
+    const bend = (from: Picture) => bendPicture(from, iw * zoom, ih * zoom, w, h, effects, power, t) ?? from
+    /** Drawn one on the other: pictures in the space of this one, and what stands behind, in the space of the frame. */
+    const coats: { picture: Picture; frame?: boolean; blend?: Props['blend'] }[] = []
+    if (tucked.length) {
+      if (around) {
+        const bent = bend(around)
+        // The next picture is bent on the same canvas.
+        if (bent === around) coats.push({ picture: around })
+        else { const { canvas, c } = scratch('bent', (bent as HTMLCanvasElement).width, (bent as HTMLCanvasElement).height); c.drawImage(bent, 0, 0); coats.push({ picture: canvas }) }
+      }
+      // What blends does so with the room, so it is a coat of its own. The rest share one until then.
+      const sharp = Math.min(2, largest(item)), between: typeof coats = []
+      let shared: Context | undefined
+      for (const other of tucked) {
+        const blend = other.props?.blend
+        if (blend || !shared) {
+          const { canvas, c } = scratch(`tucked-${between.length}`, Math.round(w * sharp), Math.round(h * sharp))
+          between.push({ picture: canvas, frame: true, blend })
+          if (blend) { drawTucked(c, doc, { ...other, props: { ...other.props, blend: undefined } } as Item, time, source); shared = undefined; continue }
+          shared = c
+        }
+        drawTucked(shared, doc, other, time, source)
+      }
+      // Until the person is outlined, it stands in front of them rather than nowhere.
+      if (person) coats.push(...between, { picture: bend(person) })
+      else coats.push({ picture: bend(keyed ?? img) }, ...between)
+    } else coats.push({ picture: bend(keyed ?? img) })
+    /** A color look that is not at its full strength lies over the picture as it was. */
+    const part = !original && !!p.filter && strength < 1
+    drawn(ctx, doc, item, time, !effects.length, (ctx, now) => {
     ctx.save()
     transform(ctx, now)
     if (p.crop) {
@@ -504,12 +565,38 @@ export function paint(
       ctx.rect(-w * (0.5 - p.crop / 100), -h * (0.5 - p.crop / 100), w * (1 - p.crop / 50), h * (1 - p.crop / 50))
       ctx.clip()
     }
-    const draw = (c: Context = ctx) => {
+    const draw = (c: Context) => {
       c.save()
       c.translate(drift.x * w, drift.y * h)
       c.rotate(drift.turn)
-      c.drawImage(shown, (-iw * zoom) / 2, (-ih * zoom) / 2, iw * zoom, ih * zoom)
+      for (const coat of coats) {
+        if (coat.frame) {
+          c.filter = 'none'
+          c.globalCompositeOperation = (coat.blend ?? 'source-over') as GlobalCompositeOperation
+          c.drawImage(coat.picture, -w * drift.zoom / 2, -h * drift.zoom / 2, w * drift.zoom, h * drift.zoom)
+          c.globalCompositeOperation = 'source-over'
+          continue
+        }
+        const put = (how: string) => { c.filter = how || 'none'; c.drawImage(coat.picture, (-iw * zoom) / 2, (-ih * zoom) / 2, iw * zoom, ih * zoom) }
+        if (part) { put(blurs); c.globalAlpha = strength }
+        put(filter)
+        if (part) c.globalAlpha = 1
+      }
       c.restore()
+    }
+    /** Several coats are put together first, or what lies under them would show through where the item is see-through. */
+    const aside = (which: 'b' | 'flat') => {
+      const made = scratch(which, w, h)
+      made.c.setTransform(ctx.getTransform())
+      draw(made.c)
+      return made
+    }
+    const lay = (canvas: HTMLCanvasElement) => {
+      ctx.save()
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.filter = 'none'
+      ctx.drawImage(canvas, 0, 0)
+      ctx.restore()
     }
     const mask = original ? undefined : p.mask
     const hardMask = mask && mask.shape !== 'text' && !mask.feather
@@ -518,16 +605,9 @@ export function paint(
       if (mask.invert) path.rect(-w * 4, -h * 4, w * 8, h * 8)
       ctx.clip(path, mask.invert ? 'evenodd' : 'nonzero')
     }
-    if (!original && p.filter && strength < 1) {
-      draw()
-      ctx.globalAlpha *= strength
-    }
     if (mask && !hardMask) {
       // A feathered or text mask: draw the picture aside, cut it to the mask, then lay it down.
-      const { canvas: aside, c: o } = scratch('b', w, h)
-      o.setTransform(ctx.getTransform())
-      o.filter = filter || 'none'
-      draw(o)
+      const { canvas, c: o } = aside('b')
       o.filter = 'none'
       o.globalCompositeOperation = mask.invert ? 'destination-out' : 'destination-in'
       if (mask.feather) o.filter = 'blur(' + (mask.feather / 100) * 0.08 * Math.min(w, h) + 'px)'
@@ -542,16 +622,10 @@ export function paint(
         o.fillText(mask.text ?? 'TEXT', 0, 0, w * 1.5)
         o.restore()
       } else o.fill(maskPath(mask, w, h))
-      ctx.save()
-      ctx.setTransform(1, 0, 0, 1, 0, 0)
-      ctx.filter = 'none'
-      ctx.drawImage(aside, 0, 0)
-      ctx.restore()
-    } else {
-      ctx.filter = filter || 'none'
-      draw()
-      ctx.filter = 'none'
-    }
+      lay(canvas)
+    } else if (part || coats.length > 1) lay(aside('flat').canvas)
+    else draw(ctx)
+    ctx.filter = 'none'
     for (const fx of effects) drawOverlay(ctx, fx, power(fx), w, h, time, t, item.length)
     ctx.restore()
     })
@@ -565,13 +639,16 @@ export function paint(
     finishWith(ctx, kind, f)
   }
   if (!original) for (const item of doc.items.filter(isLayer)) if (showing(item)) drawLayer(ctx, shownAt(doc, item, time).item as LayerItem)
-  for (const item of doc.items.filter(isShape)) if (showing(item)) drawn(ctx, doc, item, time, !item.stroke?.width, drawShape)
-  for (const item of doc.items.filter(isText)) if (showing(item) && !graphicOf(item.props?.sticker)?.back) drawn(ctx, doc, item, time, false, (c, now) => drawTitle(c, now, item, time - item.start))
+  for (const item of doc.items.filter(isShape)) if (showing(item) && !(host && item.props?.tuck)) drawn(ctx, doc, item, time, !item.stroke?.width, drawShape)
+  for (const item of doc.items.filter(isText)) if (showing(item) && !(host && item.props?.tuck) && !graphicOf(item.props?.sticker)?.back) drawn(ctx, doc, item, time, false, (c, now) => drawTitle(c, now, item, time - item.start))
   const activeCue = (track: string) => cues.get(track)?.find(c => time >= c.start && time < c.end)
   const captionLayer = [...layers].reverse().find(layer => activeCue(layer.item.track))
-  const mode = (captionLayer ?? layers.at(-1))?.item.props?.caption ?? 'Highlight'
   const cue = captionLayer ? activeCue(captionLayer.item.track) :
     doc.tracks.filter(t=>!t.hidden).map(t=>activeCue(t.id)).find(Boolean)
+  // Words of a sound alone look as that sound says, when it says anything.
+  const voice = captionLayer || !cue ? undefined : doc.items.find(item => item.kind === 'audio' && active(item, time) && Object.keys(item.props ?? {}).some(key => key.startsWith('caption')) && activeCue(item.track) === cue)
+  const look = (captionLayer?.item ?? voice ?? layers.at(-1)?.item)?.props
+  const mode = look?.caption ?? 'Highlight'
   // A card was asked for word by word, so it shows where captions are turned off too.
   if (!cue?.words || (mode === 'Off' && !cue.card)) return
   ctx.save()
@@ -581,7 +658,11 @@ export function paint(
     ctx.translate(w * ((entering ? 1 - captionLayer.progress : 0) - captionLayer.outgoing), 0)
     ctx.globalAlpha *= (entering ? 1 : captionLayer.progress) * (above?.item.transition?.kind === 'crossfade' ? 1 - above.progress : 1)
   }
-  if (cue.card) drawMoment(ctx, doc, { ...cue, card: cue.card, words: cue.words }, time)
-  else drawCaption(ctx, cue.words, captionLook((captionLayer ?? layers.at(-1))?.item.props), time)
+  if (cue.card) {
+    const { item, now, t, alpha, spoken, shade } = cardMoment(doc, { ...cue, card: cue.card, words: cue.words }, time)
+    if (shade) drawShade(ctx, shade)
+    ctx.globalAlpha *= alpha
+    drawTitle(ctx, { item: now, hidden: 0, side: 'Left' }, item, t, spoken)
+  } else drawCaption(ctx, cue.words, captionLook(look), time, cue.end, rowStarts(doc, cue.words))
   ctx.restore()
 }

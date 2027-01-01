@@ -4,6 +4,7 @@
 
 export type ExportStage =
   | { stage: 'outlining'; percent: number }
+  | { stage: 'mastering' }
   | { stage: 'rendering'; percent: number }
   | { stage: 'finishing' }
   | { stage: 'canceling' }
@@ -18,6 +19,7 @@ export const renderingPercent = (done: number, total: number): ExportStage => ({
 export function exportButton(state: ExportStage | null, posting: number | null = null): { label: string; fill: number | null; busy: boolean } {
   if (!state) return posting === null ? { label: 'Export', fill: null, busy: false } : { label: `Posting ${posting}%`, fill: posting, busy: true }
   if (state.stage === 'canceling') return { label: 'Canceling…', fill: null, busy: true }
+  if (state.stage === 'mastering') return { label: 'Finishing the sound…', fill: null, busy: true }
   if (state.stage === 'finishing') return { label: 'Finishing…', fill: null, busy: true }
   return { label: `${state.stage === 'outlining' ? 'Outlining' : 'Exporting'} ${state.percent}%`, fill: state.percent, busy: true }
 }

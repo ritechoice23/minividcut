@@ -3,8 +3,9 @@
 
 import type { CaptionCue } from '../captions.ts'
 import { mediaById, type EditDocument } from '../edit-doc.ts'
+import { spokenWords } from '../edit-caption-canvas.ts'
 import { writeLine } from '../edit-words.ts'
-import { breakSaid, momentOf, showSaid, type CardKind, type Moment } from './moments.ts'
+import { breakSaid, hasLabel, momentOf, showSaid, type CardKind, type Moment } from './moments.ts'
 
 type Spoken = { text: string; start: number; end: number }
 /** The written words of a line. Without word times a line is one piece, which cannot be taken apart. */
@@ -14,11 +15,13 @@ export const shownLines = (doc: EditDocument, mediaId: string): readonly Caption
   return media?.translations?.find(entry => entry.language === media.language)?.cues ?? media?.transcript ?? []
 }
 
-/** A line with a line break wherever it breaks in the video. */
+/** How a new row inside a caption is written where the caption is edited. */
+export const ROW = '/'
+/** A line with a line break wherever it breaks in the video, and a / where a row begins. */
 export function brokenText(doc: EditDocument, mediaId: string, cue: CaptionCue): string {
-  if (!doc.breaks?.length || !cue.words?.length) return cue.text
-  const begins = (word: Spoken) => doc.breaks!.some(entry => entry.media === mediaId && Math.abs(entry.at - word.start) < 0.005)
-  return cue.words.map((word, at) => (at ? begins(word) ? '\n' : ' ' : '') + word.text.trim()).join('')
+  if (!(doc.breaks?.length || doc.rows?.length) || !cue.words?.length) return cue.text
+  const begins = (word: Spoken, list: EditDocument['breaks']) => !!list?.some(entry => entry.media === mediaId && Math.abs(entry.at - word.start) < 0.005)
+  return cue.words.map((word, at) => (at ? begins(word, doc.breaks) ? '\n' : begins(word, doc.rows) ? ` ${ROW} ` : ' ' : '') + word.text.trim()).join('')
 }
 /** The card of a line, when one of its words belongs to one, and what it reads. */
 export function cardOf(doc: EditDocument, mediaId: string, cue: CaptionCue): { moment?: Moment; card: string } {
@@ -30,22 +33,40 @@ export function cardOf(doc: EditDocument, mediaId: string, cue: CaptionCue): { m
 
 /** Writes a line as it was typed, and breaks it in the video where the person pressed Enter. */
 export function writeBroken(doc: EditDocument, mediaId: string, line: number, typed: string): EditDocument {
-  const rows = typed.split('\n').map(row => row.trim()).filter(Boolean)
-  const next = writeLine(doc, mediaId, line, rows.join(' '))
-  const cue = shownLines(next, mediaId)[line]
-  if (!cue?.words?.length) return next
-  const words = cue.words
-  const firsts = rows.slice(0, -1).map((_, row) => rows.slice(0, row + 1).join(' ').split(/\s+/).length)
+  const said: string[] = [], firsts: Record<'breaks' | 'rows', number[]> = { breaks: [], rows: [] }
+  for (const entry of typed.split('\n')) for (const [row, part] of entry.split(/\s+\/(?:\s+|$)|^\/\s+/).entries()) {
+    const words = part.trim().split(/\s+/).filter(Boolean)
+    if (words.length && said.length) firsts[row ? 'rows' : 'breaks'].push(said.length)
+    said.push(...words)
+  }
+  let next = writeLine(doc, mediaId, line, said.join(' '))
+  let cue = shownLines(next, mediaId)[line]
+  if (!cue) return next
+  if (!cue.words?.length) {
+    // A line from a subtitle file has no times for its words, so its time is shared out by length.
+    if (!firsts.breaks.length && !firsts.rows.length) return next
+    cue = { ...cue, words: spokenWords([cue]) }
+    next = withLine(next, mediaId, line, cue)
+  }
+  const words = cue.words!
   // A timed word can hold two written ones, so the written words are counted along.
   let count = 0
   const starts = new Map<number, number>()
   for (const word of words) { starts.set(count, word.start); count += word.text.trim().split(/\s+/).length }
   // A line that already begins by hand keeps that: only breaks inside it are set here.
-  return breakSaid(next, { media: mediaId, start: words[0].start + 0.01, end: cue.end }, firsts.flatMap(at => { const start = starts.get(at); return start === undefined ? [] : [start] }))
+  const part = { media: mediaId, start: words[0].start + 0.01, end: cue.end }
+  const at = (list: number[]) => list.flatMap(first => { const start = starts.get(first); return start === undefined ? [] : [start] })
+  return breakSaid(breakSaid(next, part, at(firsts.breaks)), part, at(firsts.rows), 'rows')
+}
+
+function withLine(doc: EditDocument, mediaId: string, line: number, cue: CaptionCue): EditDocument {
+  const put = (cues: readonly CaptionCue[]) => cues.map((old, at) => at === line ? cue : old)
+  return { ...doc, media: doc.media.map(media => media.id !== mediaId ? media : media.translations?.some(entry => entry.language === media.language)
+    ? { ...media, translations: media.translations.map(entry => entry.language === media.language ? { ...entry, cues: put(entry.cues) } : entry) } : { ...media, transcript: put(media.transcript) }) }
 }
 
 /** Shows a line, or the picked letters of it widened to whole words, as a card or as a caption again. */
-export function showLineAs(doc: EditDocument, mediaId: string, cue: CaptionCue, as: CardKind | 'normal', picked?: readonly [number, number]): EditDocument {
+export function showLineAs(doc: EditDocument, mediaId: string, cue: CaptionCue, as: CardKind, picked?: readonly [number, number]): EditDocument {
   const words = wordsOf(cue), old = cardOf(doc, mediaId, cue).moment
   if (as === 'normal' && old) return showSaid(doc, { media: mediaId, start: old.start, end: old.end }, { as })
   let at = 0
@@ -53,5 +74,5 @@ export function showLineAs(doc: EditDocument, mediaId: string, cue: CaptionCue, 
   const chosen = inside.length ? inside : words
   // Another kind for a line that has a card already is for the same words, unless others were picked.
   const same = old && !(picked && inside.length)
-  return showSaid(doc, { media: mediaId, start: same ? old.start : chosen[0].start, end: same ? old.end : chosen.at(-1)!.end }, { as, ...(old?.head ? { head: old.head } : {}), ...(old?.place ? { place: old.place } : {}) })
+  return showSaid(doc, { media: mediaId, start: same ? old.start : chosen[0].start, end: same ? old.end : chosen.at(-1)!.end }, { as, ...(old?.head && hasLabel(as, doc.cards) ? { head: old.head } : {}), ...(old?.place ? { place: old.place } : {}) })
 }

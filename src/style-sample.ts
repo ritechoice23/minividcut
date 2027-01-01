@@ -41,7 +41,7 @@ export function styleSample(recipe: Recipe, format: EditFormat = 'landscape'): S
     doc = { ...added.doc, items: [...added.doc.items, { id, kind: 'clip', media: added.id, track, start: at * length, sourceStart: 0, length, effects: [] }] }
   })
   doc = addText(doc, { track: doc.tracks.at(-1)!.id, start: 0.15 }, art.title, Math.min(length * 1.4, 2.4))?.doc ?? doc
-  const styled = styleDraft(doc, recipe, ['Transitions', 'Titles', 'Color', 'Captions', ...(recipe.fixed?.length ? ['Fixed items' as const] : [])])
+  const styled = styleDraft(doc, recipe, ['Transitions', 'Titles', 'Color', 'Zoom', 'Captions', ...(recipe.fixed?.length ? ['Fixed items' as const] : [])])
   // A logo the style brings is a file of its own.
   for (const item of styled.items) if (item.kind === 'image' && !pictures.has(item.id)) pictures.set(item.id, mediaUrl(mediaById(styled, item.media)!.path))
   return { doc: styled, seconds: length * 3, still: Math.min(length - 0.15, 0.8), pictures }
@@ -58,9 +58,11 @@ export function styleDetails(recipe: Recipe): { label: string; value: string }[]
     { label: 'Between shots', value: TRANSITIONS.find(entry => entry.kind === recipe.transition)?.label ?? 'Straight cuts' },
     { label: 'Titles', value: recipe.title },
     { label: 'Captions', value: [recipe.caption, recipe.caption !== 'Off' && letters[recipe.captionSet?.captionCase ?? 'As written']].filter(Boolean).join(', ') },
-    { label: 'Color', value: recipe.filter || 'As filmed' },
+    { label: 'Color', value: [recipe.filter, recipe.grade && 'graded', recipe.roomGrade && 'its own background colors', recipe.match && 'faces matched to the approved look'].filter(Boolean).join(', ') || 'As filmed' },
+    ...(recipe.zoom ? [{ label: 'Movement', value: recipe.zoom.to > 100 ? 'Closer on every other shot' : 'Drifts closer' }] : []),
+    ...(recipe.voice || recipe.music ? [{ label: 'Sound', value: [recipe.voice && 'studio voice', recipe.music && `music at ${recipe.music.gain} dB`, recipe.music?.ending && 'its ending on the last shot'].filter(Boolean).join(', ') }] : []),
     ...(effect ? [{ label: 'Effect', value: effect.label }] : []),
-    ...(recipe.fixed?.length ? [{ label: 'In every video', value: recipe.fixed.map(entry => entry.kind === 'text' ? entry.text : entry.file).join(', ') }] : []),
+    ...(recipe.fixed?.length ? [{ label: 'In every video', value: recipe.fixed.map(entry => entry.kind === 'text' ? entry.text : entry.kind === 'shade' ? 'a shade for words' : entry.file).join(', ') }] : []),
     { label: 'Shape', value: 'Tall and wide. Your edit keeps its shape' },
     ...(recipe.total ? [{ label: 'Length', value: `Aims for about ${recipe.total} seconds` }] : []),
   ]

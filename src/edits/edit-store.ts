@@ -39,7 +39,13 @@ export async function hearItem(doc: EditDocument, item: { kind: string; media?: 
   const local = (item.sourceStart ?? 0) + played(item.props, into)
   const start = 'loop' in item && item.loop ? local % media.duration : local
   const seconds = Math.min(6, Math.max(0.5, played(item.props, item.length) - played(item.props, into)))
-  const bytes = await invoke<ArrayBuffer>('edit_audition', { path: media.path, start, seconds, enhance, noise: item.props?.noise ?? null })
+  const bytes = await invoke<ArrayBuffer>('edit_audition', { path: media.path, start, seconds, enhance: enhance && (!!item.props?.enhance || !item.props?.studio), noise: item.props?.noise ?? null, studio: enhance && !!item.props?.studio })
+  await playSound(bytes)
+}
+/** Ends what playSound plays. */
+export const hush = () => audition?.pause()
+/** Plays a WAV in place of the one before it. */
+export async function playSound(bytes: ArrayBuffer) {
   audition?.pause()
   if (audition) URL.revokeObjectURL(audition.src)
   const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }))

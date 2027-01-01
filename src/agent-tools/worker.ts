@@ -18,6 +18,7 @@ import type { Range } from '../clip'
 import { checkEdit, checkFootage, isAdvice } from './check.ts'
 import { aboutBrand, BRAND } from '../brand.ts'
 import { balanceMusic, writeBalance, type Balance } from '../edit-balance.ts'
+import { writeMaster, type MasterReport } from '../edit-master.ts'
 import type { HandoffFile } from '../edit-handoff.ts'
 import { addEndCard, addLogo, addSound, fadeItems, soundingParts, type BrandFiles, type EndCard, type FoundTrack } from './extras.ts'
 import type { Heard } from './hear.ts'
@@ -27,7 +28,11 @@ import { writeColour, type Colour } from './picture.ts'
 import { receipt } from './receipt.ts'
 import { levelsOf, loudnessOver, quietestMoment, quietParts, songParts, soundOffset, STEP, stretchOf, type Sounds } from './sound.ts'
 import { MAX_VIDEOS, type MadeVideo } from './videos.ts'
-import { breakLines, scriptureToCheck } from '../styles/moments.ts'
+import { findStyle } from '../edit-styles.ts'
+import type { Measured } from '../grade/match.ts'
+import { withColorFile } from '../grade/color-file.ts'
+import type { TableUse } from '../grade/table.ts'
+import { isVerse, breakLines, scriptureToCheck } from '../styles/moments.ts'
 import { outsideSafe } from '../styles/place.ts'
 import { cutAround, findRetakes, joinSpans, removeRanges, sameWords, sourceOf, spanOf, spokenWords, writeWords, type Reading, type Spoken, type WordSpan } from './speech.ts'
 
@@ -43,6 +48,14 @@ export type Helpers = {
   look?: (doc: EditDocument, times: number[]) => Promise<{ times: number[]; images: string[] }>
   /** One sheet of small stills, of the draft or of one file in its own time. */
   board?: (doc: EditDocument, media: string | undefined, times: number[], loud: number[][]) => Promise<{ times: number[]; image?: string }>
+  /** Grades shots so that faces look as measured, or as in another shot. */
+  match?: (doc: EditDocument, items: string[], target: Measured | string) => Promise<{ doc: EditDocument; noFace: string[] }>
+  /** Reads a ready-made color file from the computer. */
+  colorFile?: (path: string) => Promise<TableUse>
+  /** Measures the finished sound on each kind of device. */
+  master?: (doc: EditDocument) => Promise<MasterReport>
+  /** Keeps the look of an edit as a style of the person. */
+  saveStyle?: (doc: EditDocument, name: string) => Promise<string>
   colour?: (doc: EditDocument, clip: ClipItem) => Promise<Colour>
   /** Where the face mostly is in a clip, or nothing when none is seen often enough. */
   face?: (doc: EditDocument, clip: ClipItem) => Promise<Face | null>
@@ -280,7 +293,7 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
     if (name === 'listen-again') return { text: await listenAgain(doc, range.start, Math.min(range.end, editDuration(doc))) }
     if (name === 'read-screen') return { text: helpers.screen?.() ?? 'The window cannot be read right now.' }
     if (name === 'look-at-window') return { text: 'The window now. File, project and account names in it are private: mention only what they asked about.', images: [await helpers.window!()] }
-    if (name === 'measure-mix') return { text: writeBalance(await balanceOf(doc)) }
+    if (name === 'measure-mix') return { text: writeBalance(await balanceOf(doc), !!doc.master) + (doc.master && helpers.master ? '\n' + writeMaster(await helpers.master(doc), doc.master.loudness) : '') }
     if (name === 'check-edit') {
       const all = [...checkEdit(doc, await listen(doc), args.target as number | undefined, await songs(doc)), ...await checkFootage(doc, helpers)]
       const problems = [...lost(doc), ...all.filter(problem => !isAdvice(problem)).map(problem => problem.text)]
@@ -444,7 +457,7 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       const { as, reference, shown, place } = args as Record<string, string | undefined>
       const next = runAction(name, { doc, time: 0, selection: [] }, { from: all[from].start, to: all[to].end, as: as!, ...(reference ? { reference } : {}), ...(shown ? { shown } : {}), ...(place ? { place } : {}) }).doc
       const said = all.slice(from, to + 1).map(word => word.text.trim()).join(' ')
-      return { doc: next, label: as === 'normal' ? `Show “${said.slice(0, 40)}” as a caption` : `Show “${(shown ?? said).slice(0, 40)}” as a card`, ...(as === 'scripture' ? { note: `The card reads “${said}”${reference ? ` (${reference})` : ''}. At the end, ask the person to check it against their Bible.` } : {}) }
+      return { doc: next, label: as === 'normal' ? `Show “${said.slice(0, 40)}” as a caption` : `Show “${(shown ?? said).slice(0, 40)}” as a card`, ...(isVerse(as!, doc.cards) ? { note: `The card reads “${said}”${reference ? ` (${reference})` : ''}. At the end, ask the person to check it against their Bible.` } : {}) }
     }
     if (name === 'break-lines') {
       const all = words(), chosen = (args.words as number[]).map(number => all[number] ?? (() => { throw Error(`There is no word #${number}.`) })())
@@ -476,6 +489,22 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
     }
     if (name === 'match-cutaways') return { doc: bRoll(doc, await helpers.pairings?.(doc)), label: 'Add matching cutaways' }
     if (name === 'copy-look') return { doc: copyLook(doc, args.from as string, args.items as string[], args.what as string), label: `Copy the ${args.what} to ${(args.items as string[]).length} item${(args.items as string[]).length === 1 ? '' : 's'}` }
+    if (name === 'match-look') {
+      if (!helpers.match) throw Error('Faces cannot be measured here.')
+      const named = args.style === undefined ? undefined : findStyle(args.style as string)
+      if (!named === (args.shot === undefined)) throw Error('Give a style that exists, or the id of a shot.')
+      if (named && !named.match) throw Error(`${named.name} has no approved look. Give a shot that looks right.`)
+      const { doc: next, noFace } = await helpers.match(doc, args.items as string[], named ? named.match! : args.shot as string)
+      if (next === doc) throw Error('No face was found, so nothing was changed.')
+      return { doc: next, label: `Match colors to ${named?.name ?? 'another shot'}`, note: noFace.length ? `No face in ${noFace.join(', ')}; left as it was.` : '' }
+    }
+    if (name === 'use-color-file') {
+      const path = args.file as string | undefined
+      if (path && !helpers.colorFile) throw Error('Color files cannot be opened here.')
+      const found = path ? await helpers.colorFile!(path) : undefined, strength = args.strength as number | undefined
+      const table = found && { ...found, ...(strength !== undefined && strength < 100 ? { amount: strength } : {}), ...(args.first === true ? { first: true as const } : {}) }
+      return { doc: withColorFile(doc, args.items as string[], table, args.part === 'background' ? 'roomGrade' : 'grade'), label: table ? `Use the color file ${table.name}` : 'Take the color file away' }
+    }
     if (name === 'arrange') return { doc: arrange(doc, args as { layout: string; first: string; second: string; corner?: string }), label: args.layout === 'corner' ? 'Put one picture in the corner' : `Show two pictures ${args.layout === 'stacked' ? 'stacked' : 'side by side'}` }
     if (name === 'center-speaker') {
       if (!helpers.face) throw Error('Faces cannot be looked for here.')
@@ -570,6 +599,10 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       if (!helpers.show(after)) { taken = true; throw Error(TAKEN) }
       steps = steps.slice(0, -1)
       return { text: `Took back “${undone.label}”.\n${receipt(before, after)}` }
+    }
+    if (name === 'save-style') {
+      if (!helpers.saveStyle) throw Error('Styles cannot be saved here.')
+      return { text: await helpers.saveStyle(now(), args.name as string) }
     }
     if (name === 'save-video') return saveVideo(args.name as string, args.then === 'carry-on')
     const from = now()

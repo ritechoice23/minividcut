@@ -10,6 +10,7 @@ import { VolumePoints } from './edits/VolumePoints'
 import { ElementParts } from './edits/ElementParts'
 import { graphicOf } from './edit-graphics'
 import { SpeedPoints } from './edits/SpeedPoints'
+import { GradePanel } from './grade/GradePanel'
 import { RemoveBackground } from './edits/RemoveBackground'
 import { speedText } from './edit-time'
 import { titleLetters, titleLook, titleSize } from './edit-title-styles'
@@ -63,7 +64,7 @@ export function EditInspector({
   show, several,
   look,
   hear,
-  act, onFont,
+  act, onFont, apply,
 }: {
   doc: EditDocument
   tab: InspectorTab
@@ -76,6 +77,8 @@ export function EditInspector({
   show?: (from: number, to: number) => void
   /** How many items are selected. */
   several?: number
+  /** Puts a changed edit in place of this one, as one step. */
+  apply?: (next: EditDocument, label: string) => void
   /** Gives the picture another colour look. */
   look: (name: string) => void
   /** Plays a few seconds of this item's sound as an export would, with or without noise reduction. */
@@ -136,7 +139,7 @@ export function EditInspector({
       onChange={(value) => update({ [name]: value || undefined })}
     />
   )
-  const check = (name: 'duck' | 'muted' | 'enhance' | 'fit' | 'reverse', label: string) => (
+  const check = (name: 'duck' | 'muted' | 'enhance' | 'studio' | 'tuck' | 'fit' | 'reverse', label: string) => (
     <Toggle label={label} on={!!p[name]} onChange={(on) => update({ [name]: on })} />
   )
   return (
@@ -188,9 +191,11 @@ export function EditInspector({
           {slider('contrast', 'Contrast')}
           {slider('saturation', 'Saturation')}
           {slider('brightness', 'Brightness')}
+          <GradePanel doc={doc} item={item} update={update} finish={finish} apply={apply} />
         </>
       )}
       {tab === 'Layout' && isVisual(item) && check('fit', 'Fit whole frame')}
+      {tab === 'Layout' && (doc.items.some(entry => entry.props?.behind && entry.id !== item.id) || p.tuck) && !p.behind && item.kind !== 'layer' && check('tuck', 'Stands behind the person')}
       {tab === 'Cutout' && <RemoveBackground doc={doc} item={item} update={update} finish={finish} />}
       {tab === 'Cutout' && isVisual(item) && (
         <fieldset><legend>Mask</legend>
@@ -245,10 +250,11 @@ export function EditInspector({
           {p.duck && slider('duckLevel', 'Lowered to dB')}
           {check('enhance', 'Reduce noise on export')}
           {p.enhance && slider('noise', 'Noise reduction dB')}
+          {check('studio', 'Studio voice on export')}
           {hear && (
             <div className="edit-actions">
               <button className="button small outline" disabled={listening} onClick={() => void listen(false)}>Hear original</button>
-              <button className="button small outline" disabled={listening} onClick={() => void listen(true)}>Hear with noise reduction</button>
+              <button className="button small outline" disabled={listening} onClick={() => void listen(true)}>{p.studio ? 'Hear as exported' : 'Hear with noise reduction'}</button>
               {heard && <small className="edit-hint" role="status">{heard}</small>}
             </div>
           )}

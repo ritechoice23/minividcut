@@ -22,11 +22,15 @@ import { DEFAULT_FREEZE, freezeFrame, MAX_FREEZE } from './edit-retime.ts'
 import { addLayer, addShape, effectAmount, enableEffect, moveEffect, separateAudio, updateLayer, updateShape, SHAPE_DEFAULTS } from './edit-elements.ts'
 import { MARK_STATES, type MarkState } from './shared/marks.ts'
 import { addMarker, clearMarkers, markerNear, markersOf, removeMarker, rippleRemove, setMarkerState, updateMarker } from './edit-markers.ts'
-import { breakLines, CARD_KINDS, CARD_PLACES, cardText, showWordsAs, trackCards } from './styles/moments.ts'
+import { breakLines, cardKinds, CARD_PLACES, cardText, showWordsAs, trackCards } from './styles/moments.ts'
 import { findStyle, isTitle, ownStyles, recipes, styleDraft, styleGroups, type Group } from './edit-styles.ts'
-import { CAPTION_CASES, CAPTION_EMPHASIS, CAPTION_MOTIONS, withCaptionStyle } from './edit-caption-look.ts'
+import { CAPTION_BOXES, CAPTION_GROWS, CAPTION_ALIGNS, CAPTION_CASES, CAPTION_EMPHASIS, CAPTION_FITS, CAPTION_MOTIONS, CAPTION_SPLITS, withCaptionStyle } from './edit-caption-look.ts'
 import { stickers, ALIGNS, BEHIND, captions, FONTS, WEIGHTS, filters, MASK_SHAPES, ranges, titles, type Mask, type MaskShape, type Numeric, type Props } from './edit-properties.ts'
 import { GRAPHICS, graphicOf } from './edit-graphics.ts'
+import { masterAction } from './edit-master.ts'
+import { cardAction } from './styles/card-action.ts'
+import { gradeActions } from './grade/actions.ts'
+import { gradeWords } from './grade/grade.ts'
 import { motionActions, motionSummary } from './edit-motion-actions.ts'
 import { settleMotion } from './edit-motion.ts'
 import { askLine } from './edit-lines.ts'
@@ -191,7 +195,7 @@ const itemParams: readonly Param[] = [
 const trackParam: Param = { name: 'track', type: 'text', hint: 'Track number (1 is the bottom track) or its name', optional: true }
 /** The installed fonts, and those this edit has from files. */
 const fontsOf = (doc: EditDocument) => [...FONTS, ...(doc.fonts ?? []).map(font => font.name)]
-const STYLE_PARTS = ['Colour', 'Transitions', 'Captions', 'Titles', 'Cards', 'Fixed items'] as const
+const STYLE_PARTS = ['Colour', 'Zoom', 'Transitions', 'Captions', 'Titles', 'Cards', 'Mix', 'Fixed items'] as const
 /** Captions have an action of their own. */
 const numeric = (Object.keys(ranges) as Numeric[]).filter(name => !name.startsWith('caption'))
 
@@ -438,8 +442,8 @@ export const ACTIONS: readonly ActionDef[] = [
   },
   {
     id: 'set-enhance', label: 'Clean up the sound', group: 'Sound', needs: 'item', keywords: 'noise reduction dialogue',
-    description: 'Reduce background noise when exporting.', params: [...itemParams, { name: 'on', type: 'flag', hint: 'true to turn on (default)', optional: true }, { name: 'strength', type: 'number', hint: 'Noise taken out in dB: 6 light, 10 normal, 20 strong. Strong can make a voice sound hollow', optional: true, min: 3, max: 30 }],
-    run: (ctx, args) => args.strength !== undefined && !(num(args, 'strength') >= 3 && num(args, 'strength') <= 30) ? fail('Noise clean-up goes from 3 to 30 dB.') : setProps(ctx.doc, targetItem(ctx, args).id, { enhance: flag(args, 'on', true), ...(args.strength !== undefined ? { noise: num(args, 'strength') } : {}) }),
+    description: 'Takes out background noise. studio gives a voice an even, clear studio sound; given alone it leaves the noise setting as it is.', params: [...itemParams, { name: 'on', type: 'flag', hint: 'true to turn on (default)', optional: true }, { name: 'strength', type: 'number', hint: 'Noise taken out in dB: 6 light, 10 normal, 20 strong. Strong can make a voice sound hollow', optional: true, min: 3, max: 30 }, { name: 'studio', type: 'flag', hint: 'An even, clear studio voice', optional: true }],
+    run: (ctx, args) => args.strength !== undefined && !(num(args, 'strength') >= 3 && num(args, 'strength') <= 30) ? fail('Noise clean-up goes from 3 to 30 dB.') : setProps(ctx.doc, targetItem(ctx, args).id, { ...(has(args, 'studio') && !has(args, 'on') && !has(args, 'strength') ? {} : { enhance: flag(args, 'on', true) }), ...(has(args, 'studio') ? { studio: flag(args, 'studio', true) || undefined } : {}), ...(args.strength !== undefined ? { noise: num(args, 'strength') } : {}) }),
   },
   {
     id: 'add-text', label: 'Add text', group: 'Text', keys: ['t'], keywords: 'title caption lower third',
@@ -462,12 +466,12 @@ export const ACTIONS: readonly ActionDef[] = [
   },
   {
     id: 'show-words-as', label: 'Show spoken words as a card', group: 'Text', keywords: 'scripture verse bible big word number card emphasis',
-    description: 'Shows what is said between two moments as a card in place of the normal caption: a big word, a big number, or Scripture with its reference on a label. “normal” makes it a caption again. A card follows its words through every cut.',
+    description: 'Shows what is said between two moments as a card in place of the normal caption: a big word, a big number, a spoken title, where a verse is, Scripture with its reference on a label, or a kind the style of the edit brought. “normal” makes it a caption again. A card follows its words through every cut.',
     params: [{ name: 'from', type: 'number', hint: 'Second where the first of the words is said', min: 0 }, { name: 'to', type: 'number', hint: 'Second where the last of them ends', min: 0 },
-      choose('as', 'What to show them as', ['word', 'number', 'scripture', 'normal']), { name: 'reference', type: 'text', hint: 'For Scripture: the reference as it was said, such as Psalm 23:1', optional: true },
+      { name: 'as', type: 'text', hint: 'word, number, scripture, title, reference, normal, or a kind of the style' }, { name: 'reference', type: 'text', hint: 'For Scripture: the reference as it was said, such as Psalm 23:1', optional: true },
       { name: 'shown', type: 'text', hint: 'For a word or number: how it is written, such as 2027. Never for Scripture', optional: true }, choose('place', 'Another place than the style gives it', CARD_PLACES, true)],
     run: (ctx, args) => showWordsAs(ctx.doc, num(args, 'from'), num(args, 'to'), {
-      as: oneOf(args, 'as', [...CARD_KINDS, 'normal']), ...(has(args, 'reference') ? { head: str(args, 'reference') } : {}), ...(has(args, 'shown') ? { shown: str(args, 'shown') } : {}), ...(has(args, 'place') ? { place: oneOf(args, 'place', CARD_PLACES) } : {}),
+      as: oneOf(args, 'as', [...cardKinds(ctx.doc.cards), 'normal']), ...(has(args, 'reference') ? { head: str(args, 'reference') } : {}), ...(has(args, 'shown') ? { shown: str(args, 'shown') } : {}), ...(has(args, 'place') ? { place: oneOf(args, 'place', CARD_PLACES) } : {}),
     }),
   },
   {
@@ -475,6 +479,12 @@ export const ACTIONS: readonly ActionDef[] = [
     description: 'Begins a new caption line at the word said at a moment, or joins it to the line before again.',
     params: [at('Second where the word is said; the playhead when left out'), { name: 'join', type: 'flag', hint: 'true to take the break away', optional: true }],
     run: (ctx, args) => breakLines(ctx.doc, [num(args, 'at', ctx.time)], flag(args, 'join', false)),
+  },
+  {
+    id: 'break-row', label: 'Begin a new row in this caption', group: 'Text', keywords: 'captions wrap line break card verse',
+    description: 'Inside one caption or card, sets the word said at a moment at the start of a new row, or takes that away again. Rows break by themselves where this is not used.',
+    params: [at('Second where the word is said; the playhead when left out'), { name: 'join', type: 'flag', hint: 'true to take it away', optional: true }],
+    run: (ctx, args) => breakLines(ctx.doc, [num(args, 'at', ctx.time)], flag(args, 'join', false), 'rows'),
   },
   {
     id: 'set-title-style', label: 'Set the title style', group: 'Text', needs: 'text', keywords: 'font look bold',
@@ -544,14 +554,14 @@ export const ACTIONS: readonly ActionDef[] = [
       const only = has(args, 'only') ? oneOf(args, 'only', STYLE_PARTS) : undefined
       const shot = has(args, 'item') ? visualTarget(ctx, args) : undefined
       if (!ctx.doc.items.some(isVisual)) fail('Put footage on the timeline first.')
-      const picks: Group[] = only ? [only === 'Colour' ? 'Color' : only] : ['Transitions', 'Color', 'Captions', ...(!shot && ctx.doc.items.some(isTitle) ? ['Titles' as const] : []), ...(!shot ? styleGroups(ctx.doc, recipe).filter(group => group === 'Fixed items' || group === 'Cards') : [])]
+      const picks: Group[] = only ? [only === 'Colour' ? 'Color' : only] : ['Transitions', 'Color', 'Captions', ...(!shot && ctx.doc.items.some(isTitle) ? ['Titles' as const] : []), ...(!shot ? styleGroups(ctx.doc, recipe).filter(group => group === 'Fixed items' || group === 'Cards' || group === 'Zoom' || (group === 'Mix' && !!(recipe.voice || recipe.music || recipe.master))) : [])]
       if (!shot && flag(args, 'pacing', false)) picks.push('Pacing')
       return { ...styleDraft(ctx.doc, recipe, picks, undefined, shot && new Set([shot.id])), updatedAt: Date.now() }
     },
   },
   {
     id: 'set-captions', label: 'Change how captions look', group: 'Text', keywords: 'subtitles uppercase capitals lowercase font colour position words outline box animation',
-    description: 'Change caption settings on every clip, or on one clip when it is given: capitals, typeface, colours, place, how many words show at once, how the spoken word stands out, outline, box and movement. The words themselves are not touched, so use this for uppercase. Only what you give changes; picking a style first resets the colours and typeface.',
+    description: 'Changes how captions look on every clip, or on one. The words are not touched, so use this for uppercase. Only what you give changes; a style resets the colours and typeface first.',
     params: [...itemParams, { name: 'style', type: 'text', hint: 'Caption look to start from, one of those set-caption-style takes', optional: true }, choose('letters', 'Capitals', CAPTION_CASES, true),
       { name: 'size', type: 'number', hint: 'Percent, 100 is normal', optional: true, min: 50, max: 200 }, choose('font', 'Typeface', FONTS, true), choose('weight', 'Weight', WEIGHTS, true),
       { name: 'italic', type: 'flag', hint: 'Slanted', optional: true }, { name: 'color', type: 'text', hint: 'Letter colour, #rrggbb or a plain name', optional: true },
@@ -560,21 +570,25 @@ export const ACTIONS: readonly ActionDef[] = [
       { name: 'position', type: 'number', hint: 'Percent from the top: 13 top, 50 middle, 84 normal', optional: true, min: 5, max: 95 },
       { name: 'outline', type: 'number', hint: '0 to 30', optional: true, min: 0, max: 30 }, { name: 'outlineColor', type: 'text', hint: 'Outline colour', optional: true },
       { name: 'shadow', type: 'number', hint: '0 to 100', optional: true, min: 0, max: 100 }, { name: 'box', type: 'number', hint: 'How solid the box behind is, 0 for none, to 100', optional: true, min: 0, max: 100 },
-      { name: 'boxColor', type: 'text', hint: 'Box colour', optional: true }, choose('motion', 'How words arrive', CAPTION_MOTIONS, true)],
+      { name: 'boxColor', type: 'text', hint: 'Box colour', optional: true }, choose('boxShape', 'One box, or one for each row', CAPTION_BOXES, true), { name: 'round', type: 'number', hint: 'Round box corners', optional: true, min: 0, max: 50 }, { name: 'shadowColor', type: 'text', hint: 'Shadow or glow', optional: true }, choose('motion', 'How words arrive', CAPTION_MOTIONS, true), choose('grow', 'Where more rows go from the position', CAPTION_GROWS, true),
+      choose('align', 'Side the rows keep to', CAPTION_ALIGNS, true), choose('fit', 'One line that shrinks, or letters of one size in even rows', CAPTION_FITS, true), choose('split', 'A new caption after six words, or where the speaker pauses', CAPTION_SPLITS, true),
+      { name: 'margin', type: 'number', hint: 'Kept free at the sides, percent', optional: true, min: 0, max: 40 }, { name: 'leading', type: 'number', hint: 'Space between rows, percent', optional: true, min: 90, max: 200 },
+      { name: 'rest', type: 'number', hint: 'How strong words still to come are, percent', optional: true, min: 0, max: 100 }, { name: 'spacing', type: 'number', hint: 'Letter spacing', optional: true, min: -10, max: 50 }],
     run: (ctx, args) => {
-      const only = has(args, 'item') || has(args, 'scene') ? clipTarget(ctx, args).id : undefined
-      const clips = ctx.doc.items.filter(isClip).filter(item => !only || item.id === only)
+      const only = has(args, 'item') || has(args, 'scene') ? targetItem(ctx, args).id : undefined
+      // A recorded voice without a picture has captions too.
+      const clips = ctx.doc.items.filter(item => isClip(item) || (item.kind === 'audio' && !!mediaById(ctx.doc, item.media)?.transcript.length)).filter(item => !only || item.id === only)
       if (!clips.length) fail('There are no clips with captions.')
       const patch: Record<string, string | number | boolean> = {}
-      const numbers = { size: 'captionSize', words: 'captionWords', position: 'captionY', outline: 'captionOutline', shadow: 'captionShadow', box: 'captionBox' } as const
+      const numbers = { size: 'captionSize', words: 'captionWords', position: 'captionY', outline: 'captionOutline', shadow: 'captionShadow', box: 'captionBox', round: 'captionRound', margin: 'captionMargin', leading: 'captionLeading', rest: 'captionRest', spacing: 'captionSpacing' } as const
       for (const [name, key] of Object.entries(numbers)) if (has(args, name)) {
         const [min, max] = ranges[key], value = num(args, name)
         if (value < min || value > max) fail(`${name} goes from ${min} to ${max}.`)
         patch[key] = key === 'captionWords' ? Math.round(value) : value
       }
-      const lists = { letters: ['captionCase', CAPTION_CASES], font: ['captionFont', fontsOf(ctx.doc)], weight: ['captionWeight', WEIGHTS], emphasis: ['captionEmphasis', CAPTION_EMPHASIS], motion: ['captionMotion', CAPTION_MOTIONS] } as const
+      const lists = { letters: ['captionCase', CAPTION_CASES], font: ['captionFont', fontsOf(ctx.doc)], weight: ['captionWeight', WEIGHTS], emphasis: ['captionEmphasis', CAPTION_EMPHASIS], motion: ['captionMotion', CAPTION_MOTIONS], align: ['captionAlign', CAPTION_ALIGNS], fit: ['captionFit', CAPTION_FITS], split: ['captionSplit', CAPTION_SPLITS], grow: ['captionGrow', CAPTION_GROWS], boxShape: ['captionBoxShape', CAPTION_BOXES] } as const
       for (const [name, [key, list]] of Object.entries(lists)) if (has(args, name)) patch[key] = oneOf(args, name, list as readonly string[])
-      for (const [name, key] of Object.entries({ color: 'captionColor', accent: 'captionAccent', outlineColor: 'captionOutlineColor', boxColor: 'captionBoxColor' })) if (has(args, name)) patch[key] = colour(args, name)
+      for (const [name, key] of Object.entries({ color: 'captionColor', accent: 'captionAccent', outlineColor: 'captionOutlineColor', boxColor: 'captionBoxColor', shadowColor: 'captionShadowColor' })) if (has(args, name)) patch[key] = colour(args, name)
       if (has(args, 'italic')) patch.captionItalic = flag(args, 'italic', true)
       const style = has(args, 'style') ? oneOf(args, 'style', captions) : undefined
       if (!style && !Object.keys(patch).length) fail('Say what to change, such as letters, size, color or position.')
@@ -744,8 +758,8 @@ export const ACTIONS: readonly ActionDef[] = [
     id: 'remove-background', label: 'Remove the background', group: 'Picture', needs: 'visual', keywords: 'cut out person portrait blur backdrop outline without green screen',
     description: 'Show only the person in a clip or photo, without a green screen. Afterwards look at the edges in several frames, mainly hair and hands, and trim or soften them if needed. With "below" there must be a picture or video on a track below.',
     params: [...itemParams,
-      { name: 'with', type: 'text', hint: 'What is behind them: below (the track below; the default), blur (their own background, blurred), a color, or none to show the background again', optional: true },
-      { name: 'edge', type: 'number', hint: 'Above 0 trims the edge, below 0 widens it', optional: true, min: -100, max: 100 }, { name: 'soft', type: 'number', hint: 'Soft edge, 0 to 100 (default 50)', optional: true, min: 0, max: 100 }],
+      { name: 'with', type: 'text', hint: 'What is behind them: below (the track below; the default), own (their own background, graded apart), blur, a color, or none to show the background again', optional: true },
+      { name: 'edge', type: 'number', hint: 'Above 0 trims the edge, below 0 widens it', optional: true, min: -100, max: 100 }, { name: 'soft', type: 'number', hint: 'Soft edge, 0 to 100 (default 50)', optional: true, min: 0, max: 100 }, { name: 'repair', type: 'number', hint: 'Takes the old background out of hair and edges, 0 to 100', optional: true, min: 0, max: 100 }],
     run: (ctx, args) => {
       const item = visualTarget(ctx, args)
       const old = item.props?.behind
@@ -754,7 +768,9 @@ export const ACTIONS: readonly ActionDef[] = [
       const [edge, soft] = [num(args, 'edge', old?.edge ?? BEHIND.edge), num(args, 'soft', old?.soft ?? BEHIND.soft)]
       if (edge < -100 || edge > 100) fail('“edge” goes from -100 to 100.')
       if (soft < 0 || soft > 100) fail('“soft” goes from 0 to 100.')
-      const behind = { with: what === 'below' || what === 'blur' ? what : colour(args, 'with'), edge, soft }
+      const repair = num(args, 'repair', old?.repair ?? 0)
+      if (repair < 0 || repair > 100) fail('“repair” goes from 0 to 100.')
+      const behind = { with: ['below', 'blur', 'own'].includes(what) ? what : colour(args, 'with'), edge, soft, ...(repair ? { repair } : {}) }
       return JSON.stringify(old) === JSON.stringify(behind) ? fail('Nothing changed.') : setProps(ctx.doc, item.id, { behind })
     },
   },
@@ -772,6 +788,9 @@ export const ACTIONS: readonly ActionDef[] = [
       return JSON.stringify(old) === JSON.stringify(chroma) ? fail('Nothing changed.') : setProps(ctx.doc, item.id, { chroma })
     },
   },
+  masterAction,
+  cardAction({ choose, has, str }),
+  ...gradeActions({ itemParams, choose, num, str, flag, has, targetItem }),
   ...motionActions({ itemParams, at, choose, num, str, flag, oneOf, has, targetItem }),
   {
     id: 'freeze-frame', label: 'Freeze frame', group: 'Timing', keys: ['f'], needs: 'clip', keywords: 'hold still pause picture',
@@ -1029,6 +1048,7 @@ export function timelineSummary(ctx: ActionContext): string {
   const { doc } = ctx
   const lines = [`Edit "${doc.name}", ${doc.format}, ${sec(editDuration(doc))} long. Playhead at ${sec(ctx.time)}.`]
   if (doc.lines) lines.push(`Lines waiting for the person to record: ${doc.lines.map(line => `at ${sec(line.at)}${line.until === undefined ? '' : ` to ${sec(line.until)}`} "${line.text.slice(0, 80)}"`).join('; ')}`)
+  if (doc.master) lines.push(`Mastered to ${doc.master.loudness} LUFS, evenness ${doc.master.even}, small speakers ${doc.master.small}.`)
   if (doc.post) lines.push(`Post: title "${doc.post.title}", hashtags ${doc.post.tags.join(' ') || 'none'}, description "${doc.post.description.slice(0, 300).replace(/\s+/g, ' ')}"`)
   if (doc.thumbs) lines.push(`Thumbnails: ${doc.thumbs.map(thumb => `${thumb.id} at ${sec(thumb.at)} "${thumb.title}" (words ${thumb.place}, behind: ${thumb.back}${thumb.person ? ', person cut out' : ''})`).join('; ')}`)
   doc.tracks.forEach((track, index) => {
@@ -1043,11 +1063,11 @@ export function timelineSummary(ctx: ActionContext): string {
       const isSound = item.kind === 'clip' || item.kind === 'audio'
       const state = [
         item.kind === 'clip' && `plays ${sec(item.sourceStart)}-${sec(sourceEnd(item))} of ${item.media}`,
-        (props.speeds?.length || (props.rate && props.rate !== 1)) && `speed ${speedText(props)}`, props.filter && `filter ${props.filter}`,
+        (props.speeds?.length || (props.rate && props.rate !== 1)) && `speed ${speedText(props)}`, props.filter && `filter ${props.filter}`, props.grade && `graded: ${gradeWords(props.grade)}`, props.roomGrade && `background graded: ${gradeWords(props.roomGrade)}`, props.tuck && 'behind the person', props.behind && `person cut out over ${props.behind.with}`,
         item.kind === 'clip' && `captions ${props.caption ?? captions[0]}${props.captionSize ? ` at ${props.captionSize}%` : ''}${props.captionCase && props.captionCase !== 'As written' ? ` in ${props.captionCase.toLowerCase()}` : ''}`, isSound && props.muted && 'muted', isSound && props.gain && `volume ${props.gain} dB`,
         isSound && props.levels?.length && `volume changes: ${props.levels.slice(0, 12).map(level => `${level.db > 0 ? '+' : ''}${level.db} dB at ${sec(item.start + level.at)}`).join(', ')}${props.levels.length > 12 ? ' and more' : ''}`,
         item.kind === 'audio' && item.loop && 'repeats',
-        isSound && props.enhance && 'sound cleaned up', isSound && props.duck && 'lowered under speech', props.fadeIn && `fades in ${props.fadeIn}s`, props.fadeOut && `fades out ${props.fadeOut}s`,
+        isSound && props.enhance && 'sound cleaned up', isSound && props.studio && 'studio voice', isSound && props.duck && 'lowered under speech', props.fadeIn && `fades in ${props.fadeIn}s`, props.fadeOut && `fades out ${props.fadeOut}s`,
         isVisual(item) && item.transition && `enters with ${item.transition.kind}`, props.scale && props.scale !== 100 && `scale ${props.scale}%`,
         motionSummary(item),
       ].filter(Boolean).join(', ')
@@ -1055,7 +1075,7 @@ export function timelineSummary(ctx: ActionContext): string {
     }
   })
   const cards = doc.tracks.filter(track => !track.hidden).flatMap(track => trackCards(doc, track.id))
-  if (cards.length) lines.push(`Cards for spoken words: ${cards.slice(0, 40).map(cue => `${cue.card.as} ${sec(cue.start)}-${sec(cue.end)} "${cardText(cue.card, cue.text).replace('\n', ' | ').slice(0, 80)}"`).join('; ')}`)
+  if (cards.length) lines.push(`Cards for spoken words: ${cards.slice(0, 40).map(cue => `${cue.card.as} ${sec(cue.start)}-${sec(cue.end)} "${cardText(cue.card, cue.text, ctx.doc.cards).replace('\n', ' | ').slice(0, 80)}"`).join('; ')}`)
   if (doc.fonts?.length) lines.push(`Fonts from files: ${doc.fonts.map(font => font.name).join(', ')}`)
   if (doc.markers?.length) lines.push('Markers: ' + doc.markers.map(marker => `${marker.id} at ${sec(marker.at)}${marker.label ? ` "${marker.label}"` : ''}${marker.state ? ` (${marker.state})` : ''}`).join('; '))
   if (doc.media.length) lines.push('Media: ' + doc.media.map(entry => `${entry.id} ${entry.kind} "${entry.name}" ${sec(entry.duration)}`).join('; '))

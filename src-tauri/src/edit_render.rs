@@ -1,6 +1,7 @@
 //! The webview composites one frame at a time and, where it can, encodes it on the
 //! graphics card; FFmpeg then copies that video into the file. Otherwise the frames come
 //! as pictures and FFmpeg encodes them. Either way it mixes the original audio. A cancelled or invalid stream never replaces a file.
+use crate::edit_master::{Master, Masters};
 use crate::video;
 use serde::Deserialize;
 use std::{
@@ -8,7 +9,7 @@ use std::{
     io::Write,
     path::PathBuf,
     process::{Child, Stdio},
-    sync::Mutex,
+    sync::{Arc, Mutex},
 };
 use tauri::{
     ipc::{InvokeBody, Request},
@@ -16,7 +17,7 @@ use tauri::{
 };
 use tempfile::NamedTempFile;
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Sound {
     path: PathBuf,
@@ -31,6 +32,9 @@ pub struct Sound {
     #[serde(default)]
     reverse: bool,
     enhance: bool,
+    /// Treats the voice as in a studio.
+    #[serde(default)]
+    studio: bool,
     /// How much noise is taken out, in dB.
     #[serde(default = "default_noise")]
     noise: f64,
@@ -171,6 +175,8 @@ struct Render {
     _filter: NamedTempFile,
     /// Sounds mixed ahead of time, read by the encoder until it ends.
     _mixed: Vec<NamedTempFile>,
+    /// Kept until the file is written. The sound that is kept for later can be replaced by another meanwhile.
+    _finished: Option<Arc<NamedTempFile>>,
 }
 
 impl Drop for Render {
@@ -293,7 +299,7 @@ fn premix(mut sounds: Vec<Sound>, files: &mut Vec<NamedTempFile>) -> Result<Vec<
                 fade_out: 0.,
                 rate: 1.,
                 reverse: false,
-                enhance: false,
+                enhance: false, studio: false,
                 noise: default_noise(),
                 repeats: 0,
                 duck: Vec::new(),
@@ -307,6 +313,9 @@ fn premix(mut sounds: Vec<Sound>, files: &mut Vec<NamedTempFile>) -> Result<Vec<
     }
     Ok(sounds)
 }
+
+/// Both sides for every sound, with one that has no sides as loud on each as it was recorded.
+const SIDES: &str = ",pan=stereo|FL=FL+FC+0.707*BL+0.707*SL|FR=FR+FC+0.707*BR+0.707*SR";
 
 /// Adds every sound to the command and returns the filters that place and mix them, with time
 /// counted from `origin`. `opened` is how many inputs the command already has.
@@ -327,12 +336,17 @@ fn mix_inputs(cmd: &mut std::process::Command, sounds: &[Sound], opened: usize, 
             "[{input}:a:0]atrim=start={}:duration={duration},asetpts=PTS-STARTPTS,aresample=48000",
             s.source_start
         );
+        // The mix takes the sides of its first sound, and a mono voice would make stereo music mono.
+        graph += SIDES;
         if s.reverse {
             graph += ",areverse"
         }
         graph += &tempo_filters(s.rate);
         if s.enhance {
             graph += &format!(",{}", crate::edit_assets::noise_filter(s.noise))
+        }
+        if s.studio {
+            graph += &format!(",{}", crate::edit_assets::studio_filter(&s.path)?)
         }
         graph += &format!(",volume={}", s.gain);
         graph += &level_filters(&s.levels);
@@ -383,7 +397,7 @@ fn begin_at(
     loudness: Option<f64>,
     sounds: Vec<Sound>,
 ) -> Result<Render, String> {
-    begin_with(Frames::Jpeg, destination, expected, fps, loudness, sounds)
+    begin_with(Frames::Jpeg, destination, expected, fps, loudness, None, sounds)
 }
 
 fn begin_with(
@@ -392,9 +406,10 @@ fn begin_with(
     expected: u32,
     fps: u32,
     loudness: Option<f64>,
+    finished: Option<Arc<NamedTempFile>>,
     sounds: Vec<Sound>,
 ) -> Result<Render, String> {
-    let master = master_filter(loudness)?;
+    let last = master_filter(loudness)?;
     if !matches!(fps, 24 | 25 | 30 | 50 | 60) {
         return Err("Choose a frame rate of 24, 30 or 60.".into());
     }
@@ -420,12 +435,17 @@ fn begin_with(
         Frames::H264 => cmd.args(["-f", "h264", "-framerate", &rate, "-i", "pipe:0"]),
     };
     let mut mixed = Vec::new();
-    let sounds = premix(audible(sounds)?, &mut mixed)?;
-    let mut filter = NamedTempFile::new().map_err(|e| e.to_string())?;
     let length = expected as f64 / fps as f64;
+    let sounds = if let Some(file) = &finished {
+        cmd.args(["-t", &length.to_string(), "-i"]).arg(file.path()).args(["-map", "1:a:0", "-c:a", "aac", "-b:a", "256k"]);
+        Vec::new()
+    } else {
+        premix(audible(sounds)?, &mut mixed)?
+    };
+    let mut filter = NamedTempFile::new().map_err(|e| e.to_string())?;
     if !sounds.is_empty() {
         let mut graph = mix_inputs(&mut cmd, &sounds, 1, 0.)?;
-        graph += &format!(",{master},apad,atrim=duration={length}[mix]");
+        graph += &format!(",{last},apad,atrim=duration={length}[mix]");
         filter
             .write_all(graph.as_bytes())
             .map_err(|e| e.to_string())?;
@@ -468,6 +488,7 @@ fn begin_with(
         log,
         _filter: filter,
         _mixed: mixed,
+        _finished: finished,
     })
 }
 
@@ -538,6 +559,7 @@ pub async fn edit_export_start(
     frames: u32,
     fps: Option<u32>,
     loudness: Option<f64>,
+    master: Option<Master>,
     encoded: Option<bool>,
     sounds: Vec<Sound>,
 ) -> Result<(), String> {
@@ -547,13 +569,18 @@ pub async fn edit_export_start(
         }
     }
     video::background(move || {
+        // A master needs the whole mix before it can be set. It was made ahead of this, and is only taken here.
+        let finished = match master {
+            Some(master) => app.state::<Masters>().get(sounds.clone(), frames as f64 / fps.unwrap_or(30) as f64, master)?,
+            None => None,
+        };
         let state = app.state::<EditRender>();
         let mut slot = state.0.lock().map_err(|_| "Encoder unavailable")?;
         if slot.is_some() {
             return Err("Another edit is exporting.".into());
         }
         let kind = if encoded.unwrap_or(false) { Frames::H264 } else { Frames::Jpeg };
-        *slot = Some(begin_with(kind, destination, frames, fps.unwrap_or(30), loudness, sounds)?);
+        *slot = Some(begin_with(kind, destination, frames, fps.unwrap_or(30), loudness, finished, sounds)?);
         Ok(())
     })
     .await
@@ -637,6 +664,25 @@ mod tests {
     }
 
     #[test]
+    fn a_master_is_in_the_exported_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tone, out) = (dir.path().join("tone.wav"), dir.path().join("out.mp4"));
+        let made = |args: &[&str]| video::ffmpeg().args(["-f", "lavfi", "-i"]).args(args).output().unwrap();
+        assert!(made(&["sine=frequency=500:duration=4", tone.to_str().unwrap()]).status.success());
+        let frame = made(&["color=c=white:size=160x90", "-frames:v", "1", "-c:v", "mjpeg", "-f", "image2pipe", "-"]).stdout;
+        let sound: Sound = serde_json::from_value(serde_json::json!({ "path": tone, "start": 0, "sourceStart": 0, "length": 4, "gain": 0.2, "fadeIn": 0, "fadeOut": 0, "rate": 1, "enhance": false, "duck": [] })).unwrap();
+        let master: Master = serde_json::from_value(serde_json::json!({ "loudness": -16, "even": 40, "small": 40 })).unwrap();
+        let finished = crate::edit_master::mastered(vec![sound.clone()], 4., master, &crate::edit_master::Stop::default()).unwrap().map(Arc::new);
+        let mut render = begin_with(Frames::Jpeg, out.clone(), 120, 30, Some(-23.), finished, vec![sound]).unwrap();
+        for _ in 0..120 {
+            render.push(&frame).unwrap();
+        }
+        render.finish().unwrap();
+        let loud = crate::edit_assets::measure_loudness(&out, 0., 4.).unwrap().unwrap();
+        assert!((loud + 16.).abs() < 0.7, "{loud}");
+    }
+
+    #[test]
     fn encode_mix_and_cancel() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sample.mp4");
@@ -677,7 +723,7 @@ mod tests {
             fade_in: 0.,
             fade_out: 0.1,
             rate: 1., reverse: false,
-            enhance: false, noise: 10.,
+            enhance: false, studio: false, noise: 10.,
             repeats: 0,
             duck: vec![[0.25, 0.4]],
             duck_level: 0.251189,
@@ -727,7 +773,7 @@ mod tests {
         let music = Sound {
             path: dir.path().join("tone.wav"),
             start: 0., source_start: 0.8, length: 1., gain: 1.,
-            fade_in: 0., fade_out: 0., rate: 1., reverse: false, enhance: false, noise: 10., repeats: 1, duck: vec![], duck_level: 0.251189, duck_fade: 0.2,
+            fade_in: 0., fade_out: 0., rate: 1., reverse: false, enhance: false, studio: false, noise: 10., repeats: 1, duck: vec![], duck_level: 0.251189, duck_fade: 0.2,
  levels: Vec::new(), speeds: Vec::new(),
         };
         let mut session = begin(looped.clone(), 30, vec![music]).unwrap();
@@ -786,7 +832,7 @@ mod tests {
             fade_in: 0.,
             fade_out: 0.,
             rate: 1., reverse: false,
-            enhance: false, noise: 10.,
+            enhance: false, studio: false, noise: 10.,
             repeats: 0,
             duck: vec![],
             duck_level: 0.251189,
@@ -825,7 +871,7 @@ mod tests {
             path: tone.clone(),
             start: if at < 200 { at as f64 * 0.025 } else { 10. + at as f64 * 0.025 },
             source_start: 0.1, length: 0.01, gain: 1., fade_in: 0., fade_out: 0., rate: 1., reverse: false,
-            enhance: false, noise: 10., repeats: 0, duck: vec![], duck_level: 0.251189, duck_fade: 0.2,
+            enhance: false, studio: false, noise: 10., repeats: 0, duck: vec![], duck_level: 0.251189, duck_fade: 0.2,
  levels: Vec::new(), speeds: Vec::new(),
         }).collect();
         let path = dir.path().join("many.mp4");
@@ -1036,7 +1082,7 @@ mod tests {
             fade_in: 0.,
             fade_out: 0.,
             rate: 1., reverse: false,
-            enhance: false, noise: 10.,
+            enhance: false, studio: false, noise: 10.,
             repeats: 0,
             duck: vec![[1., 2.]],
             duck_level: 0.251189,
@@ -1129,7 +1175,7 @@ mod tests {
             fade_in: 0.,
             fade_out: 0.,
             rate: 1., reverse: false,
-            enhance: false, noise: 10.,
+            enhance: false, studio: false, noise: 10.,
             repeats: 0,
             duck: regions,
             duck_level: 0.251189,
@@ -1200,7 +1246,7 @@ mod tests {
         let white = encode(&["-c:v", "mjpeg", "-frames:v", "1", "-f", "image2pipe"]);
 
         let copied = dir.path().join("copied.mp4");
-        let mut render = begin_with(Frames::H264, copied.clone(), 30, 30, None, vec![]).unwrap();
+        let mut render = begin_with(Frames::H264, copied.clone(), 30, 30, None, None, vec![]).unwrap();
         assert!(render.push_run(&white, 1).is_err(), "a picture was taken for encoded video");
         assert!(render.push_run(&stream, 0).is_err());
         assert!(render.push_run(&stream, 31).is_err(), "more frames than the edit has were accepted");

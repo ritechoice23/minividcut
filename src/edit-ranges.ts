@@ -35,8 +35,18 @@ export const ranges = {
   captionBox: [0, 100, 0],
   captionRound: [0, 50, 0],
   captionSpacing: [-10, 50, 0],
+  /** What is kept free at both sides of the captions, in percent of the width. */
+  captionMargin: [0, 40, 4],
+  /** From one row of a caption to the next, in percent of its letters. */
+  captionLeading: [90, 200, 125],
+  /** How strong the caption words are that were not said yet. */
+  captionRest: [0, 100, 100],
   tracking: [-10, 50, 0],
   outline: [0, 30, 0],
   boxOpacity: [0, 100, 0],
+  /** What the box behind a text leaves free around it and how round it is, in percent of the letters. */
+  boxPadX: [0, 200, 30],
+  boxPadY: [0, 200, 12],
+  boxRound: [0, 100, 20],
 }
 export type Numeric = keyof typeof ranges

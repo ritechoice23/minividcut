@@ -5,9 +5,17 @@ import type { Props } from './edit-properties.ts'
 
 export const CAPTION_CASES = ['As written', 'Uppercase', 'Lowercase', 'Title case'] as const
 /** What happens to the word being said. */
-export const CAPTION_EMPHASIS = ['None', 'Colour', 'Box', 'Underline', 'Grow', 'Fill'] as const
-export const CAPTION_MOTIONS = ['None', 'Fade', 'Pop', 'Rise', 'Slide', 'Typing'] as const
+export const CAPTION_EMPHASIS = ['None', 'Colour', 'Box', 'Snug box', 'Underline', 'Grow', 'Fill'] as const
+export const CAPTION_MOTIONS = ['None', 'Fade', 'Pop', 'Rise', 'Slide', 'Typing', 'Reveal'] as const
 export const CAPTION_BOXES = ['Block', 'Lines'] as const
+
+export const CAPTION_ALIGNS = ['Left', 'Center', 'Right'] as const
+/** One line that shrinks to fit, or letters of one size that break into even rows. */
+export const CAPTION_FITS = ['One line', 'Same size'] as const
+/** A new caption after so many words, or where the speaker pauses or ends a sentence. */
+export const CAPTION_SPLITS = ['Count', 'Phrases'] as const
+/** Which way a caption of several rows goes from its height on the picture. */
+export const CAPTION_GROWS = ['Auto', 'Up', 'Middle', 'Down'] as const
 
 export type CaptionLook = {
   font: string; weight: string; italic: boolean; letters: (typeof CAPTION_CASES)[number]
@@ -24,6 +32,14 @@ export type CaptionLook = {
   y: number
   /** The most words shown at once; 0 shows the whole line. */
   words: number
+  align: (typeof CAPTION_ALIGNS)[number]
+  /** What is kept free at both sides, in percent of the width. */
+  margin: number
+  fit: (typeof CAPTION_FITS)[number]; split: (typeof CAPTION_SPLITS)[number]; grow: (typeof CAPTION_GROWS)[number]
+  /** From one row to the next, in percent of the letters. */
+  leading: number
+  /** How strong the words are that were not said yet. */
+  rest: number
   spacing: number; motion: (typeof CAPTION_MOTIONS)[number]
 }
 
@@ -31,6 +47,7 @@ const plain: CaptionLook = {
   font: 'Arial', weight: 'Bold', italic: false, letters: 'As written', color: '#ffffff', accent: '#cefa72', emphasis: 'None',
   outline: 0, outlineColor: '#000000', shadow: 70, shadowColor: '#000000', box: 0, boxColor: '#111111', boxShape: 'Block', round: 0,
   size: 100, y: 84, words: 0, spacing: 0, motion: 'None',
+  align: 'Center', margin: 4, fit: 'One line', split: 'Count', grow: 'Auto', leading: 125, rest: 100,
 }
 
 type Style = { hint: string; look: Partial<CaptionLook> }
@@ -60,6 +77,8 @@ const styles: Record<string, Style> = {
   'Soft pastel': { hint: 'Rounded and gentle', look: { font: 'Trebuchet MS', color: '#4a2b4f', box: 92, boxColor: '#ffdfec', round: 45, shadow: 0, motion: 'Fade', size: 92 } },
   'Thick outline': { hint: 'White with a heavy black edge', look: { weight: 'Black', outline: 12, shadow: 0, size: 112 } },
   'Quiet lowercase': { hint: 'Small, spaced, all lowercase', look: { font: 'Segoe UI', weight: 'Light', letters: 'Lowercase', spacing: 12, size: 80, shadow: 45 } },
+  'Studio red': { hint: 'Large, set to the left, a red box on the spoken word', look: { weight: 'ExtraBold', spacing: -3, emphasis: 'Snug box', accent: '#ff2f45', shadow: 0, size: 88, y: 74, align: 'Left', margin: 7, fit: 'Same size', split: 'Phrases', grow: 'Middle', leading: 118, rest: 62, motion: 'Reveal' } },
+  'Studio lime': { hint: 'Even centered rows, a lime box on the spoken word', look: { weight: 'ExtraBold', spacing: -2, emphasis: 'Snug box', accent: '#5b8c00', shadow: 35, size: 84, y: 76, margin: 8, fit: 'Same size', split: 'Phrases', grow: 'Middle', leading: 120, rest: 70, motion: 'Reveal' } },
   'Side to side': { hint: 'Phrases slide in', look: { motion: 'Slide', words: 5, weight: 'Black', color: '#ffffff', box: 88, boxColor: '#1d3bff', shadow: 0, round: 10 } },
 }
 export const captionStyles: string[] = Object.keys(styles)
@@ -70,6 +89,7 @@ const settings = {
   captionFont: 'font', captionWeight: 'weight', captionItalic: 'italic', captionCase: 'letters', captionColor: 'color', captionAccent: 'accent', captionEmphasis: 'emphasis',
   captionOutline: 'outline', captionOutlineColor: 'outlineColor', captionShadow: 'shadow', captionShadowColor: 'shadowColor', captionBox: 'box', captionBoxColor: 'boxColor',
   captionBoxShape: 'boxShape', captionRound: 'round', captionSize: 'size', captionY: 'y', captionWords: 'words', captionSpacing: 'spacing', captionMotion: 'motion',
+  captionAlign: 'align', captionMargin: 'margin', captionFit: 'fit', captionSplit: 'split', captionGrow: 'grow', captionLeading: 'leading', captionRest: 'rest',
 } as const satisfies Partial<Record<keyof Props, keyof CaptionLook>>
 export type CaptionSetting = keyof typeof settings
 export const CAPTION_SETTINGS = Object.keys(settings) as CaptionSetting[]

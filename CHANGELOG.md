@@ -1,5 +1,26 @@
 # Changelog
 
+## 3.3.0
+
+**Export**
+
+- Choose a format in the Export window: H.264, HEVC for a smaller file, or ProRes 422 HQ for work in another program.
+- **Copy original cuts** saves your cuts without encoding them again. Each cut has to start on a keyframe, and effects, captions and sound changes are left out.
+- **Export a range** saves the part between two times.
+- Pause an export and resume it. With **Save and resume export progress** on, an export you cancel goes on from where it stopped, also after you restart the app.
+- **Check video and audio after encoding** plays the whole file back before it is saved.
+- Edits with many short cuts export faster.
+
+**Steadying, pinning and removing**
+
+- Under **Layout** in a clip's settings, steady shaky footage. Follow a detail you click, or let MiniVidCut measure the camera movement and crop the edges.
+- Pin a text, picture or shape to a moving point, or to four corners of a surface such as a screen or a sign.
+- Cover a small object, still or moving, with texture from beside it. This works best on plain backgrounds.
+
+**Color**
+
+- **Video scopes** under **Colors** show a waveform, an RGB parade, a histogram or a vectorscope of the picture.
+
 ## 3.2.0
 
 **Color**

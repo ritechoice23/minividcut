@@ -86,7 +86,7 @@
 .framed .app-tabs { margin: 0; padding: 3px; border-color: #322f29; border-radius: 9px; background: #100f0d; }
 .framed .app-tabs button { padding: 5px 15px; font-size: 13px; line-height: 1.35; }
 .framed .project-title { margin: 0; flex: 4 1 2em; max-width: max-content; }
-.framed .project-name-button { gap: 18px; height: auto; min-height: max(30px, 1.4em); margin: 0 -9px; padding: 0 8px; font-size: 14px; font-weight: 600; letter-spacing: 0; }
+.framed .project-name-button { gap: 18px; height: auto; min-height: max(30px, 1.4em); margin: 0 -6px 0 -9px; padding: 0 8px; font-size: 14px; font-weight: 600; letter-spacing: 0; }
 .framed .project-name-button svg { opacity: 1; color: var(--ink); }
 .framed .project-name-button:disabled { opacity: 1; }
 .framed .ask { padding: 0; border: 0; background: none; color: var(--ui-soft); font-size: 13px; gap: 10px; }

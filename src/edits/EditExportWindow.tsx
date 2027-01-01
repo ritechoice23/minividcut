@@ -47,6 +47,12 @@ const making = (stage: ExportStage) => stage.stage === 'canceling' ? 'Canceling�
 function ExportWindow({ doc, time, apply, exporter, preferences, onPreferences }: Props) {
   const { exporting, purpose, ended } = exporter
   const { list, choices } = useUploads()
+  const [codec,setCodec]=useState<'h264'|'hevc'|'prores'|'copy'>('h264')
+  const [recover,setRecover]=useState(false)
+  const [verify,setVerify]=useState(false)
+  const [partial,setPartial]=useState(false)
+  const [start,setStart]=useState(0)
+  const [end,setEnd]=useState(editDuration(doc))
   const [said, say] = useState('')
   const [opened] = useState(() => Date.now())
   /** The post that was put aside to make another one. */
@@ -89,8 +95,9 @@ function ExportWindow({ doc, time, apply, exporter, preferences, onPreferences }
   const wide = doc.format === 'landscape'
   const [long, side] = [Math.round(preferences.editResolution * 16 / 9 / 2) * 2, preferences.editResolution]
   const last = ended?.edit === doc.id ? ended : undefined
-  const plan = stops ? stops.text : chosen.length ? 'A copy is saved in your Videos folder.' : choice.on && found.accounts.length ? 'Choose where to post it.' : `${clock(editDuration(doc))}, ${wide ? `${long} × ${side}` : `${side} × ${long}`}`
-  const status = exporting ? making(exporting) : said || (follow ? `Saved to ${batch[0].path}` : last?.bad || (last && !chosen.length) ? last.text : plan)
+  const rangeLength = !choice.on && partial ? end-start : editDuration(doc)
+  const plan = stops ? stops.text : chosen.length ? 'A copy is saved in your Videos folder.' : choice.on && found.accounts.length ? 'Choose where to post it.' : `${clock(Number.isFinite(rangeLength)?Math.max(0,rangeLength):0)}, ${wide ? `${long} × ${side}` : `${side} × ${long}`}`
+  const status = exporter.paused ? 'Export paused' : exporting ? making(exporting) : said || (follow ? `Saved to ${batch[0].path}` : last?.bad || (last && !chosen.length) ? last.text : plan)
   const places = new Set(chosen.map(account => account.destination))
   return <dialog className="export-window" aria-label={`Export ${doc.name}`} ref={node => { if (node && !node.open) node.showModal() }}
     onKeyDown={event => event.stopPropagation()} onCancel={event => { event.preventDefault(); close() }}>
@@ -103,9 +110,22 @@ function ExportWindow({ doc, time, apply, exporter, preferences, onPreferences }
         : follow ? <PostStates batch={batch} list={list} services={found.services} startOver={() => putAside(batch[0].batch)} />
           : <>
             <div className="post-pair">
-              <Choice label="Size" value={preferences.editResolution} options={SIZE_OPTIONS} disabled={!!exporting} onChange={editResolution => set({ editResolution })} />
-              <Choice label="Frames a second" value={preferences.editFps} options={[24, 30, 60].map(value => ({ value, label: String(value) }))} disabled={!!exporting} onChange={editFps => set({ editFps })} />
+              <Choice label="Size" value={preferences.editResolution} options={SIZE_OPTIONS} disabled={!!exporting||(!choice.on&&codec==='copy')} onChange={editResolution => set({ editResolution })} />
+              <Choice label="Frames a second" value={preferences.editFps} options={[24, 30, 60].map(value => ({ value, label: String(value) }))} disabled={!!exporting||(!choice.on&&codec==='copy')} onChange={editFps => set({ editFps })} />
             </div>
+            {!choice.on && !exporting && <>
+              <Choice label="Format" value={codec} onChange={setCodec} options={[
+                {value:'copy',label:'Copy original cuts'}, {value:'h264',label:'H.264 MP4'}, {value:'hevc',label:'HEVC MP4'}, {value:'prores',label:'ProRes 422 HQ MOV'}
+              ]}/>
+              {codec!=='copy' && <Toggle label="Save and resume export progress" on={recover} onChange={setRecover}/>}
+              {recover && codec!=='copy' && <p className="edit-hint">Cancel keeps frames on this device. Export again with the same settings to resume. A new recoverable export replaces them. Finishing clears them.</p>}
+              <Toggle label="Export a range" on={partial} onChange={setPartial}/>
+              {partial && <div className="post-pair">
+                <label>Start (seconds)<input type="number" min="0" step="0.01" value={Number.isFinite(start)?start:''} onChange={e=>setStart(e.target.valueAsNumber)}/></label>
+                <label>End (seconds)<input type="number" min="0" step="0.01" value={Number.isFinite(end)?end:''} onChange={e=>setEnd(e.target.valueAsNumber)}/></label>
+              </div>}
+              {codec==='copy'?<p className="edit-hint">Copies original video and audio from compatible recordings at keyframes. The picture can hold for a few frames where two cuts meet. Skips effects, captions, overlays, audio edits and size settings.</p>:<Toggle label="Check video and audio after encoding" on={verify} onChange={setVerify}/>}
+            </>}
             <Toggle label="Also post it online" on={choice.on} onChange={switchOn} />
             {choice.on && <PostTo doc={doc} choice={choice} list={list} found={found} say={say} />}
             {chosen.some(account => account.destination !== 'tiktok') && <PostWords doc={doc} apply={apply} preferences={preferences} />}
@@ -114,14 +134,14 @@ function ExportWindow({ doc, time, apply, exporter, preferences, onPreferences }
     </div>
     <footer>
       <p role="status" className={!exporting && !said && !follow && last?.bad ? 'bad' : undefined}>{status}</p>
-      {exporting ? <><button type="button" className="button outline small" disabled={exporting.stage === 'canceling'} onClick={exporter.cancel}>Cancel export</button><button type="button" className="button primary small" onClick={close}>Keep editing</button></>
+      {exporting ? <>{mine && exporting.stage==='rendering' && <button type="button" className="button small outline" onClick={exporter.hold}>{exporter.paused?'Resume':'Pause'}</button>}<button type="button" className="button outline small" disabled={exporting.stage === 'canceling'||(codec==='copy'&&exporting.stage==='finishing')} onClick={exporter.cancel}>Cancel export</button><button type="button" className="button primary small" onClick={close}>Keep editing</button></>
         : <>
           {saved && <button type="button" className="button outline small" onClick={() => void invoke('show_exported_video', { path: saved }).catch(error => say(message(error)))}>Show the file</button>}
           {follow ? <>
             {busy && <button type="button" className="button outline small" onClick={() => stopUploads(batch.map(upload => upload.id))}>Stop posting</button>}
             <button type="button" className="button primary small" onClick={close}>{busy ? 'Keep editing' : 'Done'}</button></>
             : <>
-              <button type="button" className={`button small ${chosen.length ? 'outline' : 'primary'}`} disabled={!isTauri()} onClick={() => { say(''); void exporter.renderDraft(doc) }}>{chosen.length ? 'Only save' : 'Save to computer'}</button>
+              <button type="button" className={`button small ${chosen.length ? 'outline' : 'primary'}`} disabled={!isTauri()} onClick={() => { say(''); void exporter.renderDraft(doc,choice.on?undefined:{codec:codec==='copy'?'h264':codec,copy:codec==='copy',recover,verify,range:partial?{start,end}:undefined}) }}>{chosen.length ? 'Only save' : 'Save to computer'}</button>
               {chosen.length > 0 && <button type="button" className="button small primary" disabled={!!stops} onClick={post}>
                 {places.size === 1 ? `Save and post to ${DESTINATION_NAME[chosen[0].destination]}` : `Save and post to ${chosen.length} accounts`}</button>}</>}
         </>}

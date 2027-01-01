@@ -194,14 +194,19 @@ export function mixLevel(sound: ReturnType<typeof compileMix>[number], time: num
   )
 }
 /** How an edit is exported. The shape (wide or tall) comes from the edit; these set its size and smoothness. */
-export type ExportOptions = { height: number; fps: number; /** Target loudness in LUFS, or leave out to keep levels as mixed. */ loudness?: number }
+export type FileOptions = { recover?:boolean; copy?:boolean; codec?: "h264" | "hevc" | "prores"; range?: { start: number; end: number }; verify?: boolean }
+export type ExportOptions = FileOptions & { height: number; fps: number; /** Target loudness in LUFS, or leave out to keep levels as mixed. */ loudness?: number }
 export const EXPORT_DEFAULT: ExportOptions = { height: 1080, fps: 30 }
 export const EXPORT_HEIGHTS = [720, 1080, 1440, 2160]
 export const EXPORT_RATES = [24, 30, 60]
 export function renderSpec(doc: EditDocument, options: ExportOptions = EXPORT_DEFAULT) {
   const { height, fps } = options
   if (!EXPORT_HEIGHTS.includes(height) || !EXPORT_RATES.includes(fps)) throw Error('Choose a supported export size and frame rate.')
-  const frames = Math.ceil(editDuration(doc) * fps - 1e-7)
+  const duration = editDuration(doc)
+  const {start,end} = options.range ?? {start:0,end:duration}
+  if (options.range && (![start,end].every(Number.isFinite) || start < 0 || end > duration + 1e-6 || end <= start))
+    throw Error('Choose a start and end within the edit.')
+  const frames = Math.ceil((end-start) * fps - 1e-7)
   if (frames < 1 || frames > 86400 * fps) throw Error('Choose an edit between one frame and 24 hours.')
   const long = (height * 16) / 9
   return {
@@ -211,4 +216,29 @@ export function renderSpec(doc: EditDocument, options: ExportOptions = EXPORT_DE
     width: doc.format === 'landscape' ? long : height,
     height: doc.format === 'landscape' ? height : long,
   }
+}
+
+/** Source-only mode explicitly skips compositing, captions and the sound mix. */
+export function sourceCuts(doc:EditDocument,range?:FileOptions['range']) {
+  const clips=doc.items.filter(i=>i.kind==='clip').sort((a,b)=>a.start-b.start)
+  const source=clips[0] && mediaById(doc,clips[0].media)
+  if(!source || !clips.length) throw Error('Add a video first.')
+  let cursor=range?.start??0
+  const end=range?.end??editDuration(doc)
+  const cuts:number[][]=[]
+  const paths:string[]=[]
+  for(const clip of clips){
+    const from=Math.max(clip.start,range?.start??0), to=Math.min(clip.start+clip.length,end)
+    if(to<=from) continue
+    const p=clip.props
+    if(Math.abs(from-cursor)>.001 || p?.reverse || p?.freeze || p?.speeds || (p?.rate??1)!==1)
+      throw Error('Use consecutive cuts at normal speed.')
+    const media=mediaById(doc,clip.media)
+    if(!media) throw Error("Relink missing footage first.")
+    paths.push(media.path)
+    cuts.push([clip.sourceStart+from-clip.start,to-from])
+    cursor=to
+  }
+  if(!cuts.length || Math.abs(end-cursor)>.001) throw Error('Choose a continuous video range.')
+  return {source:paths[0],cuts,...(paths.some(path=>path!==paths[0])?{paths}:{})}
 }

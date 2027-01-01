@@ -115,6 +115,8 @@ export class FrameEncoder {
   private unsent: Uint8Array[] = []
   private bytes = 0
   private last = -1
+  /** An export that goes on where it stopped can begin anywhere, and a stream has to begin with a whole picture. */
+  private begun = false
   private sending?: Promise<void>
   private failure: unknown
   private readonly fps: number
@@ -180,7 +182,7 @@ export class FrameEncoder {
     await this.room()
     if (this.level) toVideoLevels(this.level, picture)
     const frame = new VideoFrame(this.level?.canvas ?? picture, { timestamp: Math.round((n * 1e6) / this.fps), duration: Math.round(1e6 / this.fps) })
-    try { this.encoder.encode(frame, { keyFrame: n % (this.fps * 2) === 0 }) }
+    try { this.encoder.encode(frame, { keyFrame: !this.begun || n % (this.fps * 2) === 0 }); this.begun = true }
     catch (error) { throw this.failure ?? new FastExportError(String(error)) }
     finally { frame.close() }
   }

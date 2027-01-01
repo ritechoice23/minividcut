@@ -1,3 +1,4 @@
+import { hexToRgb, keyPixels } from '../edit-chroma.ts'
 import type { Chroma } from '../edit-properties.ts'
 // Draws a graded picture on the graphics card: the color table, grain taken out, sharpening, a soft
 // light, and the cut-out of a person with the edges repaired. The preview, the export and every
@@ -28,7 +29,10 @@ if(repair>0.){vec4 w=texture(wide,uv);float e=clamp(1.-texture(near,uv).a*1.15,0
   copy: `uniform sampler2D a;void main(){o=texture(a,uv);}`,
   // `solid` gives a picture that is see-through in places the weight its colors need there.
   // Half a step of noise, so that a soft gradient does not show bands.
-  out: `uniform sampler2D a;uniform float solid;float n(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}void main(){vec4 c=texture(a,uv);c.rgb*=mix(1.,c.a,solid);o=vec4(c.rgb+(n(gl_FragCoord.xy)-.5)/255.*c.a,c.a);}`,
+  out: `uniform sampler2D a;uniform float solid;uniform vec4 key;
+vec2 chroma(vec3 c){float sum=c.r+c.g+c.b;return sum<24./255.?vec2(1./3.):c.rg/sum;}
+float n(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}void main(){vec4 c=texture(a,uv);if(key.w>0.)c.a*=smoothstep(key.z,key.w,distance(chroma(c.rgb),key.xy));
+c.rgb*=mix(1.,c.a,solid);o=vec4(c.rgb+(n(gl_FragCoord.xy)-.5)/255.*c.a,c.a);}`,
 } as const
 type Shader = keyof typeof SHADERS
 type Card = {
@@ -151,9 +155,12 @@ function keep(name: string, from: CanvasImageSource | undefined, w: number, h: n
   c.globalCompositeOperation = 'source-over'
   return { canvas, c }
 }
-function finish(now: Card, from: { tex: WebGLTexture }, name: string, w: number, h: number, solid = 0) {
+function finish(now: Card, from: { tex: WebGLTexture }, name: string, w: number, h: number, solid = 0, chroma?: Chroma) {
   if (now.canvas.width !== w || now.canvas.height !== h) { now.canvas.width = w; now.canvas.height = h }
-  run(now, 'out', null, w, h, { a: from, solid })
+  const [r,g,b] = hexToRgb(chroma?.color ?? '#000000')
+  const sum = r+g+b, inner = (chroma?.tolerance ?? 0)*.0045
+  run(now, 'out', null, w, h, { a: from, solid,
+    key: [sum<24?1/3:r/sum, sum<24?1/3:g/sum, inner, chroma ? inner+chroma.softness*.0035+.005 : 0] })
   return keep(name, now.canvas, w, h).canvas
 }
 function blurred(now: Card, from: Target, name: string, s: number): Target {
@@ -169,8 +176,8 @@ const STILLS = 6
  * A picture with its grade, `w` by `h`. `name` keeps the answers of two grades in one frame apart,
  * such as the person and the room behind them.
  */
-export function gradePicture(source: Source, w: number, h: number, grade: Grade, name = 'picture'): HTMLCanvasElement {
-  if (!('naturalWidth' in source) || isRough(grade)) return gradeFrame(source, w, h, grade, name)
+export function gradePicture(source: Source, w: number, h: number, grade: Grade, name = 'picture', chroma?: Chroma): HTMLCanvasElement {
+  if (chroma || !('naturalWidth' in source) || isRough(grade)) return gradeFrame(source, w, h, grade, name, chroma)
   const at = stills.findIndex(still => still.image === source && still.w === w && still.h === h && still.grade === grade)
   if (at >= 0) { const [still] = stills.splice(at, 1); stills.push(still); return still.canvas }
   const made = gradeFrame(source, w, h, grade, name), canvas = stills.length >= STILLS ? stills.shift()!.canvas : document.createElement('canvas')
@@ -179,9 +186,18 @@ export function gradePicture(source: Source, w: number, h: number, grade: Grade,
   stills.push({ image: source, w, h, grade, canvas })
   return canvas
 }
-function gradeFrame(source: Source, w: number, h: number, grade: Grade, name: string): HTMLCanvasElement {
+function gradeFrame(source: Source, w: number, h: number, grade: Grade, name: string, chroma?: Chroma): HTMLCanvasElement {
   const now = start(), size = Math.min(w, h) / 1080
-  if (!now) return byHand(source, w, h, grade, name)
+  if (!now) {
+    const canvas = byHand(source, w, h, grade, name)
+    if (chroma) {
+      const ctx = canvas.getContext('2d')!
+      const pixels = ctx.getImageData(0,0,w,h)
+      keyPixels(pixels.data,hexToRgb(chroma.color),chroma.tolerance,chroma.softness)
+      ctx.putImageData(pixels,0,0)
+    }
+    return canvas
+  }
   let at = target(now, 'first', w, h)
   const colored = hasColor(grade), light = grade.light
   run(now, 'color', at, w, h, {
@@ -193,7 +209,7 @@ function gradeFrame(source: Source, w: number, h: number, grade: Grade, name: st
     const soft = blurred(now, at, 'soft', Math.max(0.6, 2 * size))
     at = run(now, 'sharp', target(now, 'sharp', w, h), w, h, { a: at, b: soft, much: grade.sharpen / 100 })!
   }
-  return finish(now, at, name, w, h, 1)
+  return finish(now, at, name, w, h, 1, chroma)
 }
 
 /** Only the person of a picture, on nothing. `repair`, 0 to 1, takes the old background out of hair and edges. */

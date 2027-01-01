@@ -1,3 +1,4 @@
+import { pointsAt, type Track } from './edit-vision.ts'
 // How an item is at one moment: its keyframes, path, moves and the item it follows, worked out into plain
 // settings. The preview and the export both draw from this, so nothing else has to know that anything moves.
 
@@ -273,10 +274,26 @@ const tidy = (moves: Moves): Moves | undefined => { const kept = Object.fromEntr
 const settled = (p: Props): Props => Object.fromEntries(Object.entries(p).filter(([, value]) => value !== undefined)) as Props
 
 /** What moves in the part of an item from `cut` on. A piece that was cut off does not arrive again. */
+function moveTracking(p:Props, remap:(track:Track)=>Track):Partial<Props>{
+  return {
+    ...(p.surface?{surface:remap(p.surface)}:{}),
+    ...(p.repair?.track?{repair:{...p.repair,track:remap(p.repair.track)}}:{})
+  }
+}
+
+function cutTracking(track:Track,from:number,to:number):Track{
+  return [
+    ...track.filter(frame=>frame.at<from),
+    {at:from,points:pointsAt(track,to)},
+    ...track.filter(frame=>frame.at>to).map(frame=>({...frame,at:frame.at-to+from}))
+  ].slice(0,2000)
+}
+
 export function laterMotion(p: Props, cut: number, piece: boolean): Props {
   const { in: arrive, out, loop } = p.moves ?? {}
   return settled({
     ...p,
+    ...moveTracking(p, track=>cutTracking(track,0,cut)),
     ...(p.keys ? { keys: laterKeys(p.keys, cut, p.easing) } : {}),
     ...(p.path ? { path: { ...p.path, start: round(p.path.start - cut) } } : {}),
     ...(piece && p.animation ? { animation: undefined } : {}),
@@ -301,6 +318,7 @@ export function retimeMotion(p: Props, moved: (at: number) => number): Props {
   const start = p.path && (p.path.start < 0 ? p.path.start : moved(p.path.start))
   return {
     ...p,
+    ...moveTracking(p,track=>track.map(frame=>({...frame,at:moved(frame.at)})).filter((frame,i,a)=>!i||frame.at>a[i-1].at)),
     ...(p.keys ? { keys: moveKeys(p.keys, moved) } : {}),
     ...(p.path ? { path: { ...p.path, start: round(start!), length: Math.max(0.02, round(moved(Math.max(0, p.path.start) + p.path.length) - Math.max(0, start!))) } } : {}),
   }
@@ -309,7 +327,7 @@ export function retimeMotion(p: Props, moved: (at: number) => number): Props {
 export function withoutMotion(p: Props, from: number, to: number): Props {
   if (from <= 0) return laterMotion(p, to, false)
   const beats = p.moves?.loop?.beats
-  return { ...p, ...(p.keys ? { keys: cutKeys(p.keys, from, to, p.easing) } : {}),
+  return { ...p, ...moveTracking(p,track=>cutTracking(track,from,to)), ...(p.keys ? { keys: cutKeys(p.keys, from, to, p.easing) } : {}),
     ...(beats ? { moves: { ...p.moves, loop: { ...p.moves!.loop!, beats: beats.filter(beat => beat <= from || beat >= to).map(beat => beat >= to ? round(beat - (to - from)) : beat) } } } : {}) }
 }
 

@@ -1,3 +1,5 @@
+import { surfacePicture } from './edit-surface.ts'
+import { clonePatch, pointsAt, repair } from './edit-vision.ts'
 import { active, frameLayers } from './edit-render.ts'
 import { isClip, isLayer, isShape, isText, mediaById, timelineToSource, type EditDocument, type Item, type LayerItem, type ShapeItem, type TextItem } from './edit-doc.ts'
 import { gradientLine, layerFilter, polygonPoints } from './edit-elements.ts'
@@ -29,7 +31,7 @@ export const pictureSize = (img: Picture): [number, number] =>
 
 const spare = new Map<string, HTMLCanvasElement>()
 /** A reusable canvas of an exact size, cleared and with no transform. */
-function scratch(which: `tucked-${number}` | 'a' | 'b' | 'p' | 'one' | 'all' | 'soft' | 'flat' | 'bent', width: number, height: number) {
+function scratch(which: `tucked-${number}` | 'a' | 'b' | 'p' | 'one' | 'all' | 'soft' | 'flat' | 'bent' | 'repair' | 'surface', width: number, height: number) {
   const canvas = spare.get(which) ?? document.createElement('canvas')
   spare.set(which, canvas)
   if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height }
@@ -102,6 +104,17 @@ const reachOf = (item: Item, scale: number, aspect: number) => (item.kind === 's
  */
 function drawn(ctx: Context, doc: EditDocument, item: Item, time: number, single: boolean, draw: (c: Context, now: Shown) => void) {
   const now = shownAt(doc, item, time)
+  if(item.props?.surface){
+    const layer=scratch('surface',ctx.canvas.width,ctx.canvas.height)
+    // On its own layer there is nothing to blend with, so it blends as it is put on the frame.
+    draw(layer.c,{...now,item:{...now.item,props:{...now.item.props,blend:undefined}} as Item})
+    const corners=pointsAt(item.props.surface,time-item.start)
+    ctx.save()
+    ctx.globalCompositeOperation=(now.item.props?.blend??'source-over') as GlobalCompositeOperation
+    ctx.drawImage(surfacePicture(layer.canvas,corners),0,0)
+    ctx.restore()
+    return
+  }
   const open = (item.props?.motionBlur ?? 0) / 100 / 30
   const at = (share: number) => Math.min(item.start + item.length - 0.0005, Math.max(item.start, time + open * share))
   const place = ({ item: { props: p = {} } }: Shown) => [p.x ?? 0, p.y ?? 0, p.scale ?? 100, p.rotation ?? 0]
@@ -490,7 +503,7 @@ export function paint(
     ctx.restore()
   }
   for (const { item, progress: f, outgoing } of layers) {
-    const img = source(item.id)
+    let img = source(item.id)
     if (!img) continue
     const [iw, ih] = pictureSize(img)
     if (!iw || !ih || ('readyState' in img && img.readyState < 2)) continue
@@ -520,14 +533,32 @@ export function paint(
     const behind = original ? undefined : p.behind
     const outline = behind && outlineAt(mediaById(doc, item.media)?.path ?? '', momentOf(item, img, time), behind)
     const area = working(item, iw, ih, fill, w, h)
+    if (p.repair && !original && area[0]>=4 && area[1]>=4) {
+      const [sw,sh]=area, {canvas,c}=scratch('repair',sw,sh)
+      c.drawImage(img,0,0,sw,sh)
+      const centre=p.repair.track?pointsAt(p.repair.track,t)[0]:p.repair
+      const rw=Math.min(sw,Math.ceil(sw*p.repair.size/100)+2), rh=Math.min(sh,Math.ceil(sh*p.repair.size/100)+2)
+      const x=Math.max(0,Math.min(sw-rw,Math.round(sw*centre.x/100-rw/2)))
+      const y=Math.max(0,Math.min(sh-rh,Math.round(sh*centre.y/100-rh/2)))
+      if(p.repair.donor)clonePatch(c,x,y,rw,rh,{
+        x:p.repair.donor.x+centre.x-p.repair.x,
+        y:p.repair.donor.y+centre.y-p.repair.y
+      })
+      else {
+        const patch=c.getImageData(x,y,rw,rh)
+        repair(patch.data,rw,rh)
+        c.putImageData(patch,x,y)
+      }
+      img=canvas
+    }
     const cut = outline && outline !== 'coming' ? outline : undefined
-    const graded = (grade: Props['grade'], name: string): Picture => grade && !original ? gradePicture(img, ...area, grade, name) : img
+    const graded = (grade: Props['grade'], name: string): Picture => grade && !original ? gradePicture(img, ...area, grade, name, cut ? undefined : key) : img
     const picture = graded(p.grade, 'picture'), room = cut && behind!.with !== 'below' ? graded(p.roomGrade, 'room') : picture
     // What stands behind the person goes between them and their room, so those two are drawn apart.
     const tucked = hosts.includes(item) ? doc.items.filter(other => other.props?.tuck && showing(other)) : []
     const person = cut && cutOut(picture, cut, ...area, (behind!.repair ?? 0) / 100), around = cut && roomBehind(room, ...area, behind!)
     const keyed = person ? tucked.length ? person : together(around, person)
-      : key ? keyedPicture(picture, iw * zoom, ih * zoom, key, w, h).canvas : picture === img ? undefined : picture
+      : key && !p.grade ? keyedPicture(picture, iw * zoom, ih * zoom, key, w, h).canvas : picture === img ? undefined : picture
     const bend = (from: Picture) => bendPicture(from, iw * zoom, ih * zoom, w, h, effects, power, t) ?? from
     /** Drawn one on the other: pictures in the space of this one, and what stands behind, in the space of the frame. */
     const coats: { picture: Picture; frame?: boolean; blend?: Props['blend'] }[] = []

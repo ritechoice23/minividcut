@@ -108,3 +108,37 @@ test('an export follows the size and frame rate that were chosen', () => {
   assert.throws(() => renderSpec(doc, { height: 999, fps: 30 }))
   assert.throws(() => renderSpec(doc, { height: 1080, fps: 45 }))
 })
+test('a range keeps frame precision and source cuts skip excluded footage',async()=>{
+  const {sourceCuts}=await import('../src/edit-render.ts')
+  const doc=splitAt(sample(),'i1',5)
+  const range={start:4.5,end:6.01}
+  assert.equal(renderSpec(doc,{height:1080,fps:30,range}).frames,46)
+  assert.deepEqual(sourceCuts(doc,range),{source:'film.mp4',cuts:[[4.5,.5],[5,6.01-5]]})
+  for(const r of [{start:1,end:0},{start:0,end:11},{start:NaN,end:1}])
+    assert.throws(()=>renderSpec(doc,{height:1080,fps:30,range:r}))
+  assert.throws(()=>sourceCuts(setProps(doc,'i1',{reverse:true})))
+})
+test('repair patch survives saving and rejects invalid coordinates',()=>{
+  const patch={x:39,y:61,size:8}
+  const doc=setProps(sample(),'i1',{repair:patch})
+  assert.deepEqual(parseEdit(serializeEdit(doc)).items[0].props.repair,patch)
+  assert.equal(parseEdit(serializeEdit(setProps(doc,'i1',{repair:{...patch,x:101}}))),null)
+})
+
+test('stream copy pairs each range with its original recording',async()=>{
+  const {sourceCuts}=await import('../src/edit-render.ts')
+  const doc=splitAt(sample(),'i1',5)
+  doc.media.push({...doc.media[0],id:'second',path:'other.mp4'})
+  doc.items[1].media='second'
+  const result=sourceCuts(doc,{start:3,end:8})
+  assert.deepEqual(result.paths,['film.mp4','other.mp4'])
+  assert.deepEqual(result.cuts,[[3,2],[5,3]])
+})
+test('surface and repair tracks survive a project round trip',()=>{
+  const points=[{x:0,y:0},{x:1,y:.1},{x:.8,y:.9},{x:.1,y:1}]
+  const surface=[{at:0,points}]
+  const repair={x:30,y:30,size:9,donor:{x:60,y:70},track:[{at:0,points:[{x:30,y:30}]}]}
+  const item=parseEdit(serializeEdit(setProps(sample(),'i1',{surface,repair}))).items[0]
+  assert.deepEqual(item.props.surface,surface)
+  assert.deepEqual(item.props.repair,repair)
+})

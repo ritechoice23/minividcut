@@ -30,8 +30,8 @@ import { phrases } from './styles/rows.ts'
 import { breaksAt, momentOf, readBreaks, readCards, readMoments, type Break, type Cards, type Moment } from './styles/moments.ts'
 import { readFonts, type OwnFont } from './styles/font-names.ts'
 
-/** 5 marks what an edit style put there. 6 adds grades, the master and what stands behind a person. */
-export const EDIT_VERSION = 6
+/** 5 marks what an edit style put there. 6 adds grades, the master and what stands behind a person. 7 adds removed objects. */
+export const EDIT_VERSION = 7
 export const MAX_EDIT_ITEMS = 2000
 export const MAX_EDIT_MEDIA = 60
 export const MAX_EDIT_TRACKS = 12
@@ -775,7 +775,7 @@ export type ParsedEdit = { doc: EditDocument | null; dropped: number }
 export function parseEditReport(raw: string | null): ParsedEdit {
   try {
     const data = JSON.parse(raw ?? 'null') as Record<string, unknown> | null
-    if (!data || ![2, 3, 4, 5, EDIT_VERSION].includes(data.version as number) || typeof data.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(data.id)) return { doc: null, dropped: 0 }
+    if (!data || ![2, 3, 4, 5, 6, EDIT_VERSION].includes(data.version as number) || typeof data.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(data.id)) return { doc: null, dropped: 0 }
     if (!Array.isArray(data.media) || !Array.isArray(data.tracks) || !Array.isArray(data.items) || data.items.length > MAX_EDIT_ITEMS) return { doc: null, dropped: 0 }
     keepTables(data.tables)
     const media = new Map<string, Media>()

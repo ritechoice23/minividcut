@@ -1,3 +1,5 @@
+import { sourceEnd } from './edit-time.ts'
+import { checkpoint } from './edit-checkpoint.ts'
 import { loadFonts } from './styles/fonts.ts'
 import { fontLabel } from './styles/font-names.ts'
 import { invoke } from '@tauri-apps/api/core'
@@ -6,8 +8,8 @@ import { captionMap, momentOf, paint, type Picture } from './edit-canvas.ts'
 import { makeMissing, readyOutline } from './edit-outline.ts'
 import type { Props } from './edit-properties.ts'
 import { loadDesignImage } from './design-assets.ts'
-import { mediaById, timelineToSource, type EditDocument } from './edit-doc.ts'
-import { frameLayers, renderSpec, type ExportOptions } from './edit-render.ts'
+import { editDuration, mediaById, timelineToSource, type EditDocument } from './edit-doc.ts'
+import { frameLayers, sourceCuts, renderSpec, type ExportOptions } from './edit-render.ts'
 import { mediaUrl } from './edit-url.ts'
 import { FastExportError, FrameEncoder, planEncoder, type EncoderPlan } from './edit-encoder.ts'
 import { Footage, FrameReader, PATIENCE_MS, SAME_MOMENT } from './edit-reader.ts'
@@ -64,13 +66,13 @@ async function twice<T>(name: string, signal: AbortSignal, step: () => Promise<T
 }
 
 /** Footage that plays forwards can be read in order; a held frame or one played backwards cannot. */
-const inOrder = (item: { props?: Props }) => !item.props?.freeze && !item.props?.reverse
+const inOrder = (item: { props?: Props }) => !item.props?.reverse || !item.props.speeds
 
 /**
  * Loads every picture the frame at `t` needs, and lets go of the ones it does not. With `footage`,
  * clips that play forwards are read in order; the rest, and files that cannot be read so, are seeked.
  */
-export async function syncPictures(pool: Pictures, doc: EditDocument, t: number, signal: AbortSignal, footage?: Footage): Promise<Shown> {
+export async function syncPictures(pool: Pictures, doc: EditDocument, t: number, signal: AbortSignal, footage?: Footage, fps = 30): Promise<Shown> {
   const layers = frameLayers(doc, t)
   const shown: Shown = new Map()
   for (const id of pool.keys()) if (!layers.some((l) => l.item.id === id)) release(pool, id)
@@ -87,7 +89,10 @@ export async function syncPictures(pool: Pictures, doc: EditDocument, t: number,
         if (!reader) break
         pool.set(item.id, reader)
         try {
-          shown.set(item.id, await reader.at(timelineToSource(item, Math.min(t, item.start + item.length - 0.001))))
+          const at = timelineToSource(item, Math.min(t, item.start + item.length - 0.001))
+          shown.set(item.id, item.props?.reverse && !item.props.freeze
+            ? await reader.reverse(at, (item.props.rate ?? 1)/fps)
+            : await reader.at(at, item.props?.freeze ? undefined : sourceEnd(item)+2*SAME_MOMENT))
         } catch {
           // A file that fails twice is shown by a video element for the rest of the export.
           release(pool, item.id)
@@ -150,16 +155,26 @@ async function finishSound(asked: { sounds: readonly unknown[]; length: number; 
 }
 
 /** Exports to a file the person picks, or straight into `folder` under the edit's own name. */
-export async function exportEdit(doc: EditDocument, signal: AbortSignal, report: (stage: ExportStage) => void, options?: ExportOptions, folder?: string) {
+export async function exportEdit(doc: EditDocument, signal: AbortSignal, report: (stage: ExportStage) => void, options?: ExportOptions, folder?: string, paused?:()=>Promise<void>|undefined) {
   const spec = renderSpec(doc, options)
   const name = doc.name.replace(/[^\w -]/g, '_')
+  const copy = options?.copy ? sourceCuts(doc,options.range) : undefined
+  const codec = options?.codec ?? 'h264'
+  const extension = codec === 'prores' ? 'mov' : 'mp4'
+  const offset = options?.range?.start ?? 0
+  const fullLength = Math.ceil(editDuration(doc)*spec.fps-1e-7)/spec.fps
   let destination = folder ? inFolder(folder, name) : await save({
-    title: 'Export a new MP4',
-    defaultPath: name + '.mp4',
-    filters: [{ name: 'MP4', extensions: ['mp4'] }],
+    title: 'Export video',
+    defaultPath: name + '.' + extension,
+    filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
   })
   if (!destination) return
   signal.throwIfAborted()
+  if(copy){
+    report({stage:'finishing'})
+    await invoke('copy_edit_cuts',{...copy,destination})
+    return destination
+  }
   const canvas = document.createElement('canvas')
   canvas.width = spec.width
   canvas.height = spec.height
@@ -172,6 +187,7 @@ export async function exportEdit(doc: EditDocument, signal: AbortSignal, report:
   const artwork = new Map<string, ImageBitmap>()
   /** Draws and encodes the whole edit, on the graphics card when there is a plan for it. */
   const render = async (plan: EncoderPlan | undefined) => {
+    let saved:Awaited<ReturnType<typeof checkpoint>>|undefined
     let started = false
     let encoder: FrameEncoder | undefined
     const pool: Pictures = new Map()
@@ -179,7 +195,7 @@ export async function exportEdit(doc: EditDocument, signal: AbortSignal, report:
     try {
       for (let copy = 2; ; copy++) {
         try {
-          await invoke('edit_export_start', { destination, frames: spec.frames, fps: spec.fps, loudness: options?.loudness ?? null, master: doc.master ?? null, sounds: spec.sounds, encoded: !!plan })
+          await invoke('edit_export_start', { destination, codec, offset, fullLength, verify: options?.verify ?? false, frames: spec.frames, fps: spec.fps, loudness: options?.loudness ?? null, master: doc.master ?? null, sounds: spec.sounds, encoded: !!plan })
           break
         } catch (error) {
           // Nobody chose this name, so a file that is already there gets a number after it instead.
@@ -188,15 +204,33 @@ export async function exportEdit(doc: EditDocument, signal: AbortSignal, report:
         }
       }
       started = true
-      const send = (bytes: Uint8Array, frames: number) => invoke('edit_export_frame', bytes, { headers: { frames: String(frames) } })
-      if (plan) encoder = new FrameEncoder(plan, spec.fps, send)
+      const write = (bytes: Uint8Array, frames: number) => invoke('edit_export_frame', bytes, { headers: { frames: String(frames) } })
+      if(options?.recover){
+        const files=[]
+        for(const media of doc.media){
+          const {bytes,modified}=await invoke<{bytes:number;modified:number}>('probe_media',{path:media.path})
+          files.push([bytes,modified])
+        }
+        const identity=JSON.stringify([{...doc,updatedAt:0},files,options,plan])
+        const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(identity))
+        saved=await checkpoint(Array.from(new Uint8Array(digest)).join('-'))
+      }
+      const first=saved?await saved.replay(write,signal,spec.frames):0
+      const send=async(bytes:Uint8Array,frames:number)=>{
+        await write(bytes,frames)
+        // Without room to keep progress, the export itself goes on.
+        if(saved&&!signal.aborted)try{await saved.add(bytes,frames)}catch{const full=saved;saved=undefined;await full.clear().catch(()=>{});full.close()}
+      }
+      if (plan && first<spec.frames) encoder = new FrameEncoder(plan, spec.fps, send)
       // Report only when the integer percent moves: reporting every frame re-rendered the
       // whole Edits tree at frame rate on top of the export loop.
       let lastPercent = -1
-      for (let n = 0; n < spec.frames; n++) {
+      for (let n = first; n < spec.frames; n++) {
         signal.throwIfAborted()
-        const t = n / spec.fps
-        const shown = await syncPictures(pool, doc, t, signal, footage)
+        const wait = paused?.()
+        if (wait) { await wait; signal.throwIfAborted() }
+        const t = offset + n / spec.fps
+        const shown = await syncPictures(pool, doc, t, signal, footage, spec.fps)
         paint(ctx, doc, t, (id) => shown.get(id), cues, false, artwork)
         if (encoder) await encoder.add(canvas, n)
         else {
@@ -222,11 +256,13 @@ export async function exportEdit(doc: EditDocument, signal: AbortSignal, report:
         signal.removeEventListener('abort', stop)
       }
       signal.throwIfAborted()
+      await saved?.clear().catch(()=>{})
       return destination
     } catch (error) {
       if (started) await invoke('edit_export_end', { cancel: true }).catch(() => {})
       throw error
     } finally {
+      saved?.close()
       encoder?.close()
       releasePictures(pool)
       footage.close()
@@ -248,8 +284,8 @@ export async function exportEdit(doc: EditDocument, signal: AbortSignal, report:
     signal.throwIfAborted()
     // Anything a clip still lacks to stand without its background is made first.
     await makeMissing(doc, signal, percent => report({ stage: 'outlining', percent }))
-    if (doc.master && spec.sounds.length) await finishSound({ sounds: spec.sounds, length: spec.frames / spec.fps, master: doc.master }, signal, report)
-    const plan = await planEncoder(spec)
+    if (doc.master && spec.sounds.length) await finishSound({ sounds: spec.sounds, length: fullLength, master: doc.master }, signal, report)
+    const plan = codec === 'h264' ? await planEncoder(spec) : undefined
     signal.throwIfAborted()
     try {
       return await render(plan)

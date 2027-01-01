@@ -11,7 +11,7 @@ export const PATIENCE_MS = 30000
 
 export type Frame = VideoFrame | HTMLCanvasElement
 
-type Open = { input: Input; track: InputVideoTrack; upright: boolean; samples: (from: number) => AsyncGenerator<VideoSample, void, unknown> }
+type Open = { input: Input; track: InputVideoTrack; upright: boolean; samples: (from: number, end?: number) => AsyncGenerator<VideoSample, void, unknown> }
 
 async function openFile(url: string): Promise<Open | undefined> {
   // Loaded when an export starts, so opening the app does not wait for it.
@@ -24,7 +24,7 @@ async function openFile(url: string): Promise<Open | undefined> {
       const shape = await track.getPixelAspectRatio()
       const upright = (await track.getRotation()) === 0 && !(await track.getFlip()) && shape.num === shape.den
       const sink = new VideoSampleSink(track)
-      return { input, track, upright, samples: from => sink.samples(from) }
+      return { input, track, upright, samples: (from,end) => sink.samples(from,end) }
     }
   } catch { /* A file this cannot read is shown by a video element instead. */ }
   input.dispose()
@@ -49,10 +49,10 @@ export class FrameReader {
   constructor(file: Pick<Open, 'upright' | 'samples'>) { this.file = file }
 
   /** The last frame that starts at or before `time`, or the first one when the footage starts later. */
-  async at(time: number): Promise<Frame> {
+  async at(time: number, end?:number): Promise<Frame> {
     if (!this.current || time + SAME_MOMENT < this.current.timestamp) {
       this.close()
-      this.frames = this.file.samples(time + SAME_MOMENT)
+      this.frames = this.file.samples(time + SAME_MOMENT, end)
       this.current = await this.pull()
       this.next = await this.pull()
     }
@@ -63,6 +63,30 @@ export class FrameReader {
     }
     if (!this.current) throw Error('There is no picture at that time.')
     return (this.shown ??= this.picture(this.current))
+  }
+
+  private backwards: { time:number; picture:Frame }[] = []
+
+  // Decode a bounded group in display order. Hold at most six frames per reversed layer.
+  async reverse(time: number, step: number): Promise<Frame> {
+    if (Math.abs((this.backwards[0]?.time ?? Infinity) - time) > 1e-7) {
+      this.clearReverse()
+      for (let i=5; i>=0; i--) {
+        const at = i ? time-i*step : Math.max(0, time)
+        if (at < 0) continue
+        const frame = await this.at(at)
+        this.backwards.unshift({time:at, picture:'clone' in frame ? frame.clone() : frame})
+      }
+    }
+    const next = this.backwards.shift()!
+    if (this.shown && 'close' in this.shown) this.shown.close()
+    this.shown = next.picture
+    return next.picture
+  }
+
+  private clearReverse() {
+    for (const {picture} of this.backwards) if ('close' in picture) picture.close()
+    this.backwards = []
   }
 
   private async pull() {
@@ -88,6 +112,7 @@ export class FrameReader {
   }
 
   close() {
+    this.clearReverse()
     this.forget()
     this.next?.close()
     this.next = undefined

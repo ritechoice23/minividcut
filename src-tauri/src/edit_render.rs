@@ -162,6 +162,7 @@ enum Frames {
 }
 
 struct Render {
+    verify: bool,
     fps: u32,
     kind: Frames,
     child: Child,
@@ -397,10 +398,11 @@ fn begin_at(
     loudness: Option<f64>,
     sounds: Vec<Sound>,
 ) -> Result<Render, String> {
-    begin_with(Frames::Jpeg, destination, expected, fps, loudness, None, sounds)
+    begin_with("h264", 0., false, Frames::Jpeg, destination, expected, fps, loudness, None, sounds)
 }
 
 fn begin_with(
+    codec: &str, offset: f64, verify: bool,
     kind: Frames,
     destination: PathBuf,
     expected: u32,
@@ -409,6 +411,12 @@ fn begin_with(
     finished: Option<Arc<NamedTempFile>>,
     sounds: Vec<Sound>,
 ) -> Result<Render, String> {
+    let extension = match codec {
+        "h264" | "hevc" => "mp4",
+        "prores" => "mov",
+        _ => return Err("Unsupported video format.".into()),
+    };
+    if !(0.0..=86400.0).contains(&offset) { return Err("Invalid range.".into()); }
     let last = master_filter(loudness)?;
     if !matches!(fps, 24 | 25 | 30 | 50 | 60) {
         return Err("Choose a frame rate of 24, 30 or 60.".into());
@@ -417,15 +425,15 @@ fn begin_with(
         || destination.exists()
         || !destination
             .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("mp4"))
+            .is_some_and(|e| e.eq_ignore_ascii_case(extension))
     {
-        return Err("Choose a new MP4 file. Existing files are protected.".into());
+        return Err("Choose a new file with the selected extension. Existing files are protected.".into());
     }
     if expected == 0 || expected > fps * 86400 || sounds.len() > 2000 {
         return Err("Invalid export duration or sound count.".into());
     }
     let file = tempfile::Builder::new()
-        .suffix(".mp4")
+        .suffix(&format!(".{extension}"))
         .tempfile_in(destination.parent().ok_or("Missing destination folder")?)
         .map_err(|e| e.to_string())?;
     let mut cmd = video::ffmpeg();
@@ -437,7 +445,7 @@ fn begin_with(
     let mut mixed = Vec::new();
     let length = expected as f64 / fps as f64;
     let sounds = if let Some(file) = &finished {
-        cmd.args(["-t", &length.to_string(), "-i"]).arg(file.path()).args(["-map", "1:a:0", "-c:a", "aac", "-b:a", "256k"]);
+        cmd.args(["-ss", &offset.to_string(), "-t", &length.to_string(), "-i"]).arg(file.path()).args(["-map", "1:a:0", "-c:a", "aac", "-b:a", "256k"]);
         Vec::new()
     } else {
         premix(audible(sounds)?, &mut mixed)?
@@ -445,7 +453,7 @@ fn begin_with(
     let mut filter = NamedTempFile::new().map_err(|e| e.to_string())?;
     if !sounds.is_empty() {
         let mut graph = mix_inputs(&mut cmd, &sounds, 1, 0.)?;
-        graph += &format!(",{last},apad,atrim=duration={length}[mix]");
+        graph += &format!(",{last},apad,atrim=start={offset}:duration={length},asetpts=PTS-STARTPTS[mix]");
         filter
             .write_all(graph.as_bytes())
             .map_err(|e| e.to_string())?;
@@ -458,7 +466,11 @@ fn begin_with(
         // The pictures are full range BT.601, as every JPEG is. HD video is BT.709 at video levels.
         Frames::Jpeg => cmd
             .args(["-vf", "scale=in_color_matrix=bt601:in_range=pc:out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"])
-            .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "18"]),
+            .args(match codec {
+                "hevc" => &["-c:v","libx265","-preset","fast","-crf","21","-tag:v","hvc1"][..],
+                "prores" => &["-c:v","prores_ks","-profile:v","3","-pix_fmt","yuv422p10le"][..],
+                _ => &["-c:v","libx264","-preset","veryfast","-crf","18"][..],
+            }),
         // Encoders describe their input, not the levels the webview prepared, so the description is set
         // here. The stream carries no times, and FFmpeg's guess at them drifts, so each frame gets its own.
         Frames::H264 => cmd.args(["-c:v", "copy", "-bsf:v"]).arg(format!(
@@ -478,6 +490,7 @@ fn begin_with(
         .map_err(|e| e.to_string())?;
     crate::titles::job::adopt(&child);
     Ok(Render {
+        verify,
         fps,
         kind,
         child,
@@ -539,6 +552,14 @@ impl Render {
         if (info.duration - self.frames as f64 / self.fps as f64).abs() > 0.05 {
             return Err("The exported duration does not match the edit.".into());
         }
+        if self.verify {
+            let mut check = video::ffmpeg();
+            check.arg("-xerror");
+            let result = video::input(&mut check, file.path())
+                .args(["-map","0:v:0","-map","0:a?","-f","null","-"])
+                .status().map_err(|e| e.to_string())?;
+            if !result.success() { return Err("The exported video or audio could not be decoded.".into()); }
+        }
         // Never replaces a file, and works on drives that have no links, such as USB sticks.
         file.persist_noclobber(&self.destination)
             .map(drop)
@@ -561,6 +582,7 @@ pub async fn edit_export_start(
     loudness: Option<f64>,
     master: Option<Master>,
     encoded: Option<bool>,
+    codec: Option<String>, offset: Option<f64>, full_length: Option<f64>, verify: Option<bool>,
     sounds: Vec<Sound>,
 ) -> Result<(), String> {
     for s in &sounds {
@@ -571,7 +593,7 @@ pub async fn edit_export_start(
     video::background(move || {
         // A master needs the whole mix before it can be set. It was made ahead of this, and is only taken here.
         let finished = match master {
-            Some(master) => app.state::<Masters>().get(sounds.clone(), frames as f64 / fps.unwrap_or(30) as f64, master)?,
+            Some(master) => app.state::<Masters>().get(sounds.clone(), full_length.unwrap_or(frames as f64 / fps.unwrap_or(30) as f64), master)?,
             None => None,
         };
         let state = app.state::<EditRender>();
@@ -580,7 +602,7 @@ pub async fn edit_export_start(
             return Err("Another edit is exporting.".into());
         }
         let kind = if encoded.unwrap_or(false) { Frames::H264 } else { Frames::Jpeg };
-        *slot = Some(begin_with(kind, destination, frames, fps.unwrap_or(30), loudness, finished, sounds)?);
+        *slot = Some(begin_with(codec.as_deref().unwrap_or("h264"), offset.unwrap_or(0.), verify.unwrap_or(false), kind, destination, frames, fps.unwrap_or(30), loudness, finished, sounds)?);
         Ok(())
     })
     .await
@@ -664,6 +686,31 @@ mod tests {
     }
 
     #[test]
+    fn formats_and_keyframe_cuts() {
+        let dir = tempfile::tempdir().unwrap();
+        let frame=video::ffmpeg().args(["-f","lavfi","-i","color=c=red:size=160x90","-frames:v","1","-c:v","mjpeg","-f","image2pipe","-"]).output().unwrap().stdout;
+        for (codec,ext,want) in [("hevc","mp4","hevc"),("prores","mov","prores")] {
+            let out=dir.path().join(format!("out.{ext}"));
+            let mut render=begin_with(codec,0.,true,Frames::Jpeg,out.clone(),12,30,None,None,vec![]).unwrap();
+            for _ in 0..12 { render.push(&frame).unwrap(); }
+            render.finish().unwrap();
+            let probe=video::command("ffprobe").args(["-v","error","-show_entries","stream=codec_name","-of","csv=p=0"]).arg(out).output().unwrap();
+            assert_eq!(String::from_utf8_lossy(&probe.stdout).trim(),want);
+        }
+        let src=dir.path().join("input.mp4");
+        assert!(video::ffmpeg().args(["-f","lavfi","-i","testsrc2=size=160x90:rate=30:duration=3","-c:v","libx264","-bf","0","-g","30"]).arg(&src).status().unwrap().success());
+        let out=dir.path().join("cut.mp4");
+        assert!(copy_cuts(src.clone(),out.clone(),vec![[0.5,1.]]).unwrap_err().contains("keyframes"));
+        copy_cuts(src.clone(),out.clone(),vec![[2.,1.],[0.,1.]]).unwrap();
+        assert!((video::probe(out.clone()).unwrap().duration-2.).abs()<0.05);
+        let second=dir.path().join("second source.mp4");
+        std::fs::copy(&src,&second).unwrap();
+        join_cuts(vec![src.clone(),second],dir.path().join("joined.mp4"),vec![[1.,1.],[0.,1.]]).unwrap();
+        assert!(join_cuts(vec![src.clone(),dir.path().join("out.mov")],dir.path().join("mixed.mp4"),vec![[0.,1.],[0.,0.3]]).is_err());
+        assert!(copy_cuts(src,out,vec![[0.,1.]]).is_err());
+    }
+
+    #[test]
     fn a_master_is_in_the_exported_file() {
         let dir = tempfile::tempdir().unwrap();
         let (tone, out) = (dir.path().join("tone.wav"), dir.path().join("out.mp4"));
@@ -672,8 +719,13 @@ mod tests {
         let frame = made(&["color=c=white:size=160x90", "-frames:v", "1", "-c:v", "mjpeg", "-f", "image2pipe", "-"]).stdout;
         let sound: Sound = serde_json::from_value(serde_json::json!({ "path": tone, "start": 0, "sourceStart": 0, "length": 4, "gain": 0.2, "fadeIn": 0, "fadeOut": 0, "rate": 1, "enhance": false, "duck": [] })).unwrap();
         let master: Master = serde_json::from_value(serde_json::json!({ "loudness": -16, "even": 40, "small": 40 })).unwrap();
+        let range = dir.path().join("range.mp4");
+        let mut excerpt=begin_with("h264",1.5,true,Frames::Jpeg,range.clone(),30,30,None,None,vec![sound.clone()]).unwrap();
+        for _ in 0..30 { excerpt.push(&frame).unwrap(); }
+        excerpt.finish().unwrap();
+        assert!((video::probe(range).unwrap().duration-1.).abs()<0.05);
         let finished = crate::edit_master::mastered(vec![sound.clone()], 4., master, &crate::edit_master::Stop::default()).unwrap().map(Arc::new);
-        let mut render = begin_with(Frames::Jpeg, out.clone(), 120, 30, Some(-23.), finished, vec![sound]).unwrap();
+        let mut render = begin_with("h264", 0., false, Frames::Jpeg, out.clone(), 120, 30, Some(-23.), finished, vec![sound]).unwrap();
         for _ in 0..120 {
             render.push(&frame).unwrap();
         }
@@ -1246,7 +1298,7 @@ mod tests {
         let white = encode(&["-c:v", "mjpeg", "-frames:v", "1", "-f", "image2pipe"]);
 
         let copied = dir.path().join("copied.mp4");
-        let mut render = begin_with(Frames::H264, copied.clone(), 30, 30, None, None, vec![]).unwrap();
+        let mut render = begin_with("h264", 0., false, Frames::H264, copied.clone(), 30, 30, None, None, vec![]).unwrap();
         assert!(render.push_run(&white, 1).is_err(), "a picture was taken for encoded video");
         assert!(render.push_run(&stream, 0).is_err());
         assert!(render.push_run(&stream, 31).is_err(), "more frames than the edit has were accepted");
@@ -1276,4 +1328,89 @@ mod tests {
             .output().unwrap().stdout[0];
         assert!((233..=237).contains(&level), "white came out at {level}");
     }
+}
+
+#[tauri::command]
+pub async fn copy_edit_cuts(app: tauri::AppHandle, source: PathBuf, paths: Option<Vec<PathBuf>>, destination: PathBuf, cuts: Vec<[f64;2]>) -> Result<(),String> {
+    if cuts.is_empty() || cuts.len()>2000 {return Err("Choose up to 2,000 cuts.".into());}
+    let paths=paths.unwrap_or_else(||vec![source;cuts.len()]);
+    if paths.len()!=cuts.len() || paths.iter().any(|path|!app.asset_protocol_scope().is_allowed(path)) {
+        return Err("Relink the source before exporting.".into());
+    }
+    video::background(move || join_cuts(paths,destination,cuts)).await
+}
+
+#[cfg(test)]
+fn copy_cuts(source:PathBuf,destination:PathBuf,cuts:Vec<[f64;2]>) -> Result<(),String>{
+    join_cuts(vec![source;cuts.len()],destination,cuts)
+}
+
+fn join_cuts(paths:Vec<PathBuf>,destination:PathBuf,cuts:Vec<[f64;2]>) -> Result<(),String>{
+    let mut durations=HashMap::new();
+    let mut profile=None;
+    let mut list=NamedTempFile::new().map_err(|e|e.to_string())?;
+    if !destination.is_absolute() || destination.exists() || !destination.extension().is_some_and(|s|s.eq_ignore_ascii_case("mp4")){
+        return Err("Choose a new MP4 file.".into());
+    }
+    for source in &paths {
+        if durations.contains_key(source){continue;}
+        if !source.is_absolute() || !source.is_file(){return Err("Relink missing footage.".into());}
+        let info=video::probe(source.clone())?;
+        durations.insert(source,info.duration);
+        if paths.iter().any(|p|p!=&paths[0]) {
+            let output=video::command("ffprobe").args(["-v","error","-protocol_whitelist","file",
+                "-show_entries","stream=codec_type,codec_name,profile,level,width,height,pix_fmt,time_base,sample_aspect_ratio,color_space,color_range,sample_rate,channels,channel_layout,extradata_hash:stream_side_data=rotation",
+                "-show_data_hash","sha256","-of","json"]).arg(source).output().map_err(|e|e.to_string())?;
+            if !output.status.success() || profile.as_ref().is_some_and(|expected|expected!=&output.stdout) {
+                return Err("The recordings use different stream settings. Choose H.264 to combine them.".into());
+            }
+            profile=Some(output.stdout);
+        }
+        let cuts:Vec<_>=paths.iter().zip(&cuts).filter(|(p,_)|*p==source).map(|(_,cut)|*cut).collect();
+    // FFmpeg's concat demuxer seeks back to a keyframe. Reject an imprecise cut
+    // before that can silently include frames the editor trimmed away.
+    if cuts.iter().any(|cut|cut[0]>0.) {
+        use std::io::{BufRead,BufReader};
+        let mut probe=video::command("ffprobe").args(["-v","error","-protocol_whitelist","file",
+            "-select_streams","v:0","-show_packets","-show_entries","packet=pts_time,flags","-of","csv=p=0"])
+            .arg(&source).stdout(Stdio::piped()).spawn().map_err(|e|e.to_string())?;
+        let mut wanted=std::collections::HashSet::new();
+        for [start,_] in &cuts {
+            if *start>0. { wanted.insert((start*1000.).round() as i64); }
+        }
+        let reader=BufReader::new(probe.stdout.take().ok_or("Cannot check keyframes.")?);
+        for line in reader.lines().map_while(Result::ok) {
+            let mut fields=line.split(',');
+            if let (Some(time),Some(flags))=(fields.next(),fields.next()) {
+                if flags.contains('K') {
+                    if let Ok(seconds)=time.parse::<f64>() {
+                        wanted.remove(&((seconds*1000.).round() as i64));
+                    }
+                }
+            }
+        }
+        if !probe.wait().map_err(|e|e.to_string())?.success() || !wanted.is_empty() {
+            return Err("A cut starts between keyframes. Choose H.264 to keep these exact cuts.".into());
+        }
+    }
+    }
+    let mut total=0.;
+    for (source,[start,length]) in paths.iter().zip(cuts){
+        let path=source.to_str().ok_or("Unsupported source path.")?;
+        if path.contains(['\r','\n']) {return Err("Rename the source file.".into());}
+        let path=path.replace('\\',"/").replace('\'',"'\\''");
+        if !start.is_finite() || !length.is_finite() || start<0. || length<=0. || start+length>durations[source]+0.001 {
+            return Err("A cut is outside the recording.".into());
+        }
+        total+=length;
+        writeln!(list,"file '{path}'\ninpoint {start:.6}\noutpoint {:.6}\nduration {length:.6}",start+length).map_err(|e|e.to_string())?;
+    }
+    if total>86400. {return Err("Choose at most 24 hours.".into());}
+    let file=tempfile::Builder::new().suffix(".mp4").tempfile_in(destination.parent().ok_or("Missing folder")?).map_err(|e|e.to_string())?;
+    let result=video::ffmpeg().args(["-protocol_whitelist","file","-f","concat","-safe","0","-i"]).arg(list.path())
+        .args(["-map","0:v:0","-map","0:a:0?","-c","copy","-movflags","+faststart"]).arg(file.path()).status().map_err(|e|e.to_string())?;
+    if !result.success() || (video::probe(file.path().to_owned())?.duration-total).abs()>0.1 {
+        return Err("These cuts need re-encoding. Choose H.264 or trim at keyframes.".into());
+    }
+    file.persist_noclobber(destination).map(drop).map_err(|e|e.error.to_string())
 }

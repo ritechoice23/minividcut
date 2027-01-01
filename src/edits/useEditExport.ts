@@ -1,3 +1,4 @@
+import type { FileOptions } from '../edit-render.ts'
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { videoDir } from '@tauri-apps/api/path'
@@ -75,7 +76,17 @@ export function useEditExport({ doc, able, preferences, pause, setNotice }: {
     }catch(error){setNotice(message(error))}
     finally{controller.current=null;setExporting(null)}
   }
-  const cancel=()=>{if(controller.current&&exporting?.stage!=='canceling'){controller.current.abort();setExporting({stage:'canceling'})}}
+  const [paused,setPaused]=useState(false)
+  const gate=useRef<{wait:Promise<void>;resume:()=>void}|null>(null)
+  const resume=()=>{gate.current?.resume();gate.current=null;setPaused(false)}
+  const hold=()=>{
+    if(gate.current){resume();return}
+    let release!:()=>void
+    const wait=new Promise<void>(resolve=>{release=resolve})
+    gate.current={wait,resume:release}
+    setPaused(true)
+  }
+  const cancel=()=>{if(controller.current&&exporting?.stage!=='canceling'){resume();controller.current.abort();setExporting({stage:'canceling'})}}
   /** Runs one export. `work` gets the signal and gives back what to say; it says nothing when the person closed a window. */
   const run=async(edit:EditDocument,post:boolean,work:(job:AbortController)=>Promise<{path?:string;text:string}|undefined>)=>{
     if(controller.current){setNotice('Another export is still running. Export this one when it is done.');return}
@@ -93,19 +104,20 @@ export function useEditExport({ doc, able, preferences, pause, setNotice }: {
       const text=job.signal.aborted?'Export canceled.':message(error)
       setEnded({edit:edit.id,text,bad:!job.signal.aborted})
       setNotice(text)
-    }finally{controller.current=null;setExporting(null);setPurpose(null)}
+    }finally{resume();controller.current=null;setExporting(null);setPurpose(null)}
   }
-  const make=async(edit:EditDocument,job:AbortController,folder?:string)=>{
-    const content=contentOf(edit,options())
-    const path=await exportEdit(edit,job.signal,stage=>{if(!job.signal.aborted)setExporting(stage)},options(),folder)
+  const make=async(edit:EditDocument,job:AbortController,folder?:string,file?:FileOptions)=>{
+    const settings={...options(),...file}
+    const content=contentOf(edit,settings)
+    const path=await exportEdit(edit,job.signal,stage=>{if(!job.signal.aborted)setExporting(stage)},settings,folder,()=>gate.current?.wait)
     if(path)made.current={content,path}
     return path
   }
   /** Exports this edit, saved or not, to a file the person picks. */
-  const renderDraft=(edit:EditDocument)=>run(edit,false,async job=>{
-    const path=await make(edit,job)
+  const renderDraft=(edit:EditDocument,file?:FileOptions)=>run(edit,false,async job=>{
+    const path=await make(edit,job,undefined,file)
     if(!path)return
-    const credits=await saveCredits(edit,path)
+    const credits=file?.copy?'':await saveCredits(edit,path)
     return {path,text:'Exported to '+path+(credits==='saved'?'. Credits for the sounds used are saved beside it.':credits?'. Some sounds in this edit need a credit; use Copy credits in the Audio panel.':'')}
   })
   /** Makes the video in the Videos folder, then sends it to the accounts that were picked. Words and accounts are the ones of the moment Post was pressed. */
@@ -124,5 +136,5 @@ export function useEditExport({ doc, able, preferences, pause, setNotice }: {
     addUploads(makeUploads(edit,choice,accounts,{path,...(picture&&{picture}),batch:crypto.randomUUID(),now:Date.now()}))
     return {path,text:`Saved to ${path}.`}
   })
-  return { exporting, purpose, ended, shown, show, cancel, renderAll, renderDraft, post }
+  return { paused, hold, exporting, purpose, ended, shown, show, cancel, renderAll, renderDraft, post }
 }

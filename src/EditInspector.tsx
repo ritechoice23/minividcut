@@ -1,3 +1,5 @@
+import { VideoScopes } from './edits/VideoScopes'
+import { VisionTools } from './edits/VisionTools'
 import { itemTabs, lookOf, looks, type InspectorTab } from './edit-workspace'
 import { useId, useState, type ReactNode } from 'react'
 import { Choice, Slider, Toggle } from './ui/controls'
@@ -146,6 +148,7 @@ export function EditInspector({
     <>
       {tab === 'Layout' && item.kind !== 'audio' && (
         <>
+          {(several??1)===1 && item.kind!=='layer' && <VisionTools key={item.id} doc={doc} item={item} update={update}/>}
           {slider('scale', 'Scale %')}
           {p.path ? <p className="edit-hint">Its path decides where it is. Change that under Motion, or drag it on the picture.</p> : <>{slider('x', 'Position X')}{slider('y', 'Position Y')}</>}
           {slider('rotation', 'Rotation °')}
@@ -191,6 +194,7 @@ export function EditInspector({
           {slider('contrast', 'Contrast')}
           {slider('saturation', 'Saturation')}
           {slider('brightness', 'Brightness')}
+          <VideoScopes/>
           <GradePanel doc={doc} item={item} update={update} finish={finish} apply={apply} />
         </>
       )}

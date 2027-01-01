@@ -107,5 +107,5 @@ test('an edit from 3.1.0 opens, and is saved in the format that older versions k
   const before = { ...newEdit({ id: 'e1', name: 'Talk', now: 1 }), version: 5 }
   const read = parseEdit(JSON.stringify(before))
   assert.equal(read.name, 'Talk')
-  assert.equal(JSON.parse(serializeEdit(read)).version, 6)
+  assert.equal(JSON.parse(serializeEdit(read)).version, 7)
 })

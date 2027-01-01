@@ -1,3 +1,4 @@
+import { readTrack, type Track, type Point } from './edit-vision.ts'
 import { ranges, type Numeric } from './edit-ranges.ts'
 import { parseKeys, splitOldKeys, valueAt, type Keys } from './edit-keys.ts'
 import { parseMoves, type Moves } from './edit-moves.ts'
@@ -110,6 +111,8 @@ export type Props = Partial<Record<Numeric, number>> & {
   blend?: string
   /** How strongly each look effect shows, 0 to 100, where it differs from `intensity`. */
   fx?: Record<string, number>
+  surface?: Track
+  repair?: { x:number; y:number; size:number; track?:Track; donor?:Point }
   chroma?: Chroma
   behind?: Behind
   /** Color grading of the picture, or of the person when the background is a layer of its own. */
@@ -167,6 +170,15 @@ export function properties(raw: unknown): Props {
       out[k as Numeric] = v
     } else if (Object.hasOwn(choices, k) && typeof v === 'string' && ((choices[k as keyof typeof choices] as readonly string[]).includes(v) || ((k === 'font' || k === 'captionFont') && isOwnFont(v)))) {
       out[k as keyof typeof choices] = v
+    } else if (k === 'surface') {
+      out.surface=readTrack(v,4)
+    } else if (k === 'repair' && v && typeof v === 'object') {
+      const {x,y,size}=v as Record<string,unknown>
+      if (!finite(x)||!finite(y)||!finite(size)||x<0||x>100||y<0||y>100||size<2||size>30) throw Error('Invalid patch')
+      const {track,donor}=v as Record<string,unknown>
+      out.repair={x,y,size}
+      if(track)out.repair.track=readTrack(track,1)
+      if(donor)out.repair.donor=readTrack([{at:0,points:[donor]}],1)[0].points[0]
     } else if (k === 'chroma' && v && typeof v === 'object') {
       const { color, tolerance, softness } = v as Record<string, unknown>
       if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color) || !finite(tolerance) || tolerance < 0 || tolerance > 100 || !finite(softness) || softness < 0 || softness > 100) throw Error('Invalid item value')

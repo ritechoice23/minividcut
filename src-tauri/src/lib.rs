@@ -264,6 +264,7 @@ pub fn run() {
             edit_master::edit_master_report,
             edit_master::edit_master_hear,
             recording::look::look_at_window,
+            edit_render::copy_edit_cuts,
             edit_render::edit_export_start,
             edit_render::edit_export_frame,
             edit_render::edit_export_end,

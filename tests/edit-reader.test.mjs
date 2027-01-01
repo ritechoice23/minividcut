@@ -63,3 +63,11 @@ test('a file that stumbles once is opened again, and given up on the second time
   assert.equal(footage.distrust('b.mp4'), true, 'another file has its own chance')
   footage.close()
 })
+test('reverse groups preserve frame order and release held frames',async()=>{
+  const {file,seen}=footage(every(1/30,50))
+  const reader=new FrameReader(file)
+  for(let n=30;n>=0;n--)assert.ok(Math.abs((await reader.reverse(n/30,1/30)).timestamp-n/30)<1e-6)
+  reader.close()
+  assert.equal(seen.held.size,0)
+  assert.ok(seen.opened.length<=6)
+})

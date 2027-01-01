@@ -14,7 +14,7 @@
 .post-picture .text-button { position: absolute; right: 8px; bottom: 8px; padding: 5px 9px; border-radius: 6px; background: #000c; }
 .post-picture canvas { display: block; width: 100%; border-radius: 10px; background: #000; }
 .post-picture p { position: absolute; inset: auto 10px 10px; margin: 0; padding: 7px 10px; border-radius: 6px; background: #000c; font-size: 12px; }
-.export-window :is(input:not([type]), textarea) { display: block; width: 100%; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--ui-edge); border-radius: 7px; background: var(--ui-field); color: var(--ink); font: inherit; font-size: 13px; }
+.export-window :is(input:not([type]), input[type="number"], textarea) { display: block; width: 100%; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--ui-edge); border-radius: 7px; background: var(--ui-field); color: var(--ink); font: inherit; font-size: 13px; }
 .export-window textarea { resize: vertical; line-height: 1.5; }
 .post-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .export-window .note.bad, .export-window footer .bad { color: #ff9a8f; }

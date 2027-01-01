@@ -1,3 +1,5 @@
+import { loadFonts } from './styles/fonts.ts'
+import { fontLabel } from './styles/font-names.ts'
 import { invoke } from '@tauri-apps/api/core'
 import { save } from '@tauri-apps/plugin-dialog'
 import { captionMap, momentOf, paint, type Picture } from './edit-canvas.ts'
@@ -154,6 +156,8 @@ export async function exportEdit(doc: EditDocument, signal: AbortSignal, report:
   const ctx = canvas.getContext('2d', { alpha: false })
   if (!ctx) throw Error('Canvas unavailable')
   const cues = captionMap(doc)
+  const unread = await loadFonts(doc)
+  if (unread.length) throw Error(`The font ${unread.map(fontLabel).join(', ')} could not be read. Add its file again, or choose another font.`)
   await document.fonts.ready
   const artwork = new Map<string, ImageBitmap>()
   /** Draws and encodes the whole edit, on the graphics card when there is a plan for it. */

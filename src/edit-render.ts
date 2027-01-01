@@ -1,3 +1,4 @@
+import { touchedBy } from './styles/place.ts'
 import {
   editDuration,
   isTimed,
@@ -34,6 +35,7 @@ export function setProps(doc: EditDocument, id: string, patch: Props): EditDocum
   if (retimed) props = retimeMotion(props, moved)
   if (retimed && props.levels) props.levels = props.levels.map((level) => ({ ...level, at: moved(level.at) }))
   const change = length - target.length
+  const by = touchedBy(target.by, Object.keys(patch))
   const after = (i: Item) => i !== target && i.start >= target.start + target.length - 0.00001
   // Something on another lane that reaches past the start of the shot stays, so what follows it there
   // moves up only as far as there is room.
@@ -50,7 +52,7 @@ export function setProps(doc: EditDocument, id: string, patch: Props): EditDocum
     return shifts.get(lane(i))!
   }
   const items = doc.items.map((i) =>
-    i === target ? { ...i, props, length } : change !== 0 && after(i) ? { ...i, start: i.start + shift(i) } : i,
+    i === target ? { ...i, props, length, ...(by ? { by } : {}) } : change !== 0 && after(i) ? { ...i, start: i.start + shift(i) } : i,
   )
   return { ...doc, items, updatedAt: Date.now() }
 }

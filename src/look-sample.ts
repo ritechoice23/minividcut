@@ -9,6 +9,7 @@ import { noise } from './edit-effect-canvas.ts'
 import type { Props } from './edit-properties.ts'
 import { lookEffects } from './edit-workspace.ts'
 import { styleArt } from './style-art.ts'
+import { titleLook } from './edit-title-styles.ts'
 import type { Sample } from './style-sample.ts'
 
 export type LookTab = 'Text' | 'Captions' | 'Effects' | 'Transitions' | 'Colors'
@@ -65,6 +66,7 @@ export function lookSample(tab: LookTab, label: string): Sample {
       props: { caption: label, captionSize: Math.min(400, look.size * 3.6) / look.size * 100, captionY: look.y < 40 ? 24 : look.y < 65 ? 50 : 72 } }], 1.15)
   }
   const plain = sample([{ picture: styleArt('Travel film').pictures[0], length: 2.6 }], 1.2)
-  const added = addText(plain.doc, { track: plain.doc.tracks.at(-1)!.id, start: 0 }, 'Your title', 2.6)
-  return added ? { ...plain, doc: { ...added.doc, items: added.doc.items.map(item => item.id === added.id ? { ...item, props: { title: label, animation: 'Rise', size: 150 } } : item) } } : plain
+  const { card } = titleLook(label)
+  const added = addText(plain.doc, { track: plain.doc.tracks.at(-1)!.id, start: 0 }, card?.sample ?? 'Your title', 2.6)
+  return added ? { ...plain, doc: { ...added.doc, items: added.doc.items.map(item => item.id === added.id ? { ...item, props: { title: label, animation: 'Rise', ...(card ? { y: 0, size: Math.min(200, card.size * (card.head ? 9 : 7)) } : { size: 150 }) } } : item) } } : plain
 }

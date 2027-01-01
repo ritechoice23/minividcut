@@ -46,6 +46,8 @@ held-notes = { path = "notes" }
 # JPEG frames for the live recording preview.
 jpeg-encoder = { version = "0.6", features = ["simd"] }
 png = "0.17"
+# Edit styles are shared as zip files. The updater already brings this version.
+zip = { version = "4.6.1", default-features = false, features = ["deflate-flate2"] }
 socket2 = "0.6"
 # Runs the background-removal models. The runtime library itself is downloaded on
 # demand (see recording/cutout), so nothing is linked at build time.

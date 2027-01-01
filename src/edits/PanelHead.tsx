@@ -1,6 +1,7 @@
 import { Captions, Film, Image as ImageIcon, Layers, Music2, Rows3, Settings2, Shapes, Type } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { editDuration, isClip, type EditDocument, type Item, type Track } from '../edit-doc.ts'
+import { outsideSafe } from '../styles/place.ts'
 import { Segmented } from '../ui/controls'
 import { clock } from './edits-format.ts'
 import { itemKind, itemName } from './edit-menus'
@@ -24,7 +25,8 @@ export const TrackHead = ({ track, items }: { track: Track; items: number }) => 
 export const CaptionsHead = () => <Head icon={Captions} title="Captions" detail="How they look and what they say" />
 
 /** Nothing is selected: the settings of the whole edit, and how to get to the rest. */
-export function WholeEdit({ doc, onFormat }: { doc: EditDocument; onFormat: (format: EditDocument['format']) => void }) {
+export function WholeEdit({ doc, onFormat, onShow }: { doc: EditDocument; onFormat: (format: EditDocument['format']) => void; onShow: (time: number) => void }) {
+  const outside = outsideSafe(doc)
   const clips = doc.items.filter(isClip).length
   const facts: [string, string][] = [
     ['Length', clock(editDuration(doc))],
@@ -37,6 +39,10 @@ export function WholeEdit({ doc, onFormat }: { doc: EditDocument; onFormat: (for
     <div className="edit-panel-body edit-fields">
       <Segmented label="Frame shape" value={doc.format} options={[{ value: 'landscape', label: 'Wide 16:9' }, { value: 'portrait', label: 'Tall 9:16' }]} onChange={onFormat} />
       <dl className="panel-facts">{facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+      {outside.length > 0 && <fieldset className="caption-group"><legend>Close to the edge</legend>
+        <p className="edit-hint">These reach past the safe area, where an app's own buttons can cover them.</p>
+        {outside.slice(0, 20).map(item => <button type="button" key={item.id} className="text-button" onClick={() => onShow(item.start + item.length / 2)}>{itemName(doc, item)} · {clock(item.start)}</button>)}
+      </fieldset>}
       <p className="edit-hint">Select a clip, text, sound or shape and its settings appear here.</p>
     </div>
   </>

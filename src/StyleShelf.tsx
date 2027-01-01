@@ -1,12 +1,15 @@
-import { ArrowLeft, ChevronLeft, ChevronRight, Copy, Pause, Pencil, Play, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Copy, FileDown, FileUp, Pencil, Plus, Trash2 } from 'lucide-react'
+import { isTauri } from '@tauri-apps/api/core'
+import { open as openFile, save as saveFile } from '@tauri-apps/plugin-dialog'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ReferenceStyle } from './EditAnalysis'
-import { keepPresets, MAX_PRESETS, presets } from './edit-director'
 import { recipes, type Recipe } from './edit-styles'
 import { ShelfFilter } from './edits/ShelfFilter'
 import { StyleBuilder } from './StyleBuilder'
 import { stillPreferred, StyleSample } from './StyleSample'
 import { artName, styleDetails } from './style-sample.ts'
+import { BothShapes } from './styles/BothShapes'
+import { copyStyle, dropStyle, exportStyle, importStyle, keepStyle, MAX_PRESETS, useLeftOut, usePresets, useStylesProblem } from './styles/store'
 
 /** One style in a list. It moves while it is pointed at, unless the person prefers things still. */
 export function StyleCard({ recipe, pressed, title, onClick }: { recipe: Recipe; pressed?: boolean; title: string; onClick: () => void }) {
@@ -20,11 +23,11 @@ export function StyleCard({ recipe, pressed, title, onClick }: { recipe: Recipe;
   </button>
 }
 
-function StylePage({ recipe, own, canTry, back, move, onTry, onAdd, onEdit, onCopy, onDelete }: {
+function StylePage({ recipe, own, canTry, back, move, onTry, onAdd, onEdit, onCopy, onDelete, onExport }: {
   recipe: Recipe; own: boolean; canTry: boolean; back: () => void; move: (by: number) => void; onTry: () => void; onAdd: () => void
-  onEdit: () => void; onCopy: () => void; onDelete: () => void
+  onEdit: () => void; onCopy: () => void; onDelete: () => void; onExport?: () => void
 }) {
-  const [playing, play] = useState(() => !stillPreferred())
+  const left = useLeftOut(recipe.id)
   return <section className="style-page" aria-label={recipe.name}>
     <div className="style-nav">
       <button type="button" className="text-button" autoFocus onClick={back}><ArrowLeft size={14} aria-hidden="true" /> All styles</button>
@@ -33,19 +36,17 @@ function StylePage({ recipe, own, canTry, back, move, onTry, onAdd, onEdit, onCo
         <button type="button" className="icon-button" aria-label="Next style" title="Next style" onClick={() => move(1)}><ChevronRight size={16} aria-hidden="true" /></button>
       </span>
     </div>
-    <div className="style-stage">
-      <StyleSample recipe={recipe} playing={playing} onStop={() => play(false)} />
-      <button type="button" className="icon-button" aria-label={playing ? 'Pause the sample' : 'Play the sample'} title={playing ? 'Pause' : 'Play'} onClick={() => play(!playing)}>
-        {playing ? <Pause size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}</button>
-    </div>
+    <BothShapes recipe={recipe} />
     <h3 aria-live="polite">{recipe.name}</h3>
     <dl>{styleDetails(recipe).map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+    {left && <p className="edit-hint" role="status">Left out, because this version could not read it: {left.join(', ')}.</p>}
     {canTry
       ? <button type="button" className="button primary" onClick={onTry}>Try on my video</button>
       : <button type="button" className="button primary" onClick={onAdd}><Plus size={14} aria-hidden="true" /> Add a video to try this</button>}
     <div className="style-tools">
       {own && <button type="button" className="button outline small" onClick={onEdit}><Pencil size={13} aria-hidden="true" /> Edit</button>}
       <button type="button" className="button outline small" onClick={onCopy}><Copy size={13} aria-hidden="true" /> {own ? 'Duplicate' : 'Make it mine'}</button>
+      {onExport && <button type="button" className="button outline small" title="Save it as one file, with its pictures and fonts, to use on another computer" onClick={onExport}><FileDown size={13} aria-hidden="true" /> Export</button>}
       {own && <button type="button" className="button outline small" onClick={onDelete}><Trash2 size={13} aria-hidden="true" /> Delete</button>}
     </div>
     {canTry && <p className="edit-hint">You see it as a preview first. Nothing changes until you keep it.</p>}
@@ -53,11 +54,12 @@ function StylePage({ recipe, own, canTry, back, move, onTry, onAdd, onEdit, onCo
 }
 
 const FAMILIES = [...new Set(recipes.map(recipe => recipe.category))]
-const blank = (): Recipe => ({ version: 1, name: '', category: 'Saved', shot: 5, transition: 'crossfade', filter: '', title: 'Bold', caption: 'Highlight', art: 'Talking head' })
+const blank = (): Recipe => ({ version: 2, name: '', category: 'Saved', shot: 5, transition: 'crossfade', filter: '', title: 'Bold', caption: 'Highlight', art: 'Talking head' })
 
 /** The Styles panel: every style on its own scene, a page for each before it touches the timeline, and the maker of own styles. */
 export function StyleShelf({ canTry, onStyle, onAdd }: { canTry: boolean; onStyle: (recipe: Recipe) => void; onAdd: () => void }) {
-  const [saved, reload] = useState(presets)
+  const saved = usePresets()
+  const trouble = useStylesProblem()
   const [open, show] = useState<number | null>(null)
   const [making, make] = useState<{ start: Recipe; replaces?: string; note?: string }>()
   const [query, search] = useState('')
@@ -84,20 +86,40 @@ export function StyleShelf({ canTry, onStyle, onAdd }: { canTry: boolean; onStyl
     say('')
     make({ start, ...more })
   }
-  const store = (recipe: Recipe) => {
-    const rest = saved.filter(entry => entry.name !== making?.replaces)
-    if (!keepPresets([{ ...recipe, category: 'Saved' }, ...rest])) return 'The style could not be saved on this computer.'
-    reload(presets())
+  const problem = (error: unknown) => error instanceof Error ? error.message : String(error)
+  const store = async (recipe: Recipe) => {
+    try { await keepStyle(recipe, making?.replaces) } catch (error) { return problem(error) }
     make(undefined)
     place.current.card = recipes.length
     show(recipes.length)
   }
-  const remove = (recipe: Recipe) => {
+  const remove = async (recipe: Recipe) => {
     if (!window.confirm(`Delete the style ${recipe.name}?`)) return
-    if (!keepPresets(saved.filter(entry => entry.name !== recipe.name))) { say('The style could not be deleted.'); return }
+    try { await dropStyle(recipe) } catch (error) { show(null); say(problem(error)); return }
     place.current.card = -1
-    reload(presets())
     show(null)
+  }
+  const copy = async (recipe: Recipe) => {
+    try { begin({ ...await copyStyle(recipe, freeName(`My ${recipe.name.replace(/^My /, '')}`)), category: 'Saved', art: artName(recipe) }) } catch (error) { show(null); say(problem(error)) }
+  }
+  const bringIn = async () => {
+    say('')
+    try {
+      const path = await openFile({ title: 'Choose a style to import', multiple: false, filters: [{ name: 'MiniVidCut style', extensions: ['zip'] }] })
+      if (typeof path !== 'string') return
+      const used = new Set(all.map(recipe => recipe.name.toLowerCase()))
+      const { recipe, left } = await importStyle(path, name => used.has(name.toLowerCase()))
+      say(`Imported ${recipe.name}.` + (left.length ? ` Left out, because this version could not read it: ${left.join(', ')}.` : ''))
+    } catch (error) { say(problem(error)) }
+  }
+  const sendOut = async (recipe: Recipe) => {
+    try {
+      const path = await saveFile({ title: 'Export this style', defaultPath: recipe.name.replace(/[\\/:*?"<>|]/g, '-') + '.zip', filters: [{ name: 'MiniVidCut style', extensions: ['zip'] }] })
+      if (!path) return
+      await exportStyle(recipe.id!, path)
+      show(null)
+      say(`Saved ${recipe.name} to ${path}. Share it only if you may share the fonts, pictures and sounds in it.`)
+    } catch (error) { show(null); say(problem(error)) }
   }
   const wanted = query.trim().toLowerCase()
   const fits = (recipe: Recipe) => wanted ? [recipe.name, recipe.category, ...styleDetails(recipe).map(detail => detail.value)].join(' ').toLowerCase().includes(wanted) : family === 'All' || recipe.category === family
@@ -112,13 +134,15 @@ export function StyleShelf({ canTry, onStyle, onAdd }: { canTry: boolean; onStyl
           taken={all.map(recipe => recipe.name.toLowerCase()).filter(name => name !== making.replaces?.toLowerCase())} />
         : current
           ? <StylePage key={open} recipe={current} own={open! >= recipes.length} canTry={canTry} back={() => show(null)} onAdd={onAdd} onTry={() => onStyle(current)}
-            onEdit={() => begin(current, { replaces: current.name })} onDelete={() => remove(current)}
-            onCopy={() => begin({ ...current, name: freeName(`My ${current.name.replace(/^My /, '')}`), category: 'Saved', art: artName(current) })}
+            onEdit={() => begin(current, { replaces: current.name })} onDelete={() => void remove(current)}
+            onCopy={() => void copy(current)} onExport={current.id && isTauri() ? () => void sendOut(current) : undefined}
             move={by => { const next = (open! + by + all.length) % all.length; place.current.card = next; show(next) }} />
           : <>
             <div className="style-start">
               <ReferenceStyle onDraft={(recipe, found) => begin({ ...recipe, name: freeName(recipe.name) }, { note: found })} />
+              {isTauri() && <button type="button" className="button small outline" title="Adds a style somebody exported" onClick={() => void bringIn()}><FileUp size={14} aria-hidden="true" /> Import</button>}
             </div>
+            {trouble && <p className="edit-hint" role="alert">{trouble}</p>}
             {note && <p className="edit-hint" role="status">{note}</p>}
             <ShelfFilter what="styles" families={FAMILIES} family={wanted ? '' : family} choose={name => { choose(name); search('') }} query={query} search={search} />
             {saved.length > 0 && (wanted ? saved.some(fits) : family === 'All') && <>

@@ -1,6 +1,7 @@
 // Small pictures of an edit, for an assistant the person allowed to see them. They show what
 // the export would: text, captions, colour and all.
 
+import { loadFonts } from './styles/fonts.ts'
 import { captionMap, paint } from './edit-canvas.ts'
 import { editDuration, placeMedia, type EditDocument } from './edit-doc.ts'
 import { setProps } from './edit-render.ts'
@@ -79,6 +80,7 @@ async function paintFrames(doc: EditDocument, stopped: () => boolean, moments: r
   const wide = doc.format === 'landscape'
   const short = Math.round(longEdge * 9 / 16)
   const cues = captionMap(doc)
+  await loadFonts(doc)
   const pool: Pictures = new Map()
   const patience = new AbortController()
   const timer = window.setTimeout(() => patience.abort(), patienceMs)

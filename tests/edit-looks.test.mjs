@@ -6,7 +6,7 @@ import { filterFamily, filters } from '../src/edit-filters.ts'
 import { shapeOutline, shapeStart } from '../src/edit-shapes.ts'
 import { bendPicture, effectDrift, effectFilter, noise } from '../src/edit-effect-canvas.ts'
 import { captionLook } from '../src/edit-caption-look.ts'
-import { ownStyles, provideStyles, readRecipe, recipes, styleDraft } from '../src/edit-styles.ts'
+import { ownStyles, provideStyles, readRecipe, readStyle, recipes, styleDraft } from '../src/edit-styles.ts'
 import { workTurn } from '../src/agent-tools/prompt.ts'
 
 function base(count = 2) {
@@ -105,7 +105,13 @@ test('own styles are found by name, told to the assistant, and need no video to 
 
 test('a style that is not one is refused, and every built-in one is a full style', () => {
   for (const recipe of recipes) assert.deepEqual({ ...readRecipe({ ...recipe, art: recipe.name }), category: 0, art: 0 }, { ...JSON.parse(JSON.stringify(recipe)), category: 0, art: 0 }, recipe.name)
-  for (const bad of [null, 1, {}, { ...recipes[0], shot: 90 }, { ...recipes[0], name: ' ' }, { ...recipes[0], filter: 'toString' }, { ...recipes[0], caption: 'x' }, { ...recipes[0], transition: 'x' }]) assert.equal(readRecipe(bad), null)
+  for (const bad of [null, 1, {}, { version: 2, name: 'Only a name' }, { ...recipes[0], name: ' ' }, { ...recipes[0], version: 3 }]) assert.equal(readRecipe(bad), null)
+  // One bad setting is left out and named. The rest of the style stays.
+  for (const [bad, part] of [[{ shot: 90 }, 'pace'], [{ filter: 'toString' }, 'color look'], [{ caption: 'x' }, 'caption style'], [{ transition: 'x' }, 'transition']]) {
+    const { recipe, left } = readStyle({ ...recipes[0], ...bad })
+    assert.deepEqual(left, [part])
+    assert.equal(recipe.title, recipes[0].title)
+  }
   assert.equal(styleDraft(base(), recipes[0], ['Captions']).items[0].props.caption, 'Serif')
 })
 

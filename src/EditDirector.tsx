@@ -10,8 +10,9 @@ import { filters } from './edit-properties'
 import { recipes, type Recipe } from './edit-styles'
 import { ReferenceStyle } from './EditAnalysis'
 import { StyleCard } from './StyleShelf'
-import { sceneName, scenes, presetKey, presets, protections, type Pin } from './edit-director'
+import { sceneName, scenes, protections, type Pin } from './edit-director'
 import type { Director } from './useDirector'
+import { copyStyle, dropStyle, keepStyle, usePresets } from './styles/store'
 import './director.css'
 
 const clock = (n: number) => [Math.floor(n / 60), Math.floor(n % 60)].map((v) => String(v).padStart(2, '0')).join(':')
@@ -211,26 +212,19 @@ export function Strip({
   const [expanded, expand] = useState(false)
   const [editing, edit] = useState<Recipe>()
   const [name, rename] = useState('')
-  const [saved, reload] = useState(presets)
+  const saved = usePresets()
   const [status, note] = useState('')
   useEffect(() => {
     note('')
     expand(false)
     edit(undefined)
     rename(run?.recipe?.name ?? '')
-    reload(presets())
   }, [tab, run?.recipe])
-  const store = (list: Recipe[]) => {
-    try {
-      localStorage.setItem(presetKey, JSON.stringify(list))
-      reload(presets())
-      edit(undefined)
-      open('My presets')
-      note('')
-    } catch {
-      note('Could not write presets on this device.')
-    }
-  }
+  const store = (work: Promise<unknown>) => void work.then(() => {
+    edit(undefined)
+    open('My presets')
+    note('')
+  }, error => note(error instanceof Error ? error.message : String(error)))
   const save = () => {
     const r = editing ?? run?.recipe
     if (!r || !name.trim()) return
@@ -238,11 +232,7 @@ export function Strip({
       note('That name is taken.')
       return
     }
-    if (saved.length >= 30 && !editing) {
-      note('Remove a preset first.')
-      return
-    }
-    store([{ ...r, name: name.trim(), category: 'Saved' }, ...saved.filter((a) => a !== editing)])
+    store(editing ? keepStyle({ ...r, name: name.trim() }, editing.name) : copyStyle(r, name.trim()).then(copy => keepStyle(copy)))
   }
   const words = useMemo(
     () => (tab === 'Transcript' ? doc.tracks.flatMap((t) => trackWords(doc, t.id).map((word) => ({ ...word, track: t.id }))).sort((a, b) => a.start - b.start) : []),
@@ -403,7 +393,7 @@ export function Strip({
                       </button>
                       <button
                         onClick={() => {
-                          if (confirm('Delete ' + r.name + '?')) store(saved.filter((a) => a !== r))
+                          if (confirm('Delete ' + r.name + '?')) store(dropStyle(r))
                         }}
                       >
                         Delete

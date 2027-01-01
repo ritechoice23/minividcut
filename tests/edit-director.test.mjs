@@ -73,7 +73,7 @@ test('malformed, unavailable or extended preset data', () => {
     for (const [value, expected] of [
       ['{', 0],
       ['{}', 0],
-      [JSON.stringify([null, { ...recipes[0], shot: 99 }, { ...recipes[0], path: 'secret' }]), 1],
+      [JSON.stringify([null, { ...recipes[0], name: '' }, { ...recipes[0], path: 'secret' }]), 1],
     ]) {
       Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => value } })
       assert.equal(presets().length, expected)

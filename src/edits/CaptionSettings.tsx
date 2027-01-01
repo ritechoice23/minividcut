@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { CAPTION_BOXES, CAPTION_EMPHASIS, CAPTION_MOTIONS, captionLook, type CaptionLook } from '../edit-caption-look'
 import { FONTS, ranges, WEIGHTS, type Numeric, type Props } from '../edit-properties'
+import { fontLabel } from '../styles/font-names'
 import { Choice, Segmented, Slider, Toggle } from '../ui/controls'
 
 const LETTERS: { value: CaptionLook['letters']; label: string }[] = [
@@ -15,8 +16,10 @@ export function ColourField({ label, value, onChange }: { label: string; value: 
 const Group = ({ name, children }: { name: string; children: ReactNode }) => <fieldset className="caption-group"><legend>{name}</legend>{children}</fieldset>
 
 /** Every setting of how captions look, on top of a caption style. What is shown is what is drawn, whether the style or the person set it. */
-export function CaptionSettings({ props, onChange, onCommit }: {
+export function CaptionSettings({ props, fonts = [], onChange, onCommit }: {
   props: Props
+  /** Names of fonts from files that can be used here. */
+  fonts?: readonly string[]
   /** `key` names the control being dragged, so one drag is one undo step. */
   onChange: (patch: Props, key: string) => void
   onCommit?: () => void
@@ -28,13 +31,13 @@ export function CaptionSettings({ props, onChange, onCommit }: {
       onChange={next => onChange({ [name]: next }, name)} onReset={() => onChange({ [name]: undefined }, name)} title="Double-click to go back to the style" />
   }
   const choice = (name: keyof Props, label: string, value: string, list: readonly string[]) =>
-    <Choice label={label} value={value} options={list.map(entry => ({ value: entry, label: entry === 'Colour' ? 'Color' : entry }))} onChange={next => onChange({ [name]: next }, name)} />
+    <Choice label={label} value={value} options={list.map(entry => ({ value: entry, label: entry === 'Colour' ? 'Color' : fontLabel(entry) }))} onChange={next => onChange({ [name]: next }, name)} />
   return <div className="caption-settings">
     <Group name="Letters">
       <Segmented label="Capitals" wide value={look.letters} options={LETTERS} onChange={captionCase => onChange({ captionCase }, 'captionCase')} />
       {slider('captionSize', 'Size', props.captionSize ?? 100, '%', 5)}
       <div className="caption-pair">
-        {choice('captionFont', 'Typeface', look.font, FONTS)}
+        {choice('captionFont', 'Typeface', look.font, [...FONTS, ...fonts])}
         {choice('captionWeight', 'Weight', look.weight, WEIGHTS)}
       </div>
       <Toggle label="Slanted" on={look.italic} onChange={captionItalic => onChange({ captionItalic }, 'captionItalic')} />

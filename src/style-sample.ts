@@ -1,7 +1,8 @@
 // What an edit style looks like, as a tiny edit of its own. The same code that styles a real edit
 // styles this one, and the same renderer draws it, so a sample cannot promise something else.
 
-import { addMedia, addText, newEdit, TRANSITIONS, EFFECTS, type EditDocument } from './edit-doc.ts'
+import { addMedia, addText, mediaById, newEdit, TRANSITIONS, EFFECTS, type EditDocument, type EditFormat } from './edit-doc.ts'
+import { mediaUrl } from './edit-url.ts'
 import { recipes, styleDraft, type Recipe } from './edit-styles.ts'
 import { hasArt, styleArt } from './style-art.ts'
 
@@ -20,11 +21,12 @@ export type Sample = {
   pictures: ReadonlyMap<string, string>
 }
 
-export function styleSample(recipe: Recipe): Sample {
+/** `format` is only the shape it is shown in: a style works on both and does not choose one. */
+export function styleSample(recipe: Recipe, format: EditFormat = 'landscape'): Sample {
   const art = styleArt(artName(recipe))
   // A quick style must feel quick and a slow one slow, without waiting half a minute for a cut.
   const length = Math.min(3, Math.max(0.9, 0.6 + recipe.shot * 0.3))
-  let doc: EditDocument = { ...newEdit({ id: 'style-sample', name: art.title, now: 0 }), format: recipe.portrait ? 'portrait' : 'landscape' }
+  let doc: EditDocument = { ...newEdit({ id: 'style-sample', name: art.title, now: 0 }), format }
   const pictures = new Map<string, string>()
   const track = doc.tracks[0].id
   art.pictures.forEach((picture, at) => {
@@ -39,7 +41,9 @@ export function styleSample(recipe: Recipe): Sample {
     doc = { ...added.doc, items: [...added.doc.items, { id, kind: 'clip', media: added.id, track, start: at * length, sourceStart: 0, length, effects: [] }] }
   })
   doc = addText(doc, { track: doc.tracks.at(-1)!.id, start: 0.15 }, art.title, Math.min(length * 1.4, 2.4))?.doc ?? doc
-  const styled = styleDraft(doc, recipe, ['Transitions', 'Titles', 'Color', 'Captions'])
+  const styled = styleDraft(doc, recipe, ['Transitions', 'Titles', 'Color', 'Captions', ...(recipe.fixed?.length ? ['Fixed items' as const] : [])])
+  // A logo the style brings is a file of its own.
+  for (const item of styled.items) if (item.kind === 'image' && !pictures.has(item.id)) pictures.set(item.id, mediaUrl(mediaById(styled, item.media)!.path))
   return { doc: styled, seconds: length * 3, still: Math.min(length - 0.15, 0.8), pictures }
 }
 
@@ -56,7 +60,8 @@ export function styleDetails(recipe: Recipe): { label: string; value: string }[]
     { label: 'Captions', value: [recipe.caption, recipe.caption !== 'Off' && letters[recipe.captionSet?.captionCase ?? 'As written']].filter(Boolean).join(', ') },
     { label: 'Color', value: recipe.filter || 'As filmed' },
     ...(effect ? [{ label: 'Effect', value: effect.label }] : []),
-    { label: 'Shape', value: recipe.portrait ? 'Turns the edit vertical (9:16)' : 'Keeps the shape of your edit' },
+    ...(recipe.fixed?.length ? [{ label: 'In every video', value: recipe.fixed.map(entry => entry.kind === 'text' ? entry.text : entry.file).join(', ') }] : []),
+    { label: 'Shape', value: 'Tall and wide. Your edit keeps its shape' },
     ...(recipe.total ? [{ label: 'Length', value: `Aims for about ${recipe.total} seconds` }] : []),
   ]
 }

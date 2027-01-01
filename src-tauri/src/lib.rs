@@ -14,6 +14,7 @@ mod edit_mix;
 mod edit_outline;
 mod edit_tempo;
 mod edit_render;
+mod edit_style_files;
 mod export_batch;
 mod feedback;
 mod freesound;
@@ -101,6 +102,13 @@ pub fn run() {
             closing::guard(_window, _event);
         })
         .invoke_handler(tauri::generate_handler![
+            edit_style_files::styles_list,
+            edit_style_files::style_save,
+            edit_style_files::style_delete,
+            edit_style_files::style_add_file,
+            edit_style_files::edit_add_font,
+            edit_style_files::style_export,
+            edit_style_files::style_import,
             closing::app_busy,
             closing::app_leaving,
             closing::app_leave,

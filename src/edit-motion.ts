@@ -1,6 +1,7 @@
 // How an item is at one moment: its keyframes, path, moves and the item it follows, worked out into plain
 // settings. The preview and the export both draw from this, so nothing else has to know that anything moves.
 
+import { titleSize } from './edit-title-styles.ts'
 import type { EditDocument, Item } from './edit-doc.ts'
 import { CURVE_PRESETS, PACES, type Curve } from './edit-ease.ts'
 import { baseValue, channelAt, channelOf, channelsFor, cutKeys, laterKeys, moveKeys, parseKeys, putKey, SAME_KEY, valueAt, within, withValue, type Key, type Keys } from './edit-keys.ts'
@@ -32,7 +33,7 @@ export const partShift = (item: Item, at: number, by: Part, index: number): Shif
 export function partTravel(item: Item, from: number, to: number, aspect: number): number {
   const moves = partMoves(item)
   if (!moves || item.kind !== 'text') return 0
-  const letter = (item.props?.size ?? 56) / 480
+  const letter = titleSize(item.props, aspect > 1 ? 'landscape' : 'portrait') / 480
   let most = 0
   for (const by of new Set(Object.values(moves).flatMap(move => byParts(item, move) ? [move.by!] : []))) {
     const parts = partsOf(item.text, by)

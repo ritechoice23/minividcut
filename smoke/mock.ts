@@ -113,6 +113,8 @@ const saved = new Map([[editFileId(edit.id), JSON.stringify(edit)]])
 const search = { here: new Set(location.search.includes('search') ? ['siglip2'] : []), chosen: 'siglip2', known: new Set<string>(), stop: false }
 const searchModel = (id: string, name: string, detail: string, bytes: number) => ({ id, name, detail, licence: 'Apache-2.0', bytes, installed: search.here.has(id) })
 
+/** The folder of the person's own edit styles. */
+const styles = new Map<string, string>()
 const answers: Record<string, (args: any) => unknown> = {
   search_models: () => ({ supported: true, inUse: search.here.has(search.chosen) ? search.chosen : [...search.here][0] ?? null, models: [
     searchModel('siglip2', 'SigLIP 2', 'Search in many languages', 412_354_647), searchModel('siglip', 'SigLIP', 'Half the download, best in English', 213_373_093)] }),
@@ -138,6 +140,10 @@ const answers: Record<string, (args: any) => unknown> = {
   project_save: ({ id, json }) => { saved.set(id, json); return null },
   project_load: ({ id }) => saved.get(id) ?? null,
   edit_ids: () => ['smoke-edit'],
+  styles_list: () => [...styles].reverse().map(([id, json]) => ({ id, json, folder: `C:/smoke/styles/${id}` })),
+  style_save: ({ id, json }) => { styles.delete(id); styles.set(id, json); return { id, json, folder: `C:/smoke/styles/${id}` } },
+  style_delete: ({ id }) => { styles.delete(id); return null },
+  style_add_file: ({ id, path }) => ({ name: path.split('/').pop(), path: `C:/smoke/styles/${id}/files/${path.split('/').pop()}` }),
   audio_peaks: () => [],
   // One loudness byte every 20 ms: loud while a line is spoken, quiet between.
   sound_steps: () => Uint8Array.from({ length: source.duration * 50 }, (_, step) => { const at = step / 50 % 10; return at > 1 && at < 8 ? 200 : 2 }).buffer,

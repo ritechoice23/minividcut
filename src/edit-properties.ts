@@ -4,6 +4,7 @@ import { parseMoves, type Moves } from './edit-moves.ts'
 import { parsePath, type Path } from './edit-path.ts'
 import { GRAPHICS, parseParts, type PartColors } from './edit-graphics.ts'
 import { TITLE_LOOKS } from './edit-title-styles.ts'
+import { isOwnFont } from './styles/font-names.ts'
 import { filters } from './edit-filters.ts'
 import { parseLevels, type Level } from './edit-levels.ts'
 import { parseSpeeds, type Speed } from './edit-time.ts'
@@ -143,7 +144,7 @@ export function properties(raw: unknown): Props {
       const [min, max] = ranges[k as Numeric]
       if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) throw Error('Invalid item value')
       out[k as Numeric] = v
-    } else if (Object.hasOwn(choices, k) && typeof v === 'string' && (choices[k as keyof typeof choices] as readonly string[]).includes(v)) {
+    } else if (Object.hasOwn(choices, k) && typeof v === 'string' && ((choices[k as keyof typeof choices] as readonly string[]).includes(v) || ((k === 'font' || k === 'captionFont') && isOwnFont(v)))) {
       out[k as keyof typeof choices] = v
     } else if (k === 'chroma' && v && typeof v === 'object') {
       const { color, tolerance, softness } = v as Record<string, unknown>

@@ -199,6 +199,22 @@ export async function runSmoke() {
   const cut = await until(() => smoke.calls.some(call => call.command === 'project_save' && /"sourceStart":2\b/.test(JSON.stringify(call.args).replaceAll('\\', ''))))
   check('puts just that shot on the timeline', cut, cut)
 
+  // A caption line becomes a card, and a style of one's own is saved with the cards in it.
+  const view = document.querySelector('.edits-view') ?? undefined
+  button('Captions', view)?.click()
+  ;(await until(() => startsWith('Text ·', view)))?.click()
+  const asCard = await until(() => document.querySelector<HTMLButtonElement>('.line-card button'))
+  asCard?.click(); await wait(200)
+  ;[...document.querySelectorAll<HTMLElement>('[role=option]')].find(option => option.innerText.trim() === 'Scripture')?.click()
+  const savedText = (command: string, words: RegExp) => smoke.calls.some(call => call.command === command && words.test(call.args.json ?? ''))
+  const card = await until(() => savedText('project_save', /"as":"scripture"/), 4000)
+  check('shows a caption line as a Scripture card', card, card)
+  button('Styles', view)?.click()
+  ;(await until(() => startsWith('New style')))?.click()
+  ;(await until(() => button('Save style')))?.click()
+  const kept = await until(() => savedText('style_save', /"version": ?2/), 4000)
+  check('saves a style of your own', kept, kept)
+
   // A change made in Edits is on disk before the window closes, however soon it is closed.
   const { emit } = await import('@tauri-apps/api/event')
   await wait(1000)

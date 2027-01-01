@@ -22,8 +22,12 @@ import { laterLevels } from './edit-levels.ts'
 import { parsePost, parseThumbs, type Post, type Thumb } from './edit-post.ts'
 import { elapsedAt, laterSpeeds, played, sourceAt, sourceEnd, sourceRange, timelineAt } from './edit-time.ts'
 import { isWholeCaption, wordsIn } from './tighten.ts'
+import { arranged, readBy, type StyledBy } from './styles/place.ts'
+import { breaksAt, momentOf, readBreaks, readCards, readMoments, type Break, type Cards, type Moment } from './styles/moments.ts'
+import { readFonts, type OwnFont } from './styles/font-names.ts'
 
-export const EDIT_VERSION = 4
+/** 5 marks what an edit style put there. */
+export const EDIT_VERSION = 5
 export const MAX_EDIT_ITEMS = 2000
 export const MAX_EDIT_MEDIA = 60
 export const MAX_EDIT_TRACKS = 12
@@ -72,7 +76,7 @@ export type Track = { id: string; name: string; locked?:boolean; muted?:boolean;
 export type TrackSwitch = 'locked' | 'hidden' | 'muted' | 'captionsHidden'
 export type Transition = { kind: TransitionKind; length: number }
 
-type Placed = { link?:string; props?:Props; id: string; track: string; start: number; length: number }
+type Placed = { link?:string; props?:Props; by?:StyledBy; id: string; track: string; start: number; length: number }
 /** Footage. `sourceStart` is where in the media this stretch begins. */
 export type ClipItem = Placed & { kind: 'clip'; media: string; sourceStart: number; effects: EffectKind[]; transition?: Transition; design?: DesignLayer[] }
 export type ImageItem = Placed & { kind: 'image'; media: string; effects: EffectKind[]; transition?: Transition }
@@ -118,6 +122,12 @@ export type EditDocument = {
   thumbs?: Thumb[]
   /** Lines waiting to be recorded. */
   lines?: Line[]
+  /** Spoken words that show as a card, where caption lines break, and how each kind of card looks here. */
+  moments?: Moment[]
+  breaks?: Break[]
+  cards?: Cards
+  /** Font files this edit uses besides the ones on the computer. */
+  fonts?: OwnFont[]
   createdAt: number
   updatedAt: number
 }
@@ -281,6 +291,9 @@ export function sourceToTimeline(doc: EditDocument, mediaId: string, range: Rang
  */
 const clipWordCache = new WeakMap<object, { cues: readonly CaptionCue[]; language?: string; words: CaptionWord[] }>()
 
+/** Where each word of the timeline is said in its file. */
+const wordSources = new WeakMap<CaptionWord, { media: string; start: number; end: number }>()
+export const wordSource = (word: CaptionWord) => wordSources.get(word)
 /** The words of a track's footage as they sit on the edited timeline. */
 export function trackWords(doc: EditDocument, track: string): CaptionWord[] {
   const words: CaptionWord[] = []
@@ -300,7 +313,10 @@ export function trackWords(doc: EditDocument, track: string): CaptionWord[] {
       if (middle < range.start || middle >= range.end) continue
       const start = timelineAt(clip, Math.max(word.start, range.start))
       const finish = timelineAt(clip, Math.min(word.end, range.end))
-      if (finish - start >= 0.02) mine.push({ text: word.text, start, end: finish })
+      if (finish - start < 0.02) continue
+      const said = { text: word.text, start, end: finish }
+      wordSources.set(said, { media: media.id, start: word.start, end: word.end })
+      mine.push(said)
     }
     clipWordCache.set(clip, { cues, language: media.language, words: mine })
     words.push(...mine)
@@ -315,11 +331,18 @@ export function trackWords(doc: EditDocument, track: string): CaptionWord[] {
 export function trackCaptions(doc: EditDocument, track: string, perLine = 6): CaptionCue[] {
   const lines: CaptionCue[] = []
   let group: CaptionWord[] = []
+  let moment: Moment | undefined
+  const marked = !!(doc.moments?.length || doc.breaks?.length)
   const flush = () => {
     if (group.length) lines.push({ start: group[0].start, end: group[group.length - 1].end, text: group.map(word => word.text.trim()).join(' '), words: group })
     group = []
   }
   for (const word of trackWords(doc, track)) {
+    if (marked) {
+      const said = wordSource(word), now = momentOf(doc, said)
+      if (now !== moment || breaksAt(doc, said)) flush()
+      moment = now
+    }
     if (isWholeCaption(word)) {
       flush()
       lines.push({ start: word.start, end: word.end, text: word.text.trim(), words: [word] })
@@ -384,7 +407,7 @@ export function updateText(doc: EditDocument, id: string, patch: Partial<Pick<Te
   const length = Math.max(0.2, patch.length ?? item.length)
   const others = laneItems(doc, item.track, 'text').filter(other => other.id !== id)
   const start = patch.start === undefined ? item.start : freeStart(others, length, Math.max(0, patch.start))
-  const next: TextItem = { ...item, start, length, text: (patch.text ?? item.text).slice(0, MAX_TEXT) }
+  const next: TextItem = { ...item, start, length, text: (patch.text ?? item.text).slice(0, MAX_TEXT), ...(item.by && patch.text !== undefined && patch.text !== item.text ? { by: { ...item.by, own: true } } : {}) }
   return touch(doc, { items: doc.items.map(other => other.id === id ? next : other) })
 }
 
@@ -581,7 +604,9 @@ export function fixCue(doc: EditDocument, mediaId: string, line: Range, text: st
 }
 
 export const setEditName = (doc: EditDocument, name: string) => touch(doc, { name: cleanEditName(name) || doc.name })
-export const setFormat = (doc: EditDocument, format: EditFormat) => format === doc.format ? doc : touch(doc, { format })
+/** Changes the shape of the frame. What a style placed moves to where it belongs in the new shape; the rest stays. */
+export const setFormat = (doc: EditDocument, format: EditFormat) =>
+  format === doc.format ? doc : touch(doc, { format, items: doc.items.map(item => item.by ? arranged({ ...doc, format }, item) : item) })
 
 // ----------------------------------------------------------------- saving
 
@@ -651,7 +676,8 @@ function parseItem(value: unknown, media: ReadonlyMap<string, Media>, tracks: Re
   const item = value as Record<string, unknown>
   if (typeof item.id !== 'string' || !/^i\d{1,9}$/.test(item.id) || typeof item.track !== 'string' || !tracks.has(item.track)) return null
   if (!finite(item.start) || !finite(item.length) || item.start < 0 || item.length < MIN_ITEM || item.start > 86_400 * 2 || item.length > 86_400 * 2) return null
-  const base = { id: item.id, track: item.track, start: item.start, length: item.length, ...(typeof item.link==="string"&&/^[a-zA-Z0-9-]{1,64}$/.test(item.link)?{link:item.link}:{}), ...(item.props == null ? {} : {props: properties(item.props)}) }
+  const by = readBy(item.by)
+  const base = { id: item.id, track: item.track, start: item.start, length: item.length, ...(typeof item.link==="string"&&/^[a-zA-Z0-9-]{1,64}$/.test(item.link)?{link:item.link}:{}), ...(item.props == null ? {} : {props: properties(item.props)}), ...(by ? { by } : {}) }
   if (item.kind === 'text') return { ...base, kind: 'text', text: text(item.text, MAX_TEXT) }
   if (item.kind === 'shape') {
     const fill = parsePaint(item.fill)
@@ -691,7 +717,7 @@ export type ParsedEdit = { doc: EditDocument | null; dropped: number }
 export function parseEditReport(raw: string | null): ParsedEdit {
   try {
     const data = JSON.parse(raw ?? 'null') as Record<string, unknown> | null
-    if (!data || (data.version !== EDIT_VERSION && data.version !== 3 && data.version !== 2) || typeof data.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(data.id)) return { doc: null, dropped: 0 }
+    if (!data || ![2, 3, 4, EDIT_VERSION].includes(data.version as number) || typeof data.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(data.id)) return { doc: null, dropped: 0 }
     if (!Array.isArray(data.media) || !Array.isArray(data.tracks) || !Array.isArray(data.items) || data.items.length > MAX_EDIT_ITEMS) return { doc: null, dropped: 0 }
     const media = new Map<string, Media>()
     for (const entry of data.media.slice(0, MAX_EDIT_MEDIA)) { const parsed = parseMedia(entry); if (parsed && !media.has(parsed.id)) media.set(parsed.id, parsed) }
@@ -724,7 +750,9 @@ export function parseEditReport(raw: string | null): ParsedEdit {
       }
     }
     const [post, thumbs, lines] = [parsePost(data.post), parseThumbs(data.thumbs), parseLines(data.lines)]
+    const [moments, breaks, cards, fonts] = [readMoments(data.moments, media), readBreaks(data.breaks, media), readCards(data.cards), readFonts(data.fonts)]
     const doc: EditDocument = {
+      ...(moments && { moments }), ...(breaks && { breaks }), ...(cards && { cards }), ...(fonts && { fonts }),
       ...(post && { post }), ...(thumbs && { thumbs }), ...(lines && { lines }),
       ...(markers.length ? { markers: markers.sort((a, b) => a.at - b.at) } : {}),
       version: EDIT_VERSION, id: data.id, name: cleanEditName(text(data.name, 400)) || 'Untitled edit',

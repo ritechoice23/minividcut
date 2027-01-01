@@ -291,3 +291,12 @@
 .edits-view .edit-inspect .caption-group .ui-slider { grid-template-columns: minmax(0, 1fr) auto; row-gap: 7px; }
 .edits-view .edit-inspect .caption-group .ui-slider .ui-value { grid-column: 2; }
 .edits-view .edit-inspect .caption-group .ui-slider input { grid-column: 1 / -1; grid-row: 2; }
+.style-shapes { display: flex; align-items: flex-end; gap: 8px; }
+.style-shapes > :first-child { flex: 256; min-width: 0; }
+.style-shapes > :last-of-type { flex: 81; min-width: 0; }
+.style-shapes .style-sample { width: 100%; height: auto; aspect-ratio: auto; }
+.style-fixed { display: grid; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--ui-line); }
+.style-fixed-head { display: flex; align-items: center; gap: 6px; }
+.style-fixed-head input, .style-fixed-head b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.line-card { display: grid; gap: 8px; }
+.line-card-field { display: grid; gap: 4px; font-size: 12px; }

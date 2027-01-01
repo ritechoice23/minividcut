@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { captionMap, paint } from './edit-canvas.ts'
+import type { EditFormat } from './edit-doc'
 import type { Recipe } from './edit-styles'
+import { loadFonts } from './styles/fonts'
 import { styleSample, type Sample } from './style-sample.ts'
 
 const loaded = new Map<string, Promise<HTMLImageElement>>()
@@ -35,7 +37,7 @@ export function SampleCanvas({ sample, playing, onStop, width = 480 }: { sample:
     let gone = false
     let frame = 0
     const stop = () => { cancelAnimationFrame(frame); gone = true; ended.current?.() }
-    void Promise.all([...sample.pictures].map(async ([id, url]) => [id, await picture(url)] as const)).then(entries => {
+    void loadFonts(sample.doc).then(() => Promise.all([...sample.pictures].map(async ([id, url]) => [id, await picture(url)] as const))).then(entries => {
       const context = canvas.current?.getContext('2d', { alpha: false })
       if (gone || !context) return
       const images = new Map(entries)
@@ -57,8 +59,8 @@ export function SampleCanvas({ sample, playing, onStop, width = 480 }: { sample:
 }
 
 /** A style shown on its own scene. */
-export function StyleSample({ recipe, playing, onStop }: { recipe: Recipe; playing: boolean; onStop?: () => void }) {
-  const sample = useMemo(() => styleSample(recipe), [recipe])
+export function StyleSample({ recipe, playing, onStop, format }: { recipe: Recipe; playing: boolean; onStop?: () => void; format?: EditFormat }) {
+  const sample = useMemo(() => styleSample(recipe, format), [recipe, format])
   return <SampleCanvas sample={sample} playing={playing} onStop={onStop} />
 }
 

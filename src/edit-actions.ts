@@ -22,7 +22,8 @@ import { DEFAULT_FREEZE, freezeFrame, MAX_FREEZE } from './edit-retime.ts'
 import { addLayer, addShape, effectAmount, enableEffect, moveEffect, separateAudio, updateLayer, updateShape, SHAPE_DEFAULTS } from './edit-elements.ts'
 import { MARK_STATES, type MarkState } from './shared/marks.ts'
 import { addMarker, clearMarkers, markerNear, markersOf, removeMarker, rippleRemove, setMarkerState, updateMarker } from './edit-markers.ts'
-import { findStyle, ownStyles, recipes, styleDraft, type Group } from './edit-styles.ts'
+import { breakLines, CARD_KINDS, CARD_PLACES, cardText, showWordsAs, trackCards } from './styles/moments.ts'
+import { findStyle, isTitle, ownStyles, recipes, styleDraft, styleGroups, type Group } from './edit-styles.ts'
 import { CAPTION_CASES, CAPTION_EMPHASIS, CAPTION_MOTIONS, withCaptionStyle } from './edit-caption-look.ts'
 import { stickers, ALIGNS, BEHIND, captions, FONTS, WEIGHTS, filters, MASK_SHAPES, ranges, titles, type Mask, type MaskShape, type Numeric, type Props } from './edit-properties.ts'
 import { GRAPHICS, graphicOf } from './edit-graphics.ts'
@@ -188,7 +189,9 @@ const itemParams: readonly Param[] = [
   { name: 'scene', type: 'number', hint: 'Or its scene number', optional: true, min: 1 },
 ]
 const trackParam: Param = { name: 'track', type: 'text', hint: 'Track number (1 is the bottom track) or its name', optional: true }
-const STYLE_PARTS = ['Colour', 'Transitions', 'Captions', 'Titles'] as const
+/** The installed fonts, and those this edit has from files. */
+const fontsOf = (doc: EditDocument) => [...FONTS, ...(doc.fonts ?? []).map(font => font.name)]
+const STYLE_PARTS = ['Colour', 'Transitions', 'Captions', 'Titles', 'Cards', 'Fixed items'] as const
 /** Captions have an action of their own. */
 const numeric = (Object.keys(ranges) as Numeric[]).filter(name => !name.startsWith('caption'))
 
@@ -458,6 +461,22 @@ export const ACTIONS: readonly ActionDef[] = [
     },
   },
   {
+    id: 'show-words-as', label: 'Show spoken words as a card', group: 'Text', keywords: 'scripture verse bible big word number card emphasis',
+    description: 'Shows what is said between two moments as a card in place of the normal caption: a big word, a big number, or Scripture with its reference on a label. “normal” makes it a caption again. A card follows its words through every cut.',
+    params: [{ name: 'from', type: 'number', hint: 'Second where the first of the words is said', min: 0 }, { name: 'to', type: 'number', hint: 'Second where the last of them ends', min: 0 },
+      choose('as', 'What to show them as', ['word', 'number', 'scripture', 'normal']), { name: 'reference', type: 'text', hint: 'For Scripture: the reference as it was said, such as Psalm 23:1', optional: true },
+      { name: 'shown', type: 'text', hint: 'For a word or number: how it is written, such as 2027. Never for Scripture', optional: true }, choose('place', 'Another place than the style gives it', CARD_PLACES, true)],
+    run: (ctx, args) => showWordsAs(ctx.doc, num(args, 'from'), num(args, 'to'), {
+      as: oneOf(args, 'as', [...CARD_KINDS, 'normal']), ...(has(args, 'reference') ? { head: str(args, 'reference') } : {}), ...(has(args, 'shown') ? { shown: str(args, 'shown') } : {}), ...(has(args, 'place') ? { place: oneOf(args, 'place', CARD_PLACES) } : {}),
+    }),
+  },
+  {
+    id: 'break-lines', label: 'Start a new caption line', group: 'Text', keywords: 'captions split wrap join',
+    description: 'Begins a new caption line at the word said at a moment, or joins it to the line before again.',
+    params: [at('Second where the word is said; the playhead when left out'), { name: 'join', type: 'flag', hint: 'true to take the break away', optional: true }],
+    run: (ctx, args) => breakLines(ctx.doc, [num(args, 'at', ctx.time)], flag(args, 'join', false)),
+  },
+  {
     id: 'set-title-style', label: 'Set the title style', group: 'Text', needs: 'text', keywords: 'font look bold',
     description: 'Give a text item one of the title looks.', params: [...itemParams, choose('style', 'Title style', titles)],
     run: (ctx, args) => {
@@ -468,7 +487,7 @@ export const ACTIONS: readonly ActionDef[] = [
   {
     id: 'set-typography', label: 'Style the lettering', group: 'Text', needs: 'text', keywords: 'font weight italic spacing align outline box background stroke',
     description: 'Change how a text looks: font, weight, italic, alignment, letter spacing, an outline, and a box behind the words. Only what is given changes. Use boxOpacity 0 for no box and outline 0 for no outline.',
-    params: [...itemParams, choose('font', 'Font', FONTS, true), choose('weight', 'Weight', WEIGHTS, true), choose('align', 'Alignment', ALIGNS, true), { name: 'italic', type: 'flag', hint: 'Slanted letters', optional: true },
+    params: [...itemParams, { name: 'font', type: 'text', hint: `One of ${FONTS.join(', ')}, or a font from a file that the edit lists`, optional: true }, choose('weight', 'Weight', WEIGHTS, true), choose('align', 'Alignment', ALIGNS, true), { name: 'italic', type: 'flag', hint: 'Slanted letters', optional: true },
       { name: 'tracking', type: 'number', hint: 'Letter spacing, -10 to 50', optional: true, min: -10, max: 50 }, { name: 'outline', type: 'number', hint: 'Outline width, 0 to 30', optional: true, min: 0, max: 30 },
       { name: 'outlineColor', type: 'text', hint: 'Outline colour (#rrggbb or a name)', optional: true }, { name: 'boxOpacity', type: 'number', hint: 'How solid the box behind the words is, 0 to 100', optional: true, min: 0, max: 100 },
       { name: 'boxColor', type: 'text', hint: 'Box colour (#rrggbb or a name)', optional: true }, { name: 'color', type: 'text', hint: 'Letter colour (#rrggbb or a name)', optional: true }],
@@ -476,7 +495,7 @@ export const ACTIONS: readonly ActionDef[] = [
       const item = targetItem(ctx, args)
       if (!isText(item)) fail('That works on a text item.')
       const next: Record<string, unknown> = {}
-      if (has(args, 'font')) next.font = oneOf(args, 'font', FONTS)
+      if (has(args, 'font')) next.font = oneOf(args, 'font', fontsOf(ctx.doc))
       if (has(args, 'weight')) next.weight = oneOf(args, 'weight', WEIGHTS)
       if (has(args, 'align')) next.align = oneOf(args, 'align', ALIGNS)
       if (has(args, 'italic')) next.italic = flag(args, 'italic', false) || undefined
@@ -515,19 +534,18 @@ export const ACTIONS: readonly ActionDef[] = [
   },
   {
     id: 'apply-style', label: 'Apply an edit style', group: 'Picture', keywords: 'look template preset theme',
-    description: `Dress the whole edit, or one shot when it is given, in an edit style: colour, transitions, captions and the look of titles together. Built in: ${recipes.map(recipe => recipe.name).join(', ')}. The person's own styles work by their name too. It does not cut unless pacing is on.`,
+    description: `Dress the whole edit, or one shot when it is given, in an edit style: colour, transitions, captions, the look of titles and cards, and what the style shows in every video such as a corner tag. It works on tall and wide video and never changes the shape. Built in: ${recipes.map(recipe => recipe.name).join(', ')}. The person's own styles work by their name too. It does not cut unless pacing is on.`,
     params: [{ name: 'style', type: 'text', hint: 'Name of the style' }, { name: 'item', type: 'text', hint: 'Only this shot', optional: true },
       choose('only', 'Just one part of the style', STYLE_PARTS, true),
-      { name: 'pacing', type: 'flag', hint: 'Also shorten silent shots to the pace of the style', optional: true }, { name: 'shape', type: 'flag', hint: 'Also turn the edit vertical when the style is vertical', optional: true }],
+      { name: 'pacing', type: 'flag', hint: 'Also shorten silent shots to the pace of the style', optional: true }],
     run: (ctx, args) => {
       const name = str(args, 'style')
       const recipe = findStyle(name) ?? fail(`There is no style called “${name}”. There are: ${[...ownStyles(), ...recipes].map(entry => entry.name).join(', ')}.`)
       const only = has(args, 'only') ? oneOf(args, 'only', STYLE_PARTS) : undefined
       const shot = has(args, 'item') ? visualTarget(ctx, args) : undefined
       if (!ctx.doc.items.some(isVisual)) fail('Put footage on the timeline first.')
-      const picks: Group[] = only ? [only === 'Colour' ? 'Color' : only] : ['Transitions', 'Color', 'Captions', ...(!shot && ctx.doc.items.some(entry => entry.kind === 'text' && !entry.props?.sticker) ? ['Titles' as const] : [])]
+      const picks: Group[] = only ? [only === 'Colour' ? 'Color' : only] : ['Transitions', 'Color', 'Captions', ...(!shot && ctx.doc.items.some(isTitle) ? ['Titles' as const] : []), ...(!shot ? styleGroups(ctx.doc, recipe).filter(group => group === 'Fixed items' || group === 'Cards') : [])]
       if (!shot && flag(args, 'pacing', false)) picks.push('Pacing')
-      if (!shot && flag(args, 'shape', false) && recipe.portrait) picks.push('Portrait')
       return { ...styleDraft(ctx.doc, recipe, picks, undefined, shot && new Set([shot.id])), updatedAt: Date.now() }
     },
   },
@@ -554,7 +572,7 @@ export const ACTIONS: readonly ActionDef[] = [
         if (value < min || value > max) fail(`${name} goes from ${min} to ${max}.`)
         patch[key] = key === 'captionWords' ? Math.round(value) : value
       }
-      const lists = { letters: ['captionCase', CAPTION_CASES], font: ['captionFont', FONTS], weight: ['captionWeight', WEIGHTS], emphasis: ['captionEmphasis', CAPTION_EMPHASIS], motion: ['captionMotion', CAPTION_MOTIONS] } as const
+      const lists = { letters: ['captionCase', CAPTION_CASES], font: ['captionFont', fontsOf(ctx.doc)], weight: ['captionWeight', WEIGHTS], emphasis: ['captionEmphasis', CAPTION_EMPHASIS], motion: ['captionMotion', CAPTION_MOTIONS] } as const
       for (const [name, [key, list]] of Object.entries(lists)) if (has(args, name)) patch[key] = oneOf(args, name, list as readonly string[])
       for (const [name, key] of Object.entries({ color: 'captionColor', accent: 'captionAccent', outlineColor: 'captionOutlineColor', boxColor: 'captionBoxColor' })) if (has(args, name)) patch[key] = colour(args, name)
       if (has(args, 'italic')) patch.captionItalic = flag(args, 'italic', true)
@@ -1036,6 +1054,9 @@ export function timelineSummary(ctx: ActionContext): string {
       lines.push(`  ${item.id} ${item.kind}${scene} ${detail} ${sec(item.start)}-${sec(item.start + item.length)}${effects}${state ? ` (${state})` : ''}${ctx.selection.includes(item.id) ? ' [selected]' : ''}`)
     }
   })
+  const cards = doc.tracks.filter(track => !track.hidden).flatMap(track => trackCards(doc, track.id))
+  if (cards.length) lines.push(`Cards for spoken words: ${cards.slice(0, 40).map(cue => `${cue.card.as} ${sec(cue.start)}-${sec(cue.end)} "${cardText(cue.card, cue.text).replace('\n', ' | ').slice(0, 80)}"`).join('; ')}`)
+  if (doc.fonts?.length) lines.push(`Fonts from files: ${doc.fonts.map(font => font.name).join(', ')}`)
   if (doc.markers?.length) lines.push('Markers: ' + doc.markers.map(marker => `${marker.id} at ${sec(marker.at)}${marker.label ? ` "${marker.label}"` : ''}${marker.state ? ` (${marker.state})` : ''}`).join('; '))
   if (doc.media.length) lines.push('Media: ' + doc.media.map(entry => `${entry.id} ${entry.kind} "${entry.name}" ${sec(entry.duration)}`).join('; '))
   return lines.join('\n')

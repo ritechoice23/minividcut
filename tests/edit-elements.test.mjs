@@ -27,11 +27,11 @@ test('shapes and layers share the overlay lane, survive saving, and never overla
   assert.equal(addLayer(d, 'sparkle', { track: 't1', start: 0 }), null)
 })
 
-test('older saved edits (version 3) open unchanged as version 4', () => {
+test('older saved edits (version 3) open unchanged in the newest version', () => {
   const d = fixture()
   const old = { ...JSON.parse(serializeEdit(d)), version: 3 }
   const loaded = parseEdit(JSON.stringify(old))
-  assert.equal(loaded.version, 4)
+  assert.equal(loaded.version, EDIT_VERSION)
   assert.deepEqual(loaded.items, d.items)
 })
 

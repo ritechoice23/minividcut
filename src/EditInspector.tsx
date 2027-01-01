@@ -12,7 +12,9 @@ import { graphicOf } from './edit-graphics'
 import { SpeedPoints } from './edits/SpeedPoints'
 import { RemoveBackground } from './edits/RemoveBackground'
 import { speedText } from './edit-time'
-import { titleLetters } from './edit-title-styles'
+import { titleLetters, titleLook, titleSize } from './edit-title-styles'
+import { fontLabel, type OwnFont } from './styles/font-names'
+import { OwnFontButton } from './styles/OwnFontButton'
 import { ALIGNS, FONTS, MASK_SHAPES, WEIGHTS, ranges, titles, type Chroma, type Mask, type Numeric, type Props } from './edit-properties'
 
 /** The tab stays the same from one item to the next, wherever that item has it. */
@@ -61,7 +63,7 @@ export function EditInspector({
   show, several,
   look,
   hear,
-  act,
+  act, onFont,
 }: {
   doc: EditDocument
   tab: InspectorTab
@@ -78,6 +80,8 @@ export function EditInspector({
   look: (name: string) => void
   /** Plays a few seconds of this item's sound as an export would, with or without noise reduction. */
   hear?: (enhance: boolean) => Promise<void>
+  /** Adds a font file to the edit and gives it to this text. */
+  onFont?: (font: OwnFont) => void
   /** Runs an editor action, so timing tools that cut the item go through the same path as the toolbar and the assistant. */
   act?: (id: string, args?: Record<string, string | number | boolean>) => boolean
 }) {
@@ -155,8 +159,12 @@ export function EditInspector({
       {tab === 'Text' && item.kind === 'text' && (
         <>
           {!p.sticker && choice('title', 'Style', titles)}
-          {choice('font', 'Font', FONTS, own.font)}
-          {slider('size', 'Size')}
+          <Choice label="Font" value={p.font ?? own.font} options={[...FONTS, ...(doc.fonts ?? []).map(font => font.name)].map(value => ({ value, label: fontLabel(value) }))} onChange={font => update({ font })} />
+          {onFont && <OwnFontButton onFont={onFont} />}
+          {titleLook(p.title).card && !p.sticker && <p className="edit-hint">{titleLook(p.title).card!.head ? 'The first line of the text stands apart from the lines under it. ' : ''}Box color sets its label and lines.</p>}
+          {p.size === undefined && titleLook(p.title).card
+            ? <Slider label="Size" shown={String(Math.round(titleSize(p, doc.format)))} min={ranges.size[0]} max={ranges.size[1]} step={1} value={titleSize(p, doc.format)} onCommit={finish} onChange={size => update({ size }, item.id + 'size')} />
+            : slider('size', 'Size')}
           {color('color', 'Text color')}
           {!p.sticker && <fieldset><legend>Letters</legend>
             {choice('weight', 'Weight', WEIGHTS, own.weight)}
@@ -168,7 +176,7 @@ export function EditInspector({
             {slider('outline', 'Outline')}
             {!!(p.outline || p.keys?.outline) && color('outlineColor', 'Outline color')}
             {slider('boxOpacity', 'Box')}
-            {!!(p.boxOpacity || p.keys?.boxOpacity) && color('boxColor', 'Box color')}
+            {!!(p.boxOpacity || p.keys?.boxOpacity || titleLook(p.title).card) && color('boxColor', 'Box color')}
           </fieldset>}
         </>
       )}

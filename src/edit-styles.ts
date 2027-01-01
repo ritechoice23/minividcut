@@ -7,17 +7,22 @@ import {
   rippleDelete,
   trackWords,
   type EditDocument,
+  type Item,
   type TransitionKind,
   type EffectKind,
   EFFECTS, MAX_TRANSITION, MIN_TRANSITION, TRANSITIONS,
 } from './edit-doc.ts'
 import { CAPTION_SETTINGS, withCaptionStyle } from './edit-caption-look.ts'
-import { captions, filters, properties, titles, type Props } from './edit-properties.ts'
-import { titleDrop } from './edit-title-styles.ts'
+import { captions, filters, properties, ranges, titles, type Props } from './edit-properties.ts'
+import { titleDrop, titleLook } from './edit-title-styles.ts'
 import { lockedChange } from './edit-render.ts'
+import { FILE_NAME, isFixed, MAX_FIXED, readFixed, styleFile, withFixed, type Fixed } from './styles/fixed.ts'
+import { isOwnFont, MAX_OWN_FONTS, withFonts, type OwnFont } from './styles/font-names.ts'
+import { readCards, type Cards } from './styles/moments.ts'
+import { sizeFor } from './styles/place.ts'
 
 export type Recipe = {
-  version:1
+  version: 2
   name: string
   category: string
   shot: number
@@ -26,7 +31,6 @@ export type Recipe = {
   filter: string
   title: string
   caption: string
-  portrait?: boolean
   /** Cuts are nudged onto the beat of the music when its beats can be found. */
   beats?: boolean
   /** Total length in seconds to aim for when nobody asks for one. */
@@ -44,6 +48,15 @@ export type Recipe = {
   blend?: number
   /** The style whose picture a saved one is shown with. */
   art?: string
+  /** What shows in every video: a tag in a corner, a logo, a name. */
+  fixed?: Fixed[]
+  /** How spoken words look that show as a card. */
+  cards?: Cards
+  /** Font files the style brings. */
+  fonts?: { name: string; file: string }[]
+  /** Where an own style is kept: the name of its folder, and that folder on this computer. */
+  id?: string
+  folder?: string
 }
 const extras: Record<string, Partial<Recipe>> = {
   'Travel film': { beats: true, total: 30, closing: true, effect: 'vignette' },
@@ -73,27 +86,27 @@ export const recipes: Recipe[] = [
   ['Fast cuts', 'Social', 1.5, 'quick-zoom', 'Vivid', 'Bold', 'Bold yellow'],
   ['Quiet moments', 'Travel', 10, 'crossfade', 'Faded film', 'Editorial', 'Minimal'],
   ['Podcast studio', 'Story', 15, 'crossfade', 'Nordic', 'Lower third', 'Highlight'],
-  ['Vertical pop', 'Social', 3, 'swipe', 'Vivid', 'Highlight', 'Word by word', true],
+  ['Vertical pop', 'Social', 3, 'swipe', 'Vivid', 'Highlight', 'Word by word'],
   ['Talking head', 'Story', 20, 'crossfade', 'Airy', 'Lower third', 'Soft box'],
   ['Product showcase', 'Social', 4, 'iris', 'Deep sea', 'Callout', 'Minimal'],
   ['Educational tutorial', 'Story', 30, 'push', 'Airy', 'Typewriter', 'Soft box'],
   ['Gameplay montage', 'Social', 3, 'quick-zoom', 'Vivid', 'Motion', 'Bold yellow'],
-  ['Motivational speech', 'Social', 5, 'blur', 'Amber', 'Bold', 'Highlight', true],
+  ['Motivational speech', 'Social', 5, 'blur', 'Amber', 'Bold', 'Highlight'],
   ['Sunday message', 'Story', 14, 'crossfade', 'Honey', 'Lower third', 'Big caps'],
   ['Kitchen story', 'Travel', 4, 'cover', 'Fresh food', 'Journal', 'Paper label'],
   ['Street interview', 'Story', 9, 'none', 'Crisp', 'Highlight', 'Marker'],
   ['News update', 'Story', 8, 'swipe', 'Clean white', 'Lower third', 'News bar'],
   ['Old tape', 'Travel', 6, 'flash', 'Drive-in', 'Typewriter', 'Typewriter'],
   ['Night drive', 'Travel', 5, 'blur', 'Neon night', 'Motion', 'Neon'],
-  ['Workout', 'Social', 2.5, 'quick-zoom', 'Low key', 'Bold', 'One big word', true],
+  ['Workout', 'Social', 2.5, 'quick-zoom', 'Low key', 'Bold', 'One big word'],
   ['Wedding day', 'Story', 7, 'crossfade', 'Peach', 'Editorial', 'Cinema'],
   ['Dark trailer', 'Story', 5, 'dip-black', 'Storm', 'Editorial', 'Cinema'],
   ['Birthday party', 'Social', 3.5, 'heart', 'Candy shop', 'Callout', 'Comic'],
   ['House tour', 'Travel', 7, 'doors', 'Airy', 'Editorial', 'Minimal'],
   ['Bedtime tale', 'Story', 10, 'iris', 'Dusk', 'Journal', 'Soft pastel'],
-].map(([name, category, shot, transition, filter, title, caption, portrait]) => ({
+].map(([name, category, shot, transition, filter, title, caption]) => ({
   ...extras[String(name)],
-  version:1,
+  version: 2 as const,
   name: String(name),
   category: String(category),
   shot: Number(shot),
@@ -101,42 +114,82 @@ export const recipes: Recipe[] = [
   filter: String(filter),
   title: String(title),
   caption: String(caption),
-  portrait: !!portrait,
 }))
 
-/** A saved or shared style, with only what can be used of it; nothing when it is not a style. */
-export function readRecipe(raw: unknown): Recipe | null {
+/** What the parts of a saved style are called when one of them cannot be used. */
+const PARTS: Record<string, string> = {
+  shot: 'pace', transition: 'transition', filter: 'color look', title: 'title style', caption: 'caption style', total: 'length', effect: 'effect', captionSet: 'caption settings',
+  titleSet: 'title settings', intensity: 'color strength', blend: 'transition length', fixed: 'fixed items', cards: 'cards', fonts: 'fonts',
+}
+/**
+ * A saved or shared style, with only what can be used of it; nothing when it is not a style. A setting that
+ * cannot be read does not take the rest with it: it is left out, and `left` names it for the person.
+ */
+export function readStyle(raw: unknown): { recipe: Recipe; left: string[] } | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
   const name = typeof r.name === 'string' ? r.name.trim() : ''
+  if ((r.version !== 1 && r.version !== 2) || !name || name.length > 60) return null
+  // Something else that happens to have a name and a version is not a style.
+  if (!['shot', 'transition', 'filter', 'title', 'caption', 'fixed'].some(key => key in r)) return null
+  const left = new Set<string>()
+  const or = <T,>(key: string, value: T | undefined, otherwise: T): T => { if (value === undefined && key in r) left.add(PARTS[key]); return value ?? otherwise }
   const between = (value: unknown, min: number, max: number) => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max ? value : undefined
-  const shot = between(r.shot, 0.5, 30)
-  if (r.version !== 1 || !name || name.length > 60 || shot === undefined) return null
-  if (typeof r.filter !== 'string' || (r.filter && !Object.hasOwn(filters, r.filter))) return null
-  if (typeof r.title !== 'string' || !titles.includes(r.title) || typeof r.caption !== 'string' || !captions.includes(r.caption)) return null
-  if (r.transition !== 'none' && !TRANSITIONS.some(entry => entry.kind === r.transition)) return null
-  const set = (value: unknown, own: (key: string) => boolean): Props | undefined => {
+  const maybe = (key: string, min: number, max: number) => { const value = between(r[key], min, max); if (value === undefined && r[key] !== undefined) left.add(PARTS[key]); return value }
+  const named = (value: unknown, known: (name: string) => boolean) => typeof value === 'string' && known(value) ? value : undefined
+  const set = (key: 'captionSet' | 'titleSet', own: (key: string) => boolean): Props | undefined => {
+    const value = r[key]
     if (!value || typeof value !== 'object') return undefined
     const kept: Props = {}
-    // One setting that no longer fits must not take the others with it.
-    for (const [key, entry] of Object.entries(value)) if (own(key)) try { Object.assign(kept, properties({ [key]: entry })) } catch { /* left out */ }
+    for (const [setting, entry] of Object.entries(value)) try { if (!own(setting)) throw Error('Not a setting of it'); Object.assign(kept, properties({ [setting]: entry })) } catch { left.add(PARTS[key]) }
     return Object.keys(kept).length ? kept : undefined
   }
   // Styles saved before these were kept with them take them from the style they came from.
   const from = recipes.find(entry => entry.transition === r.transition && entry.caption === r.caption && entry.title === r.title)
-  const old = !('art' in r) && !('own' in r) ? from : undefined
+  const old = r.version === 1 && !('art' in r) && !('own' in r) ? from : undefined
+  const effect = EFFECTS.find(entry => entry.kind === r.effect)?.kind
+  if (r.effect && !effect) left.add(PARTS.effect)
+  const fixed = Array.isArray(r.fixed) ? r.fixed.slice(0, MAX_FIXED).flatMap(entry => { const item = readFixed(entry); if (!item) left.add(PARTS.fixed); return item ? [item] : [] }) : []
   const recipe: Recipe = {
-    version: 1, name, category: 'Saved', shot, transition: r.transition as Recipe['transition'], filter: r.filter, title: r.title, caption: r.caption, portrait: r.portrait === true,
+    version: 2, name, category: 'Saved',
+    shot: or('shot', between(r.shot, 0.5, 30), 5),
+    transition: or('transition', named(r.transition, kind => kind === 'none' || TRANSITIONS.some(entry => entry.kind === kind)) as Recipe['transition'] | undefined, 'none'),
+    filter: or('filter', named(r.filter, look => !look || Object.hasOwn(filters, look)), ''),
+    title: or('title', named(r.title, look => titles.includes(look)), 'Bold'),
+    caption: or('caption', named(r.caption, look => captions.includes(look)), 'Highlight'),
     beats: typeof r.beats === 'boolean' ? r.beats : old?.beats,
     closing: typeof r.closing === 'boolean' ? r.closing : old?.closing,
-    total: between(r.total, 5, 600) ?? old?.total,
-    effect: EFFECTS.find(entry => entry.kind === r.effect)?.kind ?? old?.effect,
-    captionSet: set(r.captionSet, key => (CAPTION_SETTINGS as readonly string[]).includes(key)),
-    titleSet: set(r.titleSet, key => TITLE_SETTINGS.includes(key)),
-    intensity: between(r.intensity, 0, 100), blend: between(r.blend, MIN_TRANSITION, MAX_TRANSITION),
+    total: maybe('total', 5, 600) ?? old?.total,
+    effect: effect ?? old?.effect,
+    captionSet: set('captionSet', key => (CAPTION_SETTINGS as readonly string[]).includes(key)),
+    titleSet: set('titleSet', key => TITLE_SETTINGS.includes(key)),
+    intensity: maybe('intensity', 0, 100), blend: maybe('blend', MIN_TRANSITION, MAX_TRANSITION),
+    fixed: fixed.length ? fixed.filter((entry, at) => fixed.findIndex(other => other.id === entry.id) === at) : undefined,
+    cards: readCards(r.cards, () => left.add(PARTS.cards)),
+    fonts: readFiles(r.fonts, () => left.add(PARTS.fonts)),
     art: typeof r.art === 'string' && r.art.length <= 60 ? r.art : from?.name,
   }
-  return Object.fromEntries(Object.entries(recipe).filter(([, value]) => value !== undefined)) as Recipe
+  return { recipe: Object.fromEntries(Object.entries(recipe).filter(([, value]) => value !== undefined)) as Recipe, left: [...left] }
+}
+export const readRecipe = (raw: unknown): Recipe | null => readStyle(raw)?.recipe ?? null
+function readFiles(raw: unknown, left: () => void): Recipe['fonts'] {
+  if (!Array.isArray(raw)) return undefined
+  const fonts = raw.slice(0, MAX_OWN_FONTS).flatMap(entry => {
+    const { name, file } = (entry ?? {}) as Record<string, unknown>
+    if (typeof name === 'string' && isOwnFont(name) && typeof file === 'string' && FILE_NAME.test(file) && /\.(ttf|otf|woff2)$/i.test(file)) return [{ name, file }]
+    left()
+    return []
+  })
+  return fonts.length ? fonts : undefined
+}
+/** The fonts of a style as an edit keeps them, once the style has a folder. */
+export const fontsOf = (recipe: Recipe): OwnFont[] => recipe.folder ? (recipe.fonts ?? []).map(font => ({ name: font.name, path: styleFile(recipe.folder!, font.file) })) : []
+/** The names of the files a style needs. */
+export const styleFiles = (recipe: Recipe): string[] => [...new Set((recipe.fixed ?? []).flatMap(entry => entry.kind === 'picture' ? [entry.file] : []).concat((recipe.fonts ?? []).map(font => font.file)))]
+/** What is written to the file of a style. Where it is kept is not part of it. */
+export function writeStyle(recipe: Recipe): string {
+  const { id: _id, folder: _folder, category: _category, ...kept } = recipe
+  return JSON.stringify(kept, null, 2)
 }
 /** What a style may set on a title besides its look. */
 const TITLE_SETTINGS = ['font', 'weight', 'italic', 'size', 'color', 'align', 'tracking', 'outline', 'outlineColor', 'boxOpacity', 'boxColor', 'animation']
@@ -150,10 +203,12 @@ export const findStyle = (name: string) => {
   return [...own(), ...recipes].find(recipe => recipe.name.toLowerCase() === wanted)
 }
 
-export const groups = ['Pacing', 'Transitions', 'Titles', 'Color', 'Captions', 'Mix', 'Portrait'] as const
+export const groups = ['Pacing', 'Transitions', 'Titles', 'Color', 'Captions', 'Cards', 'Mix', 'Fixed items'] as const
 export type Group = (typeof groups)[number]
+/** A title, and not a sticker or something a style shows in every video. */
+export const isTitle = (item: EditDocument['items'][number]) => item.kind === 'text' && !item.props?.sticker && !isFixed(item)
 export function styleGroups(doc: EditDocument, r: Recipe): Group[] {
-  const visual = doc.items.filter(isVisual)
+  const visual = doc.items.filter(i => isVisual(i) && !isFixed(i))
   const speech = doc.tracks.some((t) => trackWords(doc, t.id).length)
   return groups.filter((g) => {
     switch (g) {
@@ -162,13 +217,15 @@ export function styleGroups(doc: EditDocument, r: Recipe): Group[] {
       case 'Transitions':
         return visual.some((a) => visual.some((b) => b.track === a.track && Math.abs(b.start + b.length - a.start) < 0.001))
       case 'Titles':
-        return doc.items.some((i) => i.kind === 'text' && !i.props?.sticker) || visual.length > 0
+        return doc.items.some(isTitle) || visual.length > 0
       case 'Captions':
         return speech
       case 'Mix':
         return doc.items.some((i) => i.kind === 'audio')
-      case 'Portrait':
-        return !!r.portrait && doc.format !== 'portrait'
+      case 'Cards':
+        return doc.items.length > 0 && (!!r.cards || !!doc.cards)
+      case 'Fixed items':
+        return doc.items.length > 0 && (!!r.fixed?.length || doc.items.some(i => isFixed(i) && !i.by?.own))
       default:
         return visual.length > 0
     }
@@ -178,12 +235,12 @@ export function styleGroups(doc: EditDocument, r: Recipe): Group[] {
 // Cut only at safe gaps when there is speech and keep the other lanes in sync.
 export function styleDraft(doc: EditDocument, recipe: Recipe, picks: readonly Group[], target?: number, visualIds?: ReadonlySet<string>) {
   const has = (key: Group) => picks.includes(key)
-  if(recipe.version!==1||!Number.isFinite(recipe.shot)||recipe.shot<.5||recipe.shot>30)throw Error('Unsupported style')
+  if(recipe.version!==2||!Number.isFinite(recipe.shot)||recipe.shot<.5||recipe.shot>30)throw Error('Unsupported style')
   let next = doc
-  const primary=doc.tracks.find(t=>doc.items.some(i=>i.track===t.id&&isVisual(i)))
+  const primary=doc.tracks.find(t=>doc.items.some(i=>i.track===t.id&&isVisual(i)&&!isFixed(i)))
   const shots = doc.items
     .filter(isVisual)
-    .filter((i) => i.track === primary?.id)
+    .filter((i) => i.track === primary?.id && !isFixed(i))
     .sort((a, b) => b.start - a.start)
   const music=doc.items.filter(i=>i.kind==='audio'&&!mediaById(doc,i.media)?.transcript.length)
   if (has('Pacing') && shots.length) {
@@ -201,38 +258,55 @@ export function styleDraft(doc: EditDocument, recipe: Recipe, picks: readonly Gr
   }
   if(has('Pacing')&&music.length){
     // Keep the soundtrack continuous when removing time from several shots.
-    const content=next.items.filter(i=>i.kind!=='audio'||mediaById(doc,i.media)?.transcript.length)
+    const content=next.items.filter(i=>(i.kind!=='audio'||mediaById(doc,i.media)?.transcript.length)&&(!isFixed(i)||i.by?.own))
+    const shown=next.items.filter(i=>isFixed(i)&&!i.by?.own)
     const finish=Math.max(0,...content.map(i=>i.start+i.length))
-    next={...next,items:[...content,...music.filter(i=>i.start+.04<=finish).map(i=>({...i,length:Math.min(i.length,finish-i.start)}))]}
+    next={...next,items:[...content,...shown,...music.filter(i=>i.start+.04<=finish).map(i=>({...i,length:Math.min(i.length,finish-i.start)}))]}
   }
-  if (has('Titles') && !next.items.some((i) => i.kind === 'text' && !i.props?.sticker) && editDuration(next) >= 0.2) {
-    next = addText(next, { track: next.tracks.at(-1)!.id, start: 0 }, doc.name, Math.min(3, editDuration(next)))?.doc ?? next
-  }
-  if(has('Titles')&&recipe.closing&&editDuration(next)>=12&&next.items.filter(i=>i.kind==='text'&&!i.props?.sticker).length===1){
-    const second=addText(next,{track:next.tracks.at(-1)!.id,start:editDuration(next)-2.5},doc.name,2.5)
-    if(second&&editDuration(second.doc)<=editDuration(next)+.001)next=second.doc
+  if (has('Titles')) {
+    /** A card has a size of its own, so it only gets one that was set. */
+    const ownSize = recipe.titleSet?.size ?? (titleLook(recipe.title).card ? undefined : ranges.size[2])
+    // An end title of an earlier style goes when this one has none.
+    if (!recipe.closing) next = { ...next, items: next.items.filter(i => i.by?.part !== 'closing' || i.by.own) }
+    const mark = (made: ReturnType<typeof addText>, part: string) => made && { ...made.doc, items: made.doc.items.map(i => i.id === made.id ? { ...i, by: { style: recipe.name, part, ...(ownSize ? { size: ownSize } : {}) } } : i) }
+    if (!next.items.some(isTitle) && editDuration(next) >= 0.2)
+      next = mark(addText(next, { track: next.tracks.at(-1)!.id, start: 0 }, doc.name, Math.min(3, editDuration(next))), 'title') || next
+    if (recipe.closing && editDuration(next) >= 12 && next.items.filter(isTitle).length === 1) {
+      const second = mark(addText(next, { track: next.tracks.at(-1)!.id, start: editDuration(next) - 2.5 }, doc.name, 2.5), 'closing')
+      if (second && editDuration(second) <= editDuration(next) + .001) next = second
+    }
   }
   const captioned = recipe.caption !== 'Off' && next.items.some((i) => isClip(i) && i.props?.caption !== 'Off' && mediaById(next, i.media)?.transcript.length)
-  const items = next.items.map((item) => {
+  const items = next.items.map((item): Item => {
+    if (isFixed(item)) return item
     let i = item
     let props: Props = { ...i.props }
     if (i.kind === 'audio' && has('Mix')&&!mediaById(doc,i.media)?.transcript.length)
       Object.assign(props, { duck: true, fadeIn: 0.4, fadeOut: Math.min(2, i.length / 2), gain: -6 })
     if (i.kind === 'text' && !props.sticker && has('Titles'))
-      Object.assign(props, { title: recipe.title, animation: 'Fade', ...recipe.titleSet },
-        // A lower third sits where captions go, so it moves up when there are words to show.
-        captioned && titleDrop(recipe.title) >= titleDrop('Lower third') && !props.y ? { y: -14 } : {})
+{
+      // A lower third sits where captions go, so it moves up when there are words to show.
+      const up = captioned && titleDrop(recipe.title) >= titleDrop('Lower third')
+      const size = recipe.titleSet?.size ?? (i.by && !i.by.own && !titleLook(recipe.title).card ? ranges.size[2] : undefined)
+      if (i.by && !i.by.own) { i = { ...i, by: { style: recipe.name, part: i.by.part, ...(size ? { size } : {}) } }; delete props.y; delete props.size }
+      Object.assign(props, { title: recipe.title, animation: 'Fade', ...recipe.titleSet }, size ? { size: sizeFor(next.format, size) } : {}, up && !props.y ? { y: -14 } : {})
+    }
     if (isVisual(i)) {
       if(visualIds&&!visualIds.has(i.id))return i
       if (has('Color')) Object.assign(props, { filter: recipe.filter || undefined, intensity: recipe.intensity ?? 80 })
-      if (has('Color') && recipe.effect && (i.kind === 'clip' || i.kind === 'image') && !i.effects.includes(recipe.effect)) {
-        i = { ...i, effects: [...i.effects, recipe.effect] }
+      if (has('Color') && (i.kind === 'clip' || i.kind === 'image')) {
+        // The effect of the style before this one makes way. One the person chose stays.
+        const before = i.by?.part === 'look' ? i.by.effect : undefined
+        const effects = before && before !== recipe.effect ? i.effects.filter(effect => effect !== before) : i.effects
+        const added = recipe.effect && !effects.includes(recipe.effect)
+        const { by: _by, ...plain } = i
+        i = { ...plain, effects: added ? [...effects, recipe.effect!] : effects, ...(recipe.effect && (added || before === recipe.effect) ? { by: { style: recipe.name, part: 'look', effect: recipe.effect } } : {}) }
       }
       if (has('Captions') && isClip(i)) props = withCaptionStyle(props, recipe.caption, recipe.captionSet)
       if (
         has('Transitions') &&
         i.length >= 0.2 &&
-        next.items.some((b) => isVisual(b) && b.track === i.track && Math.abs(b.start + b.length - i.start) < 0.001)
+        next.items.some((b) => isVisual(b) && !isFixed(b) && b.track === i.track && Math.abs(b.start + b.length - i.start) < 0.001)
       ) {
         const { transition: _old, ...straight } = i
         return recipe.transition === 'none' ? { ...straight, props } : { ...i, props, transition: { kind: recipe.transition, length: Math.min(recipe.blend ?? 0.4, i.length / 2) } }
@@ -240,7 +314,11 @@ export function styleDraft(doc: EditDocument, recipe: Recipe, picks: readonly Gr
     }
     return Object.keys(props).length ? { ...i, props } : i
   })
-  const draft: EditDocument = { ...next, items, format: has('Portrait') ? 'portrait' : next.format }
+  const dressed: EditDocument = { ...next, items }
+  if (has('Cards')) { if (recipe.cards) dressed.cards = recipe.cards; else delete dressed.cards }
+  const fonts = fontsOf(recipe)
+  if (fonts.length) dressed.fonts = withFonts(next.fonts, fonts)
+  const draft = has('Fixed items') ? withFixed(dressed, recipe) : dressed
   if (lockedChange(doc, draft)) throw Error('Unlock the affected tracks before applying this style.')
   return draft
 }

@@ -1,3 +1,4 @@
+import { addFont } from '../styles/fonts'
 import { graphicOf } from '../edit-graphics.ts'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
@@ -79,7 +80,7 @@ export function EditInspectorPane({ doc, screenDoc, item, currentTrack, trackInd
       <p className="edit-hint">A track higher up covers the ones below it.</p>
     </div></>}
     {!currentTrack&&!item&&(captioning?<><CaptionsHead /><div className="edit-panel-body edit-fields">{captions}</div></>
-      :<WholeEdit doc={screenDoc ?? doc} onFormat={format=>act('set-format',{format})} />)}
+      :<WholeEdit doc={screenDoc ?? doc} onFormat={format=>act('set-format',{format})} onShow={seek} />)}
     {!currentTrack&&item && <aside className="edit-inspector" aria-label={itemKind(item)+' settings'}>
       <ItemHead doc={screenDoc ?? doc} item={item} count={selectedCount} />
       <InspectorTabs item={item} wanted={inspecting} choose={inspect} footer={tab => <>
@@ -128,7 +129,7 @@ export function EditInspectorPane({ doc, screenDoc, item, currentTrack, trackInd
           {item.props?.sticker==='Alpine stamp'&&<small className="edit-hint">The first line goes above the mountain and the second below it.</small>}
         </>}
         <EditInspector doc={screenDoc ?? doc} tab={tab} key={item.id} item={item} time={time} update={(props,key)=>{const current=targetDoc();if(current)applyEdit(setProps(current,item.id,props),'Inspector',key)}} seek={seek} show={playPart} several={selectedCount} finish={endRun}
-          act={act}
+          act={act} onFont={font=>{const current=targetDoc();if(current)applyEdit(setProps(addFont(current,font),item.id,{font:font.name}),'Font')}}
           hear={isTauri()&&(item.kind==='clip'||item.kind==='audio')?(enhance)=>hearItem(screenDoc??doc,item,time,enhance):undefined}
 look={name=>{const current=targetDoc();if(current)applyEdit(setLook(current,item.id,name),'Color look')}}/>
         {tab === 'Motion' && <AnalyzeItem key={'quick'+item.id+tab} tab={tab} doc={screenDoc??doc} item={item} preview={preview}/>}

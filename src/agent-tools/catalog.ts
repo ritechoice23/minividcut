@@ -67,6 +67,13 @@ const EDIT_TOOLS: readonly ToolDef[] = [
   tool('open-with', 'Plays some words once more at the very start as a hook. The original stays where it is.', change(span, SPAN)),
   tool('transcribe', 'Listens to a file whose words are not known yet and writes them down, on this computer. Needed before cutting by words or showing captions. Long files take minutes; when told it is still listening, call it again.', change({ media: text('Media id such as m2') }, ['media'])),
   tool('fix-words', 'Corrects how words are written in the captions. The sound does not change.', change({ ...span, text: text('The right wording') }, [...SPAN, 'text'])),
+  tool('show-words-as', 'Shows spoken words as a card in place of the caption: one to three words very large, a number, or a verse with its reference on a label. normal makes them a caption again. Use few, for what carries the message. A verse is what the speaker said, never written from memory.', change({
+    ...span, as: { type: 'string', enum: ['word', 'number', 'scripture', 'normal'] }, reference: text('For scripture: the reference the speaker gave, if any'),
+    shown: text('How a word or number is written, such as 2027'), place: { type: 'string', enum: ['top', 'middle', 'bottom'], description: 'Only if its own place covers something' },
+  }, [...SPAN, 'as'])),
+  tool('break-lines', 'Begins a new caption line at these words. Lines also end by themselves after six.', change({
+    words: { type: 'array', items: count('Number of a word that begins a line'), minItems: 1, maxItems: 200 }, join: { type: 'boolean', description: 'true to take those breaks away' },
+  }, ['words'])),
   tool('add-footage', 'Puts part of a file over the timeline on a free track above, muted unless told otherwise. For cutaways and overlays.', change({
     media: text('Media id such as m2'), at: time('Second on the timeline'), from: time('Start within the file; 0 when left out'),
     length: { type: 'number', description: 'Seconds to show', minimum: 0.2, maximum: MAX_TIME }, sound: { type: 'boolean', description: 'Keep its sound' },

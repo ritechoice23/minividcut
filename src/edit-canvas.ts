@@ -1,5 +1,5 @@
 import { active, frameLayers } from './edit-render.ts'
-import { isClip, isLayer, isShape, isText, mediaById, timelineToSource, trackCaptions, type EditDocument, type Item, type LayerItem, type ShapeItem } from './edit-doc.ts'
+import { isClip, isLayer, isShape, isText, mediaById, timelineToSource, type EditDocument, type Item, type LayerItem, type ShapeItem, type TextItem } from './edit-doc.ts'
 import { gradientLine, layerFilter, polygonPoints } from './edit-elements.ts'
 import { hexToRgb, keyPixels } from './edit-chroma.ts'
 import type { Behind, Mask } from './edit-properties.ts'
@@ -12,7 +12,9 @@ import { captionDimensions } from './caption-artwork.ts'
 import { bendPicture, drawOverlay, effectDrift, effectFilter } from './edit-effect-canvas.ts'
 import { enterWith, finishWith } from './edit-transition-canvas.ts'
 import { shapeOutline } from './edit-shapes.ts'
-import { drawCaption } from './edit-caption-canvas.ts'
+import { drawCaption, spokenWords } from './edit-caption-canvas.ts'
+import { drawCard } from './styles/card-canvas.ts'
+import { cardItem, shownCues } from './styles/moments.ts'
 import { captionLook } from './edit-caption-look.ts'
 import { drawSticker } from './edit-stickers.ts'
 import { drawBackground, drawGraphic, graphicOf } from './edit-graphics.ts'
@@ -140,7 +142,7 @@ function drawn(ctx: Context, doc: EditDocument, item: Item, time: number, single
   ctx.restore()
 }
 /** `source` is the text before its moves were worked out, which its parts still go by. */
-function drawTitle(ctx: Context, now: Shown, source: Item, t: number) {
+function drawTitle(ctx: Context, now: Shown, source: Item, t: number, lit?: (word: number) => boolean) {
   const item = now.item as Extract<Item, { kind: 'text' }>
   const p = item.props ?? {}
   ctx.save()
@@ -149,6 +151,7 @@ function drawTitle(ctx: Context, now: Shown, source: Item, t: number) {
   const size = ((p.size ?? 56) * ctx.canvas.height) / 480
   // A sticker is drawn, so no title style applies to it.
   const look = p.sticker ? titleLook() : titleLook(p.title)
+  if (look.card) { drawCard(ctx, item, source as TextItem, look, t, lit); ctx.restore(); return }
   if (look.lower) ctx.translate(0, ctx.canvas.height * look.lower)
   if (look.slide) ctx.translate(0, Math.max(0, 0.4 - t) * size)
   const weight = p.weight ? { Light: '300', Regular: '400', Bold: '700', Black: '900' }[p.weight] : String(look.weight ?? 900)
@@ -328,6 +331,16 @@ function drawTitle(ctx: Context, now: Shown, source: Item, t: number) {
   }
   ctx.restore()
 }
+/** The card shown for spoken words. It comes in quickly with the first of them and goes before the next caption. */
+function drawMoment(ctx: Context, doc: EditDocument, cue: Parameters<typeof cardItem>[1] & { words: NonNullable<ReturnType<typeof shownCues>[number]['words']> }, time: number) {
+  const item = cardItem(doc, cue, ''), t = time - cue.start
+  const arrive = Math.min(1, Math.max(0, t / 0.18)), leave = Math.min(1, Math.max(0, (cue.end - time) / 0.12))
+  const grow = cue.card.as === 'scripture' ? 1 : 0.86 + 0.14 * (1 - (1 - arrive) ** 3)
+  const words = spokenWords(cue.words)
+  const now = { ...item, props: { ...item.props, scale: 100 * grow } }
+  ctx.globalAlpha *= Math.min(arrive, leave)
+  drawTitle(ctx, { item: now, hidden: 0, side: 'Left' }, item, t, cue.card.as === 'scripture' ? word => !!words[word] && time >= words[word].start && time < (words[word + 1]?.start ?? cue.end) : undefined)
+}
 /** Leaves only the uncovered part of a stretch of letters. */
 function clipOpen(ctx: Context, { hidden, side }: Shift, left: number, right: number, half: number) {
   const open = 1 - hidden, wide = right - left
@@ -421,7 +434,7 @@ export { captionLines } from './edit-caption-canvas.ts'
 
 /** The captions that show in the video. A track with hidden captions has none here. */
 export function captionMap(doc: EditDocument) {
-  return new Map(doc.tracks.filter((t) => !t.captionsHidden).map((t) => [t.id, trackCaptions(doc, t.id)]))
+  return new Map(doc.tracks.filter((t) => !t.captionsHidden).map((t) => [t.id, shownCues(doc, t.id)]))
 }
 export function paint(
   ctx: Context,
@@ -559,7 +572,8 @@ export function paint(
   const mode = (captionLayer ?? layers.at(-1))?.item.props?.caption ?? 'Highlight'
   const cue = captionLayer ? activeCue(captionLayer.item.track) :
     doc.tracks.filter(t=>!t.hidden).map(t=>activeCue(t.id)).find(Boolean)
-  if (!cue?.words || mode === 'Off') return
+  // A card was asked for word by word, so it shows where captions are turned off too.
+  if (!cue?.words || (mode === 'Off' && !cue.card)) return
   ctx.save()
   if (captionLayer) {
     const entering = captionLayer.item.transition?.kind === 'push'
@@ -567,6 +581,7 @@ export function paint(
     ctx.translate(w * ((entering ? 1 - captionLayer.progress : 0) - captionLayer.outgoing), 0)
     ctx.globalAlpha *= (entering ? 1 : captionLayer.progress) * (above?.item.transition?.kind === 'crossfade' ? 1 - above.progress : 1)
   }
-  drawCaption(ctx, cue.words, captionLook((captionLayer ?? layers.at(-1))?.item.props), time)
+  if (cue.card) drawMoment(ctx, doc, { ...cue, card: cue.card, words: cue.words }, time)
+  else drawCaption(ctx, cue.words, captionLook((captionLayer ?? layers.at(-1))?.item.props), time)
   ctx.restore()
 }

@@ -27,6 +27,8 @@ import { writeColour, type Colour } from './picture.ts'
 import { receipt } from './receipt.ts'
 import { levelsOf, loudnessOver, quietestMoment, quietParts, songParts, soundOffset, STEP, stretchOf, type Sounds } from './sound.ts'
 import { MAX_VIDEOS, type MadeVideo } from './videos.ts'
+import { breakLines, scriptureToCheck } from '../styles/moments.ts'
+import { outsideSafe } from '../styles/place.ts'
 import { cutAround, findRetakes, joinSpans, removeRanges, sameWords, sourceOf, spanOf, spokenWords, writeWords, type Reading, type Spoken, type WordSpan } from './speech.ts'
 
 export type Step = { id: string; label: string; detail: string; doc: EditDocument }
@@ -284,10 +286,14 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       const problems = [...lost(doc), ...all.filter(problem => !isAdvice(problem)).map(problem => problem.text)]
       const advice = all.filter(isAdvice).map(problem => problem.text)
       checked = doc
+      const verses = scriptureToCheck(doc)
+      const edge = outsideSafe(doc)
       const list = (lines: string[]) => lines.slice(0, 40).map(line => `- ${line}`).join('\n')
       return { text: [
         problems.length ? `${problems.length} to look at:\n${list(problems)}` : 'No mistakes found.',
         ...(advice.length ? [`Worth a thought, but often fine as it is:\n${list(advice)}`] : []),
+        ...(edge.length ? [`Reach past the safe area, where an app's own buttons can cover them: ${edge.slice(0, 20).map(item => item.id).join(', ')}`] : []),
+        ...(verses.length ? [`Only the person can check these verses against their Bible. Name them in your answer:\n${list(verses.map(verse => `${sec(verse.at)} ${verse.reference || '(no reference)'}: “${verse.text}”`))}`] : []),
       ].join('\n') }
     }
     if (name === 'measure-colour') {
@@ -431,6 +437,18 @@ export function createWorker({ base, time, selection, pins, helpers, planning = 
       const all = words()
       const [from, to] = spanOf(all, args as unknown as WordSpan)
       return { doc: rewrite(doc, all, from, to, args.text as string), label: `Correct “${all.slice(from, to + 1).map(word => word.text.trim()).join(' ').slice(0, 40)}” to “${(args.text as string).slice(0, 40)}”` }
+    }
+    if (name === 'show-words-as') {
+      const all = words()
+      const [from, to] = spanOf(all, args as unknown as WordSpan)
+      const { as, reference, shown, place } = args as Record<string, string | undefined>
+      const next = runAction(name, { doc, time: 0, selection: [] }, { from: all[from].start, to: all[to].end, as: as!, ...(reference ? { reference } : {}), ...(shown ? { shown } : {}), ...(place ? { place } : {}) }).doc
+      const said = all.slice(from, to + 1).map(word => word.text.trim()).join(' ')
+      return { doc: next, label: as === 'normal' ? `Show “${said.slice(0, 40)}” as a caption` : `Show “${(shown ?? said).slice(0, 40)}” as a card`, ...(as === 'scripture' ? { note: `The card reads “${said}”${reference ? ` (${reference})` : ''}. At the end, ask the person to check it against their Bible.` } : {}) }
+    }
+    if (name === 'break-lines') {
+      const all = words(), chosen = (args.words as number[]).map(number => all[number] ?? (() => { throw Error(`There is no word #${number}.`) })())
+      return { doc: breakLines(doc, chosen.map(word => (word.start + word.end) / 2), args.join === true), label: args.join === true ? 'Join caption lines' : `Break ${chosen.length} caption line${chosen.length === 1 ? '' : 's'}` }
     }
     if (name === 'add-footage') {
       const media = mediaById(doc, args.media as string)

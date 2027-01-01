@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+**Styles that hold more**
+
+- Your own styles can hold a logo, a name tag, fonts and the look of your cards. Each item keeps its place in tall and wide video, and you can see both while you make the style.
+- A style no longer changes the shape of your video. Applying it twice gives the same result as once, and items you added or changed stay as they are.
+- Export a style to a file and import it on another computer, with its pictures and fonts.
+
+**Cards for spoken words**
+
+- In **Captions**, under **Text**, show a line or a few words of it as a big word, a big number or Scripture with its reference. Cards follow their words through every cut. The assistant can make them too.
+- Press Enter inside a caption line to start a new line there.
+- Seven new title styles draw cards for a verse, a big word, a number, an opening title, a speaker or social handles.
+- Add a font from a TTF, OTF or WOFF2 file.
+- With nothing selected, the panel on the right lists text and pictures that reach past the safe area.
+
 ## 2.9.1
 
 **Recording toolbar**

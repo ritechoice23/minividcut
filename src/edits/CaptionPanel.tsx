@@ -9,6 +9,8 @@ import { Segmented, Toggle } from '../ui/controls'
 import { setCaptionScope, setCaptionView, useCaptionScope, useCaptionView, type CaptionView } from './caption-scope'
 import { CaptionSettings } from './CaptionSettings'
 import { CaptionText } from './CaptionText'
+import { addFont } from '../styles/fonts'
+import { OwnFontButton } from '../styles/OwnFontButton'
 
 /** The captions of the edit in the right-hand panel: how they look in one tab, and what they say in the other. */
 export function CaptionPanel({ doc, item, time, targetDoc, applyEdit, endRun, seek }: {
@@ -59,7 +61,8 @@ export function CaptionPanel({ doc, item, time, targetDoc, applyEdit, endRun, se
       options={[{ value: 'all', label: `All ${clips.length} clips` }, { value: 'one', label: 'This clip' }]} />}
     <Toggle label="Show captions" detail={unseen ? 'Hidden with the eye on the Captions track' : undefined} on={props.caption !== 'Off' && !unseen} onChange={show} />
     {props.caption !== 'Off' && <>
-      <CaptionSettings props={props} onChange={change} onCommit={endRun} />
+      <CaptionSettings props={props} fonts={doc.fonts?.map(font => font.name)} onChange={change} onCommit={endRun} />
+      <OwnFontButton onFont={font => { const current = targetDoc(); if (!current) return; const ids = captionTargets(current.items.filter(isClip).map(clip => clip.id), chosen?.id, scope); applyEdit(ids.reduce((next, id) => setProps(next, id, { captionFont: font.name }), addFont(current, font)), 'Captions') }} />
       <button type="button" className="button outline small" disabled={!own} onClick={() => change(Object.fromEntries(CAPTION_SETTINGS.map(key => [key, undefined])), 'reset')}><RotateCcw size={13} aria-hidden="true" /> Back to the style</button>
     </>}
     </>}

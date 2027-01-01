@@ -15,10 +15,10 @@ import {cacheKey,cached} from './edit-cache'
 import {beatsOf} from './edits/beats.ts'
 import {toAss,toSrt} from './subtitles'
 
-import {presets as saved,presetKey as storage} from './edit-director'
+import {keepStyle,usePresets} from './styles/store'
 /** Measures a video the person likes and makes a style of it. With a `title` it is also the head of its panel, and the saved styles are listed by that panel. */
 export function ReferenceStyle({preview,onDraft}:{preview?:(r:Recipe)=>void;/** Takes what was measured to the style maker instead of the small form here. */onDraft?:(r:Recipe,found:string)=>void}){
- const [list,setList]=useState(saved)
+ const list=usePresets()
  const [draft,setDraft]=useState<Recipe>()
  const [status,note]=useState('')
  const [busy,setBusy]=useState(false)
@@ -52,8 +52,7 @@ export function ReferenceStyle({preview,onDraft}:{preview?:(r:Recipe)=>void;/** 
     <Choice label="Reference grade" value={draft.filter} options={Object.keys(filters).map(f=>({value:f,label:f}))} onChange={filter=>setDraft({...draft,filter})} />
     <button className="button small outline" onClick={()=>preview?.(draft)}>Preview</button>
     <button className="button small primary" disabled={!draft.name.trim()} onClick={()=>{
-       const next=[draft,...list.filter(r=>r.name!==draft.name)].slice(0,30)
-       try{localStorage.setItem(storage,JSON.stringify(next));setList(next);setDraft(undefined);note('Style saved locally.')}catch{note('Unable to save the style.')}
+       void keepStyle(draft,list.some(r=>r.name===draft.name)?draft.name:undefined).then(()=>{setDraft(undefined);note('Style saved on this computer.')},error=>note(error instanceof Error?error.message:String(error)))
     }}>Save style</button>
   </>}
   {!onDraft&&list.map(r=><button className="text-button" key={r.name} onClick={()=>preview?.(r)}>▶ {r.name}</button>)}

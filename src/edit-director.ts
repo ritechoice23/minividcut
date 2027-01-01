@@ -11,30 +11,12 @@ import {
   type EditDocument as Doc,
   type Item,
 } from './edit-doc.ts'
-import { provideStyles, readRecipe, recipes, styleDraft, styleGroups, type Recipe, type Group } from './edit-styles.ts'
+import { recipes, styleDraft, styleGroups, type Recipe, type Group } from './edit-styles.ts'
 import { commitStep, emptyHistory } from './edit-history.ts'
 import { alignCuts, detectBeats } from './edit-analysis.ts'
 import { captionProps } from './edit-caption-look.ts'
 
-export const presetKey = 'minividcut.reference-styles.v1'
-export function presets() {
-  try {
-    const list: unknown = JSON.parse(localStorage.getItem(presetKey) ?? '[]')
-    if (!Array.isArray(list)) return []
-    return list
-      .flatMap((r): Recipe[] => { const recipe = readRecipe(r); return recipe ? [recipe] : [] })
-      .slice(0, 30)
-  } catch {
-    return []
-  }
-}
-provideStyles(presets)
-
-export const MAX_PRESETS = 30
-/** Keeps the person's own styles on this device. False when the device refuses. */
-export function keepPresets(list: readonly Recipe[]): boolean {
-  try { localStorage.setItem(presetKey, JSON.stringify(list.slice(0, MAX_PRESETS))); return true } catch { return false }
-}
+export { presetKey, presets } from './styles/store.ts'
 
 export const scenes = (d: Doc) => d.items.filter(isVisual).sort((a, b) => a.start - b.start)
 export const sceneName = (d: Doc, i: Item) =>

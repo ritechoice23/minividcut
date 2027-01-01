@@ -2,7 +2,7 @@
 // the edit itself, so it is the same check whoever or whatever made the change.
 
 import { sourceEnd } from '../edit-time.ts'
-import { titleDrop } from '../edit-title-styles.ts'
+import { titleDrop, titleLook, titleSize } from '../edit-title-styles.ts'
 import { captionLook } from '../edit-caption-look.ts'
 import { editDuration, isClip, isText, isVisual, mediaById, trackCaptions, type ClipItem, type EditDocument, type TextItem } from '../edit-doc.ts'
 import { wordsIn } from '../tighten.ts'
@@ -98,7 +98,7 @@ export async function checkFootage(doc: EditDocument, { colour, loudness, balanc
 const MEASURED = 20
 
 const middleOf = (item: TextItem) => 50 + (item.props?.y ?? 0) + titleDrop(item.props?.title)
-const heightOf = (item: TextItem) => (item.props?.size ?? 56) / 480 * 100 * 1.2 * item.text.split('\n').length * (item.props?.scale ?? 100) / 100
+const heightOf = (item: TextItem, format: EditDocument['format']) => titleSize(item.props, format) / 480 * 100 * 1.2 * item.text.split('\n').length * (item.props?.scale ?? 100) / 100
 
 export function checkEdit(doc: EditDocument, sounds: Sounds = new Map(), target?: number, songs: readonly Range[] = []): Problem[] {
   const found: Problem[] = []
@@ -160,17 +160,19 @@ export function checkEdit(doc: EditDocument, sounds: Sounds = new Map(), target?
     const letters = item.text.replace(/\s+/g, ' ').length
     const needed = 0.6 + letters / 18
     if (item.length < needed * 0.7) add('text-short', item.start, `“${item.text.slice(0, 40)}” (${item.id}) shows for ${sec(item.length)}; it takes about ${sec(needed)} to read.`)
+    // A card breaks its lines and shrinks to stay inside the picture by itself.
+    const card = !!titleLook(item.props?.title).card
     const longest = Math.max(...item.text.split('\n').map(line => line.length))
-    const wide = longest * 0.55 * (item.props?.size ?? 56) / 480 * (item.props?.scale ?? 100) / 100
+    const wide = longest * 0.55 * titleSize(item.props, doc.format) / 480 * (item.props?.scale ?? 100) / 100
     const room = 0.9 * (doc.format === 'portrait' ? 9 / 16 : 16 / 9)
-    if (wide > room * 1.3) add('text-wide', item.start, `“${item.text.slice(0, 40)}” (${item.id}) is too wide for the frame. Use a smaller size or break the line.`)
-    const [middle, half] = [middleOf(item), heightOf(item) / 2]
+    if (!card && wide > room * 1.3) add('text-wide', item.start, `“${item.text.slice(0, 40)}” (${item.id}) is too wide for the frame. Use a smaller size or break the line.`)
+    const [middle, half] = [middleOf(item), heightOf(item, doc.format) / 2]
     const [across, wideHalf] = [50 + (item.props?.x ?? 0), Math.min(50, wide / (doc.format === 'portrait' ? 9 / 16 : 16 / 9) * 50)]
-    if (middle - half < -2 || middle + half > 102 || across - wideHalf * 0.7 < -8 || across + wideHalf * 0.7 > 108) add('text-off', item.start, `“${item.text.slice(0, 40)}” (${item.id}) runs over the edge of the frame. Move it inwards.`)
+    if (!card && (middle - half < -2 || middle + half > 102 || across - wideHalf * 0.7 < -8 || across + wideHalf * 0.7 > 108)) add('text-off', item.start, `“${item.text.slice(0, 40)}” (${item.id}) runs over the edge of the frame. Move it inwards.`)
     if (bands.some(([top, bottom]) => middle + half > top && middle - half < bottom) && captions.some(cue => cue.start < item.start + item.length && cue.end > item.start)) add('text-overlap', item.start, `“${item.text.slice(0, 40)}” (${item.id}) sits on top of the captions.`)
     for (const other of texts) {
       if (other.id <= item.id || other.start >= item.start + item.length || other.start + other.length <= item.start) continue
-      if (Math.abs(middleOf(other) - middle) < (heightOf(other) / 2 + half) * 0.8 && Math.abs((other.props?.x ?? 0) - (item.props?.x ?? 0)) < 40) add('text-overlap', Math.max(item.start, other.start), `${item.id} and ${other.id} are texts on top of each other.`)
+      if (Math.abs(middleOf(other) - middle) < (heightOf(other, doc.format) / 2 + half) * 0.8 && Math.abs((other.props?.x ?? 0) - (item.props?.x ?? 0)) < 40) add('text-overlap', Math.max(item.start, other.start), `${item.id} and ${other.id} are texts on top of each other.`)
     }
   }
 

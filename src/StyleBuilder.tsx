@@ -1,4 +1,4 @@
-import { ArrowLeft, Pause, Play } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { EFFECTS, MAX_TRANSITION, MIN_TRANSITION, TRANSITIONS } from './edit-doc'
 import { captionStyles, withCaptionStyle } from './edit-caption-look'
@@ -7,7 +7,13 @@ import type { Recipe } from './edit-styles'
 import { CaptionSettings, ColourField } from './edits/CaptionSettings'
 import { artNames } from './style-art'
 import { artName } from './style-sample'
-import { stillPreferred, StyleSample } from './StyleSample'
+import { BothShapes } from './styles/BothShapes'
+import { CardFields } from './styles/CardFields'
+import { FixedItems } from './styles/FixedItems'
+import { fontLabel } from './styles/font-names'
+import { OwnFontButton } from './styles/OwnFontButton'
+import { addStyleFile } from './styles/store'
+import { TITLE_LOOKS } from './edit-title-styles'
 import { Choice, Slider, Toggle } from './ui/controls'
 
 const list = (names: readonly string[]) => names.map(value => ({ value, label: value }))
@@ -27,28 +33,28 @@ export function StyleBuilder({ start, taken, note, canTry, onTry, onSave, onBack
   canTry: boolean
   onTry: (recipe: Recipe) => void
   /** Says what went wrong, or nothing when it was kept. */
-  onSave: (recipe: Recipe) => string | undefined
+  onSave: (recipe: Recipe) => Promise<string | undefined>
   onBack: () => void
 }) {
   const [recipe, change] = useState<Recipe>(() => ({ ...start, art: artName(start) }))
-  const [playing, play] = useState(() => !stillPreferred())
+  const [saving, busy] = useState(false)
   const [problem, tell] = useState('')
   const set = (patch: Partial<Recipe>) => { tell(''); change(current => ({ ...current, ...patch })) }
   const name = recipe.name.trim()
-  const save = () => {
+  const save = async () => {
     if (!name) { tell('Give the style a name first.'); return }
     if (taken.includes(name.toLowerCase())) { tell('Another style already has that name.'); return }
-    tell(onSave({ ...recipe, name }) ?? '')
+    busy(true)
+    const wrong = await onSave({ ...recipe, name })
+    // When it was kept this form is gone.
+    if (wrong) { tell(wrong); busy(false) }
   }
   const title = recipe.titleSet ?? {}
+  const own = (recipe.fonts ?? []).map(font => font.name)
   return <section className="style-page style-builder" aria-label="Style settings">
     <div className="style-nav"><button type="button" className="text-button" autoFocus onClick={onBack}><ArrowLeft size={14} aria-hidden="true" /> All styles</button></div>
     <div className="style-builder-top">
-      <div className="style-stage">
-        <StyleSample recipe={recipe} playing={playing} onStop={() => play(false)} />
-        <button type="button" className="icon-button" aria-label={playing ? 'Pause the sample' : 'Play the sample'} title={playing ? 'Pause' : 'Play'} onClick={() => play(!playing)}>
-          {playing ? <Pause size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}</button>
-      </div>
+      <BothShapes recipe={recipe} />
     </div>
     {note && <p className="edit-hint">{note}</p>}
     <label className="style-name">Name<input type="text" maxLength={60} value={recipe.name} placeholder="My style" onChange={event => set({ name: event.target.value })} /></label>
@@ -56,7 +62,6 @@ export function StyleBuilder({ start, taken, note, canTry, onTry, onSave, onBack
     <Part name="Pace">
       <Slider label="A new shot about every" shown={recipe.shot + ' s'} min={0.5} max={30} step={0.5} value={recipe.shot} onChange={shot => set({ shot })} />
       <Toggle label="Cut on the beat of the music" on={!!recipe.beats} onChange={beats => set({ beats })} />
-      <Toggle label="Vertical video (9:16)" on={!!recipe.portrait} onChange={portrait => set({ portrait })} />
     </Part>
     <Part name="Between shots">
       <Choice label="Transition" value={recipe.transition} options={[{ value: 'none' as Recipe['transition'], label: 'Straight cut' }, ...TRANSITIONS.map(entry => ({ value: entry.kind as Recipe['transition'], label: entry.label, detail: entry.family }))]} onChange={transition => set({ transition })} />
@@ -68,8 +73,10 @@ export function StyleBuilder({ start, taken, note, canTry, onTry, onSave, onBack
       <Choice label="Effect" value={recipe.effect ?? ''} options={[{ value: '', label: 'None' }, ...EFFECTS.map(entry => ({ value: entry.kind as string, label: entry.label, detail: entry.family }))]} onChange={kind => set({ effect: EFFECTS.find(entry => entry.kind === kind)?.kind })} />
     </Part>
     <Part name="Titles">
-      <Choice label="Title style" value={recipe.title} options={list(titles)} onChange={look => set({ title: look })} />
-      <Choice label="Typeface" value={title.font ?? ''} options={[{ value: '', label: 'From the look' }, ...list(FONTS)]} onChange={font => set({ titleSet: merged(title, { font: font || undefined }) })} />
+      <Choice label="Title style" value={recipe.title} options={titles.map(value => ({ value, label: value, detail: TITLE_LOOKS.find(look => look.name === value)?.family }))} onChange={look => set({ title: look })} />
+      <Choice label="Typeface" value={title.font ?? ''} options={[{ value: '', label: 'From the look' }, ...list(FONTS), ...own.map(value => ({ value, label: fontLabel(value) }))]} onChange={font => set({ titleSet: merged(title, { font: font || undefined }) })} />
+      <OwnFontButton keep={async path => { const id = recipe.id ?? crypto.randomUUID(); set({ id }); return addStyleFile(id, path) }}
+        onFont={font => set({ folder: font.path.replace(/[\\/]files[\\/][^\\/]+$/, ''), fonts: [...(recipe.fonts ?? []).filter(entry => entry.name !== font.name), { name: font.name, file: font.file }], titleSet: merged(title, { font: font.name }) })} />
       <Slider label="Size" shown={String(title.size ?? ranges.size[2])} min={ranges.size[0]} max={ranges.size[1]} step={1} value={title.size ?? ranges.size[2]} onChange={size => set({ titleSet: merged(title, { size }) })} onReset={() => set({ titleSet: merged(title, { size: undefined }) })} />
       <ColourField label={title.color ? 'Letters' : 'Letters (from the look)'} value={title.color ?? '#ffffff'} onChange={color => set({ titleSet: merged(title, { color }) })} />
       <Choice label="How they arrive" value={title.animation ?? 'Fade'} options={list(['None', 'Fade', 'Rise', 'Pop'])} onChange={animation => set({ titleSet: merged(title, { animation: animation as Props['animation'] }) })} />
@@ -78,10 +85,12 @@ export function StyleBuilder({ start, taken, note, canTry, onTry, onSave, onBack
     <Part name="Captions">
       <Choice label="Caption style" value={recipe.caption} options={[...list(captionStyles), { value: 'Off', label: 'No captions' }]} onChange={caption => set({ caption })} />
     </Part>
-    {recipe.caption !== 'Off' && <CaptionSettings props={withCaptionStyle({}, recipe.caption, recipe.captionSet)} onChange={patch => set({ captionSet: merged(recipe.captionSet, patch) })} />}
+    {recipe.caption !== 'Off' && <CaptionSettings props={withCaptionStyle({}, recipe.caption, recipe.captionSet)} fonts={own} onChange={patch => set({ captionSet: merged(recipe.captionSet, patch) })} />}
+    <CardFields recipe={recipe} onChange={set} />
+    <FixedItems recipe={recipe} onChange={set} />
     <div className="style-save">
       {problem && <p className="edit-hint" role="alert">{problem}</p>}
-      <button type="button" className="button primary" onClick={save}>Save style</button>
+      <button type="button" className="button primary" disabled={saving} onClick={() => void save()}>Save style</button>
       {canTry && <button type="button" className="button outline" onClick={() => onTry({ ...recipe, name: name || 'My style' })}>Try on my video</button>}
     </div>
   </section>

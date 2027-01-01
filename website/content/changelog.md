@@ -1,5 +1,39 @@
 # Changelog
 
+## 3.2.0
+
+**Color**
+
+- Under **Colors** in a clip's settings, set light, color, curves, single colors such as oranges and skin, grain, sharpness and a soft light. Copy the colors of one shot and paste them on another.
+- Open a `.cube` color file, and choose how strong it is.
+- **Match** brings a face to the look of another shot or a style.
+- With **Their own background**, cut a person out and keep the filmed room. Color the two apart, and put a picture, text or shape between them.
+
+**Sound**
+
+- **Master the sound**, in the **Audio** shelf, sets the loudness of the finished video, holds back peaks, evens out loud and quiet moments, and helps low notes come through on a phone.
+- You hear the master while you edit. Listen to ten seconds as they sound on a phone or on one speaker, or measure the finished sound with **Check it on every device**.
+- **Studio voice** evens out a voice and softens sharp S sounds.
+- **End with the song's own ending** starts the music later, so that its last note falls where the video ends.
+
+**Styles**
+
+- **From this edit** keeps how the open edit looks as a new style, with its colors, captions, cards, pictures, fonts and sound.
+- A style can add an opening and a closing video, shade a side of the frame, and show every other shot a little closer.
+- When you put another style on an edit, it takes back what the last one set and keeps your own changes.
+
+**Captions and cards**
+
+- Press Shift+Enter inside a caption line to begin a new row in the same caption.
+- Captions leave the screen during a long silence, and music comes back up there.
+- Captions and cards are laid out right to left for languages written that way.
+
+You can also ask the AI to match the faces, master the sound or save the look as a style.
+
+**Before you update**
+
+- Edits saved in 3.2.0 cannot be opened in 3.1.0 or earlier. Your existing edits open as before.
+
 ## 3.1.0
 
 **Go live on YouTube without a stream key**

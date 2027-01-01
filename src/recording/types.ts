@@ -104,11 +104,18 @@ export type Session = {
 
 export type LiveQuality = 'full' | 'light'
 export type LinkState = 'off' | 'connecting' | 'live' | 'retrying' | 'failed'
-/** One pasted streaming link. The key itself never reaches the window: `masked` only hints at it. */
+/** One place to stream to. The key of a pasted link itself never reaches the window: `masked` only hints at it. */
 export type Destination = {
   id: string; name: string; masked: string; on: boolean; state: LinkState
   seconds: number; retryIn: number; message: string | null; kilobits: number; dropped: number
+  /** Set when it goes live on a connected YouTube channel instead of a pasted link. */
+  channel: string | null; details: LiveDetails | null
+  /** Where to watch it, while it is being sent to. */
+  watch: string | null
 }
+export type LivePrivacy = 'public' | 'unlisted' | 'private'
+/** What viewers see of a stream on a connected channel. */
+export type LiveDetails = { title: string; description: string; privacy: LivePrivacy; madeForKids: boolean }
 export type LiveState = {
   on: boolean; quality: LiveQuality; destinations: Destination[]; seconds: number
   /** Kilobits a second the destinations that are on will need, and what is leaving now. */

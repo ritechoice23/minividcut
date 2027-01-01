@@ -27,6 +27,9 @@ pub struct Channel {
     pub handle: Option<String>,
     /// A small image as a data URL, because the window may not load remote images.
     pub avatar: Option<String>,
+    /// Whether its sign-in also lets MiniVidCut go live on it.
+    #[serde(default)]
+    pub live: bool,
 }
 
 /// Channel ids end up in a credential name, so only plain ones are accepted.
@@ -224,6 +227,7 @@ mod tests {
             title: title.into(),
             handle: Some(format!("@{title}")),
             avatar: None,
+            live: false,
         }
     }
 

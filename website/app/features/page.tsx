@@ -45,7 +45,8 @@ const GROUPS: { id: string; title: string; intro: string; items: [string, string
     title: "Go live",
     intro: "Stream while you record, or without recording.",
     items: [
-      ["Many destinations", "Paste RTMP or RTMPS links from YouTube, Twitch, Facebook, Kick or any other service in the Live tab, and switch each one on or off."],
+      ["YouTube without a key", "Connect your channel, type a title and go live. MiniVidCut creates the stream on YouTube and ends it when you stop."],
+      ["Many destinations", "Paste RTMP or RTMPS links from Twitch, Facebook, Kick or any other service in the Live tab, and switch each one on or off."],
       ["Encoded once", "The stream is encoded once and copied to every destination, so more destinations do not cost more of your computer."],
       ["Reconnects by itself", "A dropped connection reconnects on its own. Stream keys stay in your system keyring."],
     ],

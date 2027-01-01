@@ -1,7 +1,7 @@
 import type { Cutout } from './cutout'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { Input, LiveQuality, Look, Output, Session, Speaker, Tile, Turn } from './types'
+import type { Input, LiveDetails, LiveQuality, Look, Output, Session, Speaker, Tile, Turn } from './types'
 
 export type Pairing = { session: Session; room: string; url: string; firewall: boolean | null }
 
@@ -57,6 +57,9 @@ export const recorder = {
   privacy: (camera: boolean) => invoke<void>('recording_privacy', { camera }),
   /** Streaming. A pasted link is handed over once and kept in the system keyring. */
   liveAdd: (link: string) => call('live_add', { link }),
+  /** Goes live on connected YouTube channels, with no link to copy. */
+  liveAddYouTube: (channels: string[], details: LiveDetails) => call('live_add_youtube', { channels, details }),
+  liveDetails: (id: string, details: LiveDetails) => call('live_details', { id, details }),
   liveRemove: (id: string) => call('live_remove', { id }),
   liveRename: (id: string, name: string) => call('live_rename', { id, name }),
   liveToggle: (id: string, on: boolean) => call('live_toggle', { id, on }),

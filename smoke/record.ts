@@ -1,4 +1,4 @@
-import type { Session, Source } from '../src/recording/types'
+import type { Destination, Session, Source } from '../src/recording/types'
 
 // With `?record` in the address, the Record tab has a phone with its microphone, a camera and a screen.
 const look = { exposure: 0, brightness: 0, contrast: 0, warmth: 0, saturation: 0, tint: 0, shadows: 0, highlights: 0, balance: [[0, 0], [0, 0], [0, 0]] }
@@ -29,6 +29,13 @@ const rolling = new URLSearchParams(location.search).has('rolling')
 const next = (change: Partial<Session> = {}) => Object.assign(session, change, { sequence: session.sequence + 1 }) && structuredClone(session)
 const set = (id: string, change: Partial<Source>) => next({ sources: session.sources.map(source => source.id === id ? { ...source, ...change } : source) })
 
+let channel = { id: 'UCsmoke', title: 'Smoke channel', handle: '@smoke', avatar: null, live: false }
+const place = (change: Partial<Destination>): Destination =>
+  ({ id: '', name: '', masked: '', on: false, state: 'off', seconds: 0, retryIn: 0, message: null, kilobits: 0, dropped: 0, channel: null, details: null, watch: null, ...change })
+/** The Live list, with `added` at its end when nothing is replaced. */
+const live = (list: Destination[], before: Destination[] = session.live.destinations, on = session.live.on) =>
+  next({ live: { ...session.live, on, destinations: [...before, ...list] } })
+
 export const recording: Record<string, (args: any) => unknown> = {
   cutout_backdrops: () => [],
   recording_capabilities: () => ({ camera: true, microphone: true, screen: true, systemAudio: true, monitoring: true, phone: true, globalKeys: true, screenControls: true, chosenWindows: true, privacySettings: true }),
@@ -50,6 +57,13 @@ export const recording: Record<string, (args: any) => unknown> = {
   },
   recording_phone_code: () => '482915',
   recording_output: ({ output }) => next({ output }),
+  // One channel that may upload, and may go live once that has been allowed.
+  youtube_status: () => ({ configured: true, channels: [channel] }),
+  youtube_connect: ({ live: asked }) => { channel = { ...channel, live: channel.live || asked }; return channel },
+  recording_live_add_youtube:({ channels, details }) => live(channels.map((channel: string) => place({ id: channel, name: 'Smoke channel', masked: `Unlisted · ${details.title}`, on: true, channel, details }))),
+  recording_live_details: ({ id, details }) => live(session.live.destinations.map(item => item.id === id ? { ...item, details, masked: `Unlisted · ${details.title}` } : item), []),
+  recording_live_start: () => live(session.live.destinations.map(item => ({ ...item, state: 'live', seconds: 1, watch: 'https://youtu.be/smoke' })), [], true),
+  recording_live_end: () => live(session.live.destinations.map(item => ({ ...item, state: 'off', watch: null })), [], false),
   // A take is over as soon as it starts, saved under the name it was given.
   recording_start: () => rolling ? next({ phase: 'recording' }) : next({ saved: { fps: 30, path: `C:/Videos/${session.output.name}.mp4`, name: `${session.output.name}.mp4`, duration: 5, bytes: 1e6, width: 1920, height: 1080, note: null, marks: [1, 3], trackSources: [] } }),
   recording_stop: () => next({ phase: 'setup' }),

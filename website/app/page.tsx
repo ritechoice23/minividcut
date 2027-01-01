@@ -168,7 +168,7 @@ export default function Home() {
           </div>
           <div className="cell">
             <h3>Go live</h3>
-            <p>Paste RTMP links from YouTube, Twitch, Facebook or Kick and stream to all of them at once, with or without recording.</p>
+            <p>Go live on a YouTube channel you connect, with only a title to type. Add Twitch, Facebook or Kick by link and stream to all of them at once.</p>
           </div>
           <div className="cell">
             <h3>A mixer for every microphone</h3>

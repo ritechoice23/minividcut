@@ -452,3 +452,151 @@ fn srt_and_rist_links_are_taken_in_and_sent_as_transport_streams() {
     let scrubbed = scrub("failed to open srt://h.example:9000?passphrase=secretsecret now");
     assert!(!scrubbed.contains("secretsecret"), "{scrubbed}");
 }
+
+/// A YouTube that hands out a local server's link and remembers what it was asked.
+#[derive(Default)]
+struct Pretend {
+    links: Mutex<Vec<String>>,
+    refuse: Option<String>,
+    slow: Duration,
+    opened: Mutex<Vec<(String, String)>>,
+    closed: Mutex<Vec<(String, String)>>,
+}
+
+impl Broadcaster for Pretend {
+    fn open(&self, channel: &str, details: &Details) -> Result<Opened, String> {
+        std::thread::sleep(self.slow);
+        if let Some(reason) = &self.refuse {
+            return Err(reason.clone());
+        }
+        let mut opened = lock(&self.opened);
+        opened.push((channel.into(), details.title.clone()));
+        let broadcast = format!("cast{}", opened.len());
+        let link = lock(&self.links).pop().unwrap_or_else(|| "rtmp://127.0.0.1:9/live/none".into());
+        Ok(Opened { link, watch: format!("https://youtu.be/{broadcast}"), broadcast })
+    }
+    fn close(self: Arc<Self>, channel: String, broadcast: String) {
+        lock(&self.closed).push((channel, broadcast));
+    }
+}
+
+fn service() -> Details {
+    Details { title: " Sunday service ".into(), description: String::new(), privacy: Privacy::Unlisted, made_for_kids: false }
+}
+
+fn channel(number: u32) -> (String, String) {
+    (format!("UC{number}"), format!("Channel {number}"))
+}
+
+#[test]
+fn channels_are_listed_with_what_viewers_will_see_and_kept_without_a_link() {
+    let folder = tempfile::tempdir().unwrap();
+    let live = listing(&folder);
+    for (title, says) in [("  ", "title"), ("a <b>", "< or >"), (&"x".repeat(101) as &str, "100 characters")] {
+        assert!(live.add_channels(&[channel(1)], Details { title: title.into(), ..service() }).unwrap_err().contains(says));
+    }
+    assert!(live.add_channels(&[], service()).is_err());
+    live.add_channels(&[channel(1), channel(2)], service()).unwrap();
+    assert!(live.add_channels(&[channel(3), channel(1)], service()).unwrap_err().contains("Channel 1 is already"));
+    let again = listing(&folder).view();
+    assert_eq!(again.destinations.len(), 2, "a refused batch adds nothing");
+    let first = &again.destinations[0];
+    assert_eq!((first.name.as_str(), first.masked.as_str(), first.on), ("Channel 1", "Unlisted · Sunday service", true));
+    assert_eq!(first.channel.as_deref(), Some("UC1"));
+    live.set_details(&first.id, Details { title: "Evening".into(), privacy: Privacy::Private, ..service() }).unwrap();
+    assert_eq!(live.view().destinations[0].masked, "Private · Evening");
+    // A list saved before channels could be added still opens.
+    std::fs::write(folder.path().join("live.json"), r#"{"quality":"full","destinations":[{"id":"0123456789abcdef","name":"Twitch","host":"h","masked":"h","on":true}]}"#).unwrap();
+    let old = listing(&folder).view();
+    assert!(old.destinations[0].channel.is_none() && old.destinations[0].on);
+}
+
+#[test]
+fn a_channel_goes_live_on_a_fresh_broadcast_that_ends_with_the_stream() {
+    let folder = tempfile::tempdir().unwrap();
+    let server = Listener::open(folder.path(), "channel");
+    let youtube = Arc::new(Pretend { links: Mutex::new(vec![server.link.clone()]), ..Default::default() });
+    let live = listing(&folder);
+    live.attach_youtube(youtube.clone());
+    live.add_channels(&[channel(1)], service()).unwrap();
+    live.set_quality(Quality::Light).unwrap();
+    live.start(false).unwrap();
+    feed(&live.stream().unwrap(), 4, |_| {});
+    let view = live.view();
+    let row = &view.destinations[0];
+    assert_eq!((row.state, row.watch.as_deref()), ("live", Some("https://youtu.be/cast1")), "{:?}", row.message);
+    assert!(live.uses_channel("UC1") && !live.uses_channel("UC2"));
+    assert!(live.set_details(&row.id, service()).is_err(), "what is live is not changed here");
+    assert!(!serde_json::to_string(&view).unwrap().contains(KEY));
+    live.end();
+    assert_eq!(*lock(&youtube.opened), [("UC1".to_string(), "Sunday service".to_string())]);
+    assert_eq!(*lock(&youtube.closed), [("UC1".to_string(), "cast1".to_string())]);
+    assert!(!live.uses_channel("UC1") && live.view().destinations[0].watch.is_none());
+    assert!(probe(&server.wait()).1);
+}
+
+#[test]
+fn a_channel_youtube_turns_down_says_why_and_the_others_still_go_live() {
+    let folder = tempfile::tempdir().unwrap();
+    let live = listing(&folder);
+    live.attach_youtube(Arc::new(Pretend { refuse: Some("Live streaming is not turned on.".into()), ..Default::default() }));
+    live.add_channels(&[channel(1)], service()).unwrap();
+    assert_eq!(live.start(false).unwrap_err(), "Live streaming is not turned on.");
+    assert!(!live.busy());
+    assert_eq!(live.view().destinations[0].message.as_deref(), Some("Live streaming is not turned on."));
+
+    let server = Listener::open(folder.path(), "other");
+    live.add(&server.link).unwrap();
+    let id = live.view().destinations[1].id.clone();
+    live.toggle(&id, true).unwrap();
+    live.start(false).unwrap();
+    assert!(live.busy());
+    let view = live.view();
+    assert_eq!((view.destinations[0].state, view.destinations[1].state), ("failed", "connecting"));
+    live.end();
+}
+
+#[test]
+fn a_channel_can_join_leave_and_be_dropped_while_it_is_being_opened() {
+    let folder = tempfile::tempdir().unwrap();
+    let youtube = Arc::new(Pretend { slow: Duration::from_millis(400), ..Default::default() });
+    let live = Arc::new(listing(&folder));
+    live.attach_youtube(youtube.clone());
+    let server = Listener::open(folder.path(), "base");
+    live.add(&server.link).unwrap();
+    let base = live.view().destinations[0].id.clone();
+    live.toggle(&base, true).unwrap();
+    live.start(false).unwrap();
+    live.add_channels(&[channel(1)], service()).unwrap();
+    let row = live.view().destinations[1].clone();
+    assert!(!row.on, "a channel added while live waits to be switched on");
+
+    live.toggle(&row.id, true).unwrap();
+    assert!(live.view().destinations[1].watch.is_some());
+    live.toggle(&row.id, false).unwrap();
+    assert_eq!(lock(&youtube.closed).len(), 1);
+    assert!(live.busy(), "the other destination goes on");
+
+    // Everything ends while YouTube is still answering: the broadcast it hands over is closed.
+    let (joining, id) = (live.clone(), row.id.clone());
+    let asked = std::thread::spawn(move || joining.toggle(&id, true));
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(live.view().destinations[1].state, "connecting");
+    assert!(live.remove(&row.id).is_err());
+    live.end();
+    asked.join().unwrap().unwrap();
+    assert_eq!((lock(&youtube.opened).len(), lock(&youtube.closed).len()), (2, 2));
+    assert!(!live.busy() && !live.uses_channel("UC1"));
+
+    // End pressed while Go live is still opening the channel.
+    live.toggle(&base, false).unwrap();
+    let starting = live.clone();
+    let asked = std::thread::spawn(move || starting.start(false));
+    while lock(&live.inner).opening.is_empty() {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    live.end();
+    asked.join().unwrap().unwrap();
+    assert!(!live.busy());
+    assert_eq!((lock(&youtube.opened).len(), lock(&youtube.closed).len()), (3, 3), "nothing is left open");
+}

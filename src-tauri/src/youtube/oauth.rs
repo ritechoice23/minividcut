@@ -18,6 +18,8 @@ type Result<T> = std::result::Result<T, String>;
 pub const AUTH_ENDPOINT: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 pub const SCOPE_UPLOAD: &str = "https://www.googleapis.com/auth/youtube.upload";
 pub const SCOPE_READONLY: &str = "https://www.googleapis.com/auth/youtube.readonly";
+/// Needed to make a live broadcast. Asked for only when someone chooses to go live on a channel.
+pub const SCOPE_LIVE: &str = "https://www.googleapis.com/auth/youtube";
 
 /// Sentinel errors the interface turns into friendly messages.
 pub const CANCELED: &str = "canceled";
@@ -55,13 +57,18 @@ pub fn authorization_url(
     redirect_uri: &str,
     challenge: &str,
     state: &str,
+    live: bool,
 ) -> String {
+    let mut scope = format!("{SCOPE_UPLOAD} {SCOPE_READONLY}");
+    if live {
+        scope = format!("{scope} {SCOPE_LIVE}");
+    }
     let mut url = Url::parse(AUTH_ENDPOINT).expect("the authorization endpoint is a valid URL");
     url.query_pairs_mut()
         .append_pair("client_id", client_id)
         .append_pair("redirect_uri", redirect_uri)
         .append_pair("response_type", "code")
-        .append_pair("scope", &format!("{SCOPE_UPLOAD} {SCOPE_READONLY}"))
+        .append_pair("scope", &scope)
         .append_pair("code_challenge", challenge)
         .append_pair("code_challenge_method", "S256")
         .append_pair("state", state)
@@ -232,6 +239,7 @@ mod tests {
             "http://127.0.0.1:5000/",
             "challenge",
             "state1",
+            false,
         ))
         .unwrap();
         assert_eq!(url.host_str(), Some("accounts.google.com"));
@@ -243,6 +251,17 @@ mod tests {
         assert_eq!(pairs["state"], "state1");
         assert!(pairs["scope"].contains(SCOPE_UPLOAD) && pairs["scope"].contains(SCOPE_READONLY));
         assert!(pairs["prompt"].contains("consent"));
+    }
+
+    #[test]
+    fn going_live_is_only_asked_for_when_it_was_chosen() {
+        let scopes = |live| {
+            let url = Url::parse(&authorization_url("id", "http://127.0.0.1:5000/", "c", "s", live)).unwrap();
+            let scope = url.query_pairs().find(|(key, _)| key == "scope").unwrap().1.into_owned();
+            scope.split(' ').map(str::to_owned).collect::<Vec<_>>()
+        };
+        assert_eq!(scopes(false), [SCOPE_UPLOAD, SCOPE_READONLY]);
+        assert_eq!(scopes(true), [SCOPE_UPLOAD, SCOPE_READONLY, SCOPE_LIVE]);
     }
 
     #[test]

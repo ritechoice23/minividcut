@@ -25,13 +25,13 @@ export function useYouTube(active = true) {
   useEffect(() => { if (active) void refresh() }, [active, refresh])
 
   /** Opens the browser sign-in. Resolves with the channel, or null when it did not finish. */
-  const connect = useCallback(async (): Promise<YouTubeChannel | null> => {
+  const signIn = useCallback(async (live: boolean): Promise<YouTubeChannel | null> => {
     if (working.current) return null
     working.current = true
     setBusy('connect')
     setError('')
     try {
-      const channel = await invoke<YouTubeChannel>('youtube_connect')
+      const channel = await invoke<YouTubeChannel>('youtube_connect', { live })
       setStatus(current => ({ ...current, channels: upsertChannel(current.channels, channel) }))
       return channel
     } catch (failure) {
@@ -42,6 +42,10 @@ export function useYouTube(active = true) {
       setBusy(null)
     }
   }, [])
+
+  const connect = useCallback(() => signIn(false), [signIn])
+  /** The same sign-in, which also asks to go live on the channel. */
+  const connectLive = useCallback(() => signIn(true), [signIn])
 
   const cancelConnect = useCallback(() => { void invoke('youtube_cancel_connect').catch(() => {}) }, [])
 
@@ -62,5 +66,5 @@ export function useYouTube(active = true) {
     }
   }, [refresh])
 
-  return { ...status, loaded, busy, error, connect, cancelConnect, disconnect, refresh }
+  return { ...status, loaded, busy, error, connect, connectLive, cancelConnect, disconnect, refresh }
 }

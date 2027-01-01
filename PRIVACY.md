@@ -1,6 +1,6 @@
 # MiniVidCut Privacy Policy
 
-_Last updated: 26 December 2026_
+_Last updated: 1 January 2027_
 
 MiniVidCut is a free desktop app for turning long videos into short clips. It runs on your own computer. This page explains what it does with your information.
 
@@ -8,7 +8,7 @@ MiniVidCut is a free desktop app for turning long videos into short clips. It ru
 
 - Your videos stay on your PC. Editing, speech recognition, finding the speaker's face, search by picture and the default clip finder run on your computer.
 - MiniVidCut has no account system, no ads and no analytics. The developer does not receive your videos, your transcripts or your usage.
-- A clip leaves your PC only when **you** choose to publish it to a YouTube channel, TikTok account, Facebook Page or Instagram account that you connected yourself.
+- A clip or a live stream leaves your PC only when **you** choose to send it, for example to a YouTube channel, TikTok account, Facebook Page or Instagram account that you connected yourself, or to a stream link you added.
 
 ## What is stored on your computer
 
@@ -39,6 +39,7 @@ The phone downloads the camera page from our website and can cache the page for 
 | You pair a phone | Room ID, encrypted connection details, and the pairing key, deleted after two minutes | MiniVidCut pairing service on Cloudflare |
 | You import a video link | Requests to the pasted address, any download redirects it returns, and for YouTube links the requests the bundled downloader makes | The video host (such as YouTube or a file host) |
 | You publish a clip | The exported video, its title, description, publishing options and, from Edits, the thumbnail you chose for YouTube | YouTube (Google), TikTok, or Facebook and Instagram (Meta), for the account you connected |
+| You go live | The picture and sound of your studio while the stream is on. For a YouTube channel you connected, also the title, description, who can watch, and whether it is made for kids | Each service you switched on |
 | You connect an account | A standard sign-in request, and your account's name and picture are read back | Google, TikTok or Meta (Facebook) |
 | First use of a speech or clip-finding model, or you download a model for background removal or search by picture | A one-time download of the model file to your PC. No personal data is sent | The model's download host |
 | First use of background removal | A one-time download of a small model file and the engine that runs it. No personal data is sent. The camera picture is processed on your PC only | The model's download host (Hugging Face or GitHub) and Microsoft's package host or GitHub for the engine |
@@ -51,7 +52,22 @@ Nothing else is sent anywhere.
 
 ## YouTube API Services
 
-MiniVidCut uses YouTube API Services to upload videos to channels you connect. By using this feature you agree to be bound by the [YouTube Terms of Service](https://www.youtube.com/t/terms). Google's handling of your data is described in the [Google Privacy Policy](https://policies.google.com/privacy). MiniVidCut uses your Google authorization only to upload videos and the thumbnails you choose for them to the channel you connect, to show its name and picture, and to read the list of its videos (titles, lengths and scheduled times) so it can warn you about a time that is already taken or a video you may already have uploaded. That list is not saved. It does not share that information with anyone else. You can revoke MiniVidCut's access at any time at <https://security.google.com/settings/security/permissions>, or by disconnecting the channel in the app.
+MiniVidCut uses YouTube API Services to upload videos to channels you connect, and to go live on them if you allow it. By using this feature you agree to be bound by the [YouTube Terms of Service](https://www.youtube.com/t/terms). Google's handling of your data is described in the [Google Privacy Policy](https://policies.google.com/privacy). MiniVidCut uses your Google authorization only to upload videos and the thumbnails you choose for them to the channel you connect, to show its name and picture, and to read the list of its videos (titles, lengths and scheduled times) so it can warn you about a time that is already taken or a video you may already have uploaded. That list is not saved. It does not share that information with anyone else.
+
+**Going live.** This needs a separate permission, which MiniVidCut asks for only when you choose **Allow live**. Google describes it as managing your YouTube account. MiniVidCut uses it only to create the live streams you start, check their status, end them, and remove a stream that never began. It does not use it to change or delete your videos, comments or playlists.
+
+**How Google data is protected.** Your Google sign-in tokens are kept in your system's secure credential store (Windows Credential Manager, the macOS Keychain, or the Linux Secret Service keyring), which protects them with your computer account. They are never written to a plain file, a log or a problem report. All requests to Google use encrypted HTTPS connections, and live video is sent to YouTube over an encrypted connection when YouTube offers one. MiniVidCut has no server that receives Google data, so the developer cannot see it.
+
+**How long Google data is kept, and how to delete it.**
+
+- Sign-in tokens, and the channel's name, handle, picture and ID, are kept on your computer until you disconnect the channel in **Settings**. Disconnecting deletes them and asks Google to cancel the access.
+- The list of videos read from your channel is used once and not saved.
+- The title, description and audience you set for a live stream are kept until you remove that destination in the **Live** tab. The ID of a stream is kept until the stream has ended.
+- The list of clips you uploaded (title, link and account) stays in the app's data folder on your computer, so the warning about duplicates keeps working. Deleting that folder removes it.
+- Disconnect your channels before you uninstall, so that their sign-ins are removed from the credential store too.
+- The developer holds no copy of your Google data, so there is nothing for us to delete.
+
+You can also cancel MiniVidCut's access at any time at <https://security.google.com/settings/security/permissions>.
 
 ## TikTok
 

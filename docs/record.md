@@ -247,16 +247,46 @@ open Record again and it offers to recover what was saved.
 
 ## Go live
 
-Open the **Live** tab and paste a streaming link: the server address with the stream key on
+Open the **Live** tab and choose **Add**. You can go live on a YouTube channel you connected, or
+anywhere that gives you a stream URL and key. Add as many as you like; each has its own switch.
+
+### On a YouTube channel
+
+1. Choose **YouTube channel** and tick the channels to go live on. The first time, choose
+   **Allow live** beside a channel. Your browser opens, and Google asks for permission once for
+   each channel, because uploading does not include going live. Google has not approved
+   this permission yet, so it may warn that it hasn't verified MiniVidCut.
+2. Enter a title. The description is optional. Choose who can watch: **Public**, **Unlisted** or
+   **Private**. Private is good for a test.
+3. Choose **Go live**. MiniVidCut creates the stream on YouTube and starts sending. There is no key
+   to copy. Viewers see it once YouTube has the video, usually after several seconds.
+
+- While you are live, the arrow on the row opens the stream on YouTube.
+- Use the pencil to change the title and details before the next stream. The same details are used
+  again until you change them.
+- **End stream** ends it on YouTube too, and the recording stays on your channel. If nothing was ever
+  sent, the empty stream is removed.
+- A connection that drops is retried for five minutes before the stream on YouTube is ended. If the
+  app closes in the middle, it ends the stream the next time it opens.
+- Live streaming must be turned on for the channel at youtube.com/features. YouTube requires a
+  verified channel and an age of at least 16.
+- This has been tested against a stand-in for YouTube, not yet on a real channel. Try a **Private**
+  stream before one that matters.
+
+### With a stream URL and key
+
+Paste a streaming link: the server address with the stream key on
 the end, such as `rtmps://a.rtmp.youtube.com/live2/your-key`. YouTube, Twitch, Facebook, Kick,
 TikTok, X and any other RTMP or RTMPS service work the same way, and the row is named after the
-service. Paste as many as you like; each has its own switch.
+service.
 
 Services that take **SRT** or **RIST** work too. Paste `srt://host:9000?streamid=…&passphrase=…`
 or `rist://host:8000`: the server and port, with any stream id or passphrase after a `?`. There is
 no separate key, and what follows the `?` is kept in the system keyring like a stream key. Both are
 sent as an MPEG-TS stream. SRT has been tried between two FFmpeg programs on one computer and carried picture and sound. RIST has
 not been tried against a live server, so treat it as untested.
+
+### While you stream
 
 - **Go live** sends to every destination that is switched on. A switch flipped while live
   starts or stops that one destination at once and leaves the others alone.
@@ -270,7 +300,8 @@ not been tried against a live server, so treat it as untested.
   wrong. A dropped connection is retried for five minutes. A key the service turns down is
   said once, without retrying.
 - Stream keys are kept in Windows Credential Manager (the Keychain on macOS, the system keyring
-  on Linux), shown only as their last four characters, and never written to a log or a take.
+  on Linux), shown only as their last four characters, and never written to a log or a take. A connected YouTube
+  channel gets a new key for each stream, which is not saved.
 - Recording at 4K while live is a lot for one computer. At 1080p both run without strain.
 
 ## Replace the background

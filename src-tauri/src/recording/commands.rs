@@ -51,6 +51,15 @@ pub(crate) fn install(app: &AppHandle) {
     app.manage(engine);
 }
 
+pub(crate) fn attach_youtube(app: &AppHandle, youtube: Arc<dyn super::live::Broadcaster>) {
+    app.state::<Arc<Engine>>().live.attach_youtube(youtube);
+}
+
+/// True while a connected channel is live, or about to be.
+pub(crate) fn live_on(app: &AppHandle, channel: &str) -> bool {
+    app.state::<Arc<Engine>>().live.uses_channel(channel)
+}
+
 pub(crate) fn busy(app: &tauri::AppHandle) -> bool {
     app.state::<Arc<Engine>>().busy()
 }
@@ -481,6 +490,18 @@ pub(crate) async fn recording_check(engine: Shared<'_>, devices: bool) -> Result
 #[tauri::command]
 pub(crate) async fn recording_live_add(engine: Shared<'_>, link: String) -> Reply {
     off_thread(engine, move |engine| engine.with_live(|live| live.add(&link))).await
+}
+
+/// Adds connected YouTube channels to the Live list. There is no link to keep: each stream gets its own.
+#[tauri::command]
+pub(crate) async fn recording_live_add_youtube(app: AppHandle, engine: Shared<'_>, channels: Vec<String>, details: super::live::Details) -> Reply {
+    let channels = crate::youtube::live_channels(&app, &channels)?;
+    off_thread(engine, move |engine| engine.with_live(|live| live.add_channels(&channels, details))).await
+}
+
+#[tauri::command]
+pub(crate) async fn recording_live_details(engine: Shared<'_>, id: String, details: super::live::Details) -> Reply {
+    off_thread(engine, move |engine| engine.with_live(|live| live.set_details(&id, details))).await
 }
 
 #[tauri::command]

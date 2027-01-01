@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { behind, chosen, joinLink, linkLabel, megabits, splitLink, uploadNeeded } from '../src/recording/streaming.ts'
+import { addLabel, behind, channelRows, chosen, draftDetails, draftProblem, joinLink, linkLabel, megabits, splitLink, uploadNeeded } from '../src/recording/streaming.ts'
 
-const destination = (change = {}) => ({ id: 'a', name: 'YouTube', masked: 'a.rtmp.youtube.com · key ••••', on: false, state: 'off', seconds: 0, retryIn: 0, message: null, kilobits: 0, dropped: 0, ...change })
+const destination = (change = {}) => ({ id: 'a', name: 'YouTube', masked: 'a.rtmp.youtube.com · key ••••', on: false, state: 'off', seconds: 0, retryIn: 0, message: null, kilobits: 0, dropped: 0, channel: null, details: null, watch: null, ...change })
 const live = (destinations, needed = 0) => ({ on: false, quality: 'full', destinations, seconds: 0, needed, sending: 0, dropped: 0, encoder: null, problem: null })
 
 test('the upload a stream needs is said before going live', () => {
@@ -64,4 +64,18 @@ test('an unfinished destination survives leaving the Live tab and is forgotten o
 test('the draft is never written to storage', () => {
   const source = readFileSync(new URL('../src/recording/live-draft.ts', import.meta.url), 'utf8')
   assert.doesNotMatch(source, /localStorage|sessionStorage|indexedDB/)
+})
+
+test('a connected channel is offered once, and the form says what is missing', () => {
+  const channels = [{ id: 'UC1', title: 'One', handle: null, avatar: null, live: true }, { id: 'UC2', title: 'Two', handle: null, avatar: null }]
+  const rows = channelRows(channels, [destination({ channel: 'UC1' })], ['UC2'])
+  assert.deepEqual(rows.map(row => [row.channel.id, row.added, row.chosen]), [['UC1', true, false], ['UC2', false, true]])
+  const draft = { place: 'youtube', editing: null, channels: ['UC2'], title: ' Sunday ', description: ' ', privacy: 'unlisted', madeForKids: false }
+  assert.equal(draftProblem(draft), null)
+  assert.match(draftProblem({ ...draft, channels: [] }), /at least one channel/)
+  assert.equal(draftProblem({ ...draft, channels: [], editing: 'a' }), null)
+  assert.match(draftProblem({ ...draft, title: '  ' }), /title/)
+  assert.match(draftProblem({ ...draft, description: 'a <b>' }), /< or >/)
+  assert.deepEqual(draftDetails(draft), { title: 'Sunday', description: '', privacy: 'unlisted', madeForKids: false })
+  assert.deepEqual([addLabel(1), addLabel(3)], ['Add channel', 'Add 3 channels'])
 })

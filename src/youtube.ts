@@ -11,6 +11,8 @@ export type YouTubeChannel = {
   handle: string | null
   /** A small picture as a data URL. */
   avatar: string | null
+  /** Whether MiniVidCut may also go live on it. Missing for a channel connected before that existed. */
+  live?: boolean
 }
 
 export type YouTubeStatus = {

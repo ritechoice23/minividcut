@@ -6,6 +6,7 @@
 //! in Windows Credential Manager) and the video goes from this PC to YouTube.
 
 pub(crate) mod api;
+pub(crate) mod broadcast;
 pub(crate) mod oauth;
 mod once;
 pub(crate) mod sessions;
@@ -45,6 +46,26 @@ pub struct YouTubeState {
     connecting: Arc<AtomicBool>,
     cancel_connect: Arc<AtomicBool>,
     uploads: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
+}
+
+/// Lets the Live tab go live on connected channels, and closes what an earlier run left open.
+pub(crate) fn attach_live(app: &AppHandle) {
+    let Ok(folder) = data_dir(app) else { return };
+    let live = broadcast::YouTubeLive::new(app.state::<YouTubeState>().broker.clone(), folder.join("youtube-live.json"));
+    crate::recording::commands::attach_youtube(app, live.clone());
+    tauri::async_runtime::spawn(async move { live.sweep().await });
+}
+
+/// The connected channels with these ids that may go live, as (id, name).
+pub(crate) fn live_channels(app: &AppHandle, ids: &[String]) -> Result<Vec<(String, String)>> {
+    let known = channel_store(app)?.list();
+    ids.iter()
+        .map(|id| match known.iter().find(|channel| channel.id == *id) {
+            Some(channel) if channel.live => Ok((channel.id.clone(), channel.title.clone())),
+            Some(channel) => Err(format!("Allow live on {} first.", channel.title)),
+            None => Err("That channel isn’t connected.".into()),
+        })
+        .collect()
 }
 
 impl Default for YouTubeState {
@@ -101,9 +122,11 @@ pub fn youtube_status(app: AppHandle, state: State<'_, YouTubeState>) -> Result<
 }
 
 /// Opens the browser to sign in, waits for Google to send it back, and saves the
-/// channel. Connecting the same channel again just refreshes its sign-in.
+/// channel. Connecting the same channel again just refreshes its sign-in. `live` also asks to
+/// go live on it, which uploading never needs.
 #[tauri::command]
-pub async fn youtube_connect(app: AppHandle, state: State<'_, YouTubeState>) -> Result<Channel> {
+pub async fn youtube_connect(app: AppHandle, state: State<'_, YouTubeState>, live: Option<bool>) -> Result<Channel> {
+    let wants_live = live.unwrap_or(false);
     let broker = state.broker.clone();
     let credentials = broker
         .credentials
@@ -124,7 +147,7 @@ pub async fn youtube_connect(app: AppHandle, state: State<'_, YouTubeState>) -> 
     let redirect = format!("http://127.0.0.1:{port}/");
     let pkce = oauth::Pkce::new()?;
     let csrf = oauth::random_token(16)?;
-    let address = oauth::authorization_url(&credentials.client_id, &redirect, &pkce.challenge, &csrf);
+    let address = oauth::authorization_url(&credentials.client_id, &redirect, &pkce.challenge, &csrf, wants_live);
     app.opener()
         .open_url(address, None::<&str>)
         .map_err(|_| "Could not open your browser.".to_string())?;
@@ -154,6 +177,7 @@ pub async fn youtube_connect(app: AppHandle, state: State<'_, YouTubeState>) -> 
     if let Some(picture) = picture {
         channel.avatar = broker.fetch_avatar(&picture).await;
     }
+    channel.live = api::may_go_live(&tokens.scopes);
 
     let store = channel_store(&app)?;
     let known = store.list().iter().any(|saved| saved.id == channel.id);
@@ -182,6 +206,10 @@ pub async fn youtube_disconnect(
 ) -> Result<()> {
     if !valid_channel_id(&channel_id) {
         return Err("That channel isn’t connected.".into());
+    }
+    // Without its sign-in the broadcast could not be ended.
+    if crate::recording::commands::live_on(&app, &channel_id) {
+        return Err("This channel is live. End the stream before disconnecting it.".into());
     }
     let broker = state.broker.clone();
     let saved = broker.vault.load(&channel_id).ok().flatten();
@@ -449,7 +477,7 @@ mod live {
             let redirect = format!("http://127.0.0.1:{port}/");
             let pkce = oauth::Pkce::new().unwrap();
             let state = oauth::random_token(16).unwrap();
-            let address = oauth::authorization_url(&credentials.client_id, &redirect, &pkce.challenge, &state);
+            let address = oauth::authorization_url(&credentials.client_id, &redirect, &pkce.challenge, &state, false);
             eprintln!("\nSIGN-IN: opening your browser. If nothing opens, paste this address:\n{address}\n");
             let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", &address]).spawn();
 
@@ -495,22 +523,7 @@ mod live {
             eprintln!("RESULT: https://youtu.be/{}  (private; delete it in YouTube Studio when done)", uploaded.video_id);
         });
     }
-    /// `YYYY-MM-DDTHH:MM:SS.000Z` for a Unix time, so a test can schedule "two days from now".
-    fn utc_text(seconds: i64) -> String {
-        let days = seconds.div_euclid(86_400);
-        let rest = seconds.rem_euclid(86_400);
-        // Howard Hinnant's civil-from-days algorithm.
-        let z = days + 719_468;
-        let era = z.div_euclid(146_097);
-        let doe = z - era * 146_097;
-        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-        let mp = (5 * doy + 2) / 153;
-        let day = doy - (153 * mp + 2) / 5 + 1;
-        let month = if mp < 10 { mp + 3 } else { mp - 9 };
-        let year = yoe + era * 400 + i64::from(month <= 2);
-        format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.000Z", rest / 3600, rest % 3600 / 60, rest % 60)
-    }
+    use super::broadcast::utc_text;
 
     #[test]
     fn utc_text_round_trips_through_the_parser() {

@@ -13,6 +13,8 @@ export function liveActions({ session, accept, run, ask }: {
   return {
     // A link that is wrong is explained beside the box it was pasted into, not in the corner.
     add: link => recorder.liveAdd(link).then(next => { accept(next); return null }, problem => reason(problem)),
+    addChannels: (channels, details) => recorder.liveAddYouTube(channels, details).then(next => { accept(next); return null }, problem => reason(problem)),
+    details: (id, details) => recorder.liveDetails(id, details).then(next => { accept(next); return null }, problem => reason(problem)),
     remove: id => void run(recorder.liveRemove(id)),
     rename: (id, name) => void run(recorder.liveRename(id, name)),
     toggle: (id, on) => {

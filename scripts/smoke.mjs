@@ -63,6 +63,43 @@ try {
     }
   }
   console.log('Desktop layout checks passed.')
+
+  // Going live on a connected channel: allow it once, fill in the form, start, change, end.
+  await page.setViewportSize({ width: 1240, height: 820 })
+  await page.goto(`http://127.0.0.1:${port}/smoke/?record`)
+  const shot = async name => { if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }) }
+  await page.getByRole('button', { name: /Record a video/ }).click()
+  await page.getByRole('tab', { name: 'Live' }).or(page.getByRole('button', { name: 'Live', exact: true })).first().click()
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  const form = page.getByRole('dialog', { name: 'Add destination' })
+  assert.ok(await form.getByRole('button', { name: 'Add channel', exact: true }).isDisabled(), 'Nothing can be added before a channel is chosen')
+  await shot('live-add')
+  await form.getByRole('button', { name: 'Allow live on Smoke channel' }).click()
+  assert.ok(await form.getByRole('checkbox', { name: 'Go live on Smoke channel' }).isChecked(), 'An allowed channel is chosen')
+  await form.getByRole('button', { name: 'Add channel', exact: true }).click()
+  await form.getByRole('alert').filter({ hasText: 'title' }).waitFor()
+  await form.getByLabel('Title').fill('Sunday service')
+  await form.getByRole('button', { name: 'Unlisted' }).click()
+  await shot('live-form')
+  await form.getByRole('button', { name: 'Stream URL and key' }).click()
+  await form.getByLabel('Stream key').waitFor()
+  await form.getByRole('button', { name: 'YouTube channel' }).click()
+  assert.equal(await form.getByLabel('Title').inputValue(), 'Sunday service', 'The form keeps what was typed')
+  await form.getByRole('button', { name: 'Add channel', exact: true }).click()
+  await form.waitFor({ state: 'detached' })
+  await page.getByText('Unlisted · Sunday service').waitFor()
+  await page.locator('.rec-destination').hover()
+  await page.getByRole('button', { name: 'Edit Smoke channel' }).click()
+  const edit = page.getByRole('dialog', { name: 'Edit stream' })
+  await edit.getByLabel('Title').fill('Evening service')
+  await edit.getByRole('button', { name: 'Save' }).click()
+  await page.getByText('Unlisted · Evening service').waitFor()
+  await page.getByRole('button', { name: 'Go live', exact: true }).click()
+  await page.locator('.rec-destination.live').hover()
+  await page.getByRole('button', { name: 'Watch Smoke channel on YouTube' }).waitFor()
+  assert.ok(await page.getByRole('button', { name: 'Edit Smoke channel' }).isDisabled(), 'Details are not changed mid-stream')
+  await shot('live-on')
+  console.log('Live checks passed.')
 } catch (error) {
   problem = error
   console.error(error)

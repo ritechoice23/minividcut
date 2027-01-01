@@ -1,7 +1,7 @@
 //! Talking to Google: exchanging and refreshing sign-in tokens, reading which
 //! channel a sign-in belongs to, and turning Google's errors into plain words.
 
-use super::oauth::{SCOPE_READONLY, SCOPE_UPLOAD};
+use super::oauth::{SCOPE_LIVE, SCOPE_READONLY, SCOPE_UPLOAD};
 use super::store::{Channel, Vault};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
@@ -151,7 +151,12 @@ pub fn has_required_scopes(scopes: &[String]) -> bool {
         .all(|needed| scopes.iter().any(|scope| scope == needed))
 }
 
-fn google_message(body: &[u8]) -> (Vec<String>, String) {
+/// Whether this sign-in may also go live. Uploading never needs it.
+pub fn may_go_live(scopes: &[String]) -> bool {
+    scopes.iter().any(|scope| scope == SCOPE_LIVE)
+}
+
+pub(super) fn google_message(body: &[u8]) -> (Vec<String>, String) {
     let value: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     let reasons = value["error"]["errors"]
         .as_array()
@@ -482,6 +487,7 @@ impl Broker {
                 .filter(|handle| !handle.is_empty() && handle.len() <= 100)
                 .map(str::to_owned),
             avatar: None,
+            live: false,
         };
         let picture = snippet["thumbnails"]["default"]["url"]
             .as_str()

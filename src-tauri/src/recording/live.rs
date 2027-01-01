@@ -10,8 +10,9 @@ use super::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::{HashMap, HashSet},
     path::PathBuf,
-    sync::{atomic::Ordering::Relaxed, Arc, Mutex},
+    sync::{atomic::Ordering::Relaxed, Arc, Mutex, OnceLock},
     time::Instant,
 };
 
@@ -248,6 +249,89 @@ impl Vault for MemoryVault {
     }
 }
 
+/// Who may watch a broadcast.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Privacy {
+    Public,
+    Unlisted,
+    Private,
+}
+
+impl Privacy {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Public => "public",
+            Self::Unlisted => "unlisted",
+            Self::Private => "private",
+        }
+    }
+}
+
+/// What viewers see of a broadcast made on a connected channel.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Details {
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    pub privacy: Privacy,
+    #[serde(default)]
+    pub made_for_kids: bool,
+}
+
+impl Details {
+    /// The same details, tidied, or what is wrong with them.
+    fn checked(self) -> Result<Self, String> {
+        let (title, description) = (self.title.trim().to_string(), self.description.trim().to_string());
+        if title.is_empty() {
+            return Err("Give the stream a title.".into());
+        }
+        if title.chars().count() > 100 {
+            return Err("The title can have at most 100 characters.".into());
+        }
+        if description.chars().count() > 5000 {
+            return Err("The description can have at most 5,000 characters.".into());
+        }
+        if title.contains(['<', '>']) || description.contains(['<', '>']) {
+            return Err("YouTube does not allow < or > in a title or description.".into());
+        }
+        Ok(Self { title, description, ..self })
+    }
+
+    fn summary(&self) -> String {
+        let who = match self.privacy {
+            Privacy::Public => "Public",
+            Privacy::Unlisted => "Unlisted",
+            Privacy::Private => "Private",
+        };
+        format!("{who} · {}", self.title)
+    }
+}
+
+/// A broadcast that is open: where to send the video, and where to watch it.
+#[derive(Clone)]
+pub(crate) struct Opened {
+    pub link: String,
+    pub broadcast: String,
+    pub watch: String,
+}
+
+/// Opens and closes broadcasts on connected channels.
+pub(crate) trait Broadcaster: Send + Sync {
+    /// Asks the service for a broadcast. Takes a few seconds, so never while a lock is held.
+    fn open(&self, channel: &str, details: &Details) -> Result<Opened, String>;
+    /// Ends a broadcast without making anyone wait for it.
+    fn close(self: Arc<Self>, channel: String, broadcast: String);
+}
+
+/// The channel a destination goes live on, in place of a pasted link.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct OnChannel {
+    channel: String,
+    details: Details,
+}
+
 /// One destination as it is saved. No part of the key beyond the masked hint.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -258,6 +342,9 @@ struct Saved {
     masked: String,
     /// Part of the broadcast: Go live sends to it, and while live it is being sent to.
     on: bool,
+    /// Set for a connected YouTube channel, which has no link of its own: each stream gets a new one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    youtube: Option<OnChannel>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -313,6 +400,11 @@ pub(crate) struct DestinationView {
     kilobits: u64,
     /// Frames this destination missed because it could not keep up.
     dropped: u64,
+    /// The connected channel this goes live on, and what viewers see there.
+    channel: Option<String>,
+    details: Option<Details>,
+    /// Where to watch it, while it is being sent to.
+    watch: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -346,7 +438,11 @@ struct Inner {
     settings: Settings,
     running: Option<Running>,
     /// How the last attempt ended, for each destination that stopped by itself, so it stays on screen.
-    ended: std::collections::HashMap<String, String>,
+    ended: HashMap<String, String>,
+    /// The broadcast open for each destination on a connected channel, with its channel.
+    broadcasts: HashMap<String, (String, Opened)>,
+    /// Destinations whose broadcast is being asked for.
+    opening: HashSet<String>,
     problem: Option<String>,
     /// The encoder is opening. Destinations switched meanwhile are read again once it is open.
     starting: bool,
@@ -363,13 +459,77 @@ pub(crate) struct Live {
     shown: Mutex<LiveView>,
     file: PathBuf,
     vault: Box<dyn Vault>,
+    /// Connected channels. Set once the app is running.
+    youtube: OnceLock<Arc<dyn Broadcaster>>,
 }
 
 impl Live {
     pub fn new(file: PathBuf, vault: Box<dyn Vault>) -> Self {
         let settings = std::fs::read(&file).ok().and_then(|bytes| serde_json::from_slice::<Settings>(&bytes).ok()).unwrap_or_default();
-        let inner = Inner { settings, running: None, ended: Default::default(), problem: None, starting: false, cancelled: false };
-        Self { inner: Mutex::new(inner), current: Mutex::new(None), shown: Mutex::default(), file, vault }
+        let inner = Inner { settings, running: None, ended: Default::default(), broadcasts: Default::default(), opening: Default::default(), problem: None, starting: false, cancelled: false };
+        Self { inner: Mutex::new(inner), current: Mutex::new(None), shown: Mutex::default(), file, vault, youtube: OnceLock::new() }
+    }
+
+    pub fn attach_youtube(&self, youtube: Arc<dyn Broadcaster>) {
+        let _ = self.youtube.set(youtube);
+    }
+
+    fn open_broadcast(&self, on: &OnChannel) -> Result<Opened, String> {
+        self.youtube.get().ok_or("Going live on a channel is not available in this copy of MiniVidCut.")?.open(&on.channel, &on.details)
+    }
+
+    fn close_broadcast(&self, channel: String, opened: Opened) {
+        if let Some(youtube) = self.youtube.get() {
+            youtube.clone().close(channel, opened.broadcast);
+        }
+    }
+
+    /// True while a connected channel is being sent to, or is about to be.
+    pub fn uses_channel(&self, channel: &str) -> bool {
+        let inner = lock(&self.inner);
+        inner.broadcasts.values().any(|(used, _)| used == channel)
+            || inner.settings.destinations.iter().any(|saved| inner.opening.contains(&saved.id) && saved.youtube.as_ref().is_some_and(|on| on.channel == channel))
+    }
+
+    /// Adds connected channels to the list, on, all with the same details.
+    pub fn add_channels(&self, channels: &[(String, String)], details: Details) -> Result<(), String> {
+        let details = details.checked()?;
+        if channels.is_empty() {
+            return Err("Choose at least one channel.".into());
+        }
+        let mut inner = lock(&self.inner);
+        let before = inner.settings.destinations.len();
+        if before + channels.len() > MOST {
+            return Err(format!("At most {MOST} destinations can be added."));
+        }
+        // While live, a channel that joins is switched on by hand, so nothing goes out by surprise.
+        let on = inner.running.is_none() && !inner.starting;
+        for (channel, title) in channels {
+            if inner.settings.destinations.iter().any(|saved| saved.youtube.as_ref().is_some_and(|known| known.channel == *channel)) {
+                inner.settings.destinations.truncate(before);
+                return Err(format!("{title} is already in the list."));
+            }
+            let id = format!("{:016x}", getrandom::u64().map_err(|error| error.to_string())?);
+            let name: String = title.chars().filter(|c| !c.is_control()).take(40).collect();
+            let youtube = Some(OnChannel { channel: channel.clone(), details: details.clone() });
+            inner.settings.destinations.push(Saved { id, name, host: "YouTube".into(), masked: details.summary(), on, youtube });
+        }
+        self.save(&inner.settings).inspect_err(|_| inner.settings.destinations.truncate(before))
+    }
+
+    /// Changes what viewers see of the next broadcast on a channel.
+    pub fn set_details(&self, id: &str, details: Details) -> Result<(), String> {
+        let details = details.checked()?;
+        let mut inner = lock(&self.inner);
+        if inner.opening.contains(id) || inner.broadcasts.contains_key(id) {
+            return Err("Change the details after this stream ends, or in YouTube Studio now.".into());
+        }
+        let saved = inner.settings.destinations.iter_mut().find(|saved| saved.id == id).ok_or("That destination is not in the list.")?;
+        let on = saved.youtube.as_mut().ok_or("That destination is a pasted link.")?;
+        saved.masked = details.summary();
+        on.details = details;
+        inner.ended.remove(id);
+        self.save(&inner.settings)
     }
 
     fn save(&self, settings: &Settings) -> Result<(), String> {
@@ -397,7 +557,7 @@ impl Live {
         let name = (1..).map(|n| if n == 1 { base.clone() } else { format!("{base} {n}") }).find(|name| !taken(name)).unwrap_or(base);
         let id = format!("{:016x}", getrandom::u64().map_err(|error| error.to_string())?);
         self.vault.save(&id, &parsed.link)?;
-        let saved = Saved { id: id.clone(), name, host: parsed.host.clone(), masked: mask(&parsed), on: false };
+        let saved = Saved { id: id.clone(), name, host: parsed.host.clone(), masked: mask(&parsed), on: false, youtube: None };
         inner.settings.destinations.push(saved);
         if let Err(error) = self.save(&inner.settings) {
             inner.settings.destinations.retain(|saved| saved.id != id);
@@ -409,7 +569,7 @@ impl Live {
 
     pub fn remove(&self, id: &str) -> Result<(), String> {
         let mut inner = lock(&self.inner);
-        if inner.running.as_ref().is_some_and(|running| running.health.iter().any(|(sending, _)| sending == id)) {
+        if inner.running.as_ref().is_some_and(|running| running.health.iter().any(|(sending, _)| sending == id)) || inner.opening.contains(id) {
             return Err("Turn this destination off before removing it.".into());
         }
         let before = inner.settings.destinations.len();
@@ -447,6 +607,9 @@ impl Live {
     pub fn toggle(&self, id: &str, on: bool) -> Result<(), String> {
         let mut inner = lock(&self.inner);
         let index = inner.settings.destinations.iter().position(|saved| saved.id == id).ok_or("That destination is not in the list.")?;
+        if inner.settings.destinations[index].youtube.is_some() {
+            return self.toggle_channel(inner, index, on);
+        }
         // The link is read before anything changes, so a link that is gone leaves the row as it was.
         let link = match (on, inner.running.is_some()) {
             (true, true) => Some(self.vault.load(id)?.ok_or("The link for this destination is gone. Remove it and paste it again.")?),
@@ -468,13 +631,94 @@ impl Live {
                 running.health.push((id.to_string(), health));
             }
         } else {
-            running.stream.unsend(id);
-            running.health.retain(|(sending, _)| sending != id);
-            if running.health.is_empty() {
-                self.end_locked(&mut inner);
-            }
+            self.unsend(&mut inner, id);
         }
         Ok(())
+    }
+
+    /// Stops sending to one destination, and ends the stream when nothing else is being sent to.
+    fn unsend(&self, inner: &mut Inner, id: &str) {
+        let Some(running) = inner.running.as_mut() else { return };
+        running.stream.unsend(id);
+        running.health.retain(|(sending, _)| sending != id);
+        let last = running.health.is_empty() && inner.opening.is_empty();
+        if let Some((channel, opened)) = inner.broadcasts.remove(id) {
+            self.close_broadcast(channel, opened);
+        }
+        if last {
+            self.end_locked(inner);
+        }
+    }
+
+    /// `toggle` for a connected channel. Each time it is turned on while live it gets a new
+    /// broadcast, which is asked for with nothing locked.
+    fn toggle_channel(&self, mut inner: std::sync::MutexGuard<'_, Inner>, index: usize, on: bool) -> Result<(), String> {
+        inner.settings.destinations[index].on = on;
+        let saved = inner.settings.destinations[index].clone();
+        inner.ended.remove(&saved.id);
+        self.save(&inner.settings)?;
+        let (Some(target), Some(running)) = (saved.youtube.clone(), inner.running.as_mut()) else { return Ok(()) };
+        if !on {
+            self.unsend(&mut inner, &saved.id);
+            return Ok(());
+        }
+        running.health.retain(|(sending, health)| *sending != saved.id || !matches!(*lock(&health.link), Link::Failed(_)));
+        if running.health.iter().any(|(sending, _)| *sending == saved.id) {
+            return Ok(());
+        }
+        let stream = running.stream.clone();
+        if let Some((channel, opened)) = inner.broadcasts.remove(&saved.id) {
+            self.close_broadcast(channel, opened);
+        }
+        if !inner.opening.insert(saved.id.clone()) {
+            return Ok(());
+        }
+        drop(inner);
+        let opened = self.open_broadcast(&target);
+        let mut inner = lock(&self.inner);
+        inner.opening.remove(&saved.id);
+        let opened = match opened {
+            Ok(opened) => opened,
+            Err(error) => {
+                inner.ended.insert(saved.id, error);
+                return Ok(());
+            }
+        };
+        let wanted = inner.settings.destinations.iter().any(|now| now.id == saved.id && now.on);
+        match inner.running.as_mut().filter(|running| wanted && Arc::ptr_eq(&running.stream, &stream)) {
+            Some(running) => {
+                running.health.push((saved.id.clone(), running.stream.send(&saved.id, opened.link.clone(), saved.host)));
+                inner.broadcasts.insert(saved.id, (target.channel, opened));
+            }
+            // Turned off, or the stream ended, while YouTube was being asked.
+            None => self.close_broadcast(target.channel, opened),
+        }
+        Ok(())
+    }
+
+    /// Asks for a broadcast for every channel that is on and has none, until there are none left:
+    /// one can be turned on while another is being asked for. Returns with the list locked.
+    fn open_channels(&self, ready: &mut HashMap<String, (String, Result<Opened, String>)>) -> std::sync::MutexGuard<'_, Inner> {
+        loop {
+            let mut inner = lock(&self.inner);
+            let waiting: Vec<(String, OnChannel)> = inner.settings.destinations.iter()
+                .filter(|saved| saved.on && !ready.contains_key(&saved.id))
+                .filter_map(|saved| Some((saved.id.clone(), saved.youtube.clone()?)))
+                .collect();
+            if waiting.is_empty() || inner.cancelled {
+                inner.opening.clear();
+                return inner;
+            }
+            inner.opening.extend(waiting.iter().map(|(id, _)| id.clone()));
+            drop(inner);
+            std::thread::scope(|scope| {
+                let asked: Vec<_> = waiting.into_iter().map(|(id, on)| (id, on.channel.clone(), scope.spawn(move || self.open_broadcast(&on)))).collect();
+                for (id, channel, answer) in asked {
+                    let answer = answer.join().unwrap_or_else(|_| Err("Could not start the stream on YouTube.".into()));
+                    ready.insert(id, (channel, answer));
+                }
+            });
+        }
     }
 
     /// Starts the stream encoder and sends to every destination that is on.
@@ -498,16 +742,39 @@ impl Live {
         let (long, short, kilobits) = quality.shape();
         let (width, height) = if portrait { (short, long) } else { (long, short) };
         let opened = Stream::start(width, height, FPS, kilobits);
-        let mut inner = lock(&self.inner);
+        let stream = match opened {
+            Ok(stream) => stream,
+            Err(error) => {
+                lock(&self.inner).starting = false;
+                return Err(error);
+            }
+        };
+        let mut ready = HashMap::new();
+        let mut inner = self.open_channels(&mut ready);
         inner.starting = false;
-        let stream = opened?;
         let chosen: Vec<_> = inner.settings.destinations.iter().filter(|saved| saved.on).cloned().collect();
         if std::mem::take(&mut inner.cancelled) || chosen.is_empty() {
             stream.stop();
+            self.close_unused(ready);
             return Ok(());
         }
         let mut health = Vec::new();
+        let mut refused = None;
         for saved in chosen {
+            if saved.youtube.is_some() {
+                match ready.remove(&saved.id) {
+                    Some((channel, Ok(opened))) => {
+                        health.push((saved.id.clone(), stream.send(&saved.id, opened.link.clone(), saved.host)));
+                        inner.broadcasts.insert(saved.id, (channel, opened));
+                    }
+                    Some((_, Err(error))) => {
+                        refused.get_or_insert_with(|| error.clone());
+                        inner.ended.insert(saved.id, error);
+                    }
+                    None => {}
+                }
+                continue;
+            }
             match self.vault.load(&saved.id) {
                 Ok(Some(link)) => health.push((saved.id.clone(), stream.send(&saved.id, link, saved.host))),
                 Ok(None) => {
@@ -518,13 +785,23 @@ impl Live {
                 }
             }
         }
+        self.close_unused(ready);
         if health.is_empty() {
             stream.stop();
-            return Err("None of the links could be read from the system keyring.".into());
+            return Err(refused.unwrap_or_else(|| "None of the links could be read from the system keyring.".into()));
         }
         *lock(&self.current) = Some(stream.clone());
         inner.running = Some(Running { stream, started: Instant::now(), health });
         Ok(())
+    }
+
+    /// Broadcasts that were asked for and turned out not to be wanted.
+    fn close_unused(&self, ready: HashMap<String, (String, Result<Opened, String>)>) {
+        for (channel, opened) in ready.into_values() {
+            if let Ok(opened) = opened {
+                self.close_broadcast(channel, opened);
+            }
+        }
     }
 
     /// Ends the stream to every destination. The take, if there is one, goes on.
@@ -538,6 +815,9 @@ impl Live {
         if let Some(running) = inner.running.take() {
             *lock(&self.current) = None;
             running.stream.stop();
+        }
+        for (channel, opened) in std::mem::take(&mut inner.broadcasts).into_values() {
+            self.close_broadcast(channel, opened);
         }
     }
 
@@ -554,10 +834,19 @@ impl Live {
     /// what each one last said so the panel can still show it.
     pub fn check(&self) {
         let mut inner = lock(&self.inner);
+        let inner = &mut *inner;
         let Some(running) = &inner.running else { return };
+        // A channel that gave up gets a new broadcast if it is turned on again, so this one ends.
+        for (id, health) in &running.health {
+            if matches!(*lock(&health.link), Link::Failed(_)) {
+                if let Some((channel, opened)) = inner.broadcasts.remove(id) {
+                    self.close_broadcast(channel, opened);
+                }
+            }
+        }
         let failure = running.stream.failure();
         let given_up = running.health.iter().all(|(_, health)| matches!(*lock(&health.link), Link::Failed(_)));
-        if failure.is_none() && !given_up {
+        if failure.is_none() && !(given_up && inner.opening.is_empty()) {
             return;
         }
         let ended: Vec<_> = running.health.iter().filter_map(|(id, health)| match &*lock(&health.link) {
@@ -566,7 +855,7 @@ impl Live {
         }).collect();
         inner.ended.extend(ended);
         inner.problem = failure.map(|error| scrub(&error)).or_else(|| Some("Every destination stopped, so the stream ended.".into()));
-        self.end_locked(&mut inner);
+        self.end_locked(inner);
     }
 
     pub fn view(&self) -> LiveView {
@@ -581,6 +870,11 @@ impl Live {
         let running = inner.running.as_ref();
         let destinations: Vec<DestinationView> = inner.settings.destinations.iter().map(|saved| {
             let mut view = DestinationView { id: saved.id.clone(), name: saved.name.clone(), masked: saved.masked.clone(), on: saved.on, state: "off", ..Default::default() };
+            if let Some(on) = &saved.youtube {
+                view.channel = Some(on.channel.clone());
+                view.details = Some(on.details.clone());
+                view.watch = inner.broadcasts.get(&saved.id).map(|(_, opened)| opened.watch.clone());
+            }
             let health = running.and_then(|running| running.health.iter().find(|(id, _)| *id == saved.id)).map(|(_, health)| health);
             if let Some(health) = health {
                 view.kilobits = health.kilobits.load(Relaxed);
@@ -601,6 +895,8 @@ impl Live {
                         view.message = Some(message.clone());
                     }
                 }
+            } else if inner.opening.contains(&saved.id) {
+                view.state = "connecting";
             } else if let Some(message) = inner.ended.get(&saved.id) {
                 view.state = "failed";
                 view.message = Some(message.clone());

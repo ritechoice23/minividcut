@@ -1,4 +1,6 @@
-import type { Destination, LiveState } from './types'
+import type { YouTubeChannel } from '../youtube'
+import type { ChannelDraft } from './live-draft'
+import type { Destination, LiveDetails, LiveState } from './types'
 import { clockLabel } from './studio.ts'
 
 /** Megabits a second, as an upload test would say it. */
@@ -44,3 +46,21 @@ export function splitLink(text: string) {
 
 /** The one link the engine takes, from a server URL and a key kept apart. */
 export const joinLink = (url: string, key: string) => `${url.trim().replace(/\/+$/, '')}/${key.trim()}`
+
+/** The connected channels as the Add form lists them. */
+export function channelRows(channels: readonly YouTubeChannel[], destinations: readonly Destination[], chosen: readonly string[]) {
+  return channels.map(channel => ({ channel, added: destinations.some(item => item.channel === channel.id), chosen: chosen.includes(channel.id) }))
+}
+
+export const addLabel = (count: number) => count > 1 ? `Add ${count} channels` : 'Add channel'
+
+/** What still has to be filled in, or null. */
+export function draftProblem(draft: ChannelDraft) {
+  if (draft.editing === null && !draft.channels.length) return 'Choose at least one channel.'
+  if (!draft.title.trim()) return 'Give the stream a title.'
+  if (/[<>]/.test(draft.title + draft.description)) return 'YouTube does not allow < or > in a title or description.'
+  return null
+}
+
+export const draftDetails = ({ title, description, privacy, madeForKids }: ChannelDraft): LiveDetails =>
+  ({ title: title.trim(), description: description.trim(), privacy, madeForKids })

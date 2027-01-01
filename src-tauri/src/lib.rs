@@ -93,6 +93,7 @@ pub fn run() {
         .setup(|_app| {
             problem_log::install(_app.handle());
             recording::commands::install(_app.handle());
+            youtube::attach_live(_app.handle());
             #[cfg(target_os = "macos")]
             closing::guard_quit(_app.handle());
             Ok(())
@@ -190,6 +191,8 @@ pub fn run() {
             recording::commands::recording_preview,
             recording::commands::recording_preview_shown,
             recording::commands::recording_live_add,
+            recording::commands::recording_live_add_youtube,
+            recording::commands::recording_live_details,
             recording::commands::recording_live_remove,
             recording::commands::recording_live_rename,
             recording::commands::recording_live_toggle,
